@@ -43,6 +43,7 @@ import {
 import { applyCompatOverrides } from "./apply";
 import { API_COMPAT_RECORDS, AXES, type CompatRecordName } from "./axes";
 import { hasModelScopedEffortsRule, resolveCascade } from "./cascade";
+import { BORROWED_AXES, ruleHostOf } from "./cgs-style";
 import { compareRevision, parseRevision, type Revision } from "./revision";
 import { classifyModel, stripThinkingVariantSuffix } from "./taxonomy";
 import type { ModelIdentity, RequestPolicy, ResolvedAxes, ResolveTarget } from "./types";
@@ -1331,10 +1332,24 @@ function fillExplicitThinking<TApi extends Api>(
 // Entry
 // ---------------------------------------------------------------------------
 
+/**
+ * Cascade resolution plus the catalog axes a CGS channel borrows from its vendor's provider (cgs-style.ts): the
+ * donor's value replaces the channel's own only for those axes.
+ */
+function resolveStyled(target: ResolveTarget): ResolvedAxes {
+	const axes = resolveCascade(target);
+	const borrowed = BORROWED_AXES[target.provider];
+	if (borrowed === undefined) return axes;
+	const donor = resolveCascade({ ...target, provider: borrowed.host }).catalog;
+	const catalog = { ...axes.catalog };
+	for (const key of borrowed.axes) if (key in donor) catalog[key] = donor[key];
+	return { ...axes, catalog };
+}
+
 function buildResolveTarget(
 	spec: CatalogPolicyInputs,
 	identity: ModelIdentity,
-	providerType = spec.providerType ?? spec.provider,
+	providerType = spec.providerType ?? ruleHostOf(spec.provider),
 ): ResolveTarget {
 	const target: ResolveTarget = {
 		provider: providerType,
@@ -1367,7 +1382,7 @@ export function resolveDiscoveryApi(spec: ModelSpec<Api>, providerType: string):
 export function resolveCatalogAxes(spec: CatalogPolicyInputs, route?: ResolveRoute): Record<string, unknown> {
 	const target = buildResolveTarget(spec, resolveIdentity(spec));
 	target.upstream = route?.upstream;
-	return resolveCascade(target).catalog;
+	return resolveStyled(target).catalog;
 }
 
 /**
@@ -1384,7 +1399,7 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
 	const facts = new IdentityFacts(identity);
 	const target = buildResolveTarget(spec, identity);
 	target.upstream = route?.upstream;
-	const axes = resolveCascade(target);
+	const axes = resolveStyled(target);
 	let compat: CompatOf<Api>;
 	if (specUsesApi(spec, "openrouter")) {
 		const chat = resolveOpenAICompletionsPolicy(spec, facts, axes);

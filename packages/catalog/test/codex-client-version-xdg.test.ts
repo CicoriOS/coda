@@ -49,7 +49,7 @@ describe("Codex client version cache", () => {
 		configDir = `.omp-codex-version-${crypto.randomUUID()}`;
 		defaultAgentDir = path.join(os.homedir(), configDir, "agent");
 		const xdgCache = path.join(tempRoot, "cache");
-		await fs.mkdir(path.join(xdgCache, "omp"), { recursive: true });
+		await fs.mkdir(path.join(xdgCache, "cgs"), { recursive: true });
 		process.env.PI_CONFIG_DIR = configDir;
 		delete process.env.PI_CODING_AGENT_DIR;
 		delete process.env.PI_AI_CODEX_CLIENT_VERSION;
@@ -77,7 +77,7 @@ describe("Codex client version cache", () => {
 	});
 
 	it.skipIf(!xdgPlatform)("reads the recorded version from $XDG_CACHE_HOME/omp without refetching", async () => {
-		const recordPath = path.join(process.env.XDG_CACHE_HOME!, "omp", "codex-client-version.json");
+		const recordPath = path.join(process.env.XDG_CACHE_HOME!, "cgs", "codex-client-version.json");
 		await Bun.write(recordPath, JSON.stringify({ version: "99.0.0", checkedAt: Date.now() }));
 		const fetch = stubFetch("1.0.0");
 		try {
@@ -89,7 +89,7 @@ describe("Codex client version cache", () => {
 	});
 
 	it.skipIf(!xdgPlatform)("refreshes a stale record into $XDG_CACHE_HOME/omp, not the agent dir", async () => {
-		const recordPath = path.join(process.env.XDG_CACHE_HOME!, "omp", "codex-client-version.json");
+		const recordPath = path.join(process.env.XDG_CACHE_HOME!, "cgs", "codex-client-version.json");
 		const fetch = stubFetch("98.1.2");
 		try {
 			expect(getCodexClientVersion()).toBe(CODEX_CLIENT_VERSION);

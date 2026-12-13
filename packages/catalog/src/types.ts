@@ -1623,6 +1623,11 @@ export interface AntigravityModelWireProfile {
 // Model interface for the unified model system
 export interface Model<TApi extends Api = Api> {
 	id: string;
+	capabilities?: {
+		instant?: boolean;
+		auto_compact?: { idle_seconds: number; tool_use_threshold: number };
+		auto_compact_threshold?: number;
+	};
 	/** Role-specific runner capability; omitted for ordinary chat models. */
 	kind?: ModelKind;
 	/**
