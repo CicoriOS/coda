@@ -28,7 +28,7 @@ import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 const SKILL = "upgrade-skill";
 
 /**
- * `omp plugin upgrade` installs a marketplace plugin's new version in a new
+ * `coda plugin upgrade` installs a marketplace plugin's new version in a new
  * cache directory (`<marketplace>___<plugin>___<version>`), points the
  * registry at it and deletes the old version's directory. A session that
  * discovered its skills before the upgrade must keep reading them.
@@ -65,7 +65,7 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 		process.env.HOME = tempHomeDir;
 		// Discovery reads `os.homedir()` and the agent dir; left alone they scan the real user's plugins and skills.
 		vi.spyOn(os, "homedir").mockReturnValue(tempHomeDir);
-		setAgentDir(path.join(tempHomeDir, ".omp", "agent"));
+		setAgentDir(path.join(tempHomeDir, ".cicori", "agent"));
 		installPluginVersion("1.0.0");
 	});
 
@@ -82,11 +82,11 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 	});
 
 	function pluginDir(version: string): string {
-		return path.join(tempHomeDir, ".omp", "plugins", "cache", "plugins", `market___upgrade-plugin___${version}`);
+		return path.join(tempHomeDir, ".cicori", "plugins", "cache", "plugins", `market___upgrade-plugin___${version}`);
 	}
 
 	function userRegistryPath(): string {
-		return path.join(tempHomeDir, ".omp", "plugins", "installed_plugins.json");
+		return path.join(tempHomeDir, ".cicori", "plugins", "installed_plugins.json");
 	}
 
 	/** The project-scope registry of a session whose cwd is `tempDir`. */
@@ -116,7 +116,7 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 	}
 
 	/**
-	 * What `omp plugin upgrade` leaves on disk: the new version installed and registered, and the old
+	 * What `coda plugin upgrade` leaves on disk: the new version installed and registered, and the old
 	 * one deleted when `previous` is given. Without it the old directory stays, as when another scope
 	 * still uses it or the installer keeps superseded versions for running sessions.
 	 */
@@ -137,13 +137,13 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 	}
 
 	function otherPluginDir(): string {
-		return path.join(tempHomeDir, ".omp", "plugins", "cache", "plugins", "market___other-plugin___1.0.0");
+		return path.join(tempHomeDir, ".cicori", "plugins", "cache", "plugins", "market___other-plugin___1.0.0");
 	}
 
 	/**
 	 * Registers the plugin at `version` and another plugin with a different skill also named
 	 * {@link SKILL}. The plugin registered first keeps the bare name and the other one's skill is
-	 * namespaced. `upgradedLast` is the order `omp plugin upgrade` leaves: it rewrites the upgraded
+	 * namespaced. `upgradedLast` is the order `coda plugin upgrade` leaves: it rewrites the upgraded
 	 * plugin's entry, which moves it after the other plugin.
 	 */
 	function writeRegistryWithCollidingPlugin(version: string, upgradedLast = false): void {
@@ -182,7 +182,7 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 		return dir;
 	}
 
-	/** What `omp plugin uninstall` leaves on disk: the plugin unregistered and its directory deleted. */
+	/** What `coda plugin uninstall` leaves on disk: the plugin unregistered and its directory deleted. */
 	function uninstallPlugin(version: string): void {
 		fs.writeFileSync(userRegistryPath(), JSON.stringify({ version: 2, plugins: {} }));
 		removeSyncWithRetries(pluginDir(version));

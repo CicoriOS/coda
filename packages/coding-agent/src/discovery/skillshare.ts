@@ -39,7 +39,7 @@ async function loadLockedSkill(
 	const storeDir = getSkillStorePath(scope, name, entry.version);
 	// Only a completed unpack of the locked bytes counts; anything else is restored by `omp skill update`.
 	if ((await readStoredIntegrity(storeDir)) !== entry.integrity) {
-		logger.debug("Skillshare skill missing from store; run `omp skill update` to restore it", {
+		logger.debug("Skillshare skill missing from store; run `coda skill update` to restore it", {
 			id,
 			version: entry.version,
 			storeDir,
@@ -104,7 +104,7 @@ export async function loadSkillshareSkills(ctx: LoadContext): Promise<LoadResult
 registerProvider<Skill>(skillCapability.id, {
 	id: SKILLSHARE_PROVIDER_ID,
 	displayName: "Skillshare",
-	description: "Registry skills installed with `omp skill install` (skills.lock.json)",
+	description: "Registry skills installed with `coda skill install` (skills.lock.json)",
 	priority: PRIORITY,
 	load: loadSkillshareSkills,
 });

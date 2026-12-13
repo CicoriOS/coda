@@ -7,6 +7,8 @@
  */
 /** Background self-update selector shared by the CLI dispatcher and `cli/auto-update.ts`. */
 export const AUTO_UPDATE_WORKER_ARG = "__omp_worker_auto_update";
+/** CGS-owned selector (P19): `cgs __cgs_worker_module <absolute path> [args...]` hosts that module in the CLI process. */
+export const CGS_WORKER_MODULE_ARG = "__cgs_worker_module";
 /** Computer-worker selector shared by the CLI dispatcher and worker launcher. */
 export const COMPUTER_WORKER_ARG = "__omp_worker_computer";
 /** Parent-death watchdog thread selector shared by the CLI dispatcher and `startParentWatchdog`. */

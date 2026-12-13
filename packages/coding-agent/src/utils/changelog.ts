@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { getLastChangelogVersionPath, isEnoent, logger } from "@oh-my-pi/pi-utils";
 import { Lexer } from "@oh-my-pi/pi-utils/marked";
 import type { BunFile } from "bun";
-import bundledChangelogPath from "../../CHANGELOG.md" with { type: "file" };
+import bundledChangelogPath from "../../CHANGELOG.cgs.md" with { type: "file" };
 import type { SettingValueOf } from "../config/registry";
 
 import type { cfgStartupChangelogMode } from "../modes/settings";

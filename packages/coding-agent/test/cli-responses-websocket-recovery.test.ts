@@ -65,6 +65,7 @@ async function withCli(
 	await Bun.write(
 		path.join(agentDir, "config.yml"),
 		JSON.stringify({
+			tools: { approval: { bash: "allow" } },
 			modelRoles: { default: "openai/gpt-5-mini" },
 			defaultThinkingLevel: "off",
 			retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxDelayMs: 1000, modelFallback: false },

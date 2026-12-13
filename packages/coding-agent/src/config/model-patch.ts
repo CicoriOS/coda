@@ -251,6 +251,7 @@ export function mergeProviderRemoteCompactionConfig(
  */
 export interface ModelPatch {
 	name?: string;
+	capabilities?: Model<Api>["capabilities"];
 	api?: Api;
 	kind?: ModelKind;
 	reasoning?: boolean;
@@ -301,6 +302,7 @@ export function applyModelPatch(base: Model<Api>, patch: ModelPatch, transport: 
 		if (result.thinking?.unverified) delete result.thinking;
 	}
 	if (patch.thinking !== undefined) result.thinking = patch.thinking;
+	if (patch.capabilities !== undefined) result.capabilities = patch.capabilities;
 	if (patch.input !== undefined) result.input = patch.input;
 	if (patch.tokenizer !== undefined) result.tokenizer = patch.tokenizer;
 	if (patch.imageInputDecoder !== undefined) result.imageInputDecoder = patch.imageInputDecoder;

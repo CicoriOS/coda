@@ -70,6 +70,7 @@ describe("--no-context-files", () => {
 
 	async function createSession(flags: string[]) {
 		const settings = Settings.isolated({
+			"tools.approvalMode": "yolo",
 			"async.enabled": false,
 			"task.isolation.enabled": false,
 			"task.enableLsp": false,

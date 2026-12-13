@@ -8,7 +8,7 @@ import type { Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { WorkProfile } from "@oh-my-pi/pi-natives";
-import { APP_NAME, getLogPath, getLogsDir, getReportsDir, isEnoent, localDay, logger } from "@oh-my-pi/pi-utils";
+import { getLogPath, getLogsDir, getReportsDir, isEnoent, localDay, logger, PROCESS_LOG_PATTERN } from "@oh-my-pi/pi-utils";
 import { writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { readSessionHeaderId } from "../session/session-loader";
 import { collectSubSessions } from "../session/sub-sessions";
@@ -238,7 +238,7 @@ async function collectSessionIds(sessionFile: string | undefined): Promise<Set<s
 
 /**
  * Concatenate the tail of every same-day process log so a report generated
- * after a crash still captures the fatal PID's `omp.<date>.<pid>.log`. Files
+ * after a crash still captures the fatal PID's log, including older builds. Files
  * are ordered oldest-first by mtime and separated by a filename header.
  * `sessionLines` holds every record of those files whose `sessionId` is in
  * `sessionIds`, in the same file order, capped at the last {@link MAX_LOG_LINES}.
@@ -258,7 +258,7 @@ async function collectSameDayLogs(
 		const entries = await fs.readdir(logsDir, { withFileTypes: true });
 		for (const entry of entries) {
 			if (!entry.isFile()) continue;
-			const match = LOG_FILE_PATTERN.exec(entry.name);
+			const match = PROCESS_LOG_PATTERN.exec(entry.name);
 			if (!match || match[1] !== today) continue;
 			try {
 				const stat = await fs.stat(path.join(logsDir, entry.name));
@@ -310,8 +310,6 @@ async function collectSameDayLogs(
 	return { tails: chunks.join("\n\n"), sessionLines: sessionLines.join("\n") };
 }
 
-const LOG_FILE_PATTERN = new RegExp(`^${APP_NAME}\\.(\\d{4}-\\d{2}-\\d{2})\\.\\d+\\.log(?:\\.\\d+)?$`);
-
 export async function createDebugLogSource(): Promise<DebugLogSource> {
 	const logsDir = getLogsDir();
 	const todayPath = getLogPath();
@@ -322,7 +320,7 @@ export async function createDebugLogSource(): Promise<DebugLogSource> {
 		const datedFiles = entries
 			.filter(entry => entry.isFile())
 			.map(entry => {
-				const match = LOG_FILE_PATTERN.exec(entry.name);
+				const match = PROCESS_LOG_PATTERN.exec(entry.name);
 				return match ? { name: entry.name, date: match[1] } : undefined;
 			})
 			.filter((entry): entry is { name: string; date: string } => entry !== undefined)

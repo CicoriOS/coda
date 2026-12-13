@@ -83,6 +83,7 @@ function readDocsFromDisk(): DocsIndex | null {
 	const bodies: Record<string, string> = {};
 	try {
 		for (const relativePath of new Glob("**/*.md").scanSync(docsDir)) {
+			if (relativePath === "collab.md") continue;
 			const normalized = relativePath.split(path.sep).join("/");
 			filenames.push(normalized);
 			bodies[normalized] = readFileSync(path.join(docsDir, relativePath), "utf8");

@@ -14,6 +14,8 @@ try {
  * CLI entry point — registers all commands explicitly and delegates to the
  * lightweight CLI runner from pi-utils.
  */
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import type * as WorkerThreads from "node:worker_threads";
 import type { MessagePort } from "node:worker_threads";
 import type { CliConfig, CommandMetadata } from "@oh-my-pi/pi-utils/cli";
@@ -40,12 +42,14 @@ import { isNativeShell, runNativeShell } from "./cli/native-shell";
 import { extractProfileFlags } from "./cli/profile-bootstrap";
 import {
 	AUTO_UPDATE_WORKER_ARG,
+	CGS_WORKER_MODULE_ARG,
 	COMPUTER_WORKER_ARG,
 	PARENT_WATCHDOG_WORKER_ARG,
 	STATS_ACTIVITY_WORKER_ARG,
 	SUBAGENT_WORKER_ARG,
 	TRANSCRIPT_INDEX_WORKER_ARG,
 } from "./cli/worker-selectors";
+import type { daemonClient, desktopDaemonClient, probeDesktopDaemon } from "./daemon/client";
 import { DAEMON_WORKER_ARG } from "./daemon/protocol";
 import { MNEMOPI_EMBED_WORKER_ARG } from "./mnemopi/embed-protocol";
 import type * as JsProcessEntry from "./eval/js/process-entry";
@@ -231,7 +235,42 @@ const JS_EVAL_PROCESS_ARG = "__omp_worker_js_eval_process";
 const STT_WORKER_ARG = "__omp_worker_stt";
 const TTS_WORKER_ARG = "__omp_worker_tts";
 
-async function runWorkerEntrypoint(arg: string | undefined): Promise<boolean> {
+/** Hosted module daemon access and the module's own argv. */
+interface CgsWorkerHost {
+	daemonClient: typeof daemonClient;
+	desktopDaemonClient: typeof desktopDaemonClient;
+	probeDaemon: typeof probeDesktopDaemon;
+	argv: string[];
+}
+
+/**
+ * Host a module inside this process (P19): `cgs __cgs_worker_module <absolute path> [args...]` imports that file and
+ * awaits its exported `main(host)`. Cicori Canvas's sidecar needs `daemonClient`, which exists only in this runtime
+ * (Electron's main process is plain Node); no command, agent session or model configuration is involved.
+ */
+async function runWorkerModule(args: readonly string[]): Promise<void> {
+	const file = args[0];
+	// A relative path would resolve against whoever launched the CLI, not against the module.
+	if (!file || !path.isAbsolute(file)) throw new Error(`${CGS_WORKER_MODULE_ARG} expects an absolute module path`);
+	const hosted: unknown = await import(pathToFileURL(file).href);
+	if (hosted === null || typeof hosted !== "object" || !("main" in hosted) || typeof hosted.main !== "function") {
+		throw new Error(`${file} does not export main()`);
+	}
+	// The module is external code: its entry is validated above, then held as the host contract.
+	const main = hosted.main as (host: CgsWorkerHost) => unknown;
+	// Selector boundary: only a hosted module needs the daemon client's graph.
+	const { closeDaemonClient, daemonClient, desktopDaemonClient, probeDesktopDaemon } =
+		await import("./daemon/client");
+	try {
+		await main({ daemonClient, desktopDaemonClient, probeDaemon: probeDesktopDaemon, argv: args.slice(1) });
+	} finally {
+		// Its work is done. A daemon connection would otherwise hold the event loop open (and the units it leases),
+		// so the process could never reach the exit 0 that says the sidecar finished.
+		await closeDaemonClient();
+	}
+}
+
+async function runWorkerEntrypoint(arg: string | undefined, args: readonly string[]): Promise<boolean> {
 	if (arg === TINY_WORKER_ARG) {
 		await runTinyWorker();
 		return true;
@@ -342,6 +381,16 @@ async function runWorkerEntrypoint(arg: string | undefined): Promise<boolean> {
 		// Worker selectors must dispatch before the normal command graph loads.
 		const { startDaemonFromEnvironment } = await import("./daemon/server");
 		await startDaemonFromEnvironment();
+		return true;
+	}
+	if (arg === CGS_WORKER_MODULE_ARG) {
+		// Cicori Canvas's sidecar (P19): the argv after the path belongs to the module, and no command graph loads.
+		try {
+			await runWorkerModule(args);
+		} catch (error) {
+			process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
+			process.exitCode = 1;
+		}
 		return true;
 	}
 	if (arg === AUTO_UPDATE_WORKER_ARG) {
@@ -542,7 +591,10 @@ export async function runCli(argv: string[]): Promise<void> {
 	if (isWorker) {
 		// Invoke dispatch first so its inbox is installed before asynchronous
 		// process-name setup yields; neither dependency belongs in prepaint.
-		const [dispatched] = await Promise.all([runWorkerEntrypoint(workerSelector), setFullProcessName()]);
+		const [dispatched] = await Promise.all([
+			runWorkerEntrypoint(workerSelector, resolvedArgv.slice(1)),
+			setFullProcessName(),
+		]);
 		if (!dispatched) {
 			process.stderr.write(`Error: unknown worker selector: ${workerSelector}\n`);
 			process.exitCode = 1;

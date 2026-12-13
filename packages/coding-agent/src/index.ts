@@ -4,6 +4,8 @@ export * as zod from "@oh-my-pi/omptype/zod";
 export { z } from "@oh-my-pi/omptype/zod";
 // Logging
 export { getAgentDir, logger, VERSION } from "@oh-my-pi/pi-utils";
+// The omp daemon's client: the CGS extension reaches its `cgsconnect` unit through it (extensions import host values from the root).
+export { daemonClient } from "./daemon/client";
 export {
 	type AppKeybinding,
 	getDefaultPasteImageKeys,
@@ -86,5 +88,6 @@ export * from "./tools";
 export * from "./tools/hashline-header-path";
 export * from "./utils/github";
 // Helpers and setting handles for extensions, so they need not import internal paths
+export { completeSimple } from "@oh-my-pi/pi-ai";
 export { ansiSpans } from "./ui/transcript/messages/spans";
 export { cfgExtensionTranscriptPresenters, type SkillsSettings } from "./extensibility/settings";

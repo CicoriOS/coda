@@ -210,6 +210,8 @@ import {
 	type PlanYolo,
 	type Prewalk,
 } from "./session/agent-session";
+import { INSTANT_SELECTOR, instantHeaders, instantHost, isInstant } from "./session/instant";
+import type { DesktopAutoLayoutTemplate } from "./session/desktop-auto";
 import type { AgentSessionDisposeOptions } from "./session/agent-session-types";
 import { isLegacyImageDescription } from "./session/queued-messages";
 import type { AdvisorToolFactory } from "./session/session-advisors";
@@ -218,6 +220,7 @@ import {
 	discoverSessionAuthStorage as discoverAuthStorage,
 } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
+import { withTaskReminderTransform } from "./session/codex-task-reminder";
 import { CostCapError, type CostGateApi, guardStreamFn } from "./session/cost-gate";
 import {
 	CREDENTIAL_DISABLED_NOTICE_SOURCE,
@@ -302,6 +305,7 @@ import { AgentOutputManager } from "./task/output-manager";
 import { wrapStreamFnWithProviderConcurrency } from "./task/provider-concurrency";
 import { sessionDelegationBias } from "./task/prompt-policy";
 import { isScoutSpawnable } from "./task/spawn-policy";
+import { assertSubagentModel, isInstantModel, isSubagentToolName } from "./task/cgs-instant-policy";
 import { isMainThread } from "./thread/identity";
 import type { StructuredSubagentSchemaMode } from "./task/task-details";
 import {
@@ -714,6 +718,7 @@ export interface CreateAgentSessionOptions {
 	disableModelFallback?: boolean;
 	/** Never opt requests into a provider's optional server-side model fallback. Per-call `model` subagents set it. */
 	disableServerSideFallback?: boolean;
+	desktopAutoLayout?: DesktopAutoLayoutTemplate;
 	/** Thinking selector. Default: from settings, else unset */
 	thinkingLevel?: ConfiguredThinkingLevel;
 	/** Hard ceiling on the session's thinking effort (e.g. a task spawn's `task.maxEffort`-capped hint); retry-fallback recovery re-clamps to it. */
@@ -1781,6 +1786,7 @@ const CAPTURE_ADVERTISED_KEYS = [
 	"deferrable",
 	"delegationGuidance",
 	"lenientArgValidation",
+	"providerScope",
 ] as const satisfies readonly (keyof AgentTool)[];
 
 /** `AgentTool` keys that run code or let a call reach an effect; a refused copy has none of them. */
@@ -2200,6 +2206,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// Agent identity and rule/custom-tool discovery depend only on options/cwd/agentDir;
 	// kick off their filesystem scans in parallel with the other independent discoveries.
 	const isSubagentSession = (options.taskDepth ?? 0) > 0 || Boolean(options.parentTaskPrefix);
+	const assertDispatchModel = (model: Model): void => {
+		if (isSubagentSession) assertSubagentModel(model);
+		options.assertDispatchModel?.(model);
+	};
 	const agentKind: AgentKind = isSubagentSession ? SUB_AGENT_RULE_NAME : MAIN_AGENT_RULE_NAME;
 	// Visuals (Mermaid, SVG figures, table charts) are drawn only in the top-level TUI transcript.
 	const tuiTranscript = options.tuiTranscript === true && !isSubagentSession;
@@ -2793,13 +2803,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// unrelated global ref. With no lifecycle, explicit cancellation falls back to
 			// dispose + unregister on the session's own registry.
 			agentLifecycle: options.agentRegistry ? undefined : () => AgentLifecycleManager.global(),
-			getSessionSpawns: () => options.spawns ?? "*",
+			getSessionSpawns: () => (isInstantModel(agent?.state.model ?? model) ? "" : (options.spawns ?? "*")),
 			getSessionAgents: () => session?.getSessionAgents() ?? [],
 			advertisedSessionAgents: () => session?.getAdvertisedSessionAgents() ?? [],
 			advertisedPerCallModel: () => session?.getAdvertisedPerCallModel(),
 			getModelString: () => (hasExplicitModel && model ? formatModelStringWithRouting(model) : undefined),
 			getActiveModelString,
 			getActiveModel: () => agent?.state.model ?? model,
+			getDesktopAutoLayout: () => session?.getDesktopAutoLayout(),
 			getServiceTierByFamily: () => session?.serviceTierByFamily,
 			getImageAttachments: () => session?.getImageAttachments() ?? [],
 			getPlanModeState: () => session?.getPlanModeState(),
@@ -3350,9 +3361,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// downstream fallback filling `model`). Reclaim it here so resume
 		// honors the last active role in either case.
 		const sessionRetryLimit = restoredSessionModelIndex >= 0 ? restoredSessionModelIndex : sessionModelStrings.length;
+		const savedInstant = sessionModelStrings[0]?.split(":", 1)[0] === INSTANT_SELECTOR;
 		if (!hasExplicitModel && sessionRetryLimit > 0) {
 			const restoreSessionModel = (): boolean => {
 				for (let i = 0; i < sessionRetryLimit; i++) {
+					if (savedInstant && i > 0) break;
 					const restored = resolveSessionModelSelector(modelRegistry, sessionModelStrings[i]);
 					if (restored) {
 						const restoredModel = restored.model;
@@ -3392,6 +3405,24 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					);
 					restoreSessionModel();
 				}
+			}
+		}
+		if (!hasExplicitModel && savedInstant && (restoredSessionModelIndex !== 0 || !isInstant(model))) {
+			throw new SessionModelRestoreError(INSTANT_SELECTOR);
+		}
+		const initialInstantChoice = !hasExistingSession && !hasExplicitModel && !isSubagentSession
+			? instantHost()?.initial(false)
+			: undefined;
+		if (initialInstantChoice === "new" || initialInstantChoice === "instant") {
+			const instant = modelRegistry.find("cgs-openai", "cgs-instant");
+			if (instant && isInstant(instant) && modelRegistry.hasConfiguredAuth(instant)) {
+				model = instant;
+				modelFallbackMessage = undefined;
+				initialRetryFallback = undefined;
+				adoptThinkingForModel(instant);
+				instantHost()?.choice(true);
+			} else if (initialInstantChoice === "instant") {
+				throw new SessionModelRestoreError(INSTANT_SELECTOR);
 			}
 		}
 		// Exhaust persisted candidates (including configured and extension discovery)
@@ -3991,6 +4022,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				...(options.parentAgentId ? { parentId: options.parentAgentId } : {}),
 			}),
 			createAnnotationsAPI,
+			() => (hasSession ? session : undefined),
 		);
 		// A dialog waits for the user, not the agent: the session lets the display sleep while one is open.
 		const trackUserWait: UserWaitTracker = dialog => (hasSession ? session.waitForUser(dialog) : dialog());
@@ -4673,7 +4705,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				eagerTasks: agentKind === "main" && cfgTaskEager.get(settings) !== "default",
 				eagerTasksAlways: agentKind === "main" && cfgTaskEager.get(settings) === "always",
 				taskBatch: cfgTaskBatch.get(settings),
-				scoutAvailable: isScoutSpawnable(cfgTaskDisabledAgents.get(settings), options.spawns ?? "*"),
+				scoutAvailable: !isInstant(agent?.state.model ?? model) &&
+					isScoutSpawnable(cfgTaskDisabledAgents.get(settings), options.spawns ?? "*"),
 				delegationBias: sessionDelegationBias(toolSession),
 				taskIrcEnabled: !restrictToolNames && isIrcEnabled(settings, options.taskDepth ?? 0),
 				autoQaEnabled: !restrictToolNames && isAutoQaEnabled(settings),
@@ -4790,6 +4823,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			}
 		}
 		initialToolNames = presentationOrder(initialToolNames, builtInRegistryToolNames);
+		if (model && isSubagentSession) assertSubagentModel(model);
+		const initialBlockedSubagentTools = isInstantModel(model) ? initialToolNames.filter(isSubagentToolName) : [];
+		if (initialBlockedSubagentTools.length > 0) {
+			initialToolNames = initialToolNames.filter(name => !isSubagentToolName(name));
+		}
 
 		// Pre-register in the global agent registry BEFORE building the system prompt,
 		// so that subagents launched in the same parallel batch can see each other in
@@ -4925,6 +4963,17 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			const withContext = await extensionRunner.emitContext(current, signal);
 			return wrapSteeringForModel(withContext);
 		};
+		// The loop synchronizes its model and tools before this transform. Side
+		// requests retain the base transform and do not annotate user prompts.
+		const agentTransformContext = withTaskReminderTransform(transformContext, () => {
+			const { model, tools } = agent.state;
+			return {
+				model,
+				todoAvailable: model !== undefined && tools.some(
+					tool => tool.name === "todo" && (!tool.providerScope?.length || tool.providerScope.includes(model.provider)),
+				),
+			};
+		});
 		// Per-request provider-context transforms. Obfuscate FIRST so secrets are
 		// redacted from text before snapcompact rasterizes it into PNG frames. Clamp
 		// to the provider budget before normalizing decoder-incompatible images so
@@ -5062,7 +5111,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							anthropicSlowModeHasNoSiblingHeadroom(modelRegistry.authStorage, streamModel, session?.sessionId),
 						notify: (level, message) => session?.emitNotice(level, message, "anthropic-slow-mode"),
 						onLane: lane => session?.noteAnthropicSlowModeLane(lane),
-						disableServerSideFallback: options.disableServerSideFallback,
+						disableServerSideFallback:
+							options.disableServerSideFallback || (() => session?.isDesktopAutoManaged() === true),
 					}),
 					currentCostGate,
 				),
@@ -5079,6 +5129,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			return withCredentialRedaction(cfgSecretsEnabled.get(settings), () =>
 				settingsBoundStreamFn(streamModel, context, {
 					...streamOptions,
+					...(isInstant(streamModel) && session ? {
+						headers: instantHeaders(session.instantSegment, streamOptions?.headers),
+						reasoning: undefined,
+						disableReasoning: true,
+						fallbacks: undefined,
+					} : {}),
 					thinkingCapabilityDbPath: modelRegistry.modelsDbPath,
 				}),
 			);
@@ -5106,7 +5162,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				: new CacheWarmer({
 						stream: (model, context, streamOptions) => primaryStreamFn(model, context, streamOptions),
 						getPromptTokens: () => session.lastPromptTokens(),
-						getMode: () => capCacheWarmingMode(cfgProvidersCacheWarming.get(settings), cacheWarmingCap),
+						getMode: () => isInstant(session?.model) ? "off" : capCacheWarmingMode(cfgProvidersCacheWarming.get(settings), cacheWarmingCap),
 						decide: event => extensionRunner.emitCacheWarmingDecision(event),
 						bridge: {
 							strategy: () => cfgProvidersCacheWarmingStrategy.get(settings),
@@ -5159,7 +5215,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			sessionId: providerSessionId,
 			promptCacheKey: providerPromptCacheKey,
 			deadline: options.deadline,
-			transformContext,
+			transformContext: agentTransformContext,
 			transformProviderContext,
 			steeringMode: cfgSteeringMode.get(settings),
 			followUpMode: cfgFollowUpMode.get(settings),
@@ -5169,7 +5225,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			getApiKey: effectiveGetApiKey,
 			streamFn: (streamModel, context, streamOptions) => {
 				mainRequestProvider = undefined;
-				options.assertDispatchModel?.(streamModel);
+				assertDispatchModel(streamModel);
 				// The loop checks the cap before each request, but a side request can finish
 				// in between: refuse here, as this run's refusal, before announcing a dispatch.
 				const refusal = currentCostGate()?.check();
@@ -5529,8 +5585,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			agent,
 			thinkingLevel: autoThinking ? AUTO_THINKING : effectiveThinkingLevel,
 			thinkingLevelCeiling: options.thinkingLevelCeiling,
-			assertDispatchModel: options.assertDispatchModel,
+			assertDispatchModel,
 			disableModelFallback: options.disableModelFallback,
+			desktopAutoLayout: options.desktopAutoLayout,
 			initialRetryFallback,
 			deferRetryFallbackValidation: options.deferRetryFallbackValidation,
 			prewalk,
@@ -5613,6 +5670,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			presentationPinnedToolNames,
 			bindsMcpToEval,
 			evalBoundToolNames: initialEvalBoundToolNames,
+			initialBlockedSubagentTools,
 			setActiveToolNames: setSessionActiveToolNames,
 			ensureGoalRegistered,
 			reconcileSettingsGatedTools,

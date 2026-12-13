@@ -76,7 +76,7 @@ export function getPackageDir(): string | undefined {
  */
 export function getChangelogPath(): string | undefined {
 	const packageDir = getPackageDir();
-	return packageDir ? path.resolve(packageDir, "CHANGELOG.md") : undefined;
+	return packageDir ? path.resolve(packageDir, "CHANGELOG.cgs.md") : undefined;
 }
 
 // =============================================================================

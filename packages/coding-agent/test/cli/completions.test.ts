@@ -248,7 +248,7 @@ describe("live completion surface", () => {
 		expect(stdout).toContain("{-r,--resume}");
 		// Real enum option sets flow through unchanged.
 		expect(stdout).toContain(":value:(off minimal low medium high xhigh max auto)");
-		expect(stdout).toContain(":value:(always-ask always-ask-cached write yolo)");
+		expect(stdout).toContain(":value:(safeguard write always-ask yolo)");
 		// Real subcommands present; dynamic callbacks wired.
 		expect(stdout).toContain("_omp_cmd_commit");
 		expect(stdout).toContain("'completions:");
@@ -256,7 +256,7 @@ describe("live completion surface", () => {
 		// itself shells out to `omp __complete $kind`.
 		expect(stdout).toContain("_omp_call models");
 		expect(stdout).toContain("_omp_call sessions");
-		expect(stdout).toContain("command omp __complete $kind");
+		expect(stdout).toContain("command coda __complete $kind");
 		// Hidden/default commands must NOT surface as completable subcommands.
 		expect(stdout).not.toContain("_omp_cmd_launch");
 		expect(stdout).not.toContain("_omp_cmd___complete");

@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { applyBinaryPatch } from "@oh-my-pi/pi-natives";
 import {
+	$env,
 	$which,
 	APP_NAME,
 	compareVersions,
@@ -41,6 +42,7 @@ import {
 	fetchBuild,
 	type UpdateChannel,
 } from "./build-service";
+import { CGS_PACKAGE, type CgsRelease, fetchCgsRelease } from "./cgs-release";
 import { managedInstallName } from "./managed-install";
 import {
 	DEFAULT_NPM_REGISTRY,
@@ -1086,7 +1088,7 @@ async function validateExistingUpdateTarget(targetPath: string): Promise<void> {
 export async function verifyInstalledVersion(expectedVersion: string): Promise<InstalledVersionVerification> {
 	// A fresh lookup: the install may have moved what PATH resolves to (a Windows
 	// shim takeover retires `omp.cmd` for `omp.exe`) since the target was resolved.
-	const ompPath = $which(APP_NAME, { cache: WhichCachePolicy.Fresh }) ?? undefined;
+	const ompPath = $which("coda", { cache: WhichCachePolicy.Fresh }) ?? undefined;
 	if (!ompPath) return { ok: false };
 	const binaryPath = tryRealpath(ompPath) ?? ompPath;
 	return await verifyBinaryAtPath(binaryPath, expectedVersion);
@@ -2065,16 +2067,11 @@ export async function updateViaShimTakeover(
 }
 
 /**
- * Platform-appropriate installer one-liner for recovery instructions.
- *
- * Forces the installer's binary mode (`--binary` / `-Binary`): the default
- * mode prefers a bun-based install whenever bun is present, which would send
- * a user recovering from a binary-only release straight back through bun.
+ * Recovery instruction when an update cannot be verified: reinstall the coda package from npm. omp's own installer
+ * (omp.sh) would put upstream omp, not this build, on the user's PATH.
  */
 function installerHint(): string {
-	return process.platform === "win32"
-		? "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary"
-		: "curl -fsSL https://omp.sh/install | sh -s -- --binary";
+	return `bun install -g ${CGS_PACKAGE}`;
 }
 
 /** Persisted channel, or undefined when settings are unavailable (SDK/test embedding without `Settings.init()`). */
@@ -2319,6 +2316,43 @@ async function runManagedUpdate(
 }
 
 /**
+ * Update from the newest coda release (see {@link fetchCgsRelease}): its package tarball is installed with `bun install -g`
+ * against the registry that answered, which replaces the global package and resolves the dependencies it pins.
+ */
+async function runCgsUpdate(opts: UpdateOptions): Promise<UpdateOutcome> {
+	console.log(chalk.dim(`Current version: ${VERSION}`));
+	const request: UpdateRequest = {
+		force: opts.force,
+		check: opts.check,
+		channel: "stable",
+		isChannelSwitch: false,
+		persistChannel: false,
+		onProgress: opts.onProgress,
+	};
+	let release: CgsRelease;
+	try {
+		release = await fetchCgsRelease();
+	} catch (err) {
+		throw updateError("Failed to check for updates", err);
+	}
+	if (!announceOffer(release.version, request)) return { kind: "current" };
+	if (request.check) return { kind: "available", version: release.version };
+
+	const lock = acquireInstallLock();
+	try {
+		request.onProgress?.({ phase: "installing", version: release.version });
+		const exitCode = await runInstaller(["bun", "install", "-g", `--registry=${release.registry}`, release.tarball]);
+		if (exitCode !== 0) throw new Error(`bun install failed with exit code ${exitCode}`);
+		await finishVerifiedUpdate(await verifyInstalledVersion(release.version), release.version);
+	} catch (err) {
+		throw updateError("Update failed", err);
+	} finally {
+		lock.release();
+	}
+	return { kind: "installed", version: release.version };
+}
+
+/**
  * Run the update command.
  *
  * The installer that owns the PATH `omp` decides where the version comes
@@ -2330,43 +2364,8 @@ async function runManagedUpdate(
  * fails, or when another update holds the install lock.
  */
 export async function runUpdateCommand(opts: UpdateOptions): Promise<UpdateOutcome> {
-	const ompPath = resolveOmpPath();
-	const manager = ompPath ? await managedInstallName(ompPath) : undefined;
-	if (manager) {
-		const reason = `${ompPath} is installed and kept up to date by ${manager}; update it from ${manager}.`;
-		console.log(chalk.yellow(reason));
-		return { kind: "unsupported", reason };
-	}
-	// `update.channel` picks the channel; --canary/--stable switch and persist it.
-	await Settings.init({ cwd: getProjectDir() });
-	console.log(chalk.dim(`Current version: ${VERSION}`));
-	const persistedChannel = readPersistedChannel() ?? "stable";
-	const channel = opts.channel ?? persistedChannel;
-	if (channel === "canary") console.log(chalk.dim("Current channel: canary"));
-	const request: UpdateRequest = {
-		force: opts.force,
-		check: opts.check,
-		channel,
-		isChannelSwitch: opts.channel !== undefined && opts.channel !== persistedChannel,
-		persistChannel: opts.channel !== undefined,
-		onProgress: opts.onProgress,
-	};
-
-	const lock = opts.check ? undefined : acquireInstallLock();
-	try {
-		let target: UpdateTarget | undefined;
-		let targetError: unknown;
-		try {
-			target = await resolveUpdateTarget({ allowPackageManagers: true });
-		} catch (err) {
-			targetError = err;
-		}
-		if (target?.method === "binary") return await runBinaryUpdate(target, targetError, request);
-		if (!target && isCompiledBinary()) return await runBinaryUpdate(undefined, targetError, request);
-		return await runManagedUpdate(target, targetError, request);
-	} finally {
-		lock?.release();
-	}
+	// CGS build: the only source is the coda package on npm (P16); omp's own channels are never asked.
+	return await runCgsUpdate(opts);
 }
 
 /**

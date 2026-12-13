@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import * as configPaths from "@oh-my-pi/pi-coding-agent/config";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -77,10 +78,36 @@ describe("text-mode command reports on a real terminal core", () => {
 		await term.waitFor(screen => screen.some(row => row.includes(shown)));
 	}
 
+	it.each(["escape", "ctrl+c"])("keeps /agents keyboard focus after the picker becomes a card and handles %s", async key => {
+		await mountTranscript(5);
+		await runCommand("/agents", "All agents");
+		expect(term.engine.isMainScreen).toBe(false);
+		const visible = (text: string) => term.waitFor(rows => rows.some(row => row.includes(text)), 750);
+		term.type("zz-no-agent-match");
+		await visible("zz-no-agent-match");
+		term.press("enter");
+		await visible("Create new agent");
+		term.type("draft behavior");
+		await visible("draft behavior");
+
+		term.press(key);
+		if (key === "escape") {
+			await visible("zz-no-agent-match"); // back to the picker
+			term.press("escape"); // clear the filter
+			await visible("type to filter");
+			term.press("escape"); // close the dashboard
+		}
+		await term.waitFor(() => term.engine.isMainScreen, 750);
+		expect(mode.shell.overlays.open()).toBe(false);
+		term.type("back in composer");
+		await visible("back in composer");
+	}, 4000);
+
 	it.each([5, 40])(
 		"opens `/changelog full` as a scrollable full-screen page and Esc returns to the untouched screen (%i transcript rows)",
 		async rows => {
-			const last = await mountTranscript(rows);
+			using history = vi.spyOn(configPaths, "getChangelogPath").mockReturnValue(new URL("../CHANGELOG.md", import.meta.url).pathname);
+		const last = await mountTranscript(rows);
 			const before = rowOf(term.screen(), last);
 			await runCommand("/changelog full", "Full Changelog");
 			expect(term.screen().some(row => row.includes("PgUp/PgDn scroll"))).toBe(true);

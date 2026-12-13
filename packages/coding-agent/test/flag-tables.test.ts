@@ -161,14 +161,16 @@ describe("--tools discovered-registry validation", () => {
 
 describe("enum flag validation", () => {
 	it("records an unknown --approval-mode and reports it instead of silently keeping the default", () => {
-		expect(parseArgs(["--approval-mode", "yolo"]).approvalMode).toBe("yolo");
+		const modes = ["safeguard", "write", "always-ask", "yolo"];
+		for (const mode of modes) expect(parseArgs(["--approval-mode", mode]).approvalMode).toBe(mode);
 		const parsed = parseArgs(["--approval-mode", "sometimes"]);
 		expect(parsed.approvalMode).toBeUndefined();
 		let stderr = "";
 		expect(reportInvalidFlagValues(parsed, text => (stderr += text))).toBe(true);
-		expect(stderr).toContain(
-			'Invalid --approval-mode value: "sometimes". Expected one of: always-ask, always-ask-cached, write, yolo.',
-		);
+		expect(stderr).toContain("--approval-mode");
+		expect(stderr).toContain("sometimes");
+		for (const mode of modes) expect(stderr).toContain(mode);
+		expect(stderr).not.toContain("always-ask-cached");
 	});
 
 	it("records an unknown --mode instead of falling back to text", () => {

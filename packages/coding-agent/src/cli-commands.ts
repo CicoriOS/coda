@@ -78,13 +78,6 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.cleanseHelp,
 	},
 	{
-		name: "collab",
-		// Keep implementation imports behind the command boundary: this table is
-		// also imported before profile bootstrap and by native-free worker entries.
-		load: () => import("./commands/collab").then(m => m.default),
-		help: commandHelp.collabHelp,
-	},
-	{
 		name: "commit",
 		load: () => import("./commands/commit").then(m => m.default),
 		help: commandHelp.commitHelp,
@@ -159,11 +152,6 @@ export const commands: CommandEntry[] = [
 		name: "install",
 		load: () => import("./commands/install").then(m => m.default),
 		help: commandHelp.installHelp,
-	},
-	{
-		name: "join",
-		load: () => import("./commands/join").then(m => m.default),
-		help: commandHelp.joinHelp,
 	},
 	{
 		name: "login",
@@ -345,22 +333,22 @@ export function isSubcommand(first: string | undefined): boolean {
 // fires vs. when the argv still falls through to `launch`.
 const RESERVED_TOP_LEVEL_WORDS: Record<string, string> = {
 	extensions:
-		'`omp extensions` is not a management command. Use `omp plugin list` / `omp plugin install`, or run `omp launch extensions` if you meant to send "extensions" as a prompt.',
-	list: '`omp list` is not a top-level command. Use `omp plugin list` to list installed plugins, or run `omp launch list` if you meant to send "list" as a prompt.',
+		'`coda extensions` is not a management command. Use `coda plugin list` / `coda plugin install`, or run `coda launch extensions` if you meant to send "extensions" as a prompt.',
+	list: '`coda list` is not a top-level command. Use `coda plugin list` to list installed plugins, or run `coda launch list` if you meant to send "list" as a prompt.',
 	remove:
-		'`omp remove` is not a top-level command. Use `omp plugin uninstall <name>` to remove a plugin, or run `omp launch remove` if you meant to send "remove" as a prompt.',
+		'`coda remove` is not a top-level command. Use `coda plugin uninstall <name>` to remove a plugin, or run `coda launch remove` if you meant to send "remove" as a prompt.',
 	uninstall:
-		'`omp uninstall` is not a top-level command. Use `omp plugin uninstall <name@marketplace>` to remove a plugin, or run `omp launch uninstall` if you meant to send "uninstall" as a prompt.',
+		'`coda uninstall` is not a top-level command. Use `coda plugin uninstall <name@marketplace>` to remove a plugin, or run `coda launch uninstall` if you meant to send "uninstall" as a prompt.',
 	marketplace:
-		'`omp marketplace` is not a top-level command. Use `omp plugin marketplace <add|remove|update|list>` to manage marketplaces, or run `omp launch marketplace` if you meant to send "marketplace" as a prompt.',
+		'`coda marketplace` is not a top-level command. Use `coda plugin marketplace <add|remove|update|list>` to manage marketplaces, or run `coda launch marketplace` if you meant to send "marketplace" as a prompt.',
 	discover:
-		'`omp discover` is not a top-level command. Use `omp plugin discover [marketplace]` to browse available plugins, or run `omp launch discover` if you meant to send "discover" as a prompt.',
+		'`coda discover` is not a top-level command. Use `coda plugin discover [marketplace]` to browse available plugins, or run `coda launch discover` if you meant to send "discover" as a prompt.',
 	upgrade:
-		'`omp upgrade` is not a top-level command. Use `omp plugin upgrade [name]` to upgrade plugins, or run `omp launch upgrade` if you meant to send "upgrade" as a prompt.',
+		'`coda upgrade` is not a top-level command. Use `coda plugin upgrade [name]` to upgrade plugins, or run `coda launch upgrade` if you meant to send "upgrade" as a prompt.',
 	enable:
-		'`omp enable` is not a top-level command. Use `omp plugin enable <name@marketplace>` to enable a plugin, or run `omp launch enable` if you meant to send "enable" as a prompt.',
+		'`coda enable` is not a top-level command. Use `coda plugin enable <name@marketplace>` to enable a plugin, or run `coda launch enable` if you meant to send "enable" as a prompt.',
 	disable:
-		'`omp disable` is not a top-level command. Use `omp plugin disable <name@marketplace>` to disable a plugin, or run `omp launch disable` if you meant to send "disable" as a prompt.',
+		'`coda disable` is not a top-level command. Use `coda plugin disable <name@marketplace>` to disable a plugin, or run `coda launch disable` if you meant to send "disable" as a prompt.',
 };
 
 // Sub-actions that make `omp marketplace <sub>` unambiguously a management
@@ -399,7 +387,7 @@ export function reservedTopLevelWordMessage(argv: readonly string[]): string | u
 export type ResolvedCliArgv = { argv: string[] } | { error: string };
 
 /**
- * Index of the first argv token that names a registered subcommand, skipping
+ * Index of the first argv token that names a registered or retired subcommand, skipping
  * leading global option flags (and any value they consume) with the same
  * contract as the launch parser ({@link flagConsumesValue}). Returns -1 when
  * scanning hits a non-subcommand positional, an end-of-options `--`, or the end
@@ -409,7 +397,7 @@ function leadingSubcommandIndex(argv: string[]): number {
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
 		if (arg === "--") return -1;
-		if (!arg.startsWith("-")) return isSubcommand(arg) ? index : -1;
+		if (!arg.startsWith("-")) return isSubcommand(arg) || arg === "join" || arg === "collab" ? index : -1;
 		if (flagConsumesValue(arg, argv[index + 1])) index += 1;
 	}
 	return -1;
@@ -474,6 +462,8 @@ export function resolveCliArgv(argv: string[]): ResolvedCliArgv {
 	const subIndex = leadingSubcommandIndex(argv);
 	if (subIndex >= 0) {
 		const sub = argv[subIndex];
+		// Legacy join links contain credentials: never forward a retired command to launch as a prompt.
+		if (sub === "join" || sub === "collab") return { error: "Live collaboration has moved to cgsconnect." };
 		const leading = argv.slice(0, subIndex);
 		const trailing = argv.slice(subIndex + 1);
 		const forwardedLeading = LAUNCH_FLAG_COMMANDS[sub] === true ? leading : stripLaunchGlobalFlags(leading);

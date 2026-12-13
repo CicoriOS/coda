@@ -252,7 +252,8 @@ describe("parseChangelog", () => {
 	test("reads current source release data and filters versions newer than the previous release", async () => {
 		const entries = await parseChangelog(undefined);
 		const latest = entries[0];
-		const previous = entries[1];
+		const history = await parseChangelog(path.resolve(import.meta.dir, "../../CHANGELOG.md"));
+		const previous = history[1];
 
 		// A release with no user-facing coding-agent changes gets no changelog
 		// section (scripts/release.ts skips empty [Unreleased]), so the newest
@@ -264,7 +265,7 @@ describe("parseChangelog", () => {
 		expect(previous).toBeDefined();
 
 		const previousVersion = `${previous?.major}.${previous?.minor}.${previous?.patch}`;
-		expect(getNewEntries(entries, previousVersion)).toEqual([latest]);
+		expect(getNewEntries(history, previousVersion)).toEqual([history[0]]);
 	});
 });
 

@@ -1890,7 +1890,7 @@ describe("omp usage accounts", () => {
 			{ type: "api_key", key: "sk-stored" },
 		]);
 		await authStorage.credentials.set("openai-codex", oauth("codex", { accountId: "acct-codex" }));
-		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated());
+		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated({ "tools.approvalMode": "yolo" }));
 		vi.spyOn(sdkModule, "discoverAuthStorage").mockResolvedValue(authStorage);
 		// The command closes the storage it discovered; keep it open to check the keys after.
 		vi.spyOn(authStorage, "close").mockImplementation(() => {});
@@ -1985,7 +1985,7 @@ describe("omp usage account policy", () => {
 			oauth("claude-spare", "spare@example.test"),
 		]);
 		await authStorage.credentials.set("openai-codex", oauth("codex", "codex@example.test"));
-		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated({ "retry.usageReservePct": 10 }));
+		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated({ "tools.approvalMode": "yolo", "retry.usageReservePct": 10 }));
 		vi.spyOn(sdkModule, "discoverAuthStorage").mockResolvedValue(authStorage);
 		let stdout = "";
 		vi.spyOn(process.stdout, "write").mockImplementation(chunk => {
@@ -2099,7 +2099,7 @@ describe("omp usage account policy", () => {
 	});
 });
 
-describe("omp usage reset", () => {
+describe("coda usage reset", () => {
 	interface ResetRequest {
 		method: string;
 		path: string;
@@ -2227,7 +2227,7 @@ describe("omp usage reset", () => {
 			"anthropic",
 			oauth("claude-max", { email: "dev@example.test", orgId: "org-claude", orgName: "Acme Corp" }),
 		);
-		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated());
+		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated({ "tools.approvalMode": "yolo" }));
 		vi.spyOn(sdkModule, "discoverAuthStorage").mockResolvedValue(authStorage);
 		stdout = "";
 		stderr = "";
@@ -2275,7 +2275,7 @@ describe("omp usage reset", () => {
 		expect(text).toContain(`[Codex · openai-codex/${team}]: 2 saved, 2 usable now, expires ${soon}`);
 		expect(text).toContain(`spare@example.test [Codex · openai-codex/${spare}]: 0 saved, 0 usable now`);
 		expect(text).toContain(`dev@example.test · Acme Corp [Claude · anthropic/${claude}]: 1 saved, 1 usable now`);
-		expect(text).toContain("omp usage reset <provider>/<credential id>");
+		expect(text).toContain("coda usage reset <provider>/<credential id>");
 		expect(consumes()).toEqual([]);
 		expect(process.exitCode).toBe(0);
 	});
@@ -2509,7 +2509,7 @@ describe("omp usage reset", () => {
 		["codex/active", "no account is active"],
 		["gemini/1", 'Unknown reset provider "gemini"'],
 		["codex/999", 'No stored account matches "codex/999"'],
-		["codex", "Choose an account with `omp usage reset <provider>/<credential id>`"],
+		["codex", "Choose an account with `coda usage reset <provider>/<credential id>`"],
 	])("refuses %s without spending", async (target, message) => {
 		await runUsageCommand({ action: "reset", target, noExtensions: true });
 
@@ -2662,7 +2662,7 @@ describe("omp usage saved-reset expiry banner", () => {
 				expiresInMs: [3 * HOUR],
 			}),
 		]);
-		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated());
+		vi.spyOn(Settings, "loadReadOnly").mockResolvedValue(Settings.isolated({ "tools.approvalMode": "yolo" }));
 		vi.spyOn(sdkModule, "discoverAuthStorage").mockResolvedValue(authStorage);
 		const output: string[] = [];
 		vi.spyOn(process.stdout, "write").mockImplementation(chunk => {

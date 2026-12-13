@@ -205,7 +205,7 @@ function PredictPage(props: {
 	const head = (
 		<row key="head" role="omp.app.head" justify="between" align="center">
 			<row role="omp.app.where" gap="sm" align="center">
-				<text text="omp predict" role="omp.app.title" />
+				<text text="coda predict" role="omp.app.title" />
 				<text
 					spans={[{ s: "muted", t: `${page.lanes.length} engines · comparison typing never teaches them` }]}
 					truncate="end"
@@ -277,7 +277,7 @@ function PredictPage(props: {
 /** Run the fullscreen engine comparison until the user quits. */
 export async function runPredictCompare(): Promise<void> {
 	try {
-		await runStandalone({ title: "omp predict" }, screen => {
+		await runStandalone({ title: "coda predict" }, screen => {
 			const page = new PredictCompare();
 			let input: UiNode | undefined;
 			return {

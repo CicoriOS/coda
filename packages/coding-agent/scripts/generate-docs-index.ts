@@ -25,6 +25,7 @@ export async function buildDocsIndexPayload(): Promise<DocsIndexPayload> {
 	const glob = new Glob("**/*.md");
 	const files: string[] = [];
 	for await (const relativePath of glob.scan(docsDir)) {
+		if (relativePath === "collab.md") continue;
 		files.push(relativePath.split(path.sep).join("/"));
 	}
 	files.sort();

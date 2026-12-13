@@ -11,7 +11,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/cli/build-service";
 import { TempDir, VERSION } from "@oh-my-pi/pi-utils";
 
-const fileName = "omp-darwin-arm64";
+const fileName = "cgs-darwin-arm64";
 const host: BuildHost = { target: "macos-arm64", asset: "darwin-arm64", windows: false };
 const sha = (text: string) => Bun.SHA256.hash(text, "hex");
 
@@ -20,7 +20,7 @@ function answer(overrides: Record<string, unknown> = {}): Record<string, unknown
 	return {
 		build: { id: "20261011-120000-abcdef0", version: "18.8.9", channel: "stable" },
 		file: { name: fileName, platform: "macos", arch: "arm64", kind: "binary", size: 205_765_664, sha256: sha("new") },
-		download: "https://r2.test/omp/18.8.9/omp-darwin-arm64?X-Amz-Signature=x",
+		download: `https://r2.test/omp/18.8.9/${fileName}?X-Amz-Signature=x`,
 		patch: {
 			format: "file",
 			from: "20261001-120000-1234567",
@@ -40,7 +40,7 @@ describe("build service answers", () => {
 		expect(parsed).toEqual({
 			version: "18.8.9",
 			file: { name: fileName, size: 205_765_664, sha256: sha("new") },
-			download: "https://r2.test/omp/18.8.9/omp-darwin-arm64?X-Amz-Signature=x",
+			download: `https://r2.test/omp/18.8.9/${fileName}?X-Amz-Signature=x`,
 			patch: {
 				fromSha256: sha("old"),
 				fromVersion: "18.8.8",
@@ -57,7 +57,8 @@ describe("build service answers", () => {
 		expect(() => parse(answer(file({ sha256: sha("new").toUpperCase() })))).toThrow("invalid sha256");
 		expect(() => parse(answer(file({ sha256: "abc" })))).toThrow("invalid sha256");
 		expect(() => parse(answer(file({ size: 0 })))).toThrow("invalid size");
-		expect(() => parse(answer(file({ name: "omp-darwin-x64" })))).toThrow("omp-darwin-x64 is not omp-darwin-arm64");
+		expect(() => parse(answer(file({ name: "cgs-darwin-x64" })))).toThrow("cgs-darwin-x64 is not cgs-darwin-arm64");
+		expect(() => parse(answer(file({ name: "omp-darwin-arm64" })))).toThrow("omp-darwin-arm64 is not cgs-darwin-arm64");
 		expect(() => parse(answer({ download: "http://r2.test/omp" }))).toThrow("no HTTPS download");
 		expect(() => parse(answer({ build: { version: "latest" } }))).toThrow("no valid version");
 	});
@@ -74,15 +75,15 @@ describe("build service answers", () => {
 });
 
 describe("build service targets", () => {
-	it("maps platform, architecture, and libc to the service target and omp's release file name", () => {
+	it("maps platform, architecture, and libc to the service target and CGS release file name", () => {
 		const resolve = (platform: NodeJS.Platform, arch: string, musl: boolean) => {
 			const resolved = resolveBuildHost(platform, arch, musl);
 			return { target: resolved.target, fileName: OMP_BUILD.fileName(resolved, "18.8.9") };
 		};
-		expect(resolve("darwin", "arm64", false)).toEqual({ target: "macos-arm64", fileName: "omp-darwin-arm64" });
-		expect(resolve("linux", "x64", true)).toEqual({ target: "linux-musl-x86_64", fileName: "omp-linux-musl-x64" });
-		expect(resolve("linux", "arm64", false)).toEqual({ target: "linux-arm64", fileName: "omp-linux-arm64" });
-		expect(resolve("win32", "x64", false)).toEqual({ target: "windows-x86_64", fileName: "omp-windows-x64.exe" });
+		expect(resolve("darwin", "arm64", false)).toEqual({ target: "macos-arm64", fileName: "cgs-darwin-arm64" });
+		expect(resolve("linux", "x64", true)).toEqual({ target: "linux-musl-x86_64", fileName: "cgs-linux-musl-x64" });
+		expect(resolve("linux", "arm64", false)).toEqual({ target: "linux-arm64", fileName: "cgs-linux-arm64" });
+		expect(resolve("win32", "x64", false)).toEqual({ target: "windows-x86_64", fileName: "cgs-windows-x64.exe" });
 	});
 
 	it("does not mistake an installed musl loader for a glibc host", () => {
@@ -138,7 +139,7 @@ describe("fetchBuild", () => {
 		expect(requests[0].url).toBe(
 			"https://build.test/api/products/omp/latest/macos-arm64?channel=canary&from_version=18.8.8",
 		);
-		expect(requests[0].userAgent).toBe(`omp/${VERSION}`);
+		expect(requests[0].userAgent).toBe(`coda/${VERSION}`);
 		expect(requests[0].signal).toBeInstanceOf(AbortSignal);
 		expect(build.patch?.fromVersion).toBe("18.8.8");
 	});
