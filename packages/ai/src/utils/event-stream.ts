@@ -1,4 +1,5 @@
 import * as AIError from "../error";
+import { cgsFailure, cgsInference } from "../cgs-inference";
 import type { AssistantMessage, AssistantMessageEvent } from "../types";
 
 /** Anything a stream watchdog can consult for in-flight consumer-side local work. */
@@ -215,14 +216,30 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 	}
 }
 
+const cgsUsagePriced = new WeakSet<AssistantMessage>();
+
+function priceCgsUsage(message: AssistantMessage): void {
+	const { provider } = message;
+	if (provider !== "cgs-claude" && provider !== "cgs-codex" &&
+		provider !== "cgs-openai" && provider !== "cgs-antigravity") return;
+	if (cgsUsagePriced.has(message)) return;
+	const priceUsage: unknown = Reflect.get(globalThis, Symbol.for("cgscli.priceUsage"));
+	if (typeof priceUsage === "function") {
+		cgsUsagePriced.add(message);
+		priceUsage(message);
+	}
+}
+
 export class AssistantMessageEventStream extends EventStream<AssistantMessageEvent, AssistantMessage> {
 	constructor() {
 		super(
 			event => event.type === "done" || event.type === "error",
 			event => {
 				if (event.type === "done") {
+					priceCgsUsage(event.message);
 					return event.message;
 				} else if (event.type === "error") {
+					priceCgsUsage(event.error);
 					return event.error;
 				}
 				throw new AIError.ProviderResponseError("Unexpected event type for final result", { kind: "envelope" });
@@ -233,7 +250,14 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 	override push(event: AssistantMessageEvent): void {
 		if (this.done) return;
 
+		const state = cgsInference.getStore();
+		if (state && (event.type === "image_end" || event.type === "toolcall_end" ||
+			((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta.length) ||
+			((event.type === "text_end" || event.type === "thinking_end") && event.content.length))) {
+			state.unsafe = true;
+		}
 		if (event.type === "error" && event.error.stopReason === "error") {
+			cgsFailure(event.error, state);
 			AIError.classifyMessage(event.error);
 		}
 
@@ -251,8 +275,10 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 		this.done = true;
 		if (result !== undefined) {
 			if (result.stopReason === "error") {
+				cgsFailure(result);
 				AIError.classifyMessage(result);
 			}
+			priceCgsUsage(result);
 			this.resultSettled = true;
 			this.resolveFinalResult(result);
 		} else if (!this.resultSettled) {

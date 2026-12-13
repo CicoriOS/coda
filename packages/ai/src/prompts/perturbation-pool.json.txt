@@ -28177,12 +28177,12 @@
 			]
 		},
 		{
-			"source": "Orderly `omp ps stop` saves",
+			"source": "Orderly `coda ps stop` saves",
 			"origin": "packages/coding-agent/src/prompts/tools/dsm.md",
 			"variants": [
-				"An orderly `omp ps stop` saves",
-				"`omp ps stop` in an orderly way saves",
-				"A clean `omp ps stop` saves"
+				"An orderly `coda ps stop` saves",
+				"`coda ps stop` in an orderly way saves",
+				"A clean `coda ps stop` saves"
 			]
 		},
 		{
@@ -29296,12 +29296,12 @@
 			]
 		},
 		{
-			"source": "`omp worktree clear` reclaims it once this session has exited",
+			"source": "`coda worktree clear` reclaims it once this session has exited",
 			"origin": "packages/coding-agent/src/prompts/tools/isolation-error.md",
 			"variants": [
-				"`omp worktree clear` reclaims it after this session exits",
-				"Once this session has exited, `omp worktree clear` reclaims it",
-				"`omp worktree clear` reclaims it when this session has exited"
+				"`coda worktree clear` reclaims it after this session exits",
+				"Once this session has exited, `coda worktree clear` reclaims it",
+				"`coda worktree clear` reclaims it when this session has exited"
 			]
 		},
 		{

@@ -47,7 +47,7 @@ describe("Vercel AI Gateway app attribution", () => {
 			expect([model.api, headers.get("http-referer"), headers.get("x-title")]).toEqual([
 				model.api,
 				"https://omp.sh/",
-				"omp",
+				"cgs",
 			]);
 		}
 	});

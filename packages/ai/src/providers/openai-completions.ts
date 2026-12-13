@@ -1058,6 +1058,10 @@ const streamOpenAICompletionsOnce = (
 				activeReasoningEffortFallbackKey = reasoningEffortFallbackKey;
 				const replacedParams = await options?.onPayload?.(params, model);
 				if (replacedParams !== undefined) params = replacedParams as typeof params;
+				if (model.capabilities?.instant) {
+					const wire = params as unknown as Record<string, unknown>;
+					for (const key of ["reasoning_effort", "reasoning", "thinking", "enable_thinking", "thinking_budget"]) delete wire[key];
+				}
 				activeRequestParams = params;
 				rawRequestDump = {
 					provider: model.provider,
@@ -1086,6 +1090,7 @@ const streamOpenAICompletionsOnce = (
 						body: params,
 						signal: requestSignal,
 						maxAttempts: options?.maxHttpAttempts,
+						shouldRetryResponse: model.capabilities?.instant ? () => false : undefined,
 						fetch: wrapFetchForCopilotFallback(
 							wrapFetchForRequestCompression(options?.fetch ?? fetch, model),
 							model.provider === "github-copilot",
@@ -2045,6 +2050,9 @@ const streamOpenAICompletionsOnce = (
 			});
 			output.stopReason = result.stopReason;
 			output.errorStatus = result.status;
+			if (model.capabilities?.instant && capturedErrorResponse) {
+				output.errorCode = AIError.OpenAIHttpError.parseEnvelope(capturedErrorResponse.bodyJson, capturedErrorResponse.bodyText).code;
+			}
 			if (error instanceof OpenAIHttpError && AIError.isTransientStatus(result.status)) {
 				transportExhaustedMessages.add(output);
 			}

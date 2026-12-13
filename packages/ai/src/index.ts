@@ -1,5 +1,6 @@
 export { type Type, type } from "@oh-my-pi/omptype";
 export * from "./api-registry";
+export * from "./cgs-inference";
 export type * from "./auth-broker";
 export type { AuthGatewayBootOptions, AuthGatewayRouteOptions, ModelResolver } from "./auth-gateway/dispatch";
 export * from "./auth-gateway/types";

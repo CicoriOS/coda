@@ -7,12 +7,14 @@ import { scheduler } from "node:timers/promises";
 import { type } from "@oh-my-pi/omptype";
 import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import { isReviewedTierVariantWireId } from "@oh-my-pi/pi-catalog/compat/collapse";
+import { isAntigravityProvider } from "@oh-my-pi/pi-catalog/compat/cgs-style";
 import {
 	ensureAntigravityVersion,
 	getAntigravityHeaders,
 	getAntigravityModelWireProfile,
 } from "@oh-my-pi/pi-catalog/wire/gemini-headers";
 import { extractHttpStatusFromError, fetchWithRetry, readSseJson, type SseEventObserver } from "@oh-my-pi/pi-utils";
+import { cgsReplayForbidden } from "../cgs-inference";
 import * as AIError from "../error";
 import { oauthAccountKey } from "../auth/types";
 import type {
@@ -242,6 +244,8 @@ function consumePlanningBuffer(text: string, toolNames: Set<string>, isFinal = f
 }
 
 export interface GoogleGeminiCliOptions extends StreamOptions {
+	/** Resolve the original session under the new CGS epoch and clear its old provider state. */
+	refreshCgsSessionId?: () => string | undefined;
 	/**
 	 * Tool selection mode. String forms map directly to Gemini
 	 * `FunctionCallingConfigMode`. The object form forces a single named tool —
@@ -469,6 +473,7 @@ interface CloudCodeAssistResponseChunk {
 				}>;
 			};
 			finishReason?: string;
+			groundingMetadata?: { webSearchQueries?: string[] };
 		}>;
 		usageMetadata?: {
 			promptTokenCount?: number;
@@ -524,7 +529,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				);
 			}
 
-			const isAntigravity = model.provider === "google-antigravity";
+			const isAntigravity = isAntigravityProvider(model.provider);
 			const parsedCredentials = parseGeminiCliCredentials(apiKeyRaw);
 			const { accessToken, projectId } = parsedCredentials;
 			// AuthStorage already refreshed credentials before threading them
@@ -600,14 +605,17 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 			const accountKey = isAntigravity
 				? oauthAccountKey({ accountId: parsedCredentials.accountId, email: parsedCredentials.email, projectId })
 				: undefined;
-			let requestBody = buildRequest(model, requestContext, projectId, options, isAntigravity, accountKey);
-			const replacementPayload = await options?.onPayload?.(requestBody, model);
-			if (replacementPayload !== undefined) {
-				requestBody = replacementPayload as typeof requestBody;
-			}
+			const preparePayload = async () => {
+				const body = buildRequest(model, requestContext, projectId, options, isAntigravity, accountKey);
+				const replacement = await options?.onPayload?.(body, model);
+				return replacement === undefined ? body : (replacement as typeof body);
+			};
+			let requestBody = await preparePayload();
 			// The backend gates newer models on the client version; a process that
 			// skipped discovery (fresh model cache) must still send the current one.
-			if (isAntigravity) await ensureAntigravityVersion(options?.fetch ?? fetch, options?.signal);
+			// Only the official host asks Google's updater for the client version: a relay-bound channel keeps the
+			// pinned fallback instead of reaching past its gateway.
+			if (model.provider === "google-antigravity") await ensureAntigravityVersion(options?.fetch ?? fetch, options?.signal);
 			// Antigravity mirrors the native Go client: no `Accept`, gzip only, and
 			// no Claude-thinking beta on Claude 5.x (the compat flag scopes it).
 			const requestHeaders = {
@@ -619,7 +627,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 					: {}),
 				...options?.headers,
 			};
-			const requestBodyJson = JSON.stringify(requestBody);
+			let requestBodyJson = JSON.stringify(requestBody);
 			rawRequestDump = {
 				provider: model.provider,
 				api: output.api,
@@ -627,6 +635,24 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				method: "POST",
 				body: requestBody,
 				headers: requestHeaders,
+			};
+			const refreshCgsSessionId = options?.refreshCgsSessionId;
+			const isRotation = (response: Response) =>
+				!!refreshCgsSessionId && !response.ok && /(?:^|;)\s*rotate=1\s*(?:;|$)/.test(response.headers.get("x-cgs-upstream") ?? "");
+			let replayedWithNewIdentity = false;
+			const rebuildAfterRotation = async (response: Response) => {
+				if (replayedWithNewIdentity || options?.signal?.aborted || cgsReplayForbidden()) return false;
+				if (response.headers.get("x-should-retry")?.trim().toLowerCase() === "false" ||
+					response.headers.get("x-cgs-retry")?.trim().toLowerCase() === "never") return false;
+				const sessionId = refreshCgsSessionId?.();
+				if (sessionId === undefined || sessionId === options?.sessionId) return false;
+				replayedWithNewIdentity = true;
+				options = { ...options, sessionId };
+				void response.body?.cancel().catch(() => {});
+				requestBody = await preparePayload();
+				if (rawRequestDump) rawRequestDump.body = requestBody;
+				requestBodyJson = JSON.stringify(requestBody);
+				return true;
 			};
 
 			// The provider owns the first-event watchdog so a silent successful
@@ -813,6 +839,8 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 						abortSignal: options?.signal,
 					},
 				);
+				const cgsUsage = model.provider === "cgs-antigravity";
+				let webSearch = 0;
 				for await (const chunk of chunks) {
 					if (chunk.error) {
 						const detail =
@@ -922,6 +950,20 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 					if (responseData.usageMetadata) {
 						output.usage = mapGoogleUsage(responseData.usageMetadata);
 						calculateCost(model, output.usage, output.timestamp);
+						// The CGS estimator needs an explicit split, including zero thoughts.
+						if (cgsUsage) output.usage.reasoningTokens ??= 0;
+					}
+					if (cgsUsage) {
+						let reportedSearches = 0;
+						for (const entry of responseData.candidates ?? []) {
+							const queries = entry.groundingMetadata?.webSearchQueries;
+							if (!Array.isArray(queries)) continue;
+							for (const query of queries) {
+								if (typeof query === "string" && query.trim()) reportedSearches++;
+							}
+						}
+						webSearch = Math.max(webSearch, reportedSearches);
+						if (webSearch > 0) output.usage.server = { webSearch };
 					}
 				}
 
@@ -941,7 +983,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 						block.type === "thinking" && (block.thinking.trim().length > 0 || Boolean(block.thinkingSignature)),
 				);
 
-			for (let i = 0; i < endpoints.length; i++) {
+			endpointLoop: for (let i = 0; i < endpoints.length; i++) {
 				const endpoint = endpoints[i];
 				const streamUrl = `${endpoint}/v1internal:streamGenerateContent?alt=sse`;
 				const isLastEndpoint = i === endpoints.length - 1;
@@ -963,6 +1005,8 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 							maxAttempts: isLastEndpoint ? MAX_RETRIES + 1 : 1,
 							defaultDelayMs: attempt => BASE_DELAY_MS * 2 ** attempt,
 							maxDelayMs: options?.maxRetryDelayMs ?? RATE_LIMIT_BUDGET_MS,
+							// A retry of the serialized body would still send the old identity.
+							shouldRetryResponse: refreshCgsSessionId ? response => !isRotation(response) : undefined,
 							fetch: options?.fetch,
 							timeout: false,
 						});
@@ -971,7 +1015,11 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 					}
 
 					if (!response.ok) {
-						if (AIError.isTransientStatus(response.status)) {
+						if (isRotation(response) && (await rebuildAfterRotation(response))) {
+							i--;
+							continue;
+						}
+						if (!isRotation(response) && AIError.isTransientStatus(response.status)) {
 							if (!isLastEndpoint) {
 								continue;
 							}
@@ -1020,6 +1068,10 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 							});
 
 							if (!currentResponse.ok) {
+								if (isRotation(currentResponse) && (await rebuildAfterRotation(currentResponse))) {
+									i--;
+									continue endpointLoop;
+								}
 								const retryErrorText = await currentResponse.text();
 								throw new AIError.GeminiCliApiError(
 									`Cloud Code Assist API error (${currentResponse.status}): ${retryErrorText}`,

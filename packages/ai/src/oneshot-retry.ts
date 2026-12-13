@@ -1,4 +1,5 @@
 import * as AIError from "./error";
+import { cgsInference, newCgsInference } from "./cgs-inference";
 import type { AssistantMessage } from "./types";
 import {
 	extractProviderRetryHint,
@@ -158,6 +159,11 @@ export async function retryTransientCompletion(
 	options?: OneshotRetryOptions,
 ): Promise<AssistantMessage> {
 	const maxAttempts = Math.max(1, options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
+	if (options?.provider?.startsWith("cgs-") && !cgsInference.getStore()) {
+		const state = newCgsInference(maxAttempts);
+		state.maxDelayMs = options.maxDelayMs;
+		return cgsInference.run(state, () => retryTransientCompletion(run, options));
+	}
 	const baseDelayMs = options?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
 	const maxDelayMs = options?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
 	const signal = options?.signal;
@@ -173,7 +179,7 @@ export async function retryTransientCompletion(
 		}
 		// A caller abort is never a transient failure — surface it immediately so
 		// cancellation stays responsive.
-		if (signal?.aborted) {
+		if (signal?.aborted || message?.retryStopped || cgsInference.getStore()?.stop) {
 			if (thrown !== undefined) throw thrown;
 			return message as AssistantMessage;
 		}

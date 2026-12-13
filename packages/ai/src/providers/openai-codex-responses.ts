@@ -26,6 +26,7 @@ import {
 } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import * as AIError from "../error";
+import { cgsReplayForbidden } from "../cgs-inference";
 import { parseToolCallArguments, replayableToolCallArguments } from "../utils/tool-call-arguments";
 import { getEnvApiKey } from "../env-api-key";
 import type {
@@ -786,6 +787,7 @@ class CodexStreamRuntime {
 	providerRetryAttempt = 0;
 	sawTerminalEvent = false;
 	canSafelyReplayWebsocketOverSse = true;
+	cgsWebSearchEvents = 0;
 	whitespaceToolCallArgumentsDelta?: CodexWhitespaceToolCallArgumentsDeltaState;
 	whitespaceLoopRetries = 0;
 
@@ -817,6 +819,7 @@ class CodexStreamRuntime {
 		this.nativeOutputEntries.length = 0;
 		this.pendingSummaryDeltas.clear();
 		this.cutoffSummaries = createSequentialCutoffSummaryState();
+		this.cgsWebSearchEvents = 0;
 	}
 
 	finalizeNativeOutputItems(): Array<Record<string, unknown>> {
@@ -2353,6 +2356,12 @@ class CodexStreamProcessor {
 			return firstTokenTime;
 		}
 
+		if (eventType === "response.web_search_call.completed" && this.model.provider === "cgs-codex") {
+			this.runtime.cgsWebSearchEvents++;
+			output.usage.server = { webSearch: this.runtime.cgsWebSearchEvents };
+			return firstTokenTime;
+		}
+
 		if (eventType === "response.completed" || eventType === "response.done" || eventType === "response.incomplete") {
 			this.#handleResponseCompleted(rawEvent);
 			return firstTokenTime;
@@ -2617,6 +2626,19 @@ class CodexStreamProcessor {
 		const endTurn = response && "end_turn" in response ? response.end_turn : undefined;
 
 		populateResponsesUsageFromResponse(output, usage);
+		if (model.provider === "cgs-codex") {
+			let reportedSearches = 0;
+			if (response && "output" in response && Array.isArray(response.output)) {
+				for (const item of response.output) {
+					const search = asRecord(item);
+					if (search?.type === "web_search_call" && (search.status === undefined || search.status === "completed")) {
+						reportedSearches++;
+					}
+				}
+			}
+			const webSearch = Math.max(runtime.cgsWebSearchEvents, reportedSearches);
+			if (webSearch > 0) output.usage.server = { webSearch };
+		}
 		recordCodexTurnUsageDiagnostics(runtime.websocketState, usage, output.usage);
 		if (responseId) {
 			output.responseId = responseId;
@@ -2709,6 +2731,7 @@ class CodexStreamProcessor {
 	}
 
 	async #recoverStreamError(error: unknown): Promise<boolean> {
+		if (cgsReplayForbidden()) return false;
 		if (
 			error instanceof CodexSteerCommitError &&
 			this.runtime.websocketState &&

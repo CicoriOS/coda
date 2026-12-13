@@ -31,6 +31,8 @@ const builtInOAuthProviders: OAuthProviderInfo[] = PROVIDER_REGISTRY.filter(
 	storeCredentialsAs: provider.storeCredentialsAs,
 }));
 
+/** Id the CGS extension registers its login under (cgscli plugin/omp-extension); listed first by {@link getOAuthProviders}. */
+const CGS_PROVIDER_ID = "cgs";
 const customOAuthProviders = new Map<string, OAuthProviderInterface>();
 
 /** Paused provider ids the end user turned back on (see {@link setUnpausedProviders}). */
@@ -263,7 +265,10 @@ export function getOAuthProviders(): OAuthProviderInfo[] {
 	const builtIns = builtInOAuthProviders.filter(
 		provider => !customOAuthProviders.has(provider.id) && providerPauseReason(provider.id) === undefined,
 	);
-	return [...builtIns, ...customProviders];
+	// The CGS build's own sign-in is always the first entry; the selector, `omp login` and the setup scene all take their order from here.
+	const all = [...builtIns, ...customProviders];
+	const cgs = all.findIndex(provider => provider.id === CGS_PROVIDER_ID);
+	return cgs > 0 ? [all[cgs], ...all.slice(0, cgs), ...all.slice(cgs + 1)] : all;
 }
 
 /** Provider id that stores `providerId`'s credentials: login aliases (`openai-codex-device`) map to their target (`openai-codex`). */

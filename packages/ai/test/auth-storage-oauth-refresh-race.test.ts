@@ -28,6 +28,15 @@ describe("AuthStorage OAuth refresh race", () => {
 		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "pi-ai-auth-oauth-race-"));
 		store = await SqliteAuthCredentialStore.open(path.join(tempDir, "agent.db"));
 		events = [];
+		oauthUtils.registerOAuthProvider({
+			id: "unit-refresh-race", name: "Refresh race", sourceId: "auth-storage-oauth-refresh-race-test",
+			async login() { throw new Error("unexpected login"); },
+			async refreshToken(credentials) {
+				if (credentials.refresh === "stale-refresh") throw new Error('HTTP 400 invalid_grant {"error":"invalid_grant"}');
+				return credentials;
+			},
+			getApiKey(credentials) { return credentials.access; },
+		});
 		authStorage = new AuthStorage(store, {
 			onCredentialDisabled: event => {
 				events.push(event);
@@ -53,7 +62,7 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		// Seed the shared DB with one expired OAuth credential; this simulates the
 		// state two cooperating omp processes both load from the persisted row.
-		await authStorage.credentials.set("anthropic", [
+		await authStorage.credentials.set("unit-refresh-race", [
 			{
 				type: "oauth",
 				access: "stale-access",
@@ -61,7 +70,7 @@ describe("AuthStorage OAuth refresh race", () => {
 				expires: Date.now() - 60_000,
 			},
 		]);
-		const storedBefore = store.listAuthCredentials("anthropic");
+		const storedBefore = store.listAuthCredentials("unit-refresh-race");
 		expect(storedBefore).toHaveLength(1);
 		const credentialId = storedBefore[0]!.id;
 
@@ -77,28 +86,19 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		// Mock mirrors Anthropic: only the stale refresh token is rejected, because
 		// real rotation invalidates the previous refresh token on use.
-		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (provider, creds) => {
-			const credential = creds[provider];
-			if (credential?.refresh === "stale-refresh") {
-				throw new Error(
-					'HTTP 400 invalid_grant {"error":"invalid_grant","error_description":"Refresh token not found or invalid"}',
-				);
-			}
-			return { newCredentials: credential!, apiKey: credential!.access };
-		});
 
 		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
-			const apiKey = await authStorage!.keys.get("anthropic", "session-race");
+			const apiKey = await authStorage!.keys.get("unit-refresh-race", "session-race");
 
 			// We should have picked up the rotated credential instead of disabling
 			// the row that the peer just updated.
 			expect(apiKey).toBe("fresh-access-from-peer");
 			expect(events).toHaveLength(0);
-			expect(authStorage!.credentials.has("anthropic")).toBe(true);
+			expect(authStorage!.credentials.has("unit-refresh-race")).toBe(true);
 
 			// The row must still be active in storage; before the fix it would be
 			// soft-deleted with disabled_cause set to the invalid_grant error.
-			const stored = store!.listAuthCredentials("anthropic");
+			const stored = store!.listAuthCredentials("unit-refresh-race");
 			expect(stored).toHaveLength(1);
 			expect(stored[0]?.id).toBe(credentialId);
 			expect(stored[0]?.credential.type).toBe("oauth");
@@ -111,7 +111,7 @@ describe("AuthStorage OAuth refresh race", () => {
 	test("does not disable when peer rotates between pre-check and CAS disable", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
-		await authStorage.credentials.set("anthropic", [
+		await authStorage.credentials.set("unit-refresh-race", [
 			{
 				type: "oauth",
 				access: "stale-access",
@@ -119,7 +119,7 @@ describe("AuthStorage OAuth refresh race", () => {
 				expires: Date.now() - 60_000,
 			},
 		]);
-		const storedBefore = store.listAuthCredentials("anthropic");
+		const storedBefore = store.listAuthCredentials("unit-refresh-race");
 		expect(storedBefore).toHaveLength(1);
 		const credentialId = storedBefore[0]!.id;
 
@@ -127,15 +127,6 @@ describe("AuthStorage OAuth refresh race", () => {
 		// refresh token to our snapshot will therefore see the SAME stale token
 		// and fall through to the disable. We then race a peer rotation into the
 		// window between the pre-check and the CAS, which the CAS must detect.
-		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (provider, creds) => {
-			const credential = creds[provider];
-			if (credential?.refresh === "stale-refresh") {
-				throw new Error(
-					'HTTP 400 invalid_grant {"error":"invalid_grant","error_description":"Refresh token not found or invalid"}',
-				);
-			}
-			return { newCredentials: credential!, apiKey: credential!.access };
-		});
 
 		const sharedStore = store;
 		const originalTryDisable = sharedStore.tryDisableAuthCredentialIfMatches.bind(sharedStore);
@@ -155,7 +146,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			});
 
 		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
-			const apiKey = await authStorage!.keys.get("anthropic", "session-cas-race");
+			const apiKey = await authStorage!.keys.get("unit-refresh-race", "session-cas-race");
 
 			// CAS lost → reload → pick up the peer-rotated credential.
 			expect(apiKey).toBe("fresh-access-from-peer");
@@ -163,7 +154,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			expect(tryDisableSpy).toHaveBeenCalled();
 
 			// Row must still be active, with the peer's rotated tokens.
-			const stored = sharedStore.listAuthCredentials("anthropic");
+			const stored = sharedStore.listAuthCredentials("unit-refresh-race");
 			expect(stored).toHaveLength(1);
 			expect(stored[0]?.id).toBe(credentialId);
 			expect(stored[0]?.credential.type).toBe("oauth");
@@ -179,7 +170,7 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		// Single-process scenario: refresh genuinely fails and no peer updated the
 		// row. The credential should still be soft-deleted.
-		await authStorage.credentials.set("anthropic", [
+		await authStorage.credentials.set("unit-refresh-race", [
 			{
 				type: "oauth",
 				access: "expired-access",
@@ -188,12 +179,9 @@ describe("AuthStorage OAuth refresh race", () => {
 			},
 		]);
 
-		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async () => {
-			throw new Error('invalid_grant {"error":"invalid_grant"}');
-		});
 
 		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
-			const apiKey = await authStorage!.keys.get("anthropic", "session-real-failure");
+			const apiKey = await authStorage!.keys.get("unit-refresh-race", "session-real-failure");
 
 			expect(apiKey).toBeUndefined();
 			expect(events).toHaveLength(1);

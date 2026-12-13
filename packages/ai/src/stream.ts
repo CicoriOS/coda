@@ -18,6 +18,8 @@ import {
 } from "@oh-my-pi/pi-catalog/model-thinking";
 import { $env, logger } from "@oh-my-pi/pi-utils";
 import { getCustomApi } from "./api-registry";
+import { withCgsSessionIdentity } from "./cgs-session";
+import { cgsInference, cgsReplayForbidden, newCgsInference } from "./cgs-inference";
 import {
 	type ApiKeyResolution,
 	createAuthRetryKeyState,
@@ -418,6 +420,9 @@ export function stream<TApi extends Api>(
 	context: Context,
 	options?: OptionsForApi<TApi>,
 ): AssistantMessageEventStream {
+	if (model.provider.startsWith("cgs-") && !cgsInference.getStore()) {
+		return cgsInference.run(newCgsInference(options?.maxHttpAttempts), () => stream(model, context, options));
+	}
 	if (model.resolveHeaders) {
 		return withResolvedModelHeaders(model, options?.signal, resolvedModel => stream(resolvedModel, context, options));
 	}
@@ -453,9 +458,14 @@ function streamDispatch<TApi extends Api>(
 	// A provider turned off in its auth rules is never called, even with a key passed in directly.
 	context = perturbContext(model, context);
 	assertProviderEnabled(model.provider);
+	let sessionOptions = (options || {}) as StreamOptions;
+	const canRotateCgsGemini = model.provider === "cgs-antigravity" && sessionOptions.sessionId !== undefined;
+	if (canRotateCgsGemini && !sessionOptions.providerSessionState) {
+		sessionOptions = { ...sessionOptions, providerSessionState: new Map() };
+	}
 	const requestOptions = withSupportedSamplingParams(
 		model,
-		withTransportFetch(model, (options || {}) as StreamOptions),
+		withTransportFetch(model, withCgsSessionIdentity(model.provider, sessionOptions)),
 	) as OptionsForApi<TApi>;
 	assertExplicitOpenAIResponsesPromptCacheSupport(model, requestOptions);
 
@@ -578,12 +588,19 @@ function streamDispatch<TApi extends Api>(
 		case "google-generative-ai":
 			return streamGoogle(providerModel as Model<"google-generative-ai">, context, providerOptions);
 
-		case "google-gemini-cli":
+		case "google-gemini-cli": {
+			const geminiOptions = providerOptions as GoogleGeminiCliOptions;
 			return streamGoogleGeminiCli(
 				providerModel as Model<"google-gemini-cli">,
 				context,
-				providerOptions as GoogleGeminiCliOptions,
+				canRotateCgsGemini
+					? {
+							...geminiOptions,
+							refreshCgsSessionId: () => withCgsSessionIdentity(model.provider, sessionOptions).sessionId,
+						}
+					: geminiOptions,
 			);
+		}
 
 		case "ollama-chat":
 			return streamOllama(providerModel as Model<"ollama-chat">, context, providerOptions as OllamaChatOptions);
@@ -786,6 +803,9 @@ export function streamSimple<TApi extends Api>(
 	context: Context,
 	options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
+	if (model.provider.startsWith("cgs-") && !cgsInference.getStore()) {
+		return cgsInference.run(newCgsInference(options?.maxHttpAttempts), () => streamSimple(model, context, options));
+	}
 	const sessionOptions = withInferenceSessionId(options);
 	// Requests without an effort keep unknown thinking controls off the wire.
 	const effortRequested =
@@ -888,6 +908,7 @@ function streamSimpleRequest<TApi extends Api>(
 					if (
 						!emittedReplayUnsafeEvent &&
 						event.type === "error" &&
+						!cgsReplayForbidden() &&
 						isRetryableUpstreamError(
 							model,
 							event.error,
@@ -916,6 +937,7 @@ function streamSimpleRequest<TApi extends Api>(
 			} catch (error) {
 				if (
 					!emittedReplayUnsafeEvent &&
+					!cgsReplayForbidden() &&
 					isRetryableUpstreamError(
 						model,
 						error,

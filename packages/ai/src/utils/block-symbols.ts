@@ -222,3 +222,12 @@ export function setContextHistoryIndex(message: ContextHistoryIndexCarrier, inde
 export function clearContextHistoryIndex(message: ContextHistoryIndexCarrier): void {
 	delete message[kContextHistoryIndex];
 }
+
+/** Private CGS extension hook; supplies presentation data, never executors or arguments. */
+export const kUnknownToolGuidance = Symbol.for("cgscli.unknownToolGuidance");
+
+/** Per-response copy of the wire roster, retained across message spreads but not JSON. */
+export const kRequestToolRoster = Symbol("provider.message.requestToolRoster");
+export type RequestToolRosterCarrier = object & {
+	[kRequestToolRoster]?: readonly Readonly<{ name: string; description?: string }>[];
+};

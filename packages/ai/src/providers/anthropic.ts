@@ -23,6 +23,7 @@ import {
 import { NO_AUTH_SENTINEL } from "../auth-retry";
 import { renderDemotedThinking } from "../dialect/demotion";
 import * as AIError from "../error";
+import { cgsReplayForbidden } from "../cgs-inference";
 import { parseToolCallArguments } from "../utils/tool-call-arguments";
 import { waitForRetry } from "../utils/retry-wait";
 import { getEnvApiKey } from "../env-api-key";
@@ -83,9 +84,12 @@ import {
 	isPerCallContextMessage,
 	isSyntheticUser,
 	kConversationalUser,
+	kRequestToolRoster,
 	kStreamingBlockIndex,
 	kStreamingLastParseLen,
 	kStreamingPartialJson,
+	kUnknownToolGuidance,
+	type RequestToolRosterCarrier,
 } from "../utils/block-symbols";
 import { withReplaySafeStreamRetry } from "../utils/empty-completion-retry";
 import { AssistantMessageEventStream } from "../utils/event-stream";
@@ -2813,6 +2817,7 @@ const streamAnthropicOnce = (
 					output.stopReason = "length";
 					break;
 				}
+				let capturedToolRoster = false;
 				const anthropicRequest: unknown =
 					isOAuthToken && client.beta
 						? client.beta.messages.create({ ...wireParams, stream: true }, requestOptions)
@@ -3114,6 +3119,21 @@ const streamAnthropicOnce = (
 									kind: "anthropicServerTool",
 								});
 							} else if (event.content_block.type === "tool_use") {
+								if (!capturedToolRoster && typeof Reflect.get(globalThis, kUnknownToolGuidance) === "function") {
+									// Use the declarations after payload hooks and thread shaping, once per tool turn.
+									const declarations = transport
+										? (transportPayload as { tools?: unknown } | undefined)?.tools
+										: wireParams.tools;
+									(output as RequestToolRosterCarrier)[kRequestToolRoster] = Array.isArray(declarations)
+										? declarations.flatMap((tool: unknown) => {
+												if (!isRecord(tool)) return [];
+												const { name, description } = tool;
+												if (typeof name !== "string") return [];
+												return [{ name, description: typeof description === "string" ? description : undefined }];
+											})
+										: [];
+									capturedToolRoster = true;
+								}
 								streamedReplayUnsafeContent = true;
 								const block: Block = {
 									type: "toolCall",
@@ -3408,6 +3428,7 @@ const streamAnthropicOnce = (
 					}
 					break;
 				} catch (streamError) {
+					if (cgsReplayForbidden()) throw streamError;
 					const localAbortReason = activeAbortTracker.getLocalAbortReason();
 					const preserveTransportStatus = transport && AIError.status(streamError) !== undefined;
 					const streamFailure = preserveTransportStatus ? streamError : (localAbortReason ?? streamError);

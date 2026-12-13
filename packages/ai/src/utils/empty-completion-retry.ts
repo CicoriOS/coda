@@ -14,6 +14,7 @@
  * classifier and are separately bounded by the caller's policy.
  */
 import * as AIError from "../error";
+import { cgsReplayForbidden } from "../cgs-inference";
 import type { AssistantMessage, AssistantMessageEvent, Context } from "../types";
 import { AssistantMessageEventStream } from "./event-stream";
 import { waitForRetry } from "./retry-wait";
@@ -179,7 +180,7 @@ export function withReplaySafeStreamRetry<M, O extends StreamRetryOptions>(
 				providerErrorRetries++;
 			}
 
-			if (delayMs !== undefined && !signal?.aborted) {
+			if (delayMs !== undefined && !signal?.aborted && !cgsReplayForbidden()) {
 				try {
 					await waitForRetry(options?.providerRetryWait, delayMs, signal);
 				} catch (waitError) {
