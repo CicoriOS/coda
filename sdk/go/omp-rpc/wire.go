@@ -2532,6 +2532,120 @@ func (v *UsageLimitState) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type InstantTarget struct {
+	Provider string `json:"provider"`
+	ModelID  string `json:"modelId"`
+}
+
+func (v *InstantTarget) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "InstantTarget", v.decodeFrom)
+}
+
+func (v *InstantTarget) decodeFrom(raw map[string]json.RawMessage) error {
+	var out InstantTarget
+	d := fieldDecoder{raw: raw, owner: "InstantTarget"}
+	d.required("provider", &out.Provider)
+	d.required("modelId", &out.ModelID)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type InstantState struct {
+	Status        InstantStateStatus `json:"status"`
+	NextRefreshAt *float64           `json:"nextRefreshAt,omitempty"`
+	MainAgent     *InstantTarget     `json:"mainAgent,omitempty"`
+}
+
+func (v *InstantState) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "InstantState", v.decodeFrom)
+}
+
+func (v *InstantState) decodeFrom(raw map[string]json.RawMessage) error {
+	var out InstantState
+	d := fieldDecoder{raw: raw, owner: "InstantState"}
+	d.required("status", &out.Status)
+	d.optional("nextRefreshAt", &out.NextRefreshAt)
+	d.optional("mainAgent", &out.MainAgent)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type InstantStateStatus string
+
+const (
+	InstantStateStatusAvailable        InstantStateStatus = "available"
+	InstantStateStatusExhausted        InstantStateStatus = "exhausted"
+	InstantStateStatusRechargeRequired InstantStateStatus = "recharge_required"
+	InstantStateStatusSuspended        InstantStateStatus = "suspended"
+	InstantStateStatusBudgetPaused     InstantStateStatus = "budget_paused"
+	InstantStateStatusUnknown          InstantStateStatus = "unknown"
+)
+
+func (v *InstantStateStatus) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "InstantStateStatus")
+	if err != nil {
+		return err
+	}
+	switch value := InstantStateStatus(s); value {
+	case InstantStateStatusAvailable, InstantStateStatusExhausted, InstantStateStatusRechargeRequired, InstantStateStatusSuspended, InstantStateStatusBudgetPaused, InstantStateStatusUnknown:
+		*v = value
+		return nil
+	}
+	return unknownValue("InstantStateStatus", s)
+}
+
+type DesktopAutoMode string
+
+const (
+	DesktopAutoModeManual  DesktopAutoMode = "manual"
+	DesktopAutoModeInstant DesktopAutoMode = "instant"
+	DesktopAutoModeAuto    DesktopAutoMode = "auto"
+	DesktopAutoModeEco     DesktopAutoMode = "eco"
+	DesktopAutoModeDaily   DesktopAutoMode = "daily"
+	DesktopAutoModePro     DesktopAutoMode = "pro"
+	DesktopAutoModeMadDog  DesktopAutoMode = "mad_dog"
+)
+
+func (v *DesktopAutoMode) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "DesktopAutoMode")
+	if err != nil {
+		return err
+	}
+	switch value := DesktopAutoMode(s); value {
+	case DesktopAutoModeManual, DesktopAutoModeInstant, DesktopAutoModeAuto, DesktopAutoModeEco, DesktopAutoModeDaily, DesktopAutoModePro, DesktopAutoModeMadDog:
+		*v = value
+		return nil
+	}
+	return unknownValue("DesktopAutoMode", s)
+}
+
+type DesktopAutoState struct {
+	Available bool            `json:"available"`
+	Mode      DesktopAutoMode `json:"mode"`
+}
+
+func (v *DesktopAutoState) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "DesktopAutoState", v.decodeFrom)
+}
+
+func (v *DesktopAutoState) decodeFrom(raw map[string]json.RawMessage) error {
+	var out DesktopAutoState
+	d := fieldDecoder{raw: raw, owner: "DesktopAutoState"}
+	d.required("available", &out.Available)
+	d.required("mode", &out.Mode)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SessionState struct {
 	SessionID     string         `json:"sessionId"`
 	Model         *ModelInfo     `json:"model,omitempty"`
@@ -2819,11 +2933,31 @@ func (v *ModelPickerRole) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type InstantModelPickerCapability struct {
+	Instant bool `json:"instant"`
+}
+
+func (v *InstantModelPickerCapability) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "InstantModelPickerCapability", v.decodeFrom)
+}
+
+func (v *InstantModelPickerCapability) decodeFrom(raw map[string]json.RawMessage) error {
+	var out InstantModelPickerCapability
+	d := fieldDecoder{raw: raw, owner: "InstantModelPickerCapability"}
+	d.required("instant", &out.Instant)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 // One row of omp's session model picker.
 type ModelPickerRow struct {
-	Provider string `json:"provider"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	Provider     string                        `json:"provider"`
+	ID           string                        `json:"id"`
+	Name         string                        `json:"name"`
+	Capabilities *InstantModelPickerCapability `json:"capabilities,omitempty"`
 	// The quick role this row applies (`@` search); pass it to `set_model`.
 	Role *string `json:"role,omitempty"`
 	// Visible roles the model holds, built-in order first.
@@ -2848,6 +2982,7 @@ func (v *ModelPickerRow) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("provider", &out.Provider)
 	d.required("id", &out.ID)
 	d.required("name", &out.Name)
+	d.optional("capabilities", &out.Capabilities)
 	d.optional("role", &out.Role)
 	d.optional("roles", &out.Roles)
 	d.optional("thinking", &out.Thinking)
@@ -4450,6 +4585,34 @@ func (v ModelChangedEvent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"model_changed"`, nil)
 }
 
+type InstantQuotaExhaustedEvent struct {
+	NextRefreshAt *float64       `json:"nextRefreshAt,omitempty"`
+	MainAgent     *InstantTarget `json:"mainAgent,omitempty"`
+}
+
+func (v *InstantQuotaExhaustedEvent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "InstantQuotaExhaustedEvent", v.decodeFrom)
+}
+
+func (v *InstantQuotaExhaustedEvent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out InstantQuotaExhaustedEvent
+	d := fieldDecoder{raw: raw, owner: "InstantQuotaExhaustedEvent"}
+	d.constant("type", "instant_quota_exhausted")
+	d.constant("status", "exhausted")
+	d.optional("nextRefreshAt", &out.NextRefreshAt)
+	d.optional("mainAgent", &out.MainAgent)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v InstantQuotaExhaustedEvent) MarshalJSON() ([]byte, error) {
+	type plain InstantQuotaExhaustedEvent
+	return encodeObject(plain(v), `"type":"instant_quota_exhausted","status":"exhausted"`, nil)
+}
+
 type ConfigWarningsChangedEvent struct{}
 
 func (v *ConfigWarningsChangedEvent) UnmarshalJSON(data []byte) error {
@@ -4772,6 +4935,7 @@ func (CacheWarmingEndEvent) isRpcAgentEvent()        {}
 func (RetryFallbackAppliedEvent) isRpcAgentEvent()   {}
 func (RetryFallbackSucceededEvent) isRpcAgentEvent() {}
 func (ModelChangedEvent) isRpcAgentEvent()           {}
+func (InstantQuotaExhaustedEvent) isRpcAgentEvent()  {}
 func (ConfigWarningsChangedEvent) isRpcAgentEvent()  {}
 func (AdvisorCostChangedEvent) isRpcAgentEvent()     {}
 func (AdvisorYieldedEvent) isRpcAgentEvent()         {}
@@ -4848,6 +5012,8 @@ func (v *RpcAgentEvent) decodeFrom(raw map[string]json.RawMessage) error {
 		value, err = decodeVariant[RetryFallbackSucceededEvent](raw)
 	case "model_changed":
 		value, err = decodeVariant[ModelChangedEvent](raw)
+	case "instant_quota_exhausted":
+		value, err = decodeVariant[InstantQuotaExhaustedEvent](raw)
 	case "config_warnings_changed":
 		value, err = decodeVariant[ConfigWarningsChangedEvent](raw)
 	case "advisor_cost_changed":
@@ -7048,6 +7214,7 @@ func (CacheWarmingEndEvent) isRpcNotification()         {}
 func (RetryFallbackAppliedEvent) isRpcNotification()    {}
 func (RetryFallbackSucceededEvent) isRpcNotification()  {}
 func (ModelChangedEvent) isRpcNotification()            {}
+func (InstantQuotaExhaustedEvent) isRpcNotification()   {}
 func (ConfigWarningsChangedEvent) isRpcNotification()   {}
 func (AdvisorCostChangedEvent) isRpcNotification()      {}
 func (AdvisorYieldedEvent) isRpcNotification()          {}
@@ -7161,6 +7328,8 @@ func (v *RpcNotification) UnmarshalJSON(data []byte) error {
 		value, err = decodeVariant[RetryFallbackSucceededEvent](raw)
 	case "model_changed":
 		value, err = decodeVariant[ModelChangedEvent](raw)
+	case "instant_quota_exhausted":
+		value, err = decodeVariant[InstantQuotaExhaustedEvent](raw)
 	case "config_warnings_changed":
 		value, err = decodeVariant[ConfigWarningsChangedEvent](raw)
 	case "advisor_cost_changed":
@@ -7253,6 +7422,7 @@ func (CacheWarmingEndEvent) isRpcServerFrame()         {}
 func (RetryFallbackAppliedEvent) isRpcServerFrame()    {}
 func (RetryFallbackSucceededEvent) isRpcServerFrame()  {}
 func (ModelChangedEvent) isRpcServerFrame()            {}
+func (InstantQuotaExhaustedEvent) isRpcServerFrame()   {}
 func (ConfigWarningsChangedEvent) isRpcServerFrame()   {}
 func (AdvisorCostChangedEvent) isRpcServerFrame()      {}
 func (AdvisorYieldedEvent) isRpcServerFrame()          {}
@@ -7376,6 +7546,8 @@ func (v *RpcServerFrame) UnmarshalJSON(data []byte) error {
 		value, err = decodeVariant[RetryFallbackSucceededEvent](raw)
 	case "model_changed":
 		value, err = decodeVariant[ModelChangedEvent](raw)
+	case "instant_quota_exhausted":
+		value, err = decodeVariant[InstantQuotaExhaustedEvent](raw)
 	case "config_warnings_changed":
 		value, err = decodeVariant[ConfigWarningsChangedEvent](raw)
 	case "advisor_cost_changed":
@@ -7851,6 +8023,44 @@ func (v *GetLastAssistantTextResult) decodeFrom(raw map[string]json.RawMessage) 
 	return nil
 }
 
+type SetTitleLanguageResult struct {
+	Language *string `json:"language"`
+}
+
+func (v *SetTitleLanguageResult) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "SetTitleLanguageResult", v.decodeFrom)
+}
+
+func (v *SetTitleLanguageResult) decodeFrom(raw map[string]json.RawMessage) error {
+	var out SetTitleLanguageResult
+	d := fieldDecoder{raw: raw, owner: "SetTitleLanguageResult"}
+	d.nullable("language", &out.Language)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type SetSafeguardLanguageResult struct {
+	Language *string `json:"language"`
+}
+
+func (v *SetSafeguardLanguageResult) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "SetSafeguardLanguageResult", v.decodeFrom)
+}
+
+func (v *SetSafeguardLanguageResult) decodeFrom(raw map[string]json.RawMessage) error {
+	var out SetSafeguardLanguageResult
+	d := fieldDecoder{raw: raw, owner: "SetSafeguardLanguageResult"}
+	d.nullable("language", &out.Language)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type GetMessagesResult struct {
 	Messages []AgentMessage `json:"messages"`
 }
@@ -8166,6 +8376,62 @@ func (c Commands) OpenSession(ctx context.Context, p OpenSessionCommand) (OpenSe
 func (c Commands) GetState(ctx context.Context) (SessionState, error) {
 	var out SessionState
 	err := c.call(ctx, "get_state", nil, 0, &out)
+	return out, err
+}
+
+// GetInstantStateCommand holds the parameters of "get_instant_state".
+type GetInstantStateCommand struct {
+	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// GetInstantState sends "get_instant_state": Read this session's Instant quota state.
+func (c Commands) GetInstantState(ctx context.Context, p GetInstantStateCommand) (InstantState, error) {
+	var out InstantState
+	err := c.call(ctx, "get_instant_state", p, 0, &out)
+	return out, err
+}
+
+// SwitchInstantToMainCommand holds the parameters of "switch_instant_to_main".
+type SwitchInstantToMainCommand struct {
+	Provider string `json:"provider"`
+	ModelID  string `json:"modelId"`
+}
+
+// SwitchInstantToMain sends "switch_instant_to_main": Switch this exhausted session to the explicitly confirmed Main Agent.
+func (c Commands) SwitchInstantToMain(ctx context.Context, p SwitchInstantToMainCommand) (InstantTarget, error) {
+	var out InstantTarget
+	err := c.call(ctx, "switch_instant_to_main", p, 0, &out)
+	return out, err
+}
+
+// GetDesktopAuto sends "get_desktop_auto": Read this session's Desktop Auto mode and availability.
+func (c Commands) GetDesktopAuto(ctx context.Context) (DesktopAutoState, error) {
+	var out DesktopAutoState
+	err := c.call(ctx, "get_desktop_auto", nil, 0, &out)
+	return out, err
+}
+
+// SetDesktopAutoCommand holds the parameters of "set_desktop_auto".
+type SetDesktopAutoCommand struct {
+	Mode DesktopAutoMode `json:"mode"`
+}
+
+// SetDesktopAuto sends "set_desktop_auto": Switch this session's Desktop Auto mode.
+func (c Commands) SetDesktopAuto(ctx context.Context, p SetDesktopAutoCommand) (DesktopAutoState, error) {
+	var out DesktopAutoState
+	err := c.call(ctx, "set_desktop_auto", p, 0, &out)
+	return out, err
+}
+
+// ResolveDesktopAutoCommand holds the parameters of "resolve_desktop_auto".
+type ResolveDesktopAutoCommand struct {
+	Text string `json:"text"`
+}
+
+// ResolveDesktopAuto sends "resolve_desktop_auto": Classify and apply a Desktop Auto tier for the submitted prompt.
+func (c Commands) ResolveDesktopAuto(ctx context.Context, p ResolveDesktopAutoCommand) (DesktopAutoState, error) {
+	var out DesktopAutoState
+	err := c.call(ctx, "resolve_desktop_auto", p, 0, &out)
 	return out, err
 }
 
@@ -8701,6 +8967,30 @@ type SetSessionNameCommand struct {
 // SetSessionName sends "set_session_name": Rename the session.
 func (c Commands) SetSessionName(ctx context.Context, p SetSessionNameCommand) error {
 	return c.call(ctx, "set_session_name", p, 0, nil)
+}
+
+// SetTitleLanguageCommand holds the parameters of "set_title_language".
+type SetTitleLanguageCommand struct {
+	Language *string `json:"language"`
+}
+
+// SetTitleLanguage sends "set_title_language": Set the language of future generated titles for this RPC process; null or English uses the default.
+func (c Commands) SetTitleLanguage(ctx context.Context, p SetTitleLanguageCommand) (SetTitleLanguageResult, error) {
+	var out SetTitleLanguageResult
+	err := c.call(ctx, "set_title_language", p, 0, &out)
+	return out, err
+}
+
+// SetSafeguardLanguageCommand holds the parameters of "set_safeguard_language".
+type SetSafeguardLanguageCommand struct {
+	Language *string `json:"language"`
+}
+
+// SetSafeguardLanguage sends "set_safeguard_language": Set the language of Safeguard audit reasons and confirmation prompts for this RPC process; null or English uses the default.
+func (c Commands) SetSafeguardLanguage(ctx context.Context, p SetSafeguardLanguageCommand) (SetSafeguardLanguageResult, error) {
+	var out SetSafeguardLanguageResult
+	err := c.call(ctx, "set_safeguard_language", p, 0, &out)
+	return out, err
 }
 
 // HandoffCommand holds the parameters of "handoff".

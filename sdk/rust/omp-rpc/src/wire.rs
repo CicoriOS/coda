@@ -3097,6 +3097,61 @@ impl<'de> Deserialize<'de> for UsageLimitState {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstantTarget {
+	pub provider: String,
+	#[serde(rename = "modelId")]
+	pub model_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstantState {
+	pub status: InstantStateStatus,
+	#[serde(rename = "nextRefreshAt", default, skip_serializing_if = "Option::is_none")]
+	pub next_refresh_at: Option<f64>,
+	#[serde(rename = "mainAgent", default, skip_serializing_if = "Option::is_none")]
+	pub main_agent: Option<InstantTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DesktopAutoMode {
+	#[serde(rename = "manual")]
+	Manual,
+	#[serde(rename = "instant")]
+	Instant,
+	#[serde(rename = "auto")]
+	Auto,
+	#[serde(rename = "eco")]
+	Eco,
+	#[serde(rename = "daily")]
+	Daily,
+	#[serde(rename = "pro")]
+	Pro,
+	#[serde(rename = "mad_dog")]
+	MadDog,
+}
+
+impl DesktopAutoMode {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Manual => "manual",
+			Self::Instant => "instant",
+			Self::Auto => "auto",
+			Self::Eco => "eco",
+			Self::Daily => "daily",
+			Self::Pro => "pro",
+			Self::MadDog => "mad_dog",
+		}
+	}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DesktopAutoState {
+	pub available: bool,
+	pub mode: DesktopAutoMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
 	#[serde(rename = "sessionId")]
 	pub session_id: String,
@@ -3279,12 +3334,19 @@ pub struct ModelPickerRole {
 	pub auto: Option<bool>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstantModelPickerCapability {
+	pub instant: bool,
+}
+
 /// One row of omp's session model picker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelPickerRow {
 	pub provider: String,
 	pub id: String,
 	pub name: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capabilities: Option<InstantModelPickerCapability>,
 	/// The quick role this row applies (`@` search); pass it to `set_model`.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub role: Option<String>,
@@ -4010,6 +4072,15 @@ pub struct RetryFallbackSucceededEvent {
 pub struct ModelChangedEvent {}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstantQuotaExhaustedEvent {
+	pub status: LitExhausted,
+	#[serde(rename = "nextRefreshAt", default, skip_serializing_if = "Option::is_none")]
+	pub next_refresh_at: Option<f64>,
+	#[serde(rename = "mainAgent", default, skip_serializing_if = "Option::is_none")]
+	pub main_agent: Option<InstantTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConfigWarningsChangedEvent {}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4110,6 +4181,7 @@ pub enum RpcAgentEvent {
 	RetryFallbackApplied(RetryFallbackAppliedEvent),
 	RetryFallbackSucceeded(RetryFallbackSucceededEvent),
 	ModelChanged(ModelChangedEvent),
+	InstantQuotaExhausted(InstantQuotaExhaustedEvent),
 	ConfigWarningsChanged(ConfigWarningsChangedEvent),
 	AdvisorCostChanged(AdvisorCostChangedEvent),
 	AdvisorYielded(AdvisorYieldedEvent),
@@ -4153,6 +4225,7 @@ impl RpcAgentEvent {
 			Some("retry_fallback_applied") => |value| serde_json::from_value(value).map(Self::RetryFallbackApplied),
 			Some("retry_fallback_succeeded") => |value| serde_json::from_value(value).map(Self::RetryFallbackSucceeded),
 			Some("model_changed") => |value| serde_json::from_value(value).map(Self::ModelChanged),
+			Some("instant_quota_exhausted") => |value| serde_json::from_value(value).map(Self::InstantQuotaExhausted),
 			Some("config_warnings_changed") => |value| serde_json::from_value(value).map(Self::ConfigWarningsChanged),
 			Some("advisor_cost_changed") => |value| serde_json::from_value(value).map(Self::AdvisorCostChanged),
 			Some("advisor_yielded") => |value| serde_json::from_value(value).map(Self::AdvisorYielded),
@@ -4197,6 +4270,7 @@ impl Serialize for RpcAgentEvent {
 			Self::RetryFallbackApplied(member) => serialize_tagged(member, &[("type", "retry_fallback_applied")], serializer),
 			Self::RetryFallbackSucceeded(member) => serialize_tagged(member, &[("type", "retry_fallback_succeeded")], serializer),
 			Self::ModelChanged(member) => serialize_tagged(member, &[("type", "model_changed")], serializer),
+			Self::InstantQuotaExhausted(member) => serialize_tagged(member, &[("type", "instant_quota_exhausted")], serializer),
 			Self::ConfigWarningsChanged(member) => serialize_tagged(member, &[("type", "config_warnings_changed")], serializer),
 			Self::AdvisorCostChanged(member) => serialize_tagged(member, &[("type", "advisor_cost_changed")], serializer),
 			Self::AdvisorYielded(member) => serialize_tagged(member, &[("type", "advisor_yielded")], serializer),
@@ -4925,6 +4999,16 @@ impl<'de> Deserialize<'de> for ExtensionUiResponse {
 	}
 }
 
+/// Client presence signal for an active timeout dialog: true pauses the timeout while present, false restarts it on departure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExtensionUiActivity {
+	pub r#type: LitExtensionUiActivity,
+	pub id: String,
+	pub active: bool,
+	#[serde(rename = "timeoutMs", default, skip_serializing_if = "Option::is_none")]
+	pub timeout_ms: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostToolCallRequest {
 	pub id: String,
@@ -5255,7 +5339,7 @@ impl RpcNotification {
 			Some("session_info_update") => |value| serde_json::from_value(value).map(Self::SessionInfoUpdate),
 			Some("config_update") => |value| serde_json::from_value(value).map(Self::ConfigUpdate),
 			Some("rpc_frame_error") => |value| serde_json::from_value(value).map(Self::RpcFrameError),
-			Some("agent_start" | "agent_end" | "turn_start" | "turn_end" | "message_start" | "message_update" | "message_end" | "tool_execution_start" | "tool_execution_update" | "tool_stream_update" | "tool_execution_end" | "auto_compaction_start" | "auto_compaction_end" | "manual_compaction_start" | "manual_compaction_end" | "auto_retry_start" | "auto_retry_end" | "cache_warming_start" | "cache_warming_end" | "retry_fallback_applied" | "retry_fallback_succeeded" | "model_changed" | "config_warnings_changed" | "advisor_cost_changed" | "advisor_yielded" | "ttsr_triggered" | "todo_reminder" | "todo_auto_clear" | "irc_message" | "notice" | "thinking_level_changed" | "goal_updated" | "queue_update") => |value| serde_json::from_value(value).map(Self::RpcAgentEvent),
+			Some("agent_start" | "agent_end" | "turn_start" | "turn_end" | "message_start" | "message_update" | "message_end" | "tool_execution_start" | "tool_execution_update" | "tool_stream_update" | "tool_execution_end" | "auto_compaction_start" | "auto_compaction_end" | "manual_compaction_start" | "manual_compaction_end" | "auto_retry_start" | "auto_retry_end" | "cache_warming_start" | "cache_warming_end" | "retry_fallback_applied" | "retry_fallback_succeeded" | "model_changed" | "instant_quota_exhausted" | "config_warnings_changed" | "advisor_cost_changed" | "advisor_yielded" | "ttsr_triggered" | "todo_reminder" | "todo_auto_clear" | "irc_message" | "notice" | "thinking_level_changed" | "goal_updated" | "queue_update") => |value| serde_json::from_value(value).map(Self::RpcAgentEvent),
 			_ => |value| Ok(Self::Unknown(value)),
 		};
 		decode(value)
@@ -5318,7 +5402,7 @@ impl RpcServerFrame {
 		let decode: fn(Value) -> Result<Self, serde_json::Error> = match value.get("type").and_then(Value::as_str) {
 			Some("response") => |value| serde_json::from_value(value).map(Self::Response),
 			Some("host_tool_call" | "host_tool_cancel" | "host_uri_request" | "host_uri_cancel") => |value| serde_json::from_value(value).map(Self::RpcHostRequest),
-			Some("ready" | "prompt_result" | "session_settled" | "extension_error" | "extension_ui_request" | "available_commands_update" | "subagent_lifecycle" | "subagent_progress" | "subagent_event" | "live_phase" | "live_levels" | "live_transcript" | "live_end" | "dictation_state" | "dictation_transcript" | "dictation_end" | "btw_delta" | "btw_record" | "command_output" | "session_info_update" | "config_update" | "rpc_frame_error" | "agent_start" | "agent_end" | "turn_start" | "turn_end" | "message_start" | "message_update" | "message_end" | "tool_execution_start" | "tool_execution_update" | "tool_stream_update" | "tool_execution_end" | "auto_compaction_start" | "auto_compaction_end" | "manual_compaction_start" | "manual_compaction_end" | "auto_retry_start" | "auto_retry_end" | "cache_warming_start" | "cache_warming_end" | "retry_fallback_applied" | "retry_fallback_succeeded" | "model_changed" | "config_warnings_changed" | "advisor_cost_changed" | "advisor_yielded" | "ttsr_triggered" | "todo_reminder" | "todo_auto_clear" | "irc_message" | "notice" | "thinking_level_changed" | "goal_updated" | "queue_update") => |value| serde_json::from_value(value).map(Self::RpcNotification),
+			Some("ready" | "prompt_result" | "session_settled" | "extension_error" | "extension_ui_request" | "available_commands_update" | "subagent_lifecycle" | "subagent_progress" | "subagent_event" | "live_phase" | "live_levels" | "live_transcript" | "live_end" | "dictation_state" | "dictation_transcript" | "dictation_end" | "btw_delta" | "btw_record" | "command_output" | "session_info_update" | "config_update" | "rpc_frame_error" | "agent_start" | "agent_end" | "turn_start" | "turn_end" | "message_start" | "message_update" | "message_end" | "tool_execution_start" | "tool_execution_update" | "tool_stream_update" | "tool_execution_end" | "auto_compaction_start" | "auto_compaction_end" | "manual_compaction_start" | "manual_compaction_end" | "auto_retry_start" | "auto_retry_end" | "cache_warming_start" | "cache_warming_end" | "retry_fallback_applied" | "retry_fallback_succeeded" | "model_changed" | "instant_quota_exhausted" | "config_warnings_changed" | "advisor_cost_changed" | "advisor_yielded" | "ttsr_triggered" | "todo_reminder" | "todo_auto_clear" | "irc_message" | "notice" | "thinking_level_changed" | "goal_updated" | "queue_update") => |value| serde_json::from_value(value).map(Self::RpcNotification),
 			_ => |value| Ok(Self::Unknown(value)),
 		};
 		decode(value)
@@ -5418,6 +5502,29 @@ pub struct OpenSessionParams {
 	pub provider: Option<String>,
 	#[serde(rename = "modelId", default, skip_serializing_if = "Option::is_none")]
 	pub model_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GetInstantStateParams {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub refresh: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SwitchInstantToMainParams {
+	pub provider: String,
+	#[serde(rename = "modelId")]
+	pub model_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetDesktopAutoParams {
+	pub mode: DesktopAutoMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolveDesktopAutoParams {
+	pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -5777,6 +5884,30 @@ pub struct SetSessionNameParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetTitleLanguageParams {
+	#[serde(deserialize_with = "Deserialize::deserialize")]
+	pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetTitleLanguageResult {
+	#[serde(deserialize_with = "Deserialize::deserialize")]
+	pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetSafeguardLanguageParams {
+	#[serde(deserialize_with = "Deserialize::deserialize")]
+	pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetSafeguardLanguageResult {
+	#[serde(deserialize_with = "Deserialize::deserialize")]
+	pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HandoffParams {
 	#[serde(rename = "customInstructions", default, skip_serializing_if = "Option::is_none")]
 	pub custom_instructions: Option<String>,
@@ -6111,6 +6242,36 @@ impl<'de> Deserialize<'de> for LitCompleted {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InstantStateStatus {
+	#[serde(rename = "available")]
+	Available,
+	#[serde(rename = "exhausted")]
+	Exhausted,
+	#[serde(rename = "recharge_required")]
+	RechargeRequired,
+	#[serde(rename = "suspended")]
+	Suspended,
+	#[serde(rename = "budget_paused")]
+	BudgetPaused,
+	#[serde(rename = "unknown")]
+	Unknown,
+}
+
+impl InstantStateStatus {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Available => "available",
+			Self::Exhausted => "exhausted",
+			Self::RechargeRequired => "recharge_required",
+			Self::Suspended => "suspended",
+			Self::BudgetPaused => "budget_paused",
+			Self::Unknown => "unknown",
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LogoutAccountType {
 	#[serde(rename = "api_key")]
 	ApiKey,
@@ -6124,6 +6285,27 @@ impl LogoutAccountType {
 		match self {
 			Self::ApiKey => "api_key",
 			Self::Oauth => "oauth",
+		}
+	}
+}
+
+/// The constant `"exhausted"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitExhausted;
+
+impl Serialize for LitExhausted {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("exhausted")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitExhausted {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("exhausted") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"exhausted\", got {value}")))
 		}
 	}
 }
@@ -6205,6 +6387,27 @@ impl<'de> Deserialize<'de> for LitTrue {
 			Ok(Self)
 		} else {
 			Err(D::Error::custom(format!("expected true, got {value}")))
+		}
+	}
+}
+
+/// The constant `"extension_ui_activity"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitExtensionUiActivity;
+
+impl Serialize for LitExtensionUiActivity {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("extension_ui_activity")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitExtensionUiActivity {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("extension_ui_activity") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"extension_ui_activity\", got {value}")))
 		}
 	}
 }
@@ -6574,6 +6777,87 @@ impl Command for GetStateCommand {
 
 	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
 		serde_json::from_value::<SessionState>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Read this session's Instant quota state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct GetInstantStateCommand {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub refresh: Option<bool>,
+}
+
+impl Command for GetInstantStateCommand {
+	const NAME: &'static str = "get_instant_state";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = InstantState;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<InstantState>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Switch this exhausted session to the explicitly confirmed Main Agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SwitchInstantToMainCommand {
+	pub provider: String,
+	#[serde(rename = "modelId")]
+	pub model_id: String,
+}
+
+impl Command for SwitchInstantToMainCommand {
+	const NAME: &'static str = "switch_instant_to_main";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = InstantTarget;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<InstantTarget>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Read this session's Desktop Auto mode and availability.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct GetDesktopAutoCommand {}
+
+impl Command for GetDesktopAutoCommand {
+	const NAME: &'static str = "get_desktop_auto";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = DesktopAutoState;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<DesktopAutoState>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Switch this session's Desktop Auto mode.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetDesktopAutoCommand {
+	pub mode: DesktopAutoMode,
+}
+
+impl Command for SetDesktopAutoCommand {
+	const NAME: &'static str = "set_desktop_auto";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = DesktopAutoState;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<DesktopAutoState>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Classify and apply a Desktop Auto tier for the submitted prompt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolveDesktopAutoCommand {
+	pub text: String,
+}
+
+impl Command for ResolveDesktopAutoCommand {
+	const NAME: &'static str = "resolve_desktop_auto";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = DesktopAutoState;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<DesktopAutoState>(data.unwrap_or_else(|| Value::Object(Map::new())))
 	}
 }
 
@@ -7440,6 +7724,40 @@ impl Command for SetSessionNameCommand {
 	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
 		let _ = data;
 		Ok(())
+	}
+}
+
+/// Set the language of future generated titles for this RPC process; null or English uses the default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SetTitleLanguageCommand {
+	#[serde(deserialize_with = "Deserialize::deserialize")]
+	pub language: Option<String>,
+}
+
+impl Command for SetTitleLanguageCommand {
+	const NAME: &'static str = "set_title_language";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = SetTitleLanguageResult;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<SetTitleLanguageResult>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Set the language of Safeguard audit reasons and confirmation prompts for this RPC process; null or English uses the default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SetSafeguardLanguageCommand {
+	#[serde(deserialize_with = "Deserialize::deserialize")]
+	pub language: Option<String>,
+}
+
+impl Command for SetSafeguardLanguageCommand {
+	const NAME: &'static str = "set_safeguard_language";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = SetSafeguardLanguageResult;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<SetSafeguardLanguageResult>(data.unwrap_or_else(|| Value::Object(Map::new())))
 	}
 }
 

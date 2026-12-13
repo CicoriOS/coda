@@ -135,6 +135,11 @@ _SLOW_MODE_SCOPE_VALUES: Final[frozenset[str]] = frozenset({"session", "global"}
 _decode_slow_mode_scope = cast("Decoder[SlowModeScope]", literal(_SLOW_MODE_SCOPE_VALUES))
 
 
+DesktopAutoMode: TypeAlias = Literal["manual", "instant", "auto", "eco", "daily", "pro", "mad_dog"]
+_DESKTOP_AUTO_MODE_VALUES: Final[frozenset[str]] = frozenset({"manual", "instant", "auto", "eco", "daily", "pro", "mad_dog"})
+_decode_desktop_auto_mode = cast("Decoder[DesktopAutoMode]", literal(_DESKTOP_AUTO_MODE_VALUES))
+
+
 BtwStatus: TypeAlias = Literal["running", "complete", "cancelled", "error", "interrupted"]
 """Side-question turn lifecycle; `interrupted` marks a turn whose process died while it ran."""
 _BTW_STATUS_VALUES: Final[frozenset[str]] = frozenset({"running", "complete", "cancelled", "error", "interrupted"})
@@ -647,6 +652,25 @@ class UsageLimitWrapUp:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class InstantTarget:
+    provider: str
+    model_id: str
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class InstantState:
+    status: Literal["available", "exhausted", "recharge_required", "suspended", "budget_paused", "unknown"]
+    next_refresh_at: float | None = None
+    main_agent: InstantTarget | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class DesktopAutoState:
+    available: bool
+    mode: DesktopAutoMode
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SessionState:
     session_id: str
     model: ModelInfo | None = None
@@ -771,11 +795,17 @@ class ModelPickerRole:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class InstantModelPickerCapability:
+    instant: bool
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class ModelPickerRow:
     """One row of omp's session model picker."""
     provider: str
     id: str
     name: str
+    capabilities: InstantModelPickerCapability | None = None
     role: str | None = None
     """The quick role this row applies (`@` search); pass it to `set_model`."""
     roles: tuple[ModelPickerRole, ...] | None = None
@@ -1247,6 +1277,14 @@ class RetryFallbackSucceededEvent:
 @dataclass(slots=True, frozen=True, kw_only=True)
 class ModelChangedEvent:
     type: Literal["model_changed"] = "model_changed"
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class InstantQuotaExhaustedEvent:
+    type: Literal["instant_quota_exhausted"] = "instant_quota_exhausted"
+    status: Literal["exhausted"] = "exhausted"
+    next_refresh_at: float | None = None
+    main_agent: InstantTarget | None = None
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1784,6 +1822,16 @@ class GetSessionLeaseResult:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class SetTitleLanguageResult:
+    language: str | None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class SetSafeguardLanguageResult:
+    language: str | None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class LogoutResult:
     remaining_source: str | None = None
 
@@ -1806,7 +1854,7 @@ UsageLimitState: TypeAlias = UsageLimitLowPriority | UsageLimitWrapUp
 """Provider-neutral state of an account past its usage limit, discriminated by `stage`."""
 
 
-RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent
+RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | InstantQuotaExhaustedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent
 """A session event, discriminated by `type`; `set_event_filter` selects which are sent."""
 
 
@@ -2123,6 +2171,31 @@ def parse_usage_limit_wrap_up(value: object, path: str = "UsageLimitWrapUp") -> 
     )
 
 
+def parse_instant_target(value: object, path: str = "InstantTarget") -> InstantTarget:
+    payload = expect_object(value, path)
+    return InstantTarget(
+        provider=required(payload, "provider", decode_str, path),
+        model_id=required(payload, "modelId", decode_str, path),
+    )
+
+
+def parse_instant_state(value: object, path: str = "InstantState") -> InstantState:
+    payload = expect_object(value, path)
+    return InstantState(
+        status=required(payload, "status", cast('Decoder[Literal["available", "exhausted", "recharge_required", "suspended", "budget_paused", "unknown"]]', literal(frozenset({"available", "exhausted", "recharge_required", "suspended", "budget_paused", "unknown"}))), path),
+        next_refresh_at=optional(payload, "nextRefreshAt", decode_float, path),
+        main_agent=optional(payload, "mainAgent", parse_instant_target, path),
+    )
+
+
+def parse_desktop_auto_state(value: object, path: str = "DesktopAutoState") -> DesktopAutoState:
+    payload = expect_object(value, path)
+    return DesktopAutoState(
+        available=required(payload, "available", decode_bool, path),
+        mode=required(payload, "mode", _decode_desktop_auto_mode, path),
+    )
+
+
 def parse_session_state(value: object, path: str = "SessionState") -> SessionState:
     payload = expect_object(value, path)
     return SessionState(
@@ -2236,12 +2309,20 @@ def parse_model_picker_role(value: object, path: str = "ModelPickerRole") -> Mod
     )
 
 
+def parse_instant_model_picker_capability(value: object, path: str = "InstantModelPickerCapability") -> InstantModelPickerCapability:
+    payload = expect_object(value, path)
+    return InstantModelPickerCapability(
+        instant=required(payload, "instant", decode_bool, path),
+    )
+
+
 def parse_model_picker_row(value: object, path: str = "ModelPickerRow") -> ModelPickerRow:
     payload = expect_object(value, path)
     return ModelPickerRow(
         provider=required(payload, "provider", decode_str, path),
         id=required(payload, "id", decode_str, path),
         name=required(payload, "name", decode_str, path),
+        capabilities=optional(payload, "capabilities", parse_instant_model_picker_capability, path),
         role=optional(payload, "role", decode_str, path),
         roles=optional(payload, "roles", array(parse_model_picker_role), path),
         thinking=optional(payload, "thinking", array(_decode_configured_thinking_level), path),
@@ -2763,6 +2844,16 @@ def parse_model_changed_event(value: object, path: str = "ModelChangedEvent") ->
     payload = expect_object(value, path)
     required(payload, "type", cast('Decoder[Literal["model_changed"]]', literal(frozenset({"model_changed"}))), path)
     return ModelChangedEvent(
+    )
+
+
+def parse_instant_quota_exhausted_event(value: object, path: str = "InstantQuotaExhaustedEvent") -> InstantQuotaExhaustedEvent:
+    payload = expect_object(value, path)
+    required(payload, "type", cast('Decoder[Literal["instant_quota_exhausted"]]', literal(frozenset({"instant_quota_exhausted"}))), path)
+    required(payload, "status", cast('Decoder[Literal["exhausted"]]', literal(frozenset({"exhausted"}))), path)
+    return InstantQuotaExhaustedEvent(
+        next_refresh_at=optional(payload, "nextRefreshAt", decode_float, path),
+        main_agent=optional(payload, "mainAgent", parse_instant_target, path),
     )
 
 
@@ -3368,6 +3459,20 @@ def parse_get_session_lease_result(value: object, path: str = "GetSessionLeaseRe
     )
 
 
+def parse_set_title_language_result(value: object, path: str = "SetTitleLanguageResult") -> SetTitleLanguageResult:
+    payload = expect_object(value, path)
+    return SetTitleLanguageResult(
+        language=required(payload, "language", nullable(decode_str), path),
+    )
+
+
+def parse_set_safeguard_language_result(value: object, path: str = "SetSafeguardLanguageResult") -> SetSafeguardLanguageResult:
+    payload = expect_object(value, path)
+    return SetSafeguardLanguageResult(
+        language=required(payload, "language", nullable(decode_str), path),
+    )
+
+
 def parse_logout_result(value: object, path: str = "LogoutResult") -> LogoutResult:
     payload = expect_object(value, path)
     return LogoutResult(
@@ -3421,6 +3526,7 @@ _RPC_AGENT_EVENT_CASES: Final[dict[str, Decoder[RpcAgentEvent]]] = {
         "retry_fallback_applied": parse_retry_fallback_applied_event,
         "retry_fallback_succeeded": parse_retry_fallback_succeeded_event,
         "model_changed": parse_model_changed_event,
+        "instant_quota_exhausted": parse_instant_quota_exhausted_event,
         "config_warnings_changed": parse_config_warnings_changed_event,
         "advisor_cost_changed": parse_advisor_cost_changed_event,
         "advisor_yielded": parse_advisor_yielded_event,
@@ -3480,6 +3586,7 @@ _RPC_NOTIFICATION_CASES: Final[dict[str, Decoder[RpcNotification]]] = {
         "retry_fallback_applied": parse_rpc_agent_event,
         "retry_fallback_succeeded": parse_rpc_agent_event,
         "model_changed": parse_rpc_agent_event,
+        "instant_quota_exhausted": parse_rpc_agent_event,
         "config_warnings_changed": parse_rpc_agent_event,
         "advisor_cost_changed": parse_rpc_agent_event,
         "advisor_yielded": parse_rpc_agent_event,
@@ -3575,6 +3682,37 @@ class WireClient:
         """Snapshot the session state."""
         params: dict[str, object] = {}
         return parse_session_state(self._command("get_state", params), "get_state")
+
+    def get_instant_state(self, refresh: bool | None = None) -> InstantState:
+        """Read this session's Instant quota state."""
+        params: dict[str, object] = {}
+        if refresh is not None:
+            params["refresh"] = refresh
+        return parse_instant_state(self._command("get_instant_state", params), "get_instant_state")
+
+    def switch_instant_to_main(self, provider: str, model_id: str) -> InstantTarget:
+        """Switch this exhausted session to the explicitly confirmed Main Agent."""
+        params: dict[str, object] = {}
+        params["provider"] = provider
+        params["modelId"] = model_id
+        return parse_instant_target(self._command("switch_instant_to_main", params), "switch_instant_to_main")
+
+    def get_desktop_auto(self) -> DesktopAutoState:
+        """Read this session's Desktop Auto mode and availability."""
+        params: dict[str, object] = {}
+        return parse_desktop_auto_state(self._command("get_desktop_auto", params), "get_desktop_auto")
+
+    def set_desktop_auto(self, mode: DesktopAutoMode) -> DesktopAutoState:
+        """Switch this session's Desktop Auto mode."""
+        params: dict[str, object] = {}
+        params["mode"] = mode
+        return parse_desktop_auto_state(self._command("set_desktop_auto", params), "set_desktop_auto")
+
+    def resolve_desktop_auto(self, text: str) -> DesktopAutoState:
+        """Classify and apply a Desktop Auto tier for the submitted prompt."""
+        params: dict[str, object] = {}
+        params["text"] = text
+        return parse_desktop_auto_state(self._command("resolve_desktop_auto", params), "resolve_desktop_auto")
 
     def set_fast_mode(self, enabled: bool) -> FastModeResult:
         """Enable or disable fast mode for the session."""
@@ -3893,6 +4031,18 @@ class WireClient:
         params["name"] = name
         self._command("set_session_name", params)
 
+    def set_title_language(self, language: str | None) -> SetTitleLanguageResult:
+        """Set the language of future generated titles for this RPC process; null or English uses the default."""
+        params: dict[str, object] = {}
+        params["language"] = language
+        return parse_set_title_language_result(self._command("set_title_language", params), "set_title_language")
+
+    def set_safeguard_language(self, language: str | None) -> SetSafeguardLanguageResult:
+        """Set the language of Safeguard audit reasons and confirmation prompts for this RPC process; null or English uses the default."""
+        params: dict[str, object] = {}
+        params["language"] = language
+        return parse_set_safeguard_language_result(self._command("set_safeguard_language", params), "set_safeguard_language")
+
     def handoff(self, custom_instructions: str | None = None) -> HandoffResult | None:
         """Hand the conversation off to a fresh session; null when no handoff was produced."""
         params: dict[str, object] = {}
@@ -4146,6 +4296,10 @@ class WireClient:
         """Subscribe to `model_changed` frames."""
         return self._listen("model_changed", listener)
 
+    def on_instant_quota_exhausted(self, listener: Callable[[InstantQuotaExhaustedEvent], None]) -> Callable[[], None]:
+        """Subscribe to `instant_quota_exhausted` frames."""
+        return self._listen("instant_quota_exhausted", listener)
+
     def on_config_warnings_changed(self, listener: Callable[[ConfigWarningsChangedEvent], None]) -> Callable[[], None]:
         """Subscribe to `config_warnings_changed` frames."""
         return self._listen("config_warnings_changed", listener)
@@ -4257,6 +4411,8 @@ __all__ = [
     "ConfirmUiRequest",
     "ContextUsage",
     "CustomMessage",
+    "DesktopAutoMode",
+    "DesktopAutoState",
     "DeveloperMessage",
     "DictationEndEvent",
     "DictationStateEvent",
@@ -4284,6 +4440,10 @@ __all__ = [
     "HostUriSchemeDefinition",
     "ImageContent",
     "InputUiRequest",
+    "InstantModelPickerCapability",
+    "InstantQuotaExhaustedEvent",
+    "InstantState",
+    "InstantTarget",
     "InterruptMode",
     "IrcMessageEvent",
     "LineRange",
@@ -4349,7 +4509,9 @@ __all__ = [
     "SessionStats",
     "SessionTree",
     "SetEditorTextUiRequest",
+    "SetSafeguardLanguageResult",
     "SetStatusUiRequest",
+    "SetTitleLanguageResult",
     "SetTitleUiRequest",
     "SetWidgetUiRequest",
     "ShellForkOutcome",
@@ -4456,6 +4618,7 @@ __all__ = [
     "parse_confirm_ui_request",
     "parse_context_usage",
     "parse_custom_message",
+    "parse_desktop_auto_state",
     "parse_developer_message",
     "parse_dictation_end_event",
     "parse_dictation_state_event",
@@ -4479,6 +4642,10 @@ __all__ = [
     "parse_host_uri_scheme_definition",
     "parse_image_content",
     "parse_input_ui_request",
+    "parse_instant_model_picker_capability",
+    "parse_instant_quota_exhausted_event",
+    "parse_instant_state",
+    "parse_instant_target",
     "parse_irc_message_event",
     "parse_line_range",
     "parse_live_connect_result",
@@ -4535,7 +4702,9 @@ __all__ = [
     "parse_session_stats",
     "parse_session_tree",
     "parse_set_editor_text_ui_request",
+    "parse_set_safeguard_language_result",
     "parse_set_status_ui_request",
+    "parse_set_title_language_result",
     "parse_set_title_ui_request",
     "parse_set_widget_ui_request",
     "parse_shell_fork_outcome",
