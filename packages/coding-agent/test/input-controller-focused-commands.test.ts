@@ -28,6 +28,7 @@ function createFocusedContext() {
 	const prompt = vi.fn(async () => {});
 	const resume = vi.fn(async () => {});
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		session: {
 			isStreaming: false,
@@ -274,6 +275,7 @@ describe("focused subagent view slash commands", () => {
 		const viewExport = vi.fn(async () => "worker.html");
 		const showStatus = vi.fn();
 		const ctx = {
+			standby: { active: false },
 			session: { exportToHtml: mainExport },
 			viewSession: { exportToHtml: viewExport },
 			showStatus,

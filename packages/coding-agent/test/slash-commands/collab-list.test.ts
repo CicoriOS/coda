@@ -6,8 +6,10 @@ import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import {
 	type BuiltinSlashCommandRuntime,
-	executeBuiltinSlashCommand,
+	executeBuiltinSlashCommand as dispatchBuiltin,
+	lookupBuiltinSlashCommand,
 } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import { executeLiveSessionCommand as executeBuiltinSlashCommand } from "../collab/helpers/execute-live-session-command";
 import { initTheme } from "../../src/ui/theme/service";
 
 beforeAll(async () => {
@@ -52,6 +54,16 @@ function createHarness() {
 	ctx.collabController = new CollabController(ctx);
 	return { ctx, setText, showStatus, showError, runtime: { ctx } as BuiltinSlashCommandRuntime };
 }
+
+it("omits live-session commands but still dispatches session export sharing", async () => {
+	for (const name of ["collab", "join", "leave"]) expect(lookupBuiltinSlashCommand(name)).toBeUndefined();
+	const { ctx, runtime, showError } = createHarness();
+	ctx.handleShareCommand = vi.fn(async () => {});
+	expect(await dispatchBuiltin("/share", runtime)).toBe(true);
+	expect(ctx.handleShareCommand).toHaveBeenCalledTimes(1);
+	expect(await dispatchBuiltin("/join room-key", runtime)).toBe(true);
+	expect(showError).toHaveBeenCalledWith("Live collaboration has moved to cgsconnect.");
+});
 
 describe("/collab list slash command", () => {
 	it("reports a bounded safe error and accepts another command after listing fails", async () => {

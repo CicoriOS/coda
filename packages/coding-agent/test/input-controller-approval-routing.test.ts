@@ -13,6 +13,7 @@ function createContext(approvalOwnsComposer: boolean) {
 	const mainPrompt = vi.fn(async () => true);
 	const focusedPrompt = vi.fn(async () => true);
 	const ctx = {
+		standby: { active: false },
 		composer: new Composer(),
 		session: {
 			isStreaming: true,

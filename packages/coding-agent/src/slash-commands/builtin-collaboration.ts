@@ -323,6 +323,10 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			clearSubmittedText(runtime);
 		},
 	},
+];
+
+// Upstream live-session handlers, not registered by the CGS distribution.
+export const LIVE_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "collab",
 		icon: "broadcast",
@@ -330,7 +334,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 		inlineHint: "[start|view|list|stop|status] [relayUrl]",
 		subcommands: [
 			{ name: "view", description: "Share a read-only link (guests can watch, not prompt)" },
-			{ name: "list", description: "List active local Collab hosts (no links; use `omp collab link`)" },
+			{ name: "list", description: "List active local Collab hosts (no links; use `coda collab link`)" },
 			{ name: "status", description: "Show link + participants" },
 			{ name: "stop", description: "Stop sharing" },
 		],
@@ -512,6 +516,9 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			ctx.showStatus("Not in a collab session");
 		},
 	},
+];
+
+export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "browser",
 		icon: "globe",

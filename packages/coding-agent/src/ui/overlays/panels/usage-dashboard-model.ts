@@ -13,6 +13,7 @@ import { formatDuration, sanitizeText } from "@oh-my-pi/pi-utils";
 import type { UnavailableUsageAccount } from "../../../modes/view-model/overlays/usage-dashboard";
 import { formatProviderName } from "../../../modes/view-model/chrome/format";
 import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../../slash-commands/helpers/usage-amounts";
+import { cgsCurrencyPrefix } from "../../../cgs-currency";
 import {
 	collapseSharedUsageReports,
 	formatLimitTitle,
@@ -127,6 +128,7 @@ export function absoluteAmount(limits: readonly UsageLimit[]): string | undefine
 		if (!limits.every(limit => limit.amount.unit === unit)) return undefined;
 		const used = Math.max(0, ...limits.map(limit => limit.amount.used ?? 0));
 		if (unit === "usd") return `$${used.toFixed(2)} used`;
+		if (unit === "currency") return `${cgsCurrencyPrefix()}${used.toFixed(2)} used`;
 		return `${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(used)} ${unit} used`;
 	}
 	return formatRemainingOnlyTotal(limits);

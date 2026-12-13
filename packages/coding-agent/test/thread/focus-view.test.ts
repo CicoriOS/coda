@@ -148,6 +148,7 @@ function focusHarness(): FocusHarness {
 	};
 	const focus: { controller?: SessionFocusController } = {};
 	const ctx = {
+		standby: { active: false },
 		session: main,
 		get viewSession() {
 			return focus.controller?.target ?? main;
@@ -201,6 +202,7 @@ function composerFor(view: AgentViewSession, focusedAgentId: string) {
 	const showError = vi.fn();
 	const editor = new Composer();
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		session: { isStreaming: false, isCompacting: false, extensionRunner: undefined, queuedMessageCount: 0 },
 		viewSession: view,

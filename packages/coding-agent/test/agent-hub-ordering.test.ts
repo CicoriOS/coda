@@ -1199,6 +1199,26 @@ describe("Agent hub row ordering", () => {
 			hub.dispose();
 		}
 	});
+	it("opens in By parent when the host asks for it", () => {
+		vi.useFakeTimers();
+		geometry = stubStdoutGeometry(120);
+		const agents = new AgentRegistry();
+		setSystemTime(1_000);
+		agents.register({ id: "Parent", displayName: "Parent", kind: "sub", parentId: "Main", session: null });
+		setSystemTime(2_000);
+		agents.register({ id: "Child", displayName: "Child", kind: "sub", parentId: "Parent", session: null });
+		const hub = makeHub(agents, { initialView: "tree" });
+
+		try {
+			expect(renderedAgentIds(hub)).toEqual(["Parent", "Child"]);
+			hub.handleInput("t");
+			expect(renderedAgentIds(hub)).toEqual(["Child", "Parent"]);
+		} finally {
+			hub.dispose();
+			vi.useRealTimers();
+			setSystemTime();
+		}
+	});
 	it("switches between inline Flat and By parent projections with selection preserved", () => {
 		vi.useFakeTimers();
 		geometry = stubStdoutGeometry(120);

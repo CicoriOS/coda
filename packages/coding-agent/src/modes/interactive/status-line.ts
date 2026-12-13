@@ -27,6 +27,7 @@ import type { ModelCost } from "@oh-my-pi/pi-catalog/types";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { type Accessor, computed, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { getActiveProfile, getProjectDir } from "@oh-my-pi/pi-utils";
+import { cgsCurrencyPrefix, isCgsProvider } from "../../cgs-currency";
 import type { AgentViewSession } from "../../session/agent-session-handle";
 import { latestJobWidget } from "../../tools/details/job-widget";
 import { BRAND_FADE_MS, type StatusFacts, type StatusLineSettings } from "../../ui/status/facts";
@@ -647,6 +648,7 @@ export class SessionStatusLine implements StatusLineModel {
 				subagentCost: stats.subagentCost,
 			},
 			usingSubscription: model ? session.modelRegistry.isUsingSubscription(model) : false,
+			...(model && isCgsProvider(model.provider) ? { currency: cgsCurrencyPrefix() } : {}),
 			...(this.#focusedAgentId === undefined && modes.subagentTreeCost
 				? { subagentTreeCost: modes.subagentTreeCost }
 				: {}),

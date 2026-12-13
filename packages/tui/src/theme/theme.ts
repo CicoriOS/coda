@@ -199,6 +199,7 @@ export class ResolvedTheme implements Theme {
 
 	/** Foreground SGR of a color key; throws for unknown keys. */
 	fgSgr(color: string): string {
+		if (color === "accent") return fgSgr(this.hex(color), this.depth);
 		const sgr = this.#fg[color];
 		if (sgr === undefined) throw new Error(`Unknown theme color: ${color}`);
 		return sgr;
@@ -213,6 +214,7 @@ export class ResolvedTheme implements Theme {
 
 	/** Hex a color key stands for (terminal-default colors guess black/near-white by theme brightness). */
 	hex(color: string): string {
+		if (color === "accent") return Reflect.get(globalThis, Symbol.for("cicori.mainland")) ? "#A0CA65" : "#5129B8";
 		const value = this.#colors[color];
 		if (value === undefined) throw new Error(`Unknown theme color: ${color}`);
 		if (value === "" && BACKGROUND_KEY_SET[color]) return this.dark ? "#000000" : "#ffffff";
@@ -229,6 +231,7 @@ export class ResolvedTheme implements Theme {
 	}
 
 	fgResolved(color: string, text: string): string {
+		if (color === "accent") return this.fg(color, text);
 		const sgr = this.#fgResolved[color];
 		if (sgr === undefined) throw new Error(`Unknown theme color: ${color}`);
 		return wrapForeground(sgr, text);

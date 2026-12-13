@@ -19,6 +19,8 @@ import type {
 import type { BashResult } from "../../exec/bash-executor";
 import type { ContextUsage } from "../../extensibility/extensions/types";
 import type { AgentSessionEvent, SessionStats } from "../../session/agent-session";
+import type { InstantState, InstantTarget } from "../../session/instant";
+import type { DesktopAutoMode, DesktopAutoState } from "../../session/desktop-auto";
 import type { WireSessionEvent } from "../../session/loop-end-wire";
 import type { SessionLeaseReport } from "../../session/session-storage";
 import type { RestoredQueuedMessage } from "../../session/agent-session-types";
@@ -50,6 +52,7 @@ export type RpcMessageUpdates = "full" | "delta";
 
 export type RpcCommand =
 	// Protocol
+	| { id?: string; type: "set_smart_compact"; enabled: boolean; reopen: boolean; policies: import("../../session/desktop-compact").DesktopController["policies"] }
 	| { id?: string; type: "negotiate_protocol"; protocolVersion: number }
 
 	// Prompting
@@ -68,6 +71,11 @@ export type RpcCommand =
 
 	// State
 	| { id?: string; type: "get_state" }
+	| { id?: string; type: "get_instant_state"; refresh?: boolean }
+	| { id?: string; type: "switch_instant_to_main"; provider: string; modelId: string }
+	| { id?: string; type: "get_desktop_auto" }
+	| { id?: string; type: "set_desktop_auto"; mode: DesktopAutoMode }
+	| { id?: string; type: "resolve_desktop_auto"; text: string }
 	| { id?: string; type: "set_fast_mode"; enabled: boolean }
 	| { id?: string; type: "set_slow_mode"; enabled: boolean }
 	| {
@@ -151,6 +159,8 @@ export type RpcCommand =
 	| { id?: string; type: "get_branch_messages" }
 	| { id?: string; type: "get_last_assistant_text" }
 	| { id?: string; type: "set_session_name"; name: string }
+	| { id?: string; type: "set_title_language"; language: string | null }
+	| { id?: string; type: "set_safeguard_language"; language: string | null }
 	| { id?: string; type: "handoff"; customInstructions?: string }
 
 	// Messages
@@ -484,6 +494,11 @@ export type RpcResponse =
 
 	// State
 	| { id?: string; type: "response"; command: "get_state"; success: true; data: RpcSessionState }
+	| { id?: string; type: "response"; command: "get_instant_state"; success: true; data: InstantState }
+	| { id?: string; type: "response"; command: "switch_instant_to_main"; success: true; data: InstantTarget }
+	| { id?: string; type: "response"; command: "get_desktop_auto"; success: true; data: DesktopAutoState }
+	| { id?: string; type: "response"; command: "set_desktop_auto"; success: true; data: DesktopAutoState }
+	| { id?: string; type: "response"; command: "resolve_desktop_auto"; success: true; data: DesktopAutoState }
 	| {
 			id?: string;
 			type: "response";
@@ -610,6 +625,7 @@ export type RpcResponse =
 	// Compaction
 	| { id?: string; type: "response"; command: "compact"; success: true; data: CompactionResult }
 	| { id?: string; type: "response"; command: "set_auto_compaction"; success: true }
+	| { id?: string; type: "response"; command: "set_smart_compact"; success: true }
 
 	// Cache warming
 	| { id?: string; type: "response"; command: "set_cache_warming"; success: true; data: { mode: CacheWarmingMode } }
@@ -647,7 +663,8 @@ export type RpcResponse =
 			data: { text: string | null };
 	  }
 	| { id?: string; type: "response"; command: "set_session_name"; success: true }
-	// Live voice
+	| { id?: string; type: "response"; command: "set_title_language"; success: true; data: { language: string | null } }
+	| { id?: string; type: "response"; command: "set_safeguard_language"; success: true; data: { language: string | null } }
 	| { id?: string; type: "response"; command: "live_start"; success: true; data: { voice: string } }
 	| {
 			id?: string;
@@ -1019,6 +1036,14 @@ export type RpcExtensionUIResponse =
 	  }
 	/** Submitted data of a `form` request, by control `name`; validated against the form. */
 	| { type: "extension_ui_response"; id: string; data: Record<string, unknown> };
+
+/** Client presence update for a pending timeout dialog (`active: true` pauses timeout, `false` restarts it). */
+export interface RpcExtensionUIActivity {
+	type: "extension_ui_activity";
+	id: string;
+	active: boolean;
+	timeoutMs?: number;
+}
 
 // ============================================================================
 // Helper type for extracting command types

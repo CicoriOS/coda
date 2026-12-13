@@ -1,4 +1,5 @@
 import { resolveUsedFraction, type UsageLimit } from "@oh-my-pi/pi-ai/usage";
+import { cgsCurrencyPrefix } from "../../cgs-currency";
 
 /**
  * Formatting for usage limits that carry an absolute amount but no fraction,
@@ -39,6 +40,7 @@ export function isRemainingOnlyAbsoluteAmount(limit: UsageLimit): boolean {
 
 function formatQuantity(value: number, unit: UsageLimit["amount"]["unit"], suffix: string): string {
 	if (unit === "usd") return `$${value.toFixed(2)} ${suffix}`;
+	if (unit === "currency") return `${cgsCurrencyPrefix()}${value.toFixed(2)} ${suffix}`;
 	const formatted = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 	return `${formatted} ${unit} ${suffix}`;
 }

@@ -468,7 +468,9 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 				? { text: error, tone: "error" }
 				: taskMode()
 					? { text: TASK_HINT, tone: "error" }
-					: { text: roleMode() ? QUICK_ROLE_HINT : STATUS_HINT, tone: "muted" },
+					: { text: roleMode() ? QUICK_ROLE_HINT : modelItems().some(item => item.model.capabilities?.instant === true)
+						? "Instant: free chat. Web search and model review are billed separately."
+						: STATUS_HINT, tone: "muted" },
 			...(shown
 				? {
 						thinking: shown.disabled

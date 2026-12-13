@@ -489,6 +489,24 @@ export interface UsageLimitWrapUp {
 /** Provider-neutral state of an account past its usage limit, discriminated by `stage`. */
 export type UsageLimitState = UsageLimitLowPriority | UsageLimitWrapUp;
 
+export interface InstantTarget {
+	provider: string;
+	modelId: string;
+}
+
+export interface InstantState {
+	status: "available" | "exhausted" | "recharge_required" | "suspended" | "budget_paused" | "unknown";
+	nextRefreshAt?: number;
+	mainAgent?: InstantTarget;
+}
+
+export type DesktopAutoMode = "manual" | "instant" | "auto" | "eco" | "daily" | "pro" | "mad_dog";
+
+export interface DesktopAutoState {
+	available: boolean;
+	mode: DesktopAutoMode;
+}
+
 export interface SessionState {
 	sessionId: string;
 	model?: ModelInfo;
@@ -606,11 +624,16 @@ export interface ModelPickerRole {
 	auto?: boolean;
 }
 
+export interface InstantModelPickerCapability {
+	instant: boolean;
+}
+
 /** One row of omp's session model picker. */
 export interface ModelPickerRow {
 	provider: string;
 	id: string;
 	name: string;
+	capabilities?: InstantModelPickerCapability;
 	/** The quick role this row applies (`@` search); pass it to `set_model`. */
 	role?: string;
 	/** Visible roles the model holds, built-in order first. */
@@ -1048,6 +1071,13 @@ export interface ModelChangedEvent {
 	type: "model_changed";
 }
 
+export interface InstantQuotaExhaustedEvent {
+	type: "instant_quota_exhausted";
+	status: "exhausted";
+	nextRefreshAt?: number;
+	mainAgent?: InstantTarget;
+}
+
 export interface ConfigWarningsChangedEvent {
 	type: "config_warnings_changed";
 }
@@ -1116,7 +1146,7 @@ export interface QueueUpdateEvent {
 }
 
 /** A session event, discriminated by `type`; `set_event_filter` selects which are sent. */
-export type RpcAgentEvent = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent;
+export type RpcAgentEvent = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | InstantQuotaExhaustedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent;
 
 /** First frame after startup; transport fields are absent on servers without protocol v2. */
 export interface ReadyEvent {
@@ -1511,6 +1541,14 @@ export interface DataUiResponse {
 /** Host reply to an extension UI request; variants share `type` and differ by their payload key. */
 export type ExtensionUiResponse = ValueUiResponse | ConfirmUiResponse | CancelUiResponse | AnswersUiResponse | DataUiResponse;
 
+/** Client presence signal for an active timeout dialog: true pauses the timeout while present, false restarts it on departure. */
+export interface ExtensionUiActivity {
+	type: "extension_ui_activity";
+	id: string;
+	active: boolean;
+	timeoutMs?: number;
+}
+
 export interface HostToolCallRequest {
 	type: "host_tool_call";
 	id: string;
@@ -1679,6 +1717,23 @@ export interface OpenSessionParams {
 	sessionDir: string;
 	provider?: string;
 	modelId?: string;
+}
+
+export interface GetInstantStateParams {
+	refresh?: boolean;
+}
+
+export interface SwitchInstantToMainParams {
+	provider: string;
+	modelId: string;
+}
+
+export interface SetDesktopAutoParams {
+	mode: DesktopAutoMode;
+}
+
+export interface ResolveDesktopAutoParams {
+	text: string;
 }
 
 export interface SetFastModeParams {
@@ -1938,6 +1993,22 @@ export interface SetSessionNameParams {
 	name: string;
 }
 
+export interface SetTitleLanguageParams {
+	language: string | null;
+}
+
+export interface SetTitleLanguageResult {
+	language: string | null;
+}
+
+export interface SetSafeguardLanguageParams {
+	language: string | null;
+}
+
+export interface SetSafeguardLanguageResult {
+	language: string | null;
+}
+
 export interface HandoffParams {
 	customInstructions?: string;
 }
@@ -2033,6 +2104,11 @@ export interface RpcWireCommands {
 	new_session: { params: NewSessionParams; result: CancellationResult };
 	open_session: { params: OpenSessionParams; result: OpenSessionResult };
 	get_state: { params: undefined; result: SessionState };
+	get_instant_state: { params: GetInstantStateParams; result: InstantState };
+	switch_instant_to_main: { params: SwitchInstantToMainParams; result: InstantTarget };
+	get_desktop_auto: { params: undefined; result: DesktopAutoState };
+	set_desktop_auto: { params: SetDesktopAutoParams; result: DesktopAutoState };
+	resolve_desktop_auto: { params: ResolveDesktopAutoParams; result: DesktopAutoState };
 	set_fast_mode: { params: SetFastModeParams; result: FastModeResult };
 	set_slow_mode: { params: SetSlowModeParams; result: SetSlowModeResult };
 	goal: { params: GoalParams; result: GoalResult };
@@ -2084,6 +2160,8 @@ export interface RpcWireCommands {
 	get_branch_messages: { params: undefined; result: GetBranchMessagesResult };
 	get_last_assistant_text: { params: undefined; result: GetLastAssistantTextResult };
 	set_session_name: { params: SetSessionNameParams; result: undefined };
+	set_title_language: { params: SetTitleLanguageParams; result: SetTitleLanguageResult };
+	set_safeguard_language: { params: SetSafeguardLanguageParams; result: SetSafeguardLanguageResult };
 	handoff: { params: HandoffParams; result: HandoffResult | null };
 	get_messages: { params: undefined; result: GetMessagesResult };
 	get_messages_page: { params: GetMessagesPageParams; result: MessagesPage };

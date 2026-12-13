@@ -74,6 +74,7 @@ function createStubInputControllerContext(opts: {
 	const setLoopPrompt = vi.fn((_prompt: string) => {});
 	const armLoopAutoSubmit = vi.fn();
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		skillCommands: opts.skillCommands,
 		fileSlashCommands: new Set<string>(),
@@ -406,6 +407,7 @@ describe("compaction skill re-invocation", () => {
 		const followUp = vi.fn(async (_text: string, _images?: ImageContent[]) => {});
 		const armLoopAutoSubmit = vi.fn();
 		const ctx = {
+			standby: { active: false },
 			skillCommands,
 			compactionQueuedMessages: queuedMessages,
 			loopModeEnabled,
@@ -782,6 +784,7 @@ describe("InputController queue restore against derived queued custom display", 
 
 		const editor = new Composer();
 		const ctx = {
+			standby: { active: false },
 			composer: editor,
 			session,
 			viewSession: session,

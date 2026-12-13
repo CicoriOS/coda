@@ -3,8 +3,8 @@
  *
  * A genuine child Bun process publishes over a Unix socket / named pipe.
  * The parent discovers metadata without capabilities, retrieves a link only
- * on explicit request through the real CLI, and observes crash pruning.
- * All writes stay under temp dirs, including a fake HOME for the CLI path.
+ * on explicit request through the CLI handler, and observes crash pruning.
+ * All writes stay under temp dirs, including a fake HOME for the CLI handler.
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
@@ -14,7 +14,9 @@ import type { CollabListJsonOutput } from "@oh-my-pi/pi-coding-agent/cli/collab-
 import { COLLAB_REGISTRY_VERSION, listCollabHosts } from "@oh-my-pi/pi-coding-agent/collab/registry";
 
 const HELPER_PATH = path.resolve(import.meta.dir, "helpers/registry-host-process.ts");
-const CLI_PATH = path.resolve(import.meta.dir, "../../src/cli.ts");
+// Exercise the upstream handler in a child without exposing it in the CGS CLI.
+const RUN_HANDLER = `import Collab from "./src/commands/collab";
+	await new Collab(process.argv.slice(1), { bin: "omp", version: "test", commands: new Map() }).run();`;
 const READY_TIMEOUT_MS = 15_000;
 const CLEANUP_TIMEOUT_MS = 15_000;
 const CLI_TIMEOUT_MS = 60_000;
@@ -121,7 +123,7 @@ describe("collab host registry (two-process smoke)", () => {
 		expect(pruned).toBe(true);
 	}, 40_000);
 
-	it("lists metadata and explicitly retrieves control or view links through the real CLI under a fake HOME", async () => {
+	it("lists metadata and explicitly retrieves control or view links through the CLI handler under a fake HOME", async () => {
 		const home = await tempDir("omp-collab-smoke-home-");
 		const marker = `cli-${Date.now().toString(36)}`;
 		const instanceId = "cli-host";
@@ -146,7 +148,7 @@ describe("collab host registry (two-process smoke)", () => {
 		expect({ ready, helperStderr: stderr() }).toEqual({ ready: true, helperStderr: "" });
 
 		const runCli = async (args: string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
-			const cli = Bun.spawn([process.execPath, CLI_PATH, "collab", ...args], {
+			const cli = Bun.spawn([process.execPath, "-e", RUN_HANDLER, "--", ...args], {
 				cwd: path.resolve(import.meta.dir, "../.."),
 				env,
 				stdin: "ignore",

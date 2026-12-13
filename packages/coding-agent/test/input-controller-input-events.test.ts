@@ -65,6 +65,7 @@ async function createHarness(factory: ExtensionFactory) {
 		prewarmModelConnection: vi.fn(),
 	};
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		...input.context,
 		shell: { focused: () => editor.field, host: undefined, overlays: { open: () => false } },

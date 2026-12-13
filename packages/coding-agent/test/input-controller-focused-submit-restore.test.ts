@@ -23,6 +23,7 @@ function createContext(opts: { pendingImages: ImageContent[]; pendingImageLinks?
 	composer.pendingImageLinks.push(...(opts.pendingImageLinks ?? opts.pendingImages.map(() => undefined)));
 
 	const ctx = {
+		standby: { active: false },
 		composer,
 		session: { isStreaming: true, isCompacting: false, extensionRunner: undefined, queuedMessageCount: 0 },
 		viewSession: { isStreaming: true, queuedMessageCount: 0, prompt, abort: vi.fn(async () => {}) },

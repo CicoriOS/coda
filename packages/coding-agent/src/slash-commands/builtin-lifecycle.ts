@@ -9,6 +9,7 @@ import { continuesConversation } from "../modes/utils/conversation-position";
 import type { FreshSessionResult } from "../session/agent-session";
 import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
 import { isInterruptReason } from "../session/messages";
+import { isInstant } from "../session/instant";
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
 import {
@@ -42,7 +43,8 @@ async function handleCompact(command: ParsedSlashCommand, runtime: SlashCommandR
 	if ("error" in parsed) return usage(parsed.error, runtime);
 	let failed = false;
 	const run = async (): Promise<void> => {
-		const before = runtime.session.getContextUsage?.()?.tokens;
+		const instant = isInstant(runtime.session.model);
+		const before = instant ? undefined : runtime.session.getContextUsage?.()?.tokens;
 		try {
 			const { mode, instructions } = parsed;
 			await runtime.session.compact(
@@ -60,7 +62,7 @@ async function handleCompact(command: ParsedSlashCommand, runtime: SlashCommandR
 			await runtime.output(`Compaction failed: ${message}`);
 			return;
 		}
-		const after = runtime.session.getContextUsage?.()?.tokens;
+		const after = instant ? undefined : runtime.session.getContextUsage?.()?.tokens;
 		await runtime.output(
 			before == null || after == null
 				? "Compaction complete."

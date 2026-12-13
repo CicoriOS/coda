@@ -799,6 +799,9 @@ export class ModelBrowserState {
 		if (model.contextWindow) facts.ctx = model.contextWindow;
 		facts.price = pickerPrice(model);
 		const badges: { text: string; tone?: "accent" | "warning" | "success"; title?: string }[] = [];
+		if (model.capabilities?.instant === true) {
+			badges.push({ text: "free chat", tone: "success", title: "Web search and model review are billed separately." });
+		}
 		if (overContext) {
 			badges.push({
 				text: `ctx>${tokenCount(model.contextWindow ?? 0)}`,
@@ -808,7 +811,7 @@ export class ModelBrowserState {
 		}
 		if (model.isNew) badges.push({ text: "new", tone: "accent" });
 		if (model.isBeta) badges.push({ text: "beta", tone: "warning" });
-		if (isFreeModel(model)) badges.push({ text: "free", tone: "success" });
+		if (model.capabilities?.instant !== true && isFreeModel(model)) badges.push({ text: "free", tone: "success" });
 		const chips = (store.held.get(modelIdentityKey(model)) ?? []).map(({ role, assignment }) => {
 			const dot = thinkingDotToken(assignment.thinkingLevel);
 			return {

@@ -98,6 +98,8 @@ export interface StatusFacts {
 	readonly profile?: string;
 	readonly usage: StatusUsage;
 	readonly usingSubscription: boolean;
+	/** Amount prefix when the active model's provider bills in something other than dollars (CGS: the relay's currency). */
+	readonly currency?: string;
 	/** Spend of the whole subagent tree (Agent Hub). */
 	readonly subagentTreeCost?: number;
 	readonly advisorCost?: { readonly cost: number; readonly usingSubscription: boolean };

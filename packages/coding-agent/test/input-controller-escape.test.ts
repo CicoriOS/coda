@@ -101,6 +101,7 @@ function createContext(): {
 	});
 
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		...input.context,
 		shell: {

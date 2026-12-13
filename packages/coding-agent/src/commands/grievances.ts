@@ -29,12 +29,12 @@ export default class Grievances extends Command {
 	};
 
 	static examples = [
-		"omp grievances",
-		"omp grievances list --tool find",
-		"omp grievances clean --id 209",
-		"omp grievances clean --tool find",
-		"omp grievances clean --all",
-		"omp grievances push",
+		"coda grievances",
+		"coda grievances list --tool find",
+		"coda grievances clean --id 209",
+		"coda grievances clean --tool find",
+		"coda grievances clean --all",
+		"coda grievances push",
 	];
 
 	async run(): Promise<void> {

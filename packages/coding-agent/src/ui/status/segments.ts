@@ -445,6 +445,7 @@ function costSeg(input: SegInput): SegView | null {
 			cost: own,
 			subagentCost: Math.max(facts.subagentTreeCost ?? 0, facts.usage.subagentCost ?? 0),
 			usingSubscription: facts.usingSubscription,
+			currency: facts.currency,
 			premiumRequests: facts.usage.premiumRequests,
 			digits: 2,
 			pricingPeriod: facts.pricingPeriod,

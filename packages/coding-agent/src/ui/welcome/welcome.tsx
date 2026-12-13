@@ -84,7 +84,7 @@ export function Welcome(props: WelcomeProps): JSXNode {
 					<text
 						key="omp.welcome.wordmark"
 						role="omp.welcome.wordmark"
-						spans={[{ t: "omp", s: "strong" }]}
+						spans={[{ t: "coda", s: "strong" }]}
 						wrap="none"
 					/>
 					<text

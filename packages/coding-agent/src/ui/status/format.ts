@@ -58,6 +58,8 @@ export function formatContextUsage(percent: number | null, window: number, token
 export interface Billing {
 	readonly cost: number;
 	readonly usingSubscription: boolean;
+	/** Amount prefix when the spend is not in dollars; `$` when absent. */
+	readonly currency?: string;
 	readonly premiumRequests: number;
 	/** Decimals of the amounts (status line 2, footer 3). */
 	readonly digits: number;
@@ -91,7 +93,7 @@ export function billingSummary(billing: Billing, symbols: SymbolSet): string | u
 	const subscriptionUnit = symbols.preset === "nerd" && subscription ? `${subscription} ` : "S";
 	let shown: boolean | undefined;
 	if (billing.cost || billing.pricingPeriod || subagentCost) {
-		const unit = billing.usingSubscription ? subscriptionUnit : "$";
+		const unit = billing.usingSubscription ? subscriptionUnit : (billing.currency ?? "$");
 		parts.push(`${unit}${billing.cost.toFixed(billing.digits)}`);
 		shown = billing.usingSubscription;
 	} else if (billing.usingSubscription) {

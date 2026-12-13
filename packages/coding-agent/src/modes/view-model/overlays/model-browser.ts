@@ -11,6 +11,7 @@ import {
 	getModelPricingStatus,
 	modelsAreEqual,
 } from "@oh-my-pi/pi-catalog/models";
+import { currencyPrefixFor } from "../../../cgs-currency";
 import { type ModelKind, type ModelPricingStatus, modelKind } from "@oh-my-pi/pi-catalog/types";
 import { errorMessage } from "@oh-my-pi/pi-utils";
 import type { TspPickerColumn, TspPickerMark } from "@oh-my-pi/pi-wire";
@@ -511,6 +512,10 @@ function modelItemComparator(
 		});
 	}
 	return (a, b) => {
+		if (!skipRoleRank) {
+			const instantFirst = Number(b.model.capabilities?.instant === true) - Number(a.model.capabilities?.instant === true);
+			if (instantFirst !== 0) return instantFirst;
+		}
 		const ka = keys.get(a)!;
 		const kb = keys.get(b)!;
 		if (!skipRoleRank) {
@@ -1010,7 +1015,9 @@ function priceWith(model: Model, sep: string): string {
 	if (declared !== undefined) return PRICING_LABELS[declared].short;
 	if (isFreeModel(model)) return "free";
 	const cost = getEffectiveTokenCost(model.cost);
-	return withCreditBadge(model, `$${formatCostLeg(cost.input)}${sep}${formatCostLeg(cost.output)}`);
+	// CGS channels are priced in the relay's currency; every other provider in dollars.
+	const symbol = currencyPrefixFor(model.provider);
+	return withCreditBadge(model, `${symbol}${formatCostLeg(cost.input)}${sep}${formatCostLeg(cost.output)}`);
 }
 
 /** `$3/15` per-million price column. */

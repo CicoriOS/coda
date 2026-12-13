@@ -5,27 +5,35 @@
  */
 import type { ColorDepth } from "@oh-my-pi/pi-tui/theme/color";
 
-/** The block-grid logo. */
-export const LOGO: readonly string[] = ["████████████", "   ██  ██   ", "   ██  ██   ", "   ▒▒  ██   ", "       ██   "];
+/**
+ * Cicori Coda: two facing folds in half-blocks.
+ * The lowercase wordmark begins on the second row.
+ */
+export const LOGO: readonly string[] = [
+	"     ▄█▄    ",
+	"   ▄██▀██▄  ",
+	" ▄██▀   ▀██▄",
+	" ▀▀       ▀▀",
+	"   ▀█▄ ▄█▀  ",
+	"     ▀█▀    ",
+];
 
 /** Columns of {@link LOGO}. */
 export const LOGO_WIDTH = 12;
 
-/** The `omp` wordmark in half-blocks, set beside the logo from its second row (the `p` descends a row). */
-export const WORDMARK: readonly string[] = ["▄▀▀▄ █▀▄▀▄ █▀▀▄", "▀▄▄▀ █ █ █ █▄▄▀", "           █"];
+/** Lowercase coda, aligned with the two folds. */
+export const WORDMARK: readonly string[] = ["            █","▄▀▀ ▄▀▀▄ ▄▀▀█ ▄▀▀▄","▀▄▄ ▀▄▄▀ ▀▄▄█ ▀▄▄█"];
 
 /** Columns of {@link WORDMARK}. */
-export const WORDMARK_WIDTH = 15;
+export const WORDMARK_WIDTH = 18;
 
 /** Gradient stops along the diagonal (truecolor). */
-const STOPS: readonly (readonly [number, number, number])[] = [
-	[248, 79, 204],
-	[147, 98, 244],
-	[0, 219, 228],
-];
+const PURPLE = [[176, 140, 240], [81, 41, 184], [148, 120, 255]] as const;
+const GREEN = [[204, 228, 153], [160, 202, 101], [89, 147, 66]] as const;
 
 /** The gradient on the 256-color palette. */
-const RAMP_256 = [206, 170, 134, 99, 69, 74, 44];
+const PURPLE_256 = [141, 99, 55, 99, 141];
+const GREEN_256 = [193, 150, 149, 107, 71];
 
 /** Half-width of the highlight band along the diagonal. */
 const SHINE_HALF_WIDTH = 0.18;
@@ -38,6 +46,9 @@ export interface Shine {
 
 /** Foreground SGR of the gradient at diagonal position `t` in [0, 1], under an optional highlight. */
 export function gradientSgr(t: number, depth: ColorDepth, shine?: Shine): string {
+	const mainland = Reflect.get(globalThis, Symbol.for("cicori.mainland"));
+	const STOPS = mainland ? GREEN : PURPLE;
+	const RAMP_256 = mainland ? GREEN_256 : PURPLE_256;
 	const intensity =
 		shine && shine.strength > 0 ? Math.max(0, 1 - Math.abs(t - shine.pos) / SHINE_HALF_WIDTH) * shine.strength : 0;
 	if (depth === "truecolor") {

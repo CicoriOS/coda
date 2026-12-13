@@ -94,6 +94,21 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 	},
 
 	{ name: "get_state", doc: "Snapshot the session state.", result: "SessionState" },
+	{ name: "get_instant_state", doc: "Read this session's Instant quota state.", params: { "refresh?": "boolean" }, result: "InstantState" },
+	{ name: "switch_instant_to_main", doc: "Switch this exhausted session to the explicitly confirmed Main Agent.", params: { provider: "string", modelId: "string" }, result: "InstantTarget" },
+	{ name: "get_desktop_auto", doc: "Read this session's Desktop Auto mode and availability.", result: "DesktopAutoState" },
+	{
+		name: "set_desktop_auto",
+		doc: "Switch this session's Desktop Auto mode.",
+		params: { mode: "DesktopAutoMode" },
+		result: "DesktopAutoState",
+	},
+	{
+		name: "resolve_desktop_auto",
+		doc: "Classify and apply a Desktop Auto tier for the submitted prompt.",
+		params: { text: "string" },
+		result: "DesktopAutoState",
+	},
 	{
 		name: "set_fast_mode",
 		doc: "Enable or disable fast mode for the session.",
@@ -367,6 +382,18 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 		unwrap: "text",
 	},
 	{ name: "set_session_name", doc: "Rename the session.", params: { name: "string" } },
+	{
+		name: "set_title_language",
+		doc: "Set the language of future generated titles for this RPC process; null or English uses the default.",
+		params: { language: "string | null" },
+		result: { language: "string | null" },
+	},
+	{
+		name: "set_safeguard_language",
+		doc: "Set the language of Safeguard audit reasons and confirmation prompts for this RPC process; null or English uses the default.",
+		params: { language: "string | null" },
+		result: { language: "string | null" },
+	},
 	{
 		name: "handoff",
 		doc: "Hand the conversation off to a fresh session; null when no handoff was produced.",

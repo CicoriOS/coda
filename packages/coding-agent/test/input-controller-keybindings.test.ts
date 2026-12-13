@@ -82,6 +82,7 @@ function createContext() {
 	const handlesBtwBranchKey = vi.fn(() => false);
 	const isGuidedGoalInterviewActive = vi.fn(() => false);
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		...input.context,
 		shell: {

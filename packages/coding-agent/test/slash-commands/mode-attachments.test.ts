@@ -18,6 +18,7 @@ function createHarness(
 	vi.spyOn(editor, "addToHistory");
 	const showError = vi.fn();
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		planModeEnabled: false,
 		planModePaused: false,

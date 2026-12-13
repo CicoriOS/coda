@@ -101,6 +101,17 @@ export const stateDefs = {
 		"UsageLimitLowPriority | UsageLimitWrapUp",
 		"Provider-neutral state of an account past its usage limit, discriminated by `stage`.",
 	),
+	InstantTarget: { provider: "string", modelId: "string" },
+	InstantState: {
+		status: "'available' | 'exhausted' | 'recharge_required' | 'suspended' | 'budget_paused' | 'unknown'",
+		"nextRefreshAt?": "number",
+		"mainAgent?": "InstantTarget",
+	},
+	DesktopAutoMode: "'manual' | 'instant' | 'auto' | 'eco' | 'daily' | 'pro' | 'mad_dog'",
+	DesktopAutoState: {
+		available: "boolean",
+		mode: "DesktopAutoMode",
+	},
 	SessionState: {
 		"model?": "ModelInfo",
 		"thinkingLevel?": "ThinkingLevel",
@@ -232,8 +243,10 @@ export const stateDefs = {
 		},
 		"A role a model holds, as picker rows chip it.",
 	),
+	InstantModelPickerCapability: { instant: "boolean" },
 	ModelPickerRow: doc(
 		{
+			"capabilities?": "InstantModelPickerCapability",
 			provider: "string",
 			id: "string",
 			name: "string",

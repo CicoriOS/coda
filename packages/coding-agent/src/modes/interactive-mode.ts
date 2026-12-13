@@ -223,6 +223,8 @@ import { CommandController } from "./controllers/command-controller";
 import { EventController } from "./controllers/event-controller";
 import { ExtensionUiController } from "./controllers/extension-ui-controller";
 import { InputController } from "./controllers/input-controller";
+import { StandbyController } from "./controllers/standby-controller";
+import { attachRpcMode } from "./rpc/rpc-mode";
 import { LiveCommandController } from "./controllers/live-command-controller";
 import { MCPCommandController } from "./controllers/mcp-command-controller";
 import { OmfgController } from "./controllers/omfg-controller";
@@ -393,6 +395,7 @@ import {
 	signal,
 	untrack,
 } from "@oh-my-pi/pi-tui";
+import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 
 import { insideMultiplexer } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import { setLinkSchemes } from "@oh-my-pi/pi-tui/term/painters/md";
@@ -1052,6 +1055,31 @@ export class InteractiveMode implements InteractiveModeContext {
 	optimisticSkillMessagePending = false;
 	lastSigintTime = 0;
 	lastEscapeTime = 0;
+	/**
+	 * A remote client attached to this terminal session (ADR 0027). While one controls it the TUI stands by: the task keeps
+	 * running here, local actions that change the session take over first. The RPC dispatcher serves the remote with the
+	 * same frames a headless `--mode rpc-ui` process speaks.
+	 */
+	readonly standby: StandbyController = new StandbyController({
+		open: send => {
+			const localUI = this.getToolUIContext();
+			if (!localUI) throw new Error("The terminal UI is not ready for a remote client.");
+			return attachRpcMode(this.session, send, {
+				localUI,
+				setToolUIContext: (ui, hasUI) => {
+					this.setToolUIContext(ui, hasUI);
+					this.session.extensionRunner?.setUIContext(ui);
+				},
+				subagentEventBus: this.#subagentEventBus,
+				mcpManager: this.mcpManager,
+			});
+		},
+		onEscAction: action => {
+			if (action === "stop") this.#inputController.handleInterrupt();
+			else this.showUserMessageSelector();
+		},
+		onChange: () => this.#syncStandbyHint(),
+	});
 	/** Owns Esc for every `/mcp test` that is active or whose cancellation hint may still be visible. */
 	mcpTestEscapeHandlers = new Set<() => void>();
 	lastLeftTapTime = 0;
@@ -2245,6 +2273,27 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		// Initialize hooks with TUI-based UI context
 		await logger.time("InteractiveMode.init:hooks", () => this.initHooksAndCustomTools());
+		const refreshRegion = () => {
+			this.#pendingSlashCommands = this.#buildPendingSlashCommands();
+			this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
+			this.statusLine.refresh();
+			this.updateEditorBorderColor();
+		};
+		Reflect.set(globalThis, Symbol.for("cicori.refreshRegion"), refreshRegion);
+		this.#eventBusUnsubscribers.push(() => { Reflect.deleteProperty(globalThis, Symbol.for("cicori.refreshRegion")); });
+		refreshRegion();
+		// A remote client may now attach to this terminal session: the extension that serves it (cgsconnect) asks for the
+		// channel with `attach` and owns the frames; the TUI owns standby and takeover.
+		void this.session.extensionRunner?.emit({
+			type: "tui_attach",
+			attach: send => this.standby.attach(send),
+			session: () => ({
+				cwd: this.sessionManager.getCwd(),
+				sessionPath: this.sessionManager.getSessionFile(),
+				title: this.sessionManager.getSessionName(),
+				level: this.session.thinkingLevel,
+			}),
+		});
 		// A live `disabledExtensions` edit suspends or resumes extensions: drop (or restore) their link
 		// schemes and renderers from the transcript.
 		const extensionRunner = this.session.extensionRunner;
@@ -2427,7 +2476,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		const hookCommands: SlashCommand[] = (
 			this.session.extensionRunner?.getRegisteredCommands(BUILTIN_SLASH_COMMAND_RESERVED_NAMES) ?? []
-		).map(cmd => ({
+		).filter(cmd => cmd.name !== "connect" || !Reflect.get(globalThis, Symbol.for("cicori.mainland"))).map(cmd => ({
 			name: cmd.name,
 			description: cmd.description ?? "(hook command)",
 			icon: slashCommandIcon("extension"),
@@ -6836,6 +6885,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	stop(): void {
+		this.standby.dispose();
 		this.#frame.releaseStartupKeys();
 		this.#closeAttempt?.abort();
 		this.syncIdleMaintenanceView(null);
@@ -7210,6 +7260,18 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		await this.shutdown({ cancellable: false });
+	}
+
+	/** The standby hint (ADR 0027): shown above the editor, right-aligned, while a remote client controls the session. */
+	#syncStandbyHint(): void {
+		const key = "cgs-standby";
+		if (!this.standby.active) {
+			this.hud.widgets.set(key, undefined, "aboveEditor");
+			return;
+		}
+		const text = "Cicori Conduit, standing by. Press Esc to take over.";
+		const pad = Math.max(0, this.shell.size().columns - visibleWidth(text) - 4);
+		this.hud.widgets.set(key, [" ".repeat(pad) + currentTheme().fg("error", text)], "aboveEditor");
 	}
 
 	// Extension UI integration
@@ -8050,7 +8112,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			await active.stop();
 			this.statusLine.setModes({ recording: false });
 			this.showStatus(
-				`Saved ${formatDuration(elapsed)} recording to ${active.path} · replay: omp play · share: omp clip`,
+				`Saved ${formatDuration(elapsed)} recording to ${active.path} · replay: coda play · share: coda clip`,
 			);
 			return;
 		}
@@ -8184,7 +8246,9 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	showAgentsDashboard(): void {
-		void this.#selectorController.showAgentsDashboard();
+		void this.#selectorController.showAgentsDashboard().catch(error => {
+			this.showError(error instanceof Error ? error.message : String(error));
+		});
 	}
 	showGitUi(revision?: string): void {
 		void this.#selectorController.showGitTui(revision);

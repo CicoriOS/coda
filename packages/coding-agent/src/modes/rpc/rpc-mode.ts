@@ -11,6 +11,7 @@
  * - Prompt completion: one `prompt_result` per accepted prompt, correlated by the command `id`
  * - Extension UI: Extension UI requests are emitted, client responds with extension_ui_response
  */
+import { setCgsSafeguardLanguage } from "../../extensibility/cgs-safeguard-hooks";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
@@ -58,6 +59,8 @@ import {
 } from "../view-model/prompt/word-completion";
 import { requestTextPrediction, textPredictionBackend } from "../../predict/client";
 import { type AgentSession, type NavigateTreeResult, SessionBusyError } from "../../session/agent-session";
+import { InstantError } from "../../session/instant";
+import { DesktopAutoError, isDesktopAutoMode } from "../../session/desktop-auto";
 import type { AgentSessionHandle } from "../../session/agent-session-handle";
 import { disposeLocalMcpHost } from "../../mcp/host/local";
 import type { MCPManager } from "../../mcp/manager";
@@ -209,11 +212,13 @@ export class RpcWordPredictor {
 // Re-export types for consumers
 export type * from "./rpc-types";
 
+const rpcDialogHandedOff = new Error("RPC dialog handed off to the terminal");
+
 export type PendingExtensionRequest = {
 	resolve: (response: RpcExtensionUIResponse) => void;
 	reject: (error: Error) => void;
+	onActivity?: (active: boolean, timeoutMs?: number) => void;
 };
-
 /** Pending extension UI request map that can fail closed when the RPC client disconnects. */
 export class RpcPendingExtensionRequests extends Map<string, PendingExtensionRequest> {
 	#closedError: Error | undefined;
@@ -228,12 +233,14 @@ export class RpcPendingExtensionRequests extends Map<string, PendingExtensionReq
 
 	/** Reject every active and future extension UI request. */
 	rejectAll(message: string): void {
-		if (!this.#closedError) this.#closedError = new Error(message);
+		this.close(new Error(message));
+	}
+
+	close(error: Error): void {
+		this.#closedError ??= error;
 		const requests = Array.from(this.values());
 		this.clear();
-		for (const request of requests) {
-			request.reject(this.#closedError);
-		}
+		for (const request of requests) request.reject(this.#closedError);
 	}
 }
 
@@ -391,7 +398,7 @@ export async function tryRunRpcSkillCommand(
 export interface RpcInputFrameDeps {
 	handleCommand: (command: RpcCommand) => Promise<RpcResponse>;
 	output: RpcOutput;
-	errorResponse: (id: string | undefined, command: string, message: string) => RpcResponse;
+	errorResponse: (id: string | undefined, command: string, message: string, code?: string) => RpcResponse;
 	trackBackgroundTask?: (task: Promise<void>) => void;
 	pendingExtensionRequests: Map<string, PendingExtensionRequest>;
 	onHostToolResult: (frame: RpcHostToolResult) => void;
@@ -410,6 +417,17 @@ function isRpcExtensionUIResponse(value: unknown): value is RpcExtensionUIRespon
 	return value.type === "extension_ui_response" && typeof value.id === "string";
 }
 
+function isRpcExtensionUIActivity(
+	value: unknown,
+): value is { type: "extension_ui_activity"; id: string; active: boolean; timeoutMs?: number } {
+	if (!isRecord(value)) return false;
+	return (
+		value.type === "extension_ui_activity" &&
+		typeof value.id === "string" &&
+		typeof value.active === "boolean"
+	);
+}
+
 /** Dispatch side-channel frames that must overtake the serialized command queue. */
 export function dispatchRpcControlFrame(parsed: unknown, deps: RpcInputFrameDeps): boolean {
 	if (isRpcExtensionUIResponse(parsed)) {
@@ -418,6 +436,11 @@ export function dispatchRpcControlFrame(parsed: unknown, deps: RpcInputFrameDeps
 		return true;
 	}
 
+	if (isRpcExtensionUIActivity(parsed)) {
+		const pending = deps.pendingExtensionRequests.get(parsed.id);
+		pending?.onActivity?.(parsed.active, parsed.timeoutMs);
+		return true;
+	}
 	if (isRpcHostToolResult(parsed)) {
 		deps.onHostToolResult(parsed);
 		return true;
@@ -508,14 +531,16 @@ export function dispatchRpcInputFrame(parsed: unknown, deps: RpcInputFrameDeps):
 		command.type === "dictation_start" ||
 		command.type === "follow_up" ||
 		command.type === "steer_subagent" ||
-		command.type === "handoff"
+		command.type === "handoff" ||
+		command.type === "resolve_desktop_auto"
 	) {
 		const task = (async () => {
 			try {
 				deps.output(await deps.handleCommand(command));
 			} catch (err: unknown) {
 				const message = err instanceof Error ? err.message : String(err);
-				deps.output(deps.errorResponse(command.id, command.type, message));
+				const code = err instanceof DesktopAutoError || err instanceof InstantError ? err.code : undefined;
+				deps.output(deps.errorResponse(command.id, command.type, message, code));
 			}
 		})();
 		deps.trackBackgroundTask?.(task);
@@ -661,7 +686,8 @@ export class RpcInputDispatcher {
 			if (awaited) await awaited;
 		} catch (err: unknown) {
 			const message = err instanceof Error ? err.message : String(err);
-			this.#deps.output(this.#deps.errorResponse(command.id, command.type, message));
+			const code = err instanceof DesktopAutoError || err instanceof InstantError ? err.code : undefined;
+			this.#deps.output(this.#deps.errorResponse(command.id, command.type, message, code));
 		} finally {
 			await this.#afterSerialCommand?.();
 		}
@@ -1456,9 +1482,11 @@ export function requestRpcDialog<T>(
 	const id = Snowflake.next() as string;
 	const { promise, resolve, reject } = Promise.withResolvers<T>();
 	let timeoutId: NodeJS.Timeout | undefined;
+	let settled = false;
 
 	const cleanup = () => {
 		clearTimeout(timeoutId);
+		timeoutId = undefined;
 		opts?.signal?.removeEventListener("abort", onAbort);
 		pendingRequests.delete(id);
 	};
@@ -1472,23 +1500,33 @@ export function requestRpcDialog<T>(
 			targetId: id,
 		} as RpcExtensionUIRequest);
 	const onAbort = () => {
+		if (settled) return;
+		settled = true;
 		cancelHostDialog();
 		cleanup();
 		resolve(defaultValue);
 	};
-	opts?.signal?.addEventListener("abort", onAbort, { once: true });
-
-	if (opts?.timeout !== undefined) {
+	const armTimer = (ms: number) => {
+		clearTimeout(timeoutId);
 		timeoutId = setTimeout(() => {
-			opts.onTimeout?.();
+			if (settled) return;
+			settled = true;
+			opts?.onTimeout?.();
 			cancelHostDialog();
 			cleanup();
 			resolve(defaultValue);
-		}, opts.timeout);
+		}, ms);
+	};
+	opts?.signal?.addEventListener("abort", onAbort, { once: true });
+
+	if (opts?.timeout !== undefined) {
+		armTimer(opts.timeout);
 	}
 
 	pendingRequests.set(id, {
 		resolve: response => {
+			if (settled) return;
+			settled = true;
 			cleanup();
 			try {
 				resolve(parseResponse(response));
@@ -1496,7 +1534,30 @@ export function requestRpcDialog<T>(
 				reject(err);
 			}
 		},
-		reject,
+		reject: error => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(error);
+		},
+		onActivity: (active, timeoutMs) => {
+			if (settled) return;
+			if (active) {
+				clearTimeout(timeoutId);
+				timeoutId = undefined;
+				opts?.onTimeoutPause?.();
+			} else {
+				const maxMs = opts?.timeout;
+				const nextMs =
+					typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0
+						? maxMs !== undefined
+							? Math.min(timeoutMs, maxMs)
+							: timeoutMs
+						: maxMs;
+				if (nextMs !== undefined) armTimer(nextMs);
+				opts?.onTimeoutResume?.(nextMs ?? 15_000);
+			}
+		},
 	});
 	output({ type: "extension_ui_request", id, ...request } as RpcExtensionUIRequest);
 	return promise;
@@ -1535,17 +1596,18 @@ export function registerRpcPersistenceSurface(
 	session: Pick<AgentSession, "sessionManager">,
 	output: (frame: object) => void,
 	onFailure?: (error: Error) => void,
+	mirrorToStderr = true,
 ): () => void {
 	const unsubscribeFailures = session.sessionManager.onPersistenceError(error => {
 		onFailure?.(error);
 		const message = formatPersistenceFailure(error.message);
 		output({ type: "notice", level: "error", message, source: "session-persistence" });
-		process.stderr.write(`${message}\n`);
+		if (mirrorToStderr) process.stderr.write(`${message}\n`);
 	});
 	const unsubscribeNotices = session.sessionManager.onPersistenceNotice(notice => {
 		const message = formatPersistenceNotice(notice);
 		output({ type: "notice", level: "warning", message, source: "session-persistence" });
-		process.stderr.write(`${message}\n`);
+		if (mirrorToStderr) process.stderr.write(`${message}\n`);
 	});
 	return () => {
 		unsubscribeFailures();
@@ -1574,50 +1636,71 @@ export interface RpcModeOptions {
  * Listens for JSON commands on stdin, outputs events and responses on stdout.
  */
 export async function runRpcMode(session: AgentSession, options: RpcModeOptions = {}): Promise<never> {
-	const modelPicker = new RpcModelPicker(session);
-	const {
-		setToolUIContext,
-		headless = false,
-		subagentEventBus,
-		input = claimRpcInput(),
-		createLiveSession,
-		createDictationController,
-	} = options;
-	// Signal to RPC clients that the server is ready to accept commands
+	const { input = claimRpcInput() } = options;
 	// Suppress terminal notifications: they write \x07 (BEL) or OSC sequences directly to
 	// process.stdout with no newline, which the reader merges with the next JSON line and
 	// breaks JSON.parse. In RPC mode stdout is the JSON protocol channel — nothing else
 	// may write there.
 	process.env.PI_NOTIFICATIONS = "off";
 
-	const frameEncoder = new RpcFrameEncoder();
 	// Bun on Windows writes a piped process.stdout with a blocking WriteFile on the
 	// JS thread and never reports backpressure, so a client that stops reading
 	// stdout froze the whole worker, stdin reader included. An fd write stream
 	// writes from the threadpool and reports backpressure, letting the writer spool.
 	const stdout = process.platform === "win32" ? fs.createWriteStream("", { fd: 1, autoClose: false }) : process.stdout;
-	// The writer can fail before the bridge is constructed.
-	let dictationBridge: RpcDictationBridge | undefined = undefined;
+	let stopDictation: (() => void) | undefined;
 	const outputWriter = new RpcOutputWriter(stdout, failure => {
 		logger.error("RPC output delivery failed", { error: String(failure) });
-		dictationBridge?.dispose();
+		stopDictation?.();
 		void session
 			.dispose()
 			.finally(() => disposeLocalMcpHost())
 			.finally(() => process.exit(1));
 	});
-	outputWriter.write(
-		frameEncoder.encodeFrames({
-			type: "ready",
-			protocolVersion: 1,
-			supportedProtocolVersions: [1, 2],
-			maxFrameBytes: MAX_RPC_FRAME_BYTES,
-			maxReassembledFrameBytes: MAX_RPC_REASSEMBLED_BYTES,
-			supportsBashExcludeFromContext: true,
-		}),
+	const dispatcher = createRpcDispatcher(session, options, frames => outputWriter.write(frames));
+	stopDictation = dispatcher.disposeDictation;
+	return dispatcher.runStdio(input, outputWriter);
+}
+
+export interface RpcAttachOptions extends Pick<RpcModeOptions, "subagentEventBus" | "mcpManager"> {
+	localUI: ExtensionUIContext;
+	setToolUIContext: NonNullable<RpcModeOptions["setToolUIContext"]>;
+	scheduledTurn?: () => boolean;
+}
+
+/** Drive a live terminal session without initializing extensions again or owning the process. */
+export function attachRpcMode(session: AgentSession, send: (line: string) => void, options: RpcAttachOptions) {
+	const { receive, close } = createRpcDispatcher(
+		session,
+		options,
+		lines => {
+			for (const line of lines) send(line);
+		},
+		options,
 	);
-	const output = (obj: RpcResponse | RpcExtensionUIRequest | object) => {
-		outputWriter.write(frameEncoder.encodeFrames(obj));
+	return { receive, close };
+}
+
+function createRpcDispatcher(
+	session: AgentSession,
+	options: RpcModeOptions,
+	writeFrames: (lines: Iterable<string>) => void,
+	attach?: RpcAttachOptions,
+) {
+	const modelPicker = new RpcModelPicker(session);
+	const localUI = attach?.localUI;
+	const {
+		setToolUIContext,
+		headless = false,
+		subagentEventBus,
+		createLiveSession,
+		createDictationController,
+	} = options;
+	const frameEncoder = new RpcFrameEncoder();
+	let closed = false;
+	const output: RpcOutput = obj => {
+		if (closed) return;
+		writeFrames(frameEncoder.encodeFrames(obj));
 		if (isRecord(obj) && obj.type === "response" && obj.command === "negotiate_protocol" && obj.success === true)
 			frameEncoder.setProtocolVersion(2);
 	};
@@ -1646,10 +1729,16 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	// A scheduled or held goal turn will start a turn: every settle report treats it as busy,
 	// and any report of "not settled" for that reason is later closed by `session_settled`.
 	const goalTurnScheduled = watchedScheduledTurnProbe(
-		() => goalController.continuationPending,
+		() => goalController.continuationPending || attach?.scheduledTurn?.() === true,
 		() => settleWatcher,
 	);
-	const settleWatcher = new RpcSessionSettleWatcher(session, output, goalTurnScheduled);
+	let desktopActive = false;
+	let regularPrompt = false;
+	const settleWatcher = new RpcSessionSettleWatcher(session, frame => {
+		output(frame);
+		if (desktopActive && regularPrompt) void session.checkDesktopCompact("settled").catch(error => logger.warn("Smart compaction check failed", { error: String(error) }));
+		regularPrompt = false;
+	}, goalTurnScheduled);
 	const promptResults = new RpcPromptResults(session, output, goalTurnScheduled, {
 		costCapRefusal: () => session.costCapRefusal,
 		settledWithoutRun: () => void settleWatcher.check(),
@@ -1658,11 +1747,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 	const pendingExtensionRequests = new RpcPendingExtensionRequests();
 	const hostToolBridge = new RpcHostToolBridge(output);
+	let registeredHostTools = false;
 	const hostUriBridge = new RpcHostUriBridge(output);
 	// Live frames go straight to `output`, so `set_event_filter` (session events only) never drops them.
 	const liveBridge = new RpcLiveBridge(session, output, createLiveSession);
 	let lastDictationError: { message: string } | undefined;
-	const sessionDictationBridge = new RpcDictationBridge(
+	const dictationBridge = new RpcDictationBridge(
 		session,
 		frame => {
 			output(frame);
@@ -1670,15 +1760,14 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		},
 		createDictationController,
 	);
-	dictationBridge = sessionDictationBridge;
 	const stopDictationForSessionChange = async (): Promise<void> => {
 		const previousError = lastDictationError;
 		try {
-			await sessionDictationBridge.stop();
+			await dictationBridge.stop();
 		} catch (cause) {
 			// Only a reported transcription failure after cleanup may leave the change proceeding.
 			if (
-				sessionDictationBridge.active ||
+				dictationBridge.active ||
 				!lastDictationError ||
 				lastDictationError === previousError ||
 				!(cause instanceof Error) ||
@@ -1715,20 +1804,52 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			private output: (obj: RpcResponse | RpcExtensionUIRequest | object) => void,
 		) {}
 
+		#routeDialog<T>(
+			options: ExtensionUIDialogOptions | undefined,
+			remote: () => Promise<T>,
+			local: (ui: ExtensionUIContext, options: ExtensionUIDialogOptions | undefined) => Promise<T>,
+		): Promise<T> {
+			if (!localUI) return remote();
+			if (closed) return local(localUI, options);
+			const deadline = options?.timeout !== undefined ? performance.now() + options.timeout : undefined;
+			return remote().catch(error => {
+				if (error !== rpcDialogHandedOff) throw error;
+				return local(
+					localUI,
+					deadline === undefined
+						? options
+						: {
+								...options,
+								timeout: Math.max(0, deadline - performance.now()),
+							},
+				);
+			});
+		}
+
 		get askDialog(): ExtensionUIContext["askDialog"] {
+			if (closed && localUI) return localUI.askDialog?.bind(localUI);
 			if (!this.askDialogEnabled) return undefined;
 			return (questions, dialogOptions) =>
-				requestRpcAskDialog(this.pendingRequests, this.output, questions, dialogOptions);
+				this.#routeDialog(
+					dialogOptions,
+					() => requestRpcAskDialog(this.pendingRequests, this.output, questions, dialogOptions),
+					(ui, opts) => ui.askDialog?.(questions, opts) ?? Promise.resolve(undefined),
+				);
 		}
 
 		get formDialog(): ExtensionUIContext["formDialog"] {
 			return (html, dialogOptions) =>
-				requestRpcFormDialog(
-					this.pendingRequests,
-					this.output,
-					frameEncoder.maxIntactFrameBytes,
-					html,
+				this.#routeDialog(
 					dialogOptions,
+					() =>
+						requestRpcFormDialog(
+							this.pendingRequests,
+							this.output,
+							frameEncoder.maxIntactFrameBytes,
+							html,
+							dialogOptions,
+						),
+					(ui, opts) => ui.formDialog?.(html, opts) ?? Promise.resolve(undefined),
 				);
 		}
 
@@ -1737,24 +1858,33 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			options: ExtensionUISelectItem[],
 			dialogOptions?: ExtensionUIDialogOptions,
 		): Promise<string | undefined> {
-			return requestRpcSelect(this.pendingRequests, this.output, title, options, dialogOptions);
+			return this.#routeDialog(
+				dialogOptions,
+				() => requestRpcSelect(this.pendingRequests, this.output, title, options, dialogOptions),
+				(ui, opts) => ui.select(title, options, opts),
+			);
 		}
 
 		confirm(title: string, message: string, dialogOptions?: ExtensionUIDialogOptions): Promise<boolean> {
-			return requestRpcDialog(
-				this.pendingRequests,
-				this.output,
+			return this.#routeDialog(
 				dialogOptions,
-				false,
-				{ method: "confirm", title, message, timeout: dialogOptions?.timeout },
-				response => {
-					if ("cancelled" in response && response.cancelled) {
-						if (response.timedOut) dialogOptions?.onTimeout?.();
-						return false;
-					}
-					if ("confirmed" in response) return response.confirmed;
-					return false;
-				},
+				() =>
+					requestRpcDialog(
+						this.pendingRequests,
+						this.output,
+						dialogOptions,
+						false,
+						{ method: "confirm", title, message, timeout: dialogOptions?.timeout },
+						response => {
+							if ("cancelled" in response && response.cancelled) {
+								if (response.timedOut) dialogOptions?.onTimeout?.();
+								return false;
+							}
+							if ("confirmed" in response) return response.confirmed;
+							return false;
+						},
+					),
+				(ui, opts) => ui.confirm(title, message, opts),
 			);
 		}
 
@@ -1763,7 +1893,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			placeholder?: string,
 			dialogOptions?: ExtensionUIDialogOptions,
 		): Promise<string | undefined> {
-			return requestRpcInput(this.pendingRequests, this.output, title, placeholder, dialogOptions);
+			return this.#routeDialog(
+				dialogOptions,
+				() => requestRpcInput(this.pendingRequests, this.output, title, placeholder, dialogOptions),
+				(ui, opts) => ui.input(title, placeholder, opts),
+			);
 		}
 
 		onTerminalInput(): () => void {
@@ -1875,7 +2009,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			dialogOptions?: ExtensionUIDialogOptions,
 			editorOptions?: { promptStyle?: boolean },
 		): Promise<string | undefined> {
-			return requestRpcEditor(this.pendingRequests, this.output, title, prefill, dialogOptions, editorOptions);
+			return this.#routeDialog(
+				dialogOptions,
+				() => requestRpcEditor(this.pendingRequests, this.output, title, prefill, dialogOptions, editorOptions),
+				(ui, opts) => ui.editor(title, prefill, opts, editorOptions),
+			);
 		}
 
 		addAutocompleteProvider(): void {
@@ -1914,103 +2052,120 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	// correct waiting promise regardless of which code path created the request.
 	const rpcUiContext = new RpcExtensionUIContext(pendingExtensionRequests, output);
 	setToolUIContext?.(rpcUiContext, true);
+	const announceReady = () =>
+		output({
+			type: "ready",
+			protocolVersion: 1,
+			supportedProtocolVersions: [1, 2],
+			maxFrameBytes: MAX_RPC_FRAME_BYTES,
+			maxReassembledFrameBytes: MAX_RPC_REASSEMBLED_BYTES,
+			supportsBashExcludeFromContext: true,
+		});
 	const setAskDialog = (command: RpcCommand & { type: "set_ask_dialog" }): RpcResponse => {
 		rpcUiContext.askDialogEnabled = command.enabled === true;
 		return success(command.id, "set_ask_dialog", { enabled: rpcUiContext.askDialogEnabled });
 	};
 	const onPromptError = (id: string | undefined, command: string) => (promptError: Error) =>
-		output(error(id, command, promptError.message));
+		output(error(id, command, promptError.message, promptError instanceof InstantError ? promptError.code : undefined));
 
 	// Read stdin from now on: `session_start` may be waiting on a dialog only the client can answer. Until the
 	// command loop below exists, a dialog answer and the ask-dialog opt-in are handled at once and every
 	// other frame is held, in arrival order, for that loop.
 	let heldFrames: unknown[] | undefined = [];
 	const receiveFrame = (parsed: unknown): void => {
+		if (closed) return;
 		if (!heldFrames) {
 			inputDispatcher.dispatch(parsed);
 		} else if (isRpcExtensionUIResponse(parsed)) {
 			pendingExtensionRequests.get(parsed.id)?.resolve(parsed);
+		} else if (isRpcExtensionUIActivity(parsed)) {
+			pendingExtensionRequests.get(parsed.id)?.onActivity?.(parsed.active, parsed.timeoutMs);
 		} else if (isRecord(parsed) && parsed.type === "set_ask_dialog") {
 			output(setAskDialog(parsed as RpcCommand & { type: "set_ask_dialog" }));
 		} else {
 			heldFrames.push(parsed);
 		}
 	};
-	// A transport error during startup must not be an unhandled rejection; the final await below still throws it.
-	// Input ending while startup still runs means no client is left to answer a dialog it awaits: reject them.
-	const inputRead = readRpcInputFrames(input, receiveFrame, message => output(error(undefined, "parse", message)));
-	const rejectStartupDialogs = (): void => {
-		if (heldFrames) pendingExtensionRequests.rejectAll("RPC client disconnected during startup");
-	};
-	inputRead.then(rejectStartupDialogs, rejectStartupDialogs);
+	const startStdio = async (input: ReadableStream<Uint8Array>) => {
+		announceReady();
+		// A transport error during startup must not be an unhandled rejection; the final await below still throws it.
+		// Input ending while startup still runs means no client is left to answer a dialog it awaits: reject them.
+		const inputRead = readRpcInputFrames(input, receiveFrame, message => output(error(undefined, "parse", message)));
+		const rejectStartupDialogs = (): void => {
+			if (heldFrames) pendingExtensionRequests.rejectAll("RPC client disconnected during startup");
+		};
+		inputRead.then(rejectStartupDialogs, rejectStartupDialogs);
 
-	// Set up extensions with RPC-based UI context
-	await initializeExtensions(session, {
-		mode: "rpc",
-		// Extension-initiated session changes get the same goal quiesce/reattach as the commands below.
-		wrapSessionChange: <T extends { cancelled: boolean }>(
-			change: () => Promise<T>,
-			{ detachesRun }: { detachesRun: boolean },
-		): Promise<T> =>
-			withSessionChange(async () => {
-				await stopDictationForSessionChange();
-				await btw.close();
-				await goalController.beginSessionChange();
-				let result: T | undefined;
-				try {
-					result = await change();
-					return result;
-				} finally {
-					// Reattaches only if the session actually changed, then re-checks settlement.
-					// A change that throws may already have detached the run: count it as detached.
-					await goalController.endSessionChange({ detachedRun: detachesRun && result?.cancelled !== true });
-					if (result && !result.cancelled) {
-						// As for the host's new/switch commands: a detached run never yields, so
-						// close the prompts it was answering. Branch and navigation leave a live
-						// run streaming to its normal yield.
-						if (detachesRun) promptResults.abortOpen();
-						void settleWatcher.check();
+		// Set up extensions with RPC-based UI context
+		await initializeExtensions(session, {
+			mode: "rpc",
+			// Extension-initiated session changes get the same goal quiesce/reattach as the commands below.
+			wrapSessionChange: <T extends { cancelled: boolean }>(
+				change: () => Promise<T>,
+				{ detachesRun }: { detachesRun: boolean },
+			): Promise<T> =>
+				withSessionChange(async () => {
+					await stopDictationForSessionChange();
+					await btw.close();
+					await goalController.beginSessionChange();
+					let result: T | undefined;
+					try {
+						result = await change();
+						return result;
+					} finally {
+						// Reattaches only if the session actually changed, then re-checks settlement.
+						// A change that throws may already have detached the run: count it as detached.
+						await goalController.endSessionChange({ detachedRun: detachesRun && result?.cancelled !== true });
+						if (result && !result.cancelled) {
+							// As for the host's new/switch commands: a detached run never yields, so
+							// close the prompts it was answering. Branch and navigation leave a live
+							// run streaming to its normal yield.
+							if (detachesRun) promptResults.abortOpen();
+							void settleWatcher.check();
+						}
 					}
-				}
-			}),
-		reportSendError: (action, err) => {
-			output(error(undefined, action, err.message));
-		},
-		reportRuntimeError: err => {
-			output({ type: "extension_error", extensionPath: err.extensionPath, event: err.event, error: err.error });
-		},
-		onShutdown: () => {
-			shutdownState.requested = true;
-			dictationBridge.dispose();
-		},
-		trackAgentInvokingMessage: task => {
-			extensionUserMessageTracker.trackAgentMessageTask(task);
-		},
-		// Headless hosts get the extension runner's no-op UI: hasUI=false, dialogs resolve to defaults.
-		uiContext: headless ? undefined : rpcUiContext,
-	});
+				}),
+			reportSendError: (action, err) => {
+				output(error(undefined, action, err.message));
+			},
+			reportRuntimeError: err => {
+				output({ type: "extension_error", extensionPath: err.extensionPath, event: err.event, error: err.error });
+			},
+			onShutdown: () => {
+				shutdownState.requested = true;
+				dictationBridge.dispose();
+			},
+			trackAgentInvokingMessage: task => {
+				extensionUserMessageTracker.trackAgentMessageTask(task);
+			},
+			// Headless hosts get the extension runner's no-op UI: hasUI=false, dialogs resolve to defaults.
+			uiContext: headless ? undefined : rpcUiContext,
+		});
+		return { inputRead };
+	};
 
 	// Output all agent events as JSON; prompt results follow the frame that settled them.
-	session.subscribe(event => {
-		sessionEvents.forward(event);
-		// Before the prompt-result and settle reports: a goal continuation decided at this
-		// agent_end is scheduled (and reported as pending) before either reads settlement.
-		goalController.observe(event);
-		promptResults.observe(event);
-		settleWatcher.observe(event);
-	});
-	await goalController.reconcile();
-	await goalController.settled();
-
-	// Discriminates a store failure from any other dispose rejection below.
+	const subscribeEvents = () =>
+		session.subscribe(event => {
+			sessionEvents.forward(event);
+			// Before the prompt-result and settle reports: a goal continuation decided at this
+			// agent_end is scheduled (and reported as pending) before either reads settlement.
+			if (!localUI) goalController.observe(event);
+			promptResults.observe(event);
+			settleWatcher.observe(event);
+		});
+	let unsubscribeEvents: (() => void) | undefined;
 	let persistenceFailure: Error | undefined;
-	registerRpcPersistenceSurface(
-		session,
-		frame => output(frame),
-		error => {
-			persistenceFailure = error;
-		},
-	);
+	const subscribePersistence = () =>
+		registerRpcPersistenceSurface(
+			session,
+			output,
+			error => {
+				persistenceFailure = error;
+			},
+			!localUI,
+		);
+	let unsubscribePersistence: (() => void) | undefined;
 
 	/**
 	 * Dispose the session, then end the process. A store failure still latched
@@ -2020,7 +2175,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	 * loss is mirrored on stderr and the exit code is nonzero. A dispose
 	 * rejection with no latched store failure still surfaces to the caller.
 	 */
-	const disposeAndExit = async (): Promise<never> => {
+	const disposeAndExit = async (outputWriter: RpcOutputWriter): Promise<never> => {
 		try {
 			// The process ends regardless; report an unsaved side answer instead of skipping dispose.
 			await btw.close().catch(btwError => {
@@ -2079,10 +2234,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const emitAvailableCommandsUpdate = async () => {
 		output({ type: "available_commands_update", commands: await getAvailableCommands() });
 	};
-	session.subscribeCommandMetadataChanged(() => {
-		void emitAvailableCommandsUpdate();
-	});
-	await emitAvailableCommandsUpdate();
+	const subscribeMetadata = () =>
+		session.subscribeCommandMetadataChanged(() => {
+			void emitAvailableCommandsUpdate();
+		});
+	let unsubscribeMetadata: (() => void) | undefined;
 
 	const inputGate = new RpcUserInputGate();
 	type OrderedUserInput = Extract<RpcCommand, { type: "prompt" | "steer" | "follow_up" | "abort_and_prompt" }>;
@@ -2218,6 +2374,15 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		const id = command.id;
 
 		switch (command.type) {
+			case "set_smart_compact": {
+				desktopActive = command.enabled === true && isRecord(command.policies);
+				session.setDesktopCompact(desktopActive ? {
+					policies: command.policies, output,
+					available: () => !closed && !pendingExtensionRequests.size && session.queuedMessageCount === 0 && !session.hasAdmittedSubmission && !goalTurnScheduled(),
+				} : undefined);
+				if (desktopActive && command.reopen === true && !session.isRunActive && !session.isStreaming) await session.checkDesktopCompact("idle");
+				return success(id, command.type);
+			}
 			case "negotiate_protocol": {
 				if (command.protocolVersion !== 2)
 					return error(id, "negotiate_protocol", `Unsupported RPC protocol version: ${command.protocolVersion}`);
@@ -2229,6 +2394,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// =================================================================
 
 			case "prompt": {
+				regularPrompt = !command.message.trimStart().startsWith("/");
 				// Taken before any dispatch so a builtin that schedules a turn (e.g. `/retry`)
 				// cannot start its run ahead of the prompt's event-stream position.
 				const ticket = promptResults.begin(id);
@@ -2599,6 +2765,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			case "set_host_tools": {
 				const tools = normalizeHostToolDefinitions(command.tools);
 				const rpcTools = hostToolBridge.setTools(tools);
+				registeredHostTools ||= rpcTools.length > 0;
 				await session.refreshRpcHostTools(rpcTools);
 				return success(id, "set_host_tools", { toolNames: tools.map(tool => tool.name) });
 			}
@@ -2732,6 +2899,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "steer_subagent": {
+				if (session.model?.capabilities?.instant === true) {
+					return error(id, "steer_subagent", "Subagents are unavailable on Instant.");
+				}
 				if (!subagentRegistry) {
 					return error(id, "steer_subagent", "Subagent event bus is unavailable");
 				}
@@ -2748,6 +2918,36 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// =================================================================
 			// Model
 			// =================================================================
+
+			case "get_instant_state": {
+				const state = await session.instantState(command.refresh, command.refresh === true);
+				return state ? success(id, "get_instant_state", state) : error(id, "get_instant_state", "This session is not using Instant.");
+			}
+			case "switch_instant_to_main":
+				return success(id, "switch_instant_to_main", await session.switchInstantToMain(command));
+			case "get_desktop_auto": {
+				await session.modelRegistry.awaitBackgroundRefresh();
+				return success(id, "get_desktop_auto", session.getDesktopAuto());
+			}
+			case "set_desktop_auto": {
+				if (!isDesktopAutoMode(command.mode)) {
+					return error(id, "set_desktop_auto", "desktop_auto_failed", "desktop_auto_failed");
+				}
+				try {
+					return success(id, "set_desktop_auto", await session.setDesktopAuto(command.mode));
+				} catch (err) {
+					const code = err instanceof DesktopAutoError ? err.code : "desktop_auto_failed";
+					return error(id, "set_desktop_auto", code, code);
+				}
+			}
+			case "resolve_desktop_auto": {
+				try {
+					return success(id, "resolve_desktop_auto", await session.resolveDesktopAuto(command.text));
+				} catch (err) {
+					const code = err instanceof DesktopAutoError ? err.code : "desktop_auto_failed";
+					return error(id, "resolve_desktop_auto", code, code);
+				}
+			}
 
 			case "set_model": {
 				const model = await findRpcModel(session, command.provider, command.modelId);
@@ -2930,6 +3130,26 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					return error(id, "set_session_name", "Session name cannot be empty");
 				}
 				return success(id, "set_session_name");
+			}
+			case "set_title_language": {
+				const language = typeof command.language === "string" ? command.language.trim() : command.language;
+				if (language !== null && (typeof language !== "string" || !language || /[\r\n]/.test(language))) {
+					return error(id, "set_title_language", "Title language must be a non-empty, single-line string or null");
+				}
+				session.setTitleLanguage(language);
+				return success(id, "set_title_language", { language });
+			}
+			case "set_safeguard_language": {
+				const language = typeof command.language === "string" ? command.language.trim() : command.language;
+				if (language !== null && (typeof language !== "string" || !language || /[\r\n]/.test(language))) {
+					return error(
+						id,
+						"set_safeguard_language",
+						"Safeguard language must be a non-empty, single-line string or null",
+					);
+				}
+				setCgsSafeguardLanguage(language);
+				return success(id, "set_safeguard_language", { language });
 			}
 
 			case "handoff": {
@@ -3140,9 +3360,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	};
 
 	const handleCommand = async (command: RpcCommand): Promise<RpcResponse> => {
+		if (closed) return error(command.id, command.type, "RPC attachment is closed");
 		if (!Object.hasOwn(SESSION_CHANGE_TYPES, command.type)) return handleCommandImpl(command);
 		return withSessionChange(() => handleCommandImpl(command));
 	};
+
+	let stdioWriter: RpcOutputWriter | undefined;
 
 	// Deferred shutdown (pi.shutdown() from an extension) must not kill the
 	// process while a background-dispatched bash still owes the client its
@@ -3156,7 +3379,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// the process exits. dispose() also emits `session_shutdown`, so we
 			// must NOT emit it separately here or the event fires twice. Skipping
 			// dispose left OMP-owned Chromium alive after RPC shutdown (#5643).
-			await disposeAndExit();
+			if (stdioWriter) await disposeAndExit(stdioWriter);
 		},
 	});
 
@@ -3177,35 +3400,71 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		acceptInput: command => inputGate.accept(command),
 	});
 
-	// Startup is over: run the frames held back meanwhile, then every later frame, through the dispatcher.
-	// Side-channel frames dispatch immediately, ordinary commands serialize through inputDispatcher, and bash
-	// remains background-dispatched so abort_bash can overtake it. readRpcInputFrames reads line-by-line so a
-	// single malformed line is reported as an error frame and the loop keeps running instead of throwing out of
-	// the reader and killing the whole process (issue #5194).
-	const held = heldFrames;
-	heldFrames = undefined;
-	for (const parsed of held) inputDispatcher.dispatch(parsed);
-	await inputRead;
-
-	// stdin closed — RPC client is gone. Fail pending side-channel requests
-	// first so active/queued commands can settle, then drain accepted work.
-	pendingExtensionRequests.rejectAll("RPC client disconnected before extension UI response completed");
-	hostToolBridge.close("RPC client disconnected before host tool execution completed");
-	hostUriBridge.clear("RPC client disconnected before host URI request completed");
-	dictationBridge.dispose();
-	await liveBridge.stop();
-	await inputDispatcher.drain();
-	// A backgrounded builtin (e.g. a /mcp reauth browser wait) must not park
-	// the drain: tear it down now that the client is gone.
-	abortBuiltinCommands("RPC client disconnected");
-	if (session.isBackgroundCompacting) session.abortCompaction("RPC client disconnected");
-	await shutdownCoordinator.drain();
-	subagentRegistry?.dispose();
-	// Dispose the main session before exiting so the browser reaper and other
-	// bounded teardown run on the stdin-EOF path too (#5643). Idempotent: a
-	// prior pi.shutdown() through the coordinator makes this await settle
-	// immediately. Returned rather than awaited: `runRpcMode` is typed
-	// `Promise<never>`, and only returning the `Promise<never>` keeps this end
-	// point unreachable for the compiler.
-	return disposeAndExit();
+	const finishStartup = () => {
+		const held = heldFrames;
+		heldFrames = undefined;
+		for (const parsed of held ?? []) inputDispatcher.dispatch(parsed);
+	};
+	const close = (): void => {
+		if (closed) return;
+		closed = true;
+		if (desktopActive) session.setDesktopCompact();
+		shutdownState.requested = true;
+		unsubscribeEvents?.();
+		unsubscribeMetadata?.();
+		unsubscribePersistence?.();
+		subagentRegistry?.dispose();
+		if (localUI) setToolUIContext?.(localUI, true);
+		pendingExtensionRequests.close(rpcDialogHandedOff);
+		hostToolBridge.close("RPC attachment is closed");
+		if (registeredHostTools) {
+			void session
+				.refreshRpcHostTools([])
+				.catch(error => logger.warn("Could not clear RPC host tools", { error: String(error) }));
+		}
+		hostUriBridge.clear("RPC attachment is closed");
+		dictationBridge.dispose();
+		void liveBridge.stop().catch(error => logger.warn("Could not close RPC live voice", { error: String(error) }));
+		abortBuiltinCommands("RPC attachment is closed");
+		void btw.close().catch(error => logger.warn("Could not close RPC side question", { error: String(error) }));
+	};
+	if (localUI) {
+		unsubscribeEvents = subscribeEvents();
+		unsubscribePersistence = subscribePersistence();
+		unsubscribeMetadata = subscribeMetadata();
+		finishStartup();
+		announceReady();
+		void emitAvailableCommandsUpdate().catch(error =>
+			logger.warn("Could not publish RPC commands", { error: String(error) }),
+		);
+	}
+	return {
+		receive: receiveFrame,
+		disposeDictation: () => dictationBridge.dispose(),
+		close,
+		async runStdio(input: ReadableStream<Uint8Array>, writer: RpcOutputWriter): Promise<never> {
+			stdioWriter = writer;
+			const { inputRead } = await startStdio(input);
+			unsubscribeEvents = subscribeEvents();
+			await goalController.reconcile();
+			await goalController.settled();
+			unsubscribePersistence = subscribePersistence();
+			unsubscribeMetadata = subscribeMetadata();
+			await emitAvailableCommandsUpdate();
+			finishStartup();
+			await inputRead;
+			// Release side-channel waiters before draining work accepted before stdin closed.
+			pendingExtensionRequests.rejectAll("RPC client disconnected before extension UI response completed");
+			hostToolBridge.close("RPC client disconnected before host tool execution completed");
+			hostUriBridge.clear("RPC client disconnected before host URI request completed");
+			dictationBridge.dispose();
+			await liveBridge.stop();
+			await inputDispatcher.drain();
+			abortBuiltinCommands("RPC client disconnected");
+			if (session.isBackgroundCompacting) session.abortCompaction("RPC client disconnected");
+			await shutdownCoordinator.drain();
+			subagentRegistry?.dispose();
+			return disposeAndExit(writer);
+		},
+	};
 }

@@ -313,7 +313,7 @@ export class ExtensionUiController {
 				confirmation.remainingPercent === undefined
 					? "inside the configured reserve margin"
 					: `${confirmation.remainingPercent.toFixed(1)}% remaining`;
-			return this.showHookConfirm(
+			return enrichedUiContext.confirm(
 				"Coding-plan reserve reached",
 				`${confirmation.from} has ${reserve}. Switch to ${confirmation.to}? Choose No to keep using the current plan.`,
 				{ signal },

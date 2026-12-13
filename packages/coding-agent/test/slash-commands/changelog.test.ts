@@ -1,3 +1,4 @@
+import * as configPaths from "@oh-my-pi/pi-coding-agent/config";
 import { describe, expect, it, vi } from "bun:test";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
@@ -25,6 +26,7 @@ function acpRuntime() {
 
 describe("/changelog", () => {
 	it("shows the recent default, one release for bare last, and N releases for last N", async () => {
+		using history = vi.spyOn(configPaths, "getChangelogPath").mockReturnValue(new URL("../../CHANGELOG.md", import.meta.url).pathname);
 		const all = await parseChangelog(getChangelogPath());
 		expect(all.length).toBeGreaterThan(RECENT_CHANGELOG_ENTRY_LIMIT);
 

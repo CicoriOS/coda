@@ -32,6 +32,7 @@ function makeCtx(isStreaming = false, messages: AgentMessage[] = []) {
 	const locallySubmittedUserSignatures = new Set<string>();
 	const sessionManager = { sessionId: "session-a", getSessionId: () => sessionManager.sessionId };
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		sessionManager,
 		session: {

@@ -283,6 +283,15 @@ export const frameDefs = {
 		"ValueUiResponse | ConfirmUiResponse | CancelUiResponse | AnswersUiResponse | DataUiResponse",
 		"Host reply to an extension UI request; variants share `type` and differ by their payload key.",
 	),
+	ExtensionUiActivity: doc(
+		{
+			type: "'extension_ui_activity'",
+			id: "string",
+			active: "boolean",
+			"timeoutMs?": "number",
+		},
+		"Client presence signal for an active timeout dialog: true pauses the timeout while present, false restarts it on departure.",
+	),
 
 	HostToolCallRequest: {
 		type: "'host_tool_call'",

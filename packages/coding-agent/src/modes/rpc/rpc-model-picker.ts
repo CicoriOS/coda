@@ -43,6 +43,7 @@ export interface RpcModelPickerRow {
 	provider: string;
 	id: string;
 	name: string;
+	capabilities?: { instant: true };
 	/** The quick role this row applies (`@` search); the client passes it to `set_model`. */
 	role?: string;
 	/** Visible roles the model holds, built-in order first. */
@@ -170,6 +171,11 @@ export class RpcModelPicker {
 	}
 }
 
-function modelFields(model: Model): Pick<RpcModelPickerRow, "provider" | "id" | "name"> {
-	return { provider: model.provider, id: model.id, name: model.name };
+function modelFields(model: Model): Pick<RpcModelPickerRow, "provider" | "id" | "name" | "capabilities"> {
+	return {
+		provider: model.provider,
+		id: model.id,
+		name: model.name,
+		...(model.capabilities?.instant === true ? { capabilities: { instant: true } } : {}),
+	};
 }

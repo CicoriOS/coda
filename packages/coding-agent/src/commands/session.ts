@@ -27,10 +27,10 @@ const ACTIONS = ["pack", "unpack", "moved", "lease"] as const;
 type SessionAction = (typeof ACTIONS)[number];
 
 const USAGE: Record<SessionAction, string> = {
-	pack: "omp session pack <session> <out.tar>",
-	unpack: "omp session unpack <archive.tar> --cwd <dir>",
-	moved: "omp session moved <session> --to <label>",
-	lease: "omp session lease [--json] -- <session-id>...",
+	pack: "coda session pack <session> <out.tar>",
+	unpack: "coda session unpack <archive.tar> --cwd <dir>",
+	moved: "coda session moved <session> --to <label>",
+	lease: "coda session lease [--json] -- <session-id>...",
 };
 
 const UNPACK_NOTE: Record<UnpackMode, string> = {

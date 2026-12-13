@@ -68,14 +68,14 @@ export default class Worktree extends Command {
 	};
 
 	static examples = [
-		"omp worktree",
-		"omp worktree list --json",
-		"omp worktree add ../feature",
-		"omp worktree add -b feature ../feature origin/main",
-		"omp worktree add --detach ../review HEAD~2",
-		"omp worktree clear",
-		"omp worktree clear --dry-run",
-		"omp worktree clear --all",
+		"coda worktree",
+		"coda worktree list --json",
+		"coda worktree add ../feature",
+		"coda worktree add -b feature ../feature origin/main",
+		"coda worktree add --detach ../review HEAD~2",
+		"coda worktree clear",
+		"coda worktree clear --dry-run",
+		"coda worktree clear --all",
 	];
 
 	async run(): Promise<void> {

@@ -18,11 +18,11 @@ export default class Compress extends Command {
 	};
 
 	static examples = [
-		"omp compress prompts/tools/read.md",
-		"omp compress notes.md -o notes.compressed.md",
-		"omp compress 'src/prompts/**/*.md' -i",
-		"omp compress a.md b.md c.md -i -n 8",
-		"omp compress spec.md -r 5 -m opus",
+		"coda compress prompts/tools/read.md",
+		"coda compress notes.md -o notes.compressed.md",
+		"coda compress 'src/prompts/**/*.md' -i",
+		"coda compress a.md b.md c.md -i -n 8",
+		"coda compress spec.md -r 5 -m opus",
 	];
 
 	async run(): Promise<void> {

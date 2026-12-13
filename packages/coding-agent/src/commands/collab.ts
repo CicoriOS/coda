@@ -27,10 +27,10 @@ export default class Collab extends Command {
 	};
 
 	static examples = [
-		"omp collab list",
-		"omp collab list --json",
-		"omp collab link <instanceId|pid>",
-		"omp collab link <pid> --view",
+		"coda collab list",
+		"coda collab list --json",
+		"coda collab link <instanceId|pid>",
+		"coda collab link <pid> --view",
 	];
 
 	async run(): Promise<void> {

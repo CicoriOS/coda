@@ -30,6 +30,7 @@ function createContext(options?: { threshold?: number; choice?: string; artifact
 	const showHookSelector = vi.fn(async (_title: string, _options: unknown, _dialog?: unknown) => options?.choice);
 	const input = createInputHarness();
 	const ctx = {
+		standby: { active: false },
 		composer,
 		...input.context,
 		settings: Settings.isolated({ "paste.largeMenuThreshold": options?.threshold ?? 100 }),

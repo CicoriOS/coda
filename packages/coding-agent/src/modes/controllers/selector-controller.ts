@@ -79,6 +79,7 @@ import {
 	selectReportableAccounts,
 } from "../../slash-commands/helpers/usage-accounts";
 import { loadDailyActivity } from "../../stats/activity-client";
+import { INSTANT_SUBAGENT_DISABLED, isInstantModel } from "../../task/cgs-instant-policy";
 import { AUTO_THINKING, concreteThinkingLevel, parseConfiguredThinkingLevel } from "../../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../../utils/render-utils";
 import type { ToolSession } from "../../tools";
@@ -663,6 +664,7 @@ export class SelectorController {
 	 * sidebar, agent rows, and chip strips that dive into the model browser.
 	 */
 	async showAgentsDashboard(): Promise<void> {
+		if (isInstantModel(this.ctx.session.model)) throw new Error(INSTANT_SUBAGENT_DISABLED);
 		if (this.#focusOpenMenu("agents-dashboard")) return;
 		const menu = this.#claimMenu("agents-dashboard");
 		const activeModel = this.ctx.session.model;
@@ -679,15 +681,27 @@ export class SelectorController {
 		);
 		const size = this.ctx.shell.size;
 		let reload: (() => Promise<void>) | undefined;
-		const handle = this.#showFullscreenMenu("agents-dashboard", menu, () =>
-			AgentsHub({
-				deps,
-				rows: () => size().rows,
-				onCancel: () => this.#closeMenu(menu),
-				ref: hub => {
-					reload = hub.reload;
+		const handle = this.#showFullscreenMenu(
+			"agents-dashboard",
+			menu,
+			() =>
+				AgentsHub({
+					deps,
+					rows: () => size().rows,
+					onCancel: () => this.#closeMenu(menu),
+					ref: hub => {
+						reload = hub.reload;
+					},
+				}),
+			{
+				// The hub swaps its picker for a card in the create and model
+				// flows. Focus the stable layer and dispatch to the current view.
+				onKey: key => {
+					const root = menu.handle?.node;
+					const screen = root && layerContent(root);
+					return screen && screen !== root ? (screen.handlers.onKey?.(key) ?? false) : false;
 				},
-			}),
+			},
 		);
 		try {
 			await reload?.();
@@ -2685,6 +2699,7 @@ export class SelectorController {
 						observers,
 						hubKeys,
 						initialSection: options?.initialSection,
+						initialView: "tree",
 						rows: () => size().rows,
 						focusAgent: id => this.ctx.focusAgentSession(id),
 						openTranscript,

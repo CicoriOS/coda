@@ -152,6 +152,8 @@ export interface AgentHubProps<T extends AgentRecordLike = AgentRecordLike> {
 	/** Key ids that close the hub from inside (its own toggle keys). */
 	readonly hubKeys: readonly string[];
 	readonly initialSection?: AgentHubSection;
+	/** Roster projection the hub opens in (default `roster`, the flat list; `t` toggles). */
+	readonly initialView?: "roster" | "tree";
 	/** Whether the hub feeds observer progress into the live activity rows (default true). */
 	readonly manageActivityLive?: boolean;
 	/** Terminal rows the hub may fill. */
@@ -295,7 +297,7 @@ export function AgentHub<T extends AgentRecordLike>(
 	let disposed = false;
 	let section: AgentHubSection = props.initialSection ?? "agents";
 	let loading = !props.remote && Boolean(props.sessionFile?.endsWith(".jsonl"));
-	let viewMode: ViewMode = "roster";
+	let viewMode: ViewMode = props.initialView ?? "roster";
 	let statusScope: StatusScope = "all";
 	const filter: LineInput = { text: "", cursor: 0, editing: false };
 	const search: LineInput = { text: "", cursor: 0, editing: false };

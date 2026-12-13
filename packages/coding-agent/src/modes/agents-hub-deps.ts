@@ -20,6 +20,8 @@ import agentCreationArchitectPrompt from "../prompts/system/agent-creation-archi
 import agentCreationUserPrompt from "../prompts/system/agent-creation-user.md" with { type: "text" };
 import { createAgentSession } from "../sdk";
 import { refreshAgentDiscovery } from "../task";
+import { writeAgentModelOverride } from "../task/agent-model-settings";
+import { assertSubagentModel, isInstantModel } from "../task/cgs-instant-policy";
 import { discoverAgents } from "../task/discovery";
 import { resolveAgentPrewalkDefault } from "../task/prewalk";
 import { createModelBrowserSource } from "./model-browser-source";
@@ -81,7 +83,7 @@ export function createAgentsHubDeps(
 				};
 			});
 		},
-		getAvailableModels: () => modelRegistry.getAvailable(),
+		getAvailableModels: () => modelRegistry.getAvailable().filter(model => !isInstantModel(model)),
 		effectiveModelPatterns: agent =>
 			resolveAgentModelPatterns({
 				settingsOverride: agent.overrideModel,
@@ -97,7 +99,7 @@ export function createAgentsHubDeps(
 				modelRegistry,
 				settings,
 			);
-			if (!model) return undefined;
+			if (!model || isInstantModel(model)) return undefined;
 			const level = explicitThinkingLevel && thinkingLevel ? `:${thinkingLevel}` : "";
 			return `${model.provider}/${model.id}${level}`;
 		},
@@ -115,6 +117,7 @@ export function createAgentsHubDeps(
 		},
 		setAgentDisabled: (name, { disabled }) => cfgTaskDisabledAgents.setMember(settings, name, { member: disabled }),
 		setAgentOverride: (property, name, value) => {
+			if (value) assertSubagentModel(resolveModelOverride([value], modelRegistry, settings).model);
 			const setting =
 				property === "model"
 					? cfgTaskAgentModelOverrides
@@ -125,18 +128,8 @@ export function createAgentsHubDeps(
 				setting.setEntry(settings, name, value);
 				return;
 			}
-			// A session-only pick (Alt+P) is a runtime override of the whole map and would mask this
-			// saved entry. Drop the override for `name` only; other agents keep their session picks.
-			const active = cfgTaskAgentModelOverrides.get(settings);
-			cfgTaskAgentModelOverrides.setEntry(settings, name, value);
-			cfgTaskAgentModelOverrides.clearOverride(settings);
-			const persisted = cfgTaskAgentModelOverrides.get(settings);
-			const sessionPicks = Object.entries(active).filter(
-				([agent, pick]) => agent !== name && JSON.stringify(pick) !== JSON.stringify(persisted[agent]),
-			);
-			if (sessionPicks.length > 0) {
-				cfgTaskAgentModelOverrides.override(settings, { ...persisted, ...Object.fromEntries(sessionPicks) });
-			}
+			// Same write as the extension's model tool: one persistent entry, other session picks kept.
+			writeAgentModelOverride(settings, name, value, "default");
 		},
 		generateAgent: async (description, onText) => {
 			await modelRegistry.refresh();
@@ -145,7 +138,8 @@ export function createAgentsHubDeps(
 				settings,
 			);
 			const { model } = resolveModelOverride(patterns, modelRegistry, settings);
-			const selectedModel = model ?? modelRegistry.getAvailable()[0];
+			assertSubagentModel(model);
+			const selectedModel = model ?? modelRegistry.getAvailable().find(candidate => !isInstantModel(candidate));
 			if (!selectedModel) throw new Error("No available model to generate agent specification.");
 			const { session } = await createAgentSession({
 				cwd,

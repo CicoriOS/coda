@@ -27,6 +27,7 @@ function createLoopContext(options: {
 		loopPrompt = undefined;
 	});
 	const ctx = {
+		standby: { active: false },
 		composer: new Composer(),
 		session: {
 			isStreaming: options.isStreaming,

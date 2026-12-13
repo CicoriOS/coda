@@ -288,6 +288,7 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 		return block;
 	};
 	const ctx = {
+		standby: { active: false },
 		shell,
 		composer: frame.composer,
 		hud: frame.hud,

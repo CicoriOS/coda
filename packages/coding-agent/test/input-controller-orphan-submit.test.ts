@@ -53,6 +53,7 @@ function createContext(sessionOverride?: InteractiveModeContext["session"]) {
 		} as unknown as InteractiveModeContext["session"]);
 
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		session,
 		settings: session.settings,

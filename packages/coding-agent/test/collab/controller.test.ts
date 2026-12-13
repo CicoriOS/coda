@@ -35,7 +35,7 @@ import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
 import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
-import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import { executeLiveSessionCommand as executeBuiltinSlashCommand } from "./helpers/execute-live-session-command";
 import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@oh-my-pi/pi-utils";
 import * as utils from "@oh-my-pi/pi-utils";
 import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
@@ -439,8 +439,8 @@ describe("interactive collaboration startup", () => {
 		expect(cfgAdvisorEnabled.get(settings)).toBe(true);
 	});
 
-	it("restores the local session and saved hosting policy after dedicated CLI join activation fails", async () => {
-		const finished = new Error("finished observing failed join");
+	it("keeps the local session and saved hosting policy when handed a legacy CLI join link", async () => {
+		const finished = new Error("finished observing disabled join");
 		testSession.sessionManager.appendMessage({ role: "user", content: "dedicated local transcript", timestamp: 0 });
 		await testSession.sessionManager.ensureOnDisk();
 		await testSession.sessionManager.flush();
@@ -448,14 +448,7 @@ describe("interactive collaboration startup", () => {
 		const remote = new CollabHost(makeControllerContext().ctx);
 		remoteHosts.push(remote);
 		await remote.start(RELAY_URL);
-		const render = InteractiveMode.prototype.renderInitialMessages;
-		spyOn(InteractiveMode.prototype, "renderInitialMessages").mockImplementation(
-			async function (this: InteractiveMode, options) {
-				if (this.sessionManager.getHeader()?.parentSession === remote.sessionId)
-					throw new Error("dedicated replica rendering failed");
-				await render.call(this, options);
-			},
-		);
+		const join = spyOn(CollabGuestLink.prototype, "join");
 		beginStartupComposer({
 			driver: memoryTerminal({ columns: 80, rows: 24 }).options,
 			version: "test",
@@ -465,7 +458,7 @@ describe("interactive collaboration startup", () => {
 			mode = this;
 			await this.collabController.idle();
 			expect(this.sessionManager.getSessionFile()).toBe(localFile);
-			expect(this.session.messages).toMatchObject([{ role: "user", content: "dedicated local transcript" }]);
+			expect(join).not.toHaveBeenCalled();
 			expect(
 				(await registry.listCollabHosts({ dir: tmp })).filter(
 					host => host.instanceId === this.collabController.instanceId,

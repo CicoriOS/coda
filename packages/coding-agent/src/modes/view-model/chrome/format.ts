@@ -1,5 +1,8 @@
+import { isCgsProvider } from "../../../cgs-currency";
 /** Title-case a provider id for display (`openai-codex` → `Openai Codex`). */
 export function formatProviderName(provider: string): string {
+	// The CGS login and its four channels (cgs-claude, cgs-codex, ...) are one service to the user.
+	if (isCgsProvider(provider)) return "Cicori Chorus";
 	return provider
 		.split(/[-_]/g)
 		.map(part => (part ? part[0].toUpperCase() + part.slice(1) : ""))

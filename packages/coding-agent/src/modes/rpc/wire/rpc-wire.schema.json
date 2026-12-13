@@ -164,6 +164,61 @@
 				"clientOmit": []
 			},
 			{
+				"name": "get_instant_state",
+				"doc": "Read this session's Instant quota state.",
+				"params": "GetInstantStateParams",
+				"result": "InstantState",
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "switch_instant_to_main",
+				"doc": "Switch this exhausted session to the explicitly confirmed Main Agent.",
+				"params": "SwitchInstantToMainParams",
+				"result": "InstantTarget",
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "get_desktop_auto",
+				"doc": "Read this session's Desktop Auto mode and availability.",
+				"params": null,
+				"result": "DesktopAutoState",
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "set_desktop_auto",
+				"doc": "Switch this session's Desktop Auto mode.",
+				"params": "SetDesktopAutoParams",
+				"result": "DesktopAutoState",
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "resolve_desktop_auto",
+				"doc": "Classify and apply a Desktop Auto tier for the submitted prompt.",
+				"params": "ResolveDesktopAutoParams",
+				"result": "DesktopAutoState",
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
 				"name": "set_fast_mode",
 				"doc": "Enable or disable fast mode for the session.",
 				"params": "SetFastModeParams",
@@ -720,6 +775,28 @@
 				"doc": "Rename the session.",
 				"params": "SetSessionNameParams",
 				"result": null,
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "set_title_language",
+				"doc": "Set the language of future generated titles for this RPC process; null or English uses the default.",
+				"params": "SetTitleLanguageParams",
+				"result": "SetTitleLanguageResult",
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "set_safeguard_language",
+				"doc": "Set the language of Safeguard audit reasons and confirmation prompts for this RPC process; null or English uses the default.",
+				"params": "SetSafeguardLanguageParams",
+				"result": "SetSafeguardLanguageResult",
 				"nullable": false,
 				"unwrap": null,
 				"timeoutMs": null,
@@ -2659,6 +2736,73 @@
 			],
 			"description": "Provider-neutral state of an account past its usage limit, discriminated by `stage`."
 		},
+		"InstantTarget": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"modelId": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"provider",
+				"modelId"
+			]
+		},
+		"InstantState": {
+			"type": "object",
+			"properties": {
+				"status": {
+					"enum": [
+						"available",
+						"exhausted",
+						"recharge_required",
+						"suspended",
+						"budget_paused",
+						"unknown"
+					],
+					"type": "string"
+				},
+				"nextRefreshAt": {
+					"type": "number"
+				},
+				"mainAgent": {
+					"$ref": "#/$defs/InstantTarget"
+				}
+			},
+			"required": [
+				"status"
+			]
+		},
+		"DesktopAutoMode": {
+			"enum": [
+				"manual",
+				"instant",
+				"auto",
+				"eco",
+				"daily",
+				"pro",
+				"mad_dog"
+			],
+			"type": "string"
+		},
+		"DesktopAutoState": {
+			"type": "object",
+			"properties": {
+				"available": {
+					"type": "boolean"
+				},
+				"mode": {
+					"$ref": "#/$defs/DesktopAutoMode"
+				}
+			},
+			"required": [
+				"available",
+				"mode"
+			]
+		},
 		"SessionState": {
 			"type": "object",
 			"properties": {
@@ -3025,6 +3169,17 @@
 			],
 			"description": "A role a model holds, as picker rows chip it."
 		},
+		"InstantModelPickerCapability": {
+			"type": "object",
+			"properties": {
+				"instant": {
+					"type": "boolean"
+				}
+			},
+			"required": [
+				"instant"
+			]
+		},
 		"ModelPickerRow": {
 			"type": "object",
 			"properties": {
@@ -3036,6 +3191,9 @@
 				},
 				"name": {
 					"type": "string"
+				},
+				"capabilities": {
+					"$ref": "#/$defs/InstantModelPickerCapability"
 				},
 				"role": {
 					"type": "string",
@@ -4399,6 +4557,27 @@
 				"type"
 			]
 		},
+		"InstantQuotaExhaustedEvent": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "instant_quota_exhausted"
+				},
+				"status": {
+					"const": "exhausted"
+				},
+				"nextRefreshAt": {
+					"type": "number"
+				},
+				"mainAgent": {
+					"$ref": "#/$defs/InstantTarget"
+				}
+			},
+			"required": [
+				"type",
+				"status"
+			]
+		},
 		"ConfigWarningsChangedEvent": {
 			"type": "object",
 			"properties": {
@@ -4674,6 +4853,9 @@
 				},
 				{
 					"$ref": "#/$defs/ModelChangedEvent"
+				},
+				{
+					"$ref": "#/$defs/InstantQuotaExhaustedEvent"
 				},
 				{
 					"$ref": "#/$defs/ConfigWarningsChangedEvent"
@@ -5949,6 +6131,29 @@
 			],
 			"description": "Host reply to an extension UI request; variants share `type` and differ by their payload key."
 		},
+		"ExtensionUiActivity": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "extension_ui_activity"
+				},
+				"id": {
+					"type": "string"
+				},
+				"active": {
+					"type": "boolean"
+				},
+				"timeoutMs": {
+					"type": "number"
+				}
+			},
+			"required": [
+				"type",
+				"id",
+				"active"
+			],
+			"description": "Client presence signal for an active timeout dialog: true pauses the timeout while present, false restarts it on departure."
+		},
 		"HostToolCallRequest": {
 			"type": "object",
 			"properties": {
@@ -6537,6 +6742,51 @@
 			},
 			"required": [
 				"sessionDir"
+			]
+		},
+		"GetInstantStateParams": {
+			"type": "object",
+			"properties": {
+				"refresh": {
+					"type": "boolean"
+				}
+			}
+		},
+		"SwitchInstantToMainParams": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"modelId": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"provider",
+				"modelId"
+			]
+		},
+		"SetDesktopAutoParams": {
+			"type": "object",
+			"properties": {
+				"mode": {
+					"$ref": "#/$defs/DesktopAutoMode"
+				}
+			},
+			"required": [
+				"mode"
+			]
+		},
+		"ResolveDesktopAutoParams": {
+			"type": "object",
+			"properties": {
+				"text": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"text"
 			]
 		},
 		"SetFastModeParams": {
@@ -7286,6 +7536,78 @@
 			},
 			"required": [
 				"name"
+			]
+		},
+		"SetTitleLanguageParams": {
+			"type": "object",
+			"properties": {
+				"language": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"language"
+			]
+		},
+		"SetTitleLanguageResult": {
+			"type": "object",
+			"properties": {
+				"language": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"language"
+			]
+		},
+		"SetSafeguardLanguageParams": {
+			"type": "object",
+			"properties": {
+				"language": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"language"
+			]
+		},
+		"SetSafeguardLanguageResult": {
+			"type": "object",
+			"properties": {
+				"language": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"language"
 			]
 		},
 		"HandoffParams": {

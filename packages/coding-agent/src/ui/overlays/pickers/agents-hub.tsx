@@ -103,7 +103,7 @@ export interface AgentsHubProps {
 	/** Terminal rows (the hub fills them). */
 	readonly rows: () => number;
 	readonly onCancel: () => void;
-	/** Receives the hub's reload (the host awaits the first load before showing the hub). */
+	/** Receives the hub's reload so the host can start discovery after mounting. */
 	readonly ref?: (hub: { reload(): Promise<void> }) => void;
 }
 
@@ -642,7 +642,8 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			return;
 		}
 		if (isCancel(key)) {
-			if (!generating) clearCreate();
+			if (generating) props.onCancel();
+			else clearCreate();
 			return;
 		}
 		if (generating || !create) return;
@@ -734,6 +735,10 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release") return false;
+		if (key.id === "ctrl+c" && isCancel(key)) {
+			props.onCancel();
+			return true;
+		}
 		if (strip) onStripKey(strip, key);
 		else if (createActive()) onCreateKey(key);
 		else onListKey(key);

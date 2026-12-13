@@ -24,6 +24,7 @@ import type { DequeuedMessage, RestoredQueuedMessage } from "../../session/agent
 import { USER_INTERRUPT_LABEL } from "../../session/messages";
 import { cfgHideThinkingBlock } from "../../session/settings";
 import { executeBuiltinSlashCommand, lookupBuiltinSlashCommand } from "../../slash-commands/builtin-registry";
+import { isStandbyAllowedCommandText, standbyAllowsKey } from "./standby-controller";
 import { restoreDetachedDraft } from "../../slash-commands/helpers/draft";
 import { parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers/parse";
 import { parseConfiguredThinkingLevel } from "../../thinking/levels";
@@ -458,6 +459,7 @@ export class InputController {
 	 */
 	#onComposerKey(key: KeyEvent): boolean {
 		if (key.kind === "release") return false;
+		if (this.#standbyKey(key)) return true;
 		const km = this.ctx.keybindings;
 		const empty = this.ctx.composer.text().trim() === "";
 		// Left-arrow on an empty editor: the agent-hub double-tap gesture (in a focused subagent
@@ -618,11 +620,30 @@ export class InputController {
 	}
 
 	/**
+	 * Standby gate (ADR 0027), default-deny: Esc is the takeover gesture; a key bound to an app action takes over
+	 * unless the action is on the local-display allowlist; typing and editing keys only change the local draft.
+	 * Returns true when the key was consumed. A key that takes over still runs its action afterwards.
+	 */
+	#standbyKey(key: KeyEvent): boolean {
+		const standby = this.ctx.standby;
+		if (!standby.active || key.kind === "release") return false;
+		const km = this.ctx.keybindings;
+		if (km.matches(key, "app.interrupt") && !this.ctx.composer.completing() && !this.#vimHoldsEscape()) {
+			return standby.escape();
+		}
+		const actions = Object.keys(km.resolvedBindings()).filter(action => action.startsWith("app."));
+		const bound = actions.some(action => km.matches(key, action as Keybinding));
+		if (bound && !standbyAllowsKey(action => km.matches(key, action as Keybinding))) standby.takeOver();
+		return false;
+	}
+
+	/**
 	 * App-wide shortcuts: keys nothing on the focus path took (the composer's own bindings run
 	 * first while it has focus). They act on the main transcript and editor, so an overlay that
 	 * covers them defers them.
 	 */
 	#onGlobalKey(key: KeyEvent): boolean {
+		if (this.#standbyKey(key)) return true;
 		if (key.kind === "release") return false;
 		const km = this.ctx.keybindings;
 		if (key.id === "ctrl+shift+d") {
@@ -2412,6 +2433,8 @@ export class InputController {
 
 	/** Track an Enter submission from the moment it is taken until its dispatch ends. */
 	async #trackSubmission(text: string, dispatch: (text: string) => Promise<void>): Promise<void> {
+		// While a remote client controls the session, only read-only commands stay local; anything else takes over first.
+		if (this.ctx.standby.active && !isStandbyAllowedCommandText(text)) this.ctx.standby.takeOver();
 		const done = Promise.withResolvers<void>();
 		this.#submissionDispatches.add(done.promise);
 		try {

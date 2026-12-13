@@ -73,6 +73,7 @@ import {
 	limitMatchesActiveAccount,
 } from "../../slash-commands/helpers/active-oauth-account";
 import { formatProviderName } from "../view-model/chrome/format";
+import { cgsCurrencyPrefix } from "../../cgs-currency";
 import { formatCompactQuota } from "../../advisor/advisor-config-types";
 import { resolveTernPane, type TernPane } from "../../tools/browser/tern/kind";
 import { TernError, type TernErrorKind, type TernForked, TernSocketClient } from "../../tools/browser/tern/wire";
@@ -2576,7 +2577,9 @@ function renderUsageBar(limit: UsageLimit, uiTheme: Theme, barWidth: number): st
 		const used =
 			limit.amount.unit === "usd"
 				? `$${usedAmount.toFixed(2)}`
-				: `${formatNumber(usedAmount, 2)} ${limit.amount.unit}`;
+				: limit.amount.unit === "currency"
+					? `${cgsCurrencyPrefix()}${usedAmount.toFixed(2)}`
+					: `${formatNumber(usedAmount, 2)} ${limit.amount.unit}`;
 		return uiTheme.fg("dim", truncateJobLabel(`${used} used`, barWidth));
 	}
 	const fraction = resolveUsedFraction(limit);

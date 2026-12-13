@@ -22,12 +22,12 @@ export default class Images extends Command {
 		timeout: Flags.integer({ description: "External health probe timeout in seconds" }),
 	};
 	static examples = [
-		"omp images",
-		"omp images status --json",
-		"omp images doctor",
-		"omp images probe --timeout 15",
-		"omp images purge",
-		"omp images purge --all --apply",
+		"coda images",
+		"coda images status --json",
+		"coda images doctor",
+		"coda images probe --timeout 15",
+		"coda images purge",
+		"coda images purge --all --apply",
 	];
 
 	async run(): Promise<void> {

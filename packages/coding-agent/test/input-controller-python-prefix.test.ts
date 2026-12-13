@@ -15,6 +15,7 @@ function createContext() {
 	const editor = new Composer();
 
 	const ctx = {
+		standby: { active: false },
 		composer: editor,
 		session: {
 			isStreaming: false,

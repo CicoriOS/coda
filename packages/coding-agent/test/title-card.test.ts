@@ -15,6 +15,15 @@ describe("parseCardTitleReply", () => {
 		expect(parseCardTitleReply(reply, "boring")).toBe("Fix flaky park tests");
 	});
 
+	it("preserves localized title text and keeps the card code in Latin uppercase", () => {
+		expect(
+			parseCardTitleReply('<title emoji="🧪" code="TEST">修复不稳定测试</title>', "emoji", "请修复不稳定的测试"),
+		).toBe("🧪 TEST: 修复不稳定测试");
+		expect(
+			parseCardTitleReply('<title emoji="🧪" code="TEST">परीक्षणों की रिपोर्टिंग ठीक करें</title>', "emoji"),
+		).toBe("🧪 TEST: परीक्षणों की रिपोर्टिंग ठीक करें");
+	});
+
 	it("falls back to the emoji for a Nerd Fonts name the catalog does not know", () => {
 		// A real hallucination from the prompt workshop.
 		expect(

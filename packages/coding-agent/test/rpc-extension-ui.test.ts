@@ -4,6 +4,7 @@ import { isRecord, readJsonl, TempDir } from "@oh-my-pi/pi-utils";
 import type { ExtensionAskDialogQuestion } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import { MAX_RPC_FRAME_BYTES } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
 import {
+	dispatchRpcControlFrame,
 	type PendingExtensionRequest,
 	type RpcExtensionUIResponse,
 	requestRpcAskDialog,
@@ -12,7 +13,6 @@ import {
 	requestRpcInput,
 	requestRpcSelect,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
-
 function requireRequest(frame: object | undefined): { id: string } {
 	if (!frame || !("id" in frame)) {
 		throw new Error("Expected the RPC dialog request to carry an id");
@@ -429,6 +429,61 @@ await runRpcMode(session);
 		});
 		respond(pendingRequests, requireRequest(explicitUnmaskedRequest).id, { value: "hello" });
 		await explicitUnmaskedResult;
+	});
+
+	it("pauses and restarts timeout dialogs on extension_ui_activity control frames", async () => {
+		vi.useFakeTimers();
+		try {
+			const pendingRequests = new Map<string, PendingExtensionRequest>();
+			const output = vi.fn<(frame: object) => void>();
+			const onTimeout = vi.fn();
+			const onTimeoutPause = vi.fn();
+			const onTimeoutResume = vi.fn();
+
+			const result = requestRpcDialog(
+				pendingRequests,
+				output,
+				{ timeout: 15_000, onTimeout, onTimeoutPause, onTimeoutResume },
+				false,
+				{ method: "confirm", title: "Safeguard", message: "Allow?" },
+				response => ("confirmed" in response ? response.confirmed : false),
+			);
+			const { id } = requireRequest(output.mock.calls[0]?.[0]);
+			const deps = {
+				pendingExtensionRequests: pendingRequests,
+				output,
+				handleCommand: vi.fn(),
+				errorResponse: vi.fn(),
+				onHostToolResult: vi.fn(),
+				onHostToolUpdate: vi.fn(),
+				onHostUriResult: vi.fn(),
+			};
+
+			expect(dispatchRpcControlFrame({ type: "extension_ui_activity", id, active: true }, deps)).toBe(true);
+			expect(onTimeoutPause).toHaveBeenCalledTimes(1);
+
+			// Waiting longer than original 15s must not time out while active.
+			vi.advanceTimersByTime(60_000);
+			await Promise.resolve();
+			expect(onTimeout).not.toHaveBeenCalled();
+			expect(pendingRequests.has(id)).toBe(true);
+
+			// Departure restarts timer (bounded by original timeout).
+			expect(
+				dispatchRpcControlFrame({ type: "extension_ui_activity", id, active: false, timeoutMs: 15_000 }, deps),
+			).toBe(true);
+			expect(onTimeoutResume).toHaveBeenCalledWith(15_000);
+			vi.advanceTimersByTime(14_999);
+			await Promise.resolve();
+			expect(onTimeout).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(2);
+			await Promise.resolve();
+			expect(await result).toBe(false);
+			expect(onTimeout).toHaveBeenCalledTimes(1);
+			expect(pendingRequests.size).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("rejects secret login input, completes ordinary OAuth input, and logs the stored account out", async () => {

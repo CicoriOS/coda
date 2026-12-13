@@ -85,6 +85,7 @@ import type { BlockedKind } from "../utils/run-status";
 import type { TokenRateMeter } from "../utils/token-rate";
 import type { TranscriptReplica } from "./interactive/transcript-replica";
 import type { EventController } from "./controllers/event-controller";
+import type { StandbyController } from "./controllers/standby-controller";
 import type { OAuthManualInputManager } from "./oauth-manual-input";
 import type { ConversationPosition } from "./utils/conversation-position";
 import type { StatusNoticeAction } from "./view-model/chrome/status-notice";
@@ -691,6 +692,8 @@ export interface InteractiveModeContext {
 	locallySubmittedUserSignatures: Set<string>;
 	lastSigintTime: number;
 	lastEscapeTime: number;
+	/** The remote client attached to this terminal session, if any; the TUI stands by while it controls (ADR 0027). */
+	readonly standby: StandbyController;
 	/** Owns Esc for every `/mcp test` that is active or whose cancellation hint may still be visible. */
 	mcpTestEscapeHandlers: Set<() => void>;
 	lastLeftTapTime: number;
