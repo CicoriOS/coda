@@ -108,6 +108,25 @@ function refreshToolChoiceForActiveTools(
 	return tools.some(tool => tool.name === toolName) ? toolChoice : undefined;
 }
 
+/** Keep only tools whose provider scope admits `provider`; returns the original array when nothing changes. */
+function toolsForProvider(tools: AgentTool[], provider: string): AgentTool[] {
+	let first = -1;
+	for (let index = 0; index < tools.length; index++) {
+		const scope = tools[index]?.providerScope;
+		if (scope !== undefined && scope.length > 0 && !scope.includes(provider)) {
+			first = index;
+			break;
+		}
+	}
+	if (first < 0) return tools;
+	const kept = tools.slice(0, first);
+	for (let index = first + 1; index < tools.length; index++) {
+		const scope = tools[index]?.providerScope;
+		if (scope === undefined || scope.length === 0 || scope.includes(provider)) kept.push(tools[index]!);
+	}
+	return kept;
+}
+
 export class AgentBusyError extends Error {
 	constructor(
 		message: string = "Agent is already processing. Use steer() or followUp() to queue messages, or wait for completion.",
@@ -963,19 +982,20 @@ export class Agent {
 	}
 
 	#toolsForModel(model: Model): AgentTool[] {
-		if (model.api !== "cursor-agent" || !this.#getCursorTools) return this.#state.tools;
-		const cursorTools = this.#getCursorTools();
-		if (cursorTools.length === 0) return this.#state.tools;
+		const base = toolsForProvider(this.#state.tools, model.provider);
+		if (model.api !== "cursor-agent" || !this.#getCursorTools) return base;
+		const cursorTools = toolsForProvider(this.#getCursorTools(), model.provider);
+		if (cursorTools.length === 0) return base;
 
-		const names = new Set(this.#state.tools.map(tool => tool.name));
+		const names = new Set(base.map(tool => tool.name));
 		let merged: AgentTool[] | undefined;
 		for (const tool of cursorTools) {
 			if (names.has(tool.name)) continue;
-			merged ??= this.#state.tools.slice();
+			merged ??= base.slice();
 			merged.push(tool);
 			names.add(tool.name);
 		}
-		return merged ?? this.#state.tools;
+		return merged ?? base;
 	}
 
 	/**
@@ -1006,7 +1026,9 @@ export class Agent {
 			pruneDescriptions: this.#pruneToolDescriptions,
 		};
 		const tools = ownedDialect ? [] : (normalizeTools(this.#toolsForModel(model), toolOptions) ?? []);
-		const standby = ownedDialect ? undefined : normalizeTools(this.#standbyTools, toolOptions);
+		const standby = ownedDialect
+			? undefined
+			: normalizeTools(toolsForProvider(this.#standbyTools, model.provider), toolOptions);
 		let context: Context = { systemPrompt, messages, tools };
 		// Side requests reuse the main loop's sent definitions without recording their own; attached before the
 		// transform too, so a request-size clamp in it measures them.
@@ -2100,7 +2122,7 @@ export class Agent {
 				context.systemPrompt = this.#state.systemPrompt;
 				this.#onModelCallSystemPrompt?.(context.systemPrompt);
 				context.tools = this.#toolsForModel(this.#state.model ?? model);
-				context.standbyTools = this.#standbyTools;
+				context.standbyTools = toolsForProvider(this.#standbyTools, this.#state.model?.provider ?? model.provider);
 			},
 			beforeModelCall:
 				this.#beforeModelCall || this.#additionalBeforeModelCalls.size > 0

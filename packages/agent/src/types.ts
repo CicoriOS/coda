@@ -1204,6 +1204,8 @@ export interface AgentTool<
 	deferrable?: boolean;
 	/** How an enabled tool is presented. See {@link ToolLoadMode}. Omitted is treated as `"essential"` for built-ins; custom-tool adapters normalize omission to `"discoverable"`. */
 	loadMode?: ToolLoadMode;
+	/** Provider ids whose requests may declare this tool; omitted or empty means every provider. */
+	providerScope?: readonly string[];
 	/** Short one-line summary used for tool discovery indexes. */
 	summary?: string;
 	/**
