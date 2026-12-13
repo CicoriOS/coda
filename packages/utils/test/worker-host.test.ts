@@ -24,6 +24,8 @@ describe("worker-host selectors", () => {
 		expect(WORKER_HOST_SELECTOR_PREFIX).toBe("__omp_worker_");
 		expect(isWorkerHostSelector("__omp_worker_stats_sync")).toBeTrue();
 		expect(isWorkerHostSelector("__omp_worker_computer")).toBeTrue();
+		// P18: a selector that is not recognized would start a full CLI, which spawns the daemon again, without end.
+		expect(isWorkerHostSelector("__cgs_worker_daemon")).toBeTrue();
 		expect(isWorkerHostSelector("--version")).toBeFalse();
 		expect(isWorkerHostSelector(undefined)).toBeFalse();
 	});

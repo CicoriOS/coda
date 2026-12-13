@@ -346,7 +346,8 @@ const DEFAULT_MAX_ATTEMPTS = 5;
 
 /**
  * Fetch with bounded retries and sensible defaults. Retries on any
- * `isRetryableStatus` (5xx, 408, 429) and on transient network errors. Server
+ * `isRetryableStatus` (5xx, 408, 429) and on transient network errors. A response
+ * with `x-should-retry: false` is returned without retrying. Server
  * `Retry-After`/quota hints are honoured up to `maxDelayMs`; a hint that exceeds
  * the cap returns the current response so the caller can fail fast. Aborts on
  * `init.signal` propagate as `"Request was aborted"`.
@@ -397,6 +398,7 @@ export async function fetchWithRetry(
 		}
 
 		if (!isRetryableStatus(response.status)) return response;
+		if (response.headers.get("x-should-retry")?.trim().toLowerCase() === "false") return response;
 		if (attempt + 1 >= maxAttempts) return response;
 
 		const retryBody = await response.clone().text();

@@ -64,6 +64,25 @@ describe("fetchWithRetry", () => {
 		expect(attempt).toBe(2);
 	});
 
+	it("returns a retryable response without backing off when the server opts out", async () => {
+		let calls = 0;
+		const denied = new Response("rebuild the request", { status: 503, headers: { "x-should-retry": " FaLsE " } });
+		const response = await fetchWithRetry("https://example.invalid/no-retry", {
+			fetch: async () => {
+				calls++;
+				return denied;
+			},
+			maxAttempts: 3,
+			defaultDelayMs: () => {
+				throw new Error("unexpected backoff");
+			},
+		});
+
+		expect(calls).toBe(1);
+		expect(response).toBe(denied);
+		expect(await response.text()).toBe("rebuild the request");
+	});
+
 	it("lets callers stop retries for deterministic response bodies", async () => {
 		let attempt = 0;
 		const customFetch = async () => {
