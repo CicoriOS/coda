@@ -103,7 +103,14 @@ interface PendingRequest {
  */
 type DialMode = "probe" | "await" | "start";
 
+type ConfirmDesktopTakeover = (daemon: DaemonWelcome["daemon"]) => Promise<boolean>;
+const DESKTOP_TAKEOVER_CANCELLED = "daemon_takeover_cancelled";
+// An AppImage's FUSE mount and extract-and-run directory are not persistent runtime locations.
+const APPIMAGE_BUN = /\/(?:\.mount_[^/]+|appimage_extracted_[^/]+)\/(?:[^/]+\/)*bun$/;
+
 interface ConnectOptions {
+	/** Desktop-only policy: a pinned probe, or a guard for every new control connection. */
+	desktop?: "probe" | ConfirmDesktopTakeover;
 	/** Start the daemon when nothing answers. */
 	spawn: boolean;
 	/** Ask an older daemon to re-exec into this build. */
@@ -216,7 +223,7 @@ function unreachableError(lastError: Error | undefined): Error {
 	return new Error(
 		`The omp daemon did not answer at ${where} within ${START_TIMEOUT_MS / 1000}s: ` +
 			`${lastError?.message ?? "endpoint unavailable"}. Runtime dir: ${daemonDir()}. ` +
-			"Run `omp --smoke-test` to verify daemon startup, or `omp ps` to inspect it.",
+			"Run `coda --smoke-test` to verify daemon startup, or `coda ps` to inspect it.",
 	);
 }
 
@@ -336,6 +343,7 @@ class Tunnel implements DaemonTunnel {
 	#onData: ((chunk: Uint8Array) => void) | undefined;
 	#onClose: ((reason: string | null) => void) | undefined;
 	#ended: { reason: string | null } | undefined;
+	#closing = false;
 
 	constructor(unit: UnitSnapshot, conn: IpcConnection) {
 		this.unit = unit;
@@ -351,6 +359,9 @@ class Tunnel implements DaemonTunnel {
 		if (this.#ended) return;
 		this.#ended = { reason };
 		this.#onClose?.(reason);
+	}
+	get closed(): boolean {
+		return this.#closing || this.#ended !== undefined || this.#conn.closed;
 	}
 
 	send(data: string | Uint8Array): boolean {
@@ -372,6 +383,7 @@ class Tunnel implements DaemonTunnel {
 	}
 
 	close(): void {
+		this.#closing = true;
 		this.#conn.end();
 	}
 
@@ -388,6 +400,8 @@ class DaemonConnection implements DaemonClient {
 	readonly #options: ConnectOptions;
 	#welcome: DaemonWelcome | undefined;
 	#link: Link | undefined;
+	#desktopCandidate: Link | undefined;
+	#takeoverCancelled = false;
 	#connecting: Promise<void> | undefined;
 	#connectedOnce = false;
 	#closed = false;
@@ -429,6 +443,10 @@ class DaemonConnection implements DaemonClient {
 		return !this.#closed && this.#link !== undefined && !this.#link.conn.closed;
 	}
 
+	get takeoverCancelled(): boolean {
+		return this.#takeoverCancelled;
+	}
+
 	/** Establish the first connection; rejects when the daemon cannot be reached. */
 	connect(): Promise<void> {
 		return this.#ensureConnected();
@@ -438,6 +456,8 @@ class DaemonConnection implements DaemonClient {
 		try {
 			return await this.#request(operation, signal);
 		} catch (error) {
+			// A Desktop probe must never redirect any operation to a successor.
+			if (this.#options.desktop === "probe") throw error;
 			// Another client's `upgrade` (or a shutdown) began: retry once against the successor.
 			if (!(error instanceof DaemonRejectedError) || error.message !== DAEMON_RESTARTING) throw error;
 			const link = this.#link;
@@ -447,7 +467,7 @@ class DaemonConnection implements DaemonClient {
 	}
 
 	async #request<O extends DaemonOp>(operation: O, signal?: AbortSignal): Promise<DaemonResult<O["op"]>> {
-		if (this.#closed) throw new Error("Daemon client is closed");
+		this.#assertOpen();
 		// The connection attempt is shared: an abort stops this request waiting for it, not the attempt.
 		await untilAborted(this.#ensureConnected(), signal, operation.op);
 		const conn = this.#link?.conn;
@@ -506,10 +526,16 @@ class DaemonConnection implements DaemonClient {
 	}
 
 	async attach(unit: UnitRef, channel?: string, signal?: AbortSignal): Promise<DaemonTunnel> {
-		if (this.#closed) throw new Error("Daemon client is closed");
+		this.#assertOpen();
 		// The control connection proves (or brings up) a daemon of the right build.
 		await untilAborted(this.#ensureConnected(), signal, "attach");
-		const token = await untilAborted(readOrCreateToken(), signal, "attach");
+		const control = this.#link;
+		const token = await untilAborted(
+			this.#options.desktop === "probe" ? readToken() : readOrCreateToken(),
+			signal,
+			"attach",
+		);
+		if (!token) throw new Error("No omp daemon is running");
 		const dialing = dial();
 		let conn: IpcConnection;
 		try {
@@ -573,8 +599,27 @@ class DaemonConnection implements DaemonClient {
 				else settle(new Error(`Daemon attach connection closed${reason ? `: ${reason}` : ""}`));
 			},
 		}).then(
-			() => {
-				if (!settled) conn.send(JSON.stringify({ id, op: "attach", unit, channel }));
+			link => {
+				if (settled) return;
+				if (this.#options.desktop) {
+					// The dedicated socket may have reached a successor since the control dial. No attach
+					// until the same generation has passed the control connection's Desktop policy.
+					const daemon = link.welcome.daemon;
+					const expected = control?.welcome.daemon;
+					if (
+						!control ||
+						control !== this.#link ||
+						control.conn.closed ||
+						!expected ||
+						daemon.pid !== expected.pid ||
+						daemon.build !== expected.build ||
+						daemon.startedAt !== expected.startedAt
+					) {
+						settle(new Error("Daemon changed while attaching"));
+						return;
+					}
+				}
+				conn.send(JSON.stringify({ id, op: "attach", unit, channel }));
 			},
 			(error: unknown) => settle(toError(error)),
 		);
@@ -639,6 +684,7 @@ class DaemonConnection implements DaemonClient {
 		this.#reconnectTimer = undefined;
 		clearTimeout(this.#replayTimer);
 		this.#replayTimer = undefined;
+		this.#desktopCandidate?.conn.destroy();
 		this.#link?.conn.destroy();
 		this.#link = undefined;
 		this.#completionSinks.clear();
@@ -648,9 +694,15 @@ class DaemonConnection implements DaemonClient {
 		this.#rejectPending(new Error("Daemon client closed"));
 	}
 
-	async #ensureConnected(): Promise<void> {
-		if (this.#link && !this.#link.conn.closed) return;
+	#assertOpen(): void {
+		if (this.#takeoverCancelled) throw new Error(DESKTOP_TAKEOVER_CANCELLED);
 		if (this.#closed) throw new Error("Daemon client is closed");
+	}
+
+	async #ensureConnected(): Promise<void> {
+		this.#assertOpen();
+		if (this.#link && !this.#link.conn.closed) return;
+		if (this.#options.desktop === "probe" && this.#connectedOnce) throw new Error("Daemon connection is unavailable");
 		if (!this.#connecting) {
 			this.#connecting = this.#connectOnce().finally(() => {
 				this.#connecting = undefined;
@@ -688,24 +740,30 @@ class DaemonConnection implements DaemonClient {
 	 * waited out, then replaced when `mode` is `start`.
 	 */
 	async #establish(token: string, mode: DialMode): Promise<Link> {
-		const deadline = Date.now() + START_TIMEOUT_MS;
+		let deadline = Date.now() + START_TIMEOUT_MS;
 		let spawnedAt: number | undefined;
 		let lastError: Error | undefined;
 		for (;;) {
+			if (this.#closed) throw new Error("Daemon client closed");
 			let conn: IpcConnection | undefined;
 			try {
 				conn = await dial();
 			} catch (error) {
 				lastError = toError(error);
 				if (mode === "probe") throw lastError;
-				if (mode === "start" && (spawnedAt === undefined || Date.now() - spawnedAt >= RESPAWN_MS)) {
+				if (!this.#closed && mode === "start" && (spawnedAt === undefined || Date.now() - spawnedAt >= RESPAWN_MS)) {
 					spawnDaemon();
 					spawnedAt = Date.now();
 				}
 			}
 			if (conn) {
 				try {
-					return await this.#bind(conn, token);
+					const link = await this.#bind(conn, token);
+					if (link) return link;
+					// After approval (which may take longer than startup), give the next daemon
+					// a new startup window. Every winner still goes through its own guard.
+					deadline = Date.now() + START_TIMEOUT_MS;
+					spawnedAt = undefined;
 				} catch (error) {
 					if (!(error instanceof DaemonTransientError) || mode === "probe") throw error;
 					// The answering daemon was exiting; the next one may need spawning.
@@ -718,19 +776,68 @@ class DaemonConnection implements DaemonClient {
 		}
 	}
 
-	async #bind(conn: IpcConnection, token: string): Promise<Link> {
+	async #bind(conn: IpcConnection, token: string): Promise<Link | undefined> {
+		const desktop = this.#options.desktop;
 		const link = await handshake(conn, token, {
-			onLine: line => this.#onLine(line),
+			onLine: line => {
+				if (!desktop || this.#link?.conn === conn) this.#onLine(line);
+			},
 			onClose: () => this.#onClose(conn),
 		});
 		if (this.#closed) {
 			conn.destroy();
 			throw new Error("Daemon client closed");
 		}
+		if (typeof desktop === "function") {
+			this.#desktopCandidate = link;
+			try {
+				if (!(await this.#acceptDesktopLink(link, desktop))) {
+					conn.destroy();
+					return undefined;
+				}
+			} catch (error) {
+				conn.destroy();
+				throw error;
+			} finally {
+				this.#desktopCandidate = undefined;
+			}
+		}
+		if (desktop && conn.closed) throw new DaemonTransientError("Daemon closed before its link was accepted");
 		this.#link = link;
 		this.#welcome = link.welcome;
 		this.#updateRef();
 		return link;
+	}
+
+	async #acceptDesktopLink(link: Link, confirm: ConfirmDesktopTakeover): Promise<boolean> {
+		const { conn, welcome } = link;
+		const { daemon } = welcome;
+		if (!Number.isSafeInteger(daemon.pid) || daemon.pid <= 0 || !Number.isFinite(daemon.startedAt)) {
+			throw new Error("Malformed daemon welcome");
+		}
+		let conflict = daemon.build !== daemonBuildId();
+		if (!conflict && process.platform === "linux") {
+			try {
+				const [argv0] = (await fs.readFile(`/proc/${daemon.pid}/cmdline`, "utf8")).split("\0", 1);
+				conflict = argv0 !== undefined && APPIMAGE_BUN.test(argv0);
+			} catch (error) {
+				if (isEnoent(error)) throw new DaemonTransientError("Daemon exited before its executable could be checked");
+				throw error;
+			}
+		}
+		if (conn.closed) throw new DaemonTransientError("Daemon closed before its link was accepted");
+		if (!conflict) return true;
+		if ((await confirm({ ...daemon })) !== true) {
+			this.#takeoverCancelled = true;
+			throw new Error(DESKTOP_TAKEOVER_CANCELLED);
+		}
+		if (!this.#closed && !conn.closed) {
+			// Approval is for this socket only. request() may reconnect or retry an operation;
+			// instead, send exactly once on the authenticated link that supplied the prompt.
+			conn.send(JSON.stringify({ id: crypto.randomUUID(), op: "shutdown" }));
+			await untilAborted(link.closed, AbortSignal.timeout(START_TIMEOUT_MS), "shutdown");
+		}
+		return false;
 	}
 
 	/** Ask an older daemon to re-exec into this build, then dial its successor. */
@@ -861,6 +968,7 @@ class DaemonConnection implements DaemonClient {
 	#scheduleReconnect(): void {
 		if (
 			this.#closed ||
+			this.#takeoverCancelled ||
 			!this.#options.reconnect ||
 			this.#reconnectTimer !== undefined ||
 			(this.#link !== undefined && !this.#link.conn.closed) ||
@@ -1005,6 +1113,7 @@ class DaemonConnection implements DaemonClient {
 }
 
 let shared: Promise<DaemonConnection> | undefined;
+let desktopShared: { client: DaemonConnection; pending: Promise<DaemonClient> } | undefined;
 let cancelExitCleanup: (() => void) | undefined;
 
 /** Process-shared daemon client; spawns the daemon if absent and upgrades an older one. */
@@ -1021,6 +1130,25 @@ export function daemonClient(): Promise<DaemonClient> {
 		cancelExitCleanup ??= postmortem.register("daemon-client", () => closeDaemonClient());
 	}
 	return shared;
+}
+
+/** Desktop's process-shared client is never allowed to adopt or upgrade a conflicting daemon. */
+export function desktopDaemonClient(confirm: ConfirmDesktopTakeover): Promise<DaemonClient> {
+	if (desktopShared?.client.takeoverCancelled) {
+		desktopShared.client.close();
+		desktopShared = undefined;
+	}
+	if (!desktopShared) {
+		const client = new DaemonConnection({ spawn: true, upgrade: false, reconnect: true, desktop: confirm });
+		const pending = client.connect().then(() => client);
+		desktopShared = { client, pending };
+		pending.catch(() => {
+			client.close();
+			if (desktopShared?.client === client) desktopShared = undefined;
+		});
+		cancelExitCleanup ??= postmortem.register("daemon-client", () => closeDaemonClient());
+	}
+	return desktopShared.pending;
 }
 
 /**
@@ -1146,10 +1274,12 @@ export function registerOnBoard(entry: BoardEntryInit): BoardEntry {
 	return registration;
 }
 
-/** Close the process-shared daemon connection; its leases end with it. */
+/** Close the process-shared daemon connections; their leases end with them. */
 export async function closeDaemonClient(): Promise<void> {
 	const pending = shared;
 	shared = undefined;
+	desktopShared?.client.close();
+	desktopShared = undefined;
 	cancelExitCleanup?.();
 	cancelExitCleanup = undefined;
 	if (!pending) return;
@@ -1165,8 +1295,16 @@ export async function closeDaemonClient(): Promise<void> {
  * reconnect, no token creation. Resolves undefined when none answers; the
  * caller closes the client.
  */
-export async function probeDaemon(): Promise<DaemonClient | undefined> {
-	const client = new DaemonConnection({ spawn: false, upgrade: false, reconnect: false });
+export function probeDaemon(): Promise<DaemonClient | undefined> {
+	return probe(new DaemonConnection({ spawn: false, upgrade: false, reconnect: false }));
+}
+
+/** A Desktop probe stays pinned to the original authenticated daemon, even on request failure. */
+export function probeDesktopDaemon(): Promise<DaemonClient | undefined> {
+	return probe(new DaemonConnection({ spawn: false, upgrade: false, reconnect: false, desktop: "probe" }));
+}
+
+async function probe(client: DaemonConnection): Promise<DaemonClient | undefined> {
 	try {
 		await client.connect();
 		return client;
@@ -1181,7 +1319,7 @@ const SMOKE_DAEMON_EXIT_MS = 10_000;
 
 /**
  * Point every daemon use of this process at a fresh private runtime dir (and
- * off any `OMP_DAEMON_TCP`), for the distribution smoke test. The returned
+ * off any `CGS_DAEMON_TCP`), for the distribution smoke test. The returned
  * cleanup closes the shared client, shuts that daemon down, restores the
  * environment, and removes the dir.
  */

@@ -1,5 +1,5 @@
 /**
- * The single per-user omp daemon process (`__omp_worker_daemon`): one
+ * The single per-user omp daemon process (`__cgs_worker_daemon`): one
  * listener, hello/token auth, control-op dispatch into the {@link UnitTable},
  * raw tunnels after `attach`, board/completion fan-out, idle exit, and in-place
  * re-exec into a newer client's build on `upgrade`.
@@ -55,6 +55,7 @@ class ConnectionTunnel implements ModuleTunnel {
 	#onData: ((chunk: Uint8Array) => void) | undefined;
 	#onClose: (() => void) | undefined;
 	#closed = false;
+	#closing = false;
 
 	constructor(client: ModuleClient, connection: IpcConnection) {
 		this.client = client;
@@ -70,6 +71,9 @@ class ConnectionTunnel implements ModuleTunnel {
 		if (this.#closed) return;
 		this.#closed = true;
 		this.#onClose?.();
+	}
+	get closed(): boolean {
+		return this.#closing || this.#closed || this.#connection.closed;
 	}
 
 	send(data: string | Uint8Array): boolean {
@@ -91,6 +95,7 @@ class ConnectionTunnel implements ModuleTunnel {
 	}
 
 	close(): void {
+		this.#closing = true;
 		this.#connection.end();
 		// The peer may keep its write half open; the unit's close handler must not wait for it.
 		queueMicrotask(() => this.ended());
