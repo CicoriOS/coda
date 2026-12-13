@@ -207,7 +207,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		});
 		const { session } = await createAgentSession({
 			...buildSessionOptions("runtime-provider/runtime-model"),
-			settings: Settings.isolated({ "async.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "async.enabled": false }),
 			toolNames: ["task"],
 			inheritedSessionAgents: [modelAgent],
 		});
@@ -250,7 +250,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		authStoragesToClose.push(authStorage);
 		if (authenticatedProvider) authStorage.keys.setRuntime(authenticatedProvider, "test-key");
 		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		if (defaultRole) settings.setModelRole("default", defaultRole);
 		if (smolRole) settings.setModelRole("smol", smolRole);
 		const cliOptions = await buildCliSessionOptions(
@@ -574,7 +574,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			fallbackSelectors.push(`${provider.id}/${cachedModel.id}`);
 		}
 		const modelRegistry = new ModelRegistry(authStorage, modelsPath);
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.fallbackChains": { default: fallbackSelectors },
 		});
 
@@ -703,7 +703,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("does not resolve a disabled provider through deferred subagent model selection", async () => {
-		const settings = Settings.isolated({ disabledProviders: ["runtime-provider"] });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", disabledProviders: ["runtime-provider"] });
 		const { session, modelFallbackMessage } = await createAgentSession({
 			...buildSessionOptions("runtime-provider/runtime-model"),
 			settings,
@@ -761,7 +761,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			authStorage,
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ disabledProviders: [disabledModel.provider] }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", disabledProviders: [disabledModel.provider] }),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -833,7 +833,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("resolves deferred role-alias modelPattern after extension providers register", async () => {
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("smol", "runtime-provider/runtime-model");
 
 		const { session, modelFallbackMessage } = await createAgentSession({
@@ -851,7 +851,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("resolves deferred bare configured role names after extension providers register", async () => {
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("task", "runtime-provider/runtime-model");
 
 		const { session, modelFallbackMessage } = await createAgentSession({
@@ -869,7 +869,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("resolves deferred suffixed bare configured roles after extension providers register", async () => {
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("task", "runtime-provider/runtime-fallback-model");
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
@@ -927,7 +927,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		if (!fallbackModel) {
 			throw new Error("Expected bundled anthropic fallback model");
 		}
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("task", `runtime-provider/runtime-model,${fallbackModel.provider}/${fallbackModel.id}`);
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
@@ -981,7 +981,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("prefers authenticated providers for deferred bare role candidates", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			modelProviderOrder: ["aimlapi", "openai"],
 		});
 		settings.setModelRole("task", "missing-provider/missing-model,gpt-4o-mini");
@@ -1036,7 +1036,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("uses a configured suffixed role fallback when its primary model is unavailable", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.fallbackChains": {
 				slow: ["missing-provider/missing-fallback", "runtime-provider/runtime-fallback-model"],
 			},
@@ -1097,7 +1097,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("uses the configured default fallback before an arbitrary authenticated model", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.modelFallback": true,
 			"retry.fallbackChains": {
 				default: ["runtime-provider/runtime-fallback-model"],
@@ -1142,7 +1142,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 	test("uses a default fallback whose provider authenticates only through a cross-provider env alias", async () => {
 		const fallbackId = DEFAULT_MODEL_PER_PROVIDER["xai-oauth"];
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.modelFallback": true,
 			"retry.fallbackChains": { default: [`xai-oauth/${fallbackId}`] },
 		});
@@ -1192,7 +1192,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("preserves deferred bare role fallback chains", async () => {
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("task", "runtime-provider/runtime-model,runtime-provider/runtime-fallback-model");
 
 		const { session, modelFallbackMessage } = await createAgentSession({
@@ -1218,7 +1218,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		["depleted", "runtime-model"],
 		["reserve", "runtime-m"],
 	] as const)("resolves the source selector when skipping a %s startup model", async (state, pattern) => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.usageAwareFallback": true,
 			"retry.usageReservePolicy": "confirm",
 		});
@@ -1249,7 +1249,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("rejects a depleted terminal fallback after startup skips the primary", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.usageAwareFallback": true,
 			"retry.usageReservePolicy": "confirm",
 		});
@@ -1276,7 +1276,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("defers ACP reserve fallback until prompt-time capabilities are configured", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.usageAwareFallback": true,
 			"retry.usageReservePolicy": "confirm",
 		});
@@ -1313,7 +1313,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("enforces fail-closed reserve policy without requiring a fallback candidate", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.usageAwareFallback": true,
 			"retry.usageReservePolicy": "fail-closed",
 		});
@@ -1351,7 +1351,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("installs an inherited fallback chain for a deferred singleton modelPattern", async () => {
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.fallbackChains": {
 				default: ["runtime-provider/runtime-fallback-model"],
 			},
@@ -1381,7 +1381,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const fallback = "runtime-provider/runtime-fallback-model";
 		const role = "subagent:deferred-empty";
 		const ownerSettings = () => {
-			const settings = Settings.isolated({ "retry.fallbackChains": { default: [fallback] } });
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo", "retry.fallbackChains": { default: [fallback] } });
 			settings.setModelRole("default", primary);
 			return settings;
 		};
@@ -1486,7 +1486,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("does not apply default role thinking override when modelPattern is explicit", async () => {
-		const settings = Settings.isolated({ defaultThinkingLevel: Effort.Low });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", defaultThinkingLevel: Effort.Low });
 		settings.setModelRole("smol", "runtime-provider/runtime-fallback-model");
 		settings.setModelRole("default", "@smol:high");
 
@@ -1505,7 +1505,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("clamps a max default thinking level to the model's ladder ceiling", async () => {
-		const settings = Settings.isolated({ defaultThinkingLevel: "max" });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", defaultThinkingLevel: "max" });
 
 		const { session } = await createAgentSession({
 			...buildSessionOptions("runtime-provider/runtime-fallback-model"),
@@ -1534,7 +1534,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			const authStorage = createInMemoryAuthStorage();
 			authStorage.keys.setRuntime(defaultModel.provider, "test-key");
 			const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-			const settings = Settings.isolated();
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 			settings.setModelRole("default", `${defaultModel.provider}/${defaultModel.id}`);
 
 			const getApiKeySpy = vi
@@ -1602,7 +1602,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			const id = discovery ? "test/sdk-discovered-routing" : "z-ai/glm-4.7";
 			const selectors = [`openrouter/${id}@sambanova`, `openrouter/${id}@cerebras`] as const;
 			const retry = source === "default retry chain";
-			const settings = Settings.isolated({
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 				enabledModels: [selectors[1]],
 				modelRoles: { default: retry ? "missing-provider/missing-model" : selectors.join(",") },
 				"retry.modelFallback": retry,
@@ -1659,7 +1659,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			const authStorage = createInMemoryAuthStorage();
 			authStorage.keys.setRuntime("anthropic", "test-key");
 			const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-			const settings = Settings.isolated();
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 			settings.setModelRole("default", configured);
 
 			try {
@@ -1738,7 +1738,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			throw new Error(`Unexpected URL: ${url}`);
 		};
 		const modelRegistry = new ModelRegistry(authStorage, modelsPath, { fetch: fetchMock });
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("default", "llama.cpp/vision-model");
 
 		expect(modelRegistry.find("llama.cpp", "vision-model")?.input).toEqual(["text"]);
@@ -1820,7 +1820,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				authStorage,
 				modelRegistry,
 				sessionManager,
-				settings: Settings.isolated(),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
 				disableExtensionDiscovery: true,
 				skills: [],
 				contextFiles: [],
@@ -1857,7 +1857,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			authStorage,
 			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
 			sessionManager,
-			settings: Settings.isolated({ modelRoles: { default: "anthropic/claude-sonnet-4-5" } }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", modelRoles: { default: "anthropic/claude-sonnet-4-5" } }),
 			extensions: [],
 		};
 	}
@@ -1869,7 +1869,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("rejects a headless resume instead of selecting the first available model", async () => {
-		await expect(createAgentSession({ ...buildResumeOptions(), settings: Settings.isolated() })).rejects.toThrow(
+		await expect(createAgentSession({ ...buildResumeOptions(), settings: Settings.isolated({ "tools.approvalMode": "yolo" }) })).rejects.toThrow(
 			"Could not restore model missing-provider/missing-model",
 		);
 	});
@@ -1879,7 +1879,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			createAgentSession({
 				...buildResumeOptions(),
 				hasUI: true,
-				settings: Settings.isolated({
+				settings: Settings.isolated({ "tools.approvalMode": "yolo",
 					modelRoles: { default: "anthropic/claude-sonnet-4-5" },
 					retry: { modelFallback: false },
 				}),
@@ -1908,7 +1908,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const { session, modelFallbackMessage } = await createAgentSession({
 			...buildResumeOptions(),
 			hasUI: true,
-			settings: Settings.isolated({ modelRoles: { default: "anthropic/claude-sonnet-9-9" } }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", modelRoles: { default: "anthropic/claude-sonnet-9-9" } }),
 		});
 		try {
 			expect(session.model).toBeDefined();
@@ -1961,7 +1961,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			const { session } = await createAgentSession({
 				...buildResumeOptions(),
 				sessionManager: transcript(),
-				settings: Settings.isolated({ modelRoles: { default: "anthropic/claude-sonnet-4-5:high" } }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", modelRoles: { default: "anthropic/claude-sonnet-4-5:high" } }),
 				...(modelPattern ? { modelPattern } : {}),
 			});
 			try {
@@ -2039,7 +2039,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			"retry-fallback-disabled UI",
 			{
 				hasUI: true,
-				settings: Settings.isolated({
+				settings: Settings.isolated({ "tools.approvalMode": "yolo",
 					modelRoles: { default: "anthropic/claude-sonnet-4-5" },
 					retry: { modelFallback: false },
 				}),
@@ -2223,7 +2223,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			authStorage,
 			modelRegistry,
 			sessionManager,
-			settings: Settings.isolated({ modelRoles: { default: `${defaultModel.provider}/${defaultModel.id}` } }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", modelRoles: { default: `${defaultModel.provider}/${defaultModel.id}` } }),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -2262,7 +2262,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
 		// No `default` model role configured: forces the step-4 startup fallback.
-		const settings = Settings.isolated({ enabledModels: ["anthropic/*"] });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["anthropic/*"] });
 
 		const { session } = await createAgentSession({
 			cwd: tempDir,
@@ -2313,7 +2313,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			agentDir: tempDir,
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({ enabledModels: ["devin/swe-1-6"], defaultThinkingLevel: Effort.High }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["devin/swe-1-6"], defaultThinkingLevel: Effort.High }),
 			sessionManager: SessionManager.inMemory(),
 			disableExtensionDiscovery: true,
 			skills: [],
@@ -2346,7 +2346,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			cwd: tempDir,
 			agentDir: tempDir,
 			authStorage,
-			settings: Settings.isolated({ extendedContext: false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", extendedContext: false }),
 			sessionManager: SessionManager.inMemory(),
 			disableExtensionDiscovery: true,
 			skills: [],
@@ -2375,7 +2375,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("openai", "sk-test");
-		const root = Settings.isolated({
+		const root = Settings.isolated({ "tools.approvalMode": "yolo",
 			extendedContext: false,
 			"compaction.modelThresholds": { "openai/gpt-5.6-terra": 400_000 },
 		});
@@ -2426,7 +2426,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("openai", "sk-test");
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir: tempDir,
@@ -2480,7 +2480,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			cwd: tempDir,
 			agentDir: tempDir,
 			authStorage,
-			settings: Settings.isolated({ extendedContext: true }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", extendedContext: true }),
 			sessionManager: SessionManager.inMemory(),
 			disableExtensionDiscovery: true,
 			skills: [],
@@ -2549,7 +2549,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			authStorage,
 			modelRegistry,
 			sessionManager,
-			settings: Settings.isolated(),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
 			disableExtensionDiscovery: true,
 			extensions: [providerExtension],
 			skills: [],
@@ -2615,7 +2615,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		);
 		const sessionManager = await SessionManager.open(targetSessionFile, path.join(tempDir, "sessions-no-default"));
 
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("default", `${settingsDefaultModel.provider}/${settingsDefaultModel.id}`);
 
 		const { session } = await createAgentSession({
@@ -2661,7 +2661,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "scope-6694-models.yml"));
 
 		const enabledModels = ["runtime-provider/runtime-model", `${configuredModel.provider}/${configuredModel.id}`];
-		const settings = Settings.isolated({ enabledModels });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels });
 		settings.setModelRole("default", "runtime-provider/runtime-model");
 
 		// main.ts resolves the model scope BEFORE extensions register providers,
@@ -2735,7 +2735,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime(configuredModel.provider, "test-key");
 		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "scope-extension-models.yml"));
-		const settings = Settings.isolated({ enabledModels: ["runtime-provider/*", configuredSelector] });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["runtime-provider/*", configuredSelector] });
 		const parsed = parseArgs([]);
 		const scopeIds = (scope: ReadonlyArray<{ model: { provider: string; id: string } }> | undefined) =>
 			scope?.map(scoped => `${scoped.model.provider}/${scoped.model.id}`);

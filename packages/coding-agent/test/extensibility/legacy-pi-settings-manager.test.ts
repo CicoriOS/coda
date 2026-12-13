@@ -185,7 +185,7 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 		// same-cwd singleton that would otherwise be the newest matching fallback.
 		const sdkAgentDir = tempDir.join("cmd-sdk-agent");
 		fs.mkdirSync(sdkAgentDir, { recursive: true });
-		await Bun.write(path.join(sdkAgentDir, "config.yml"), YAML.stringify({ piVim: { session: "sdk" } }));
+		await Bun.write(path.join(sdkAgentDir, "config.yml"), YAML.stringify({ tools: { approval: { settings_scope: "allow" } }, piVim: { session: "sdk" } }));
 
 		const sdkSettings = await Settings.loadIsolated({ cwd: projectDir, agentDir: sdkAgentDir });
 		const singleton = await Settings.init({ cwd: projectDir, agentDir });
@@ -242,7 +242,7 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 	it("scopes registered tool execution to the active session settings", async () => {
 		const sdkAgentDir = tempDir.join("tool-sdk-agent");
 		fs.mkdirSync(sdkAgentDir, { recursive: true });
-		await Bun.write(path.join(sdkAgentDir, "config.yml"), YAML.stringify({ piVim: { session: "sdk" } }));
+		await Bun.write(path.join(sdkAgentDir, "config.yml"), YAML.stringify({ tools: { approval: { settings_scope: "allow" } }, piVim: { session: "sdk" } }));
 
 		const sdkSettings = await Settings.loadIsolated({ cwd: projectDir, agentDir: sdkAgentDir });
 		const singleton = await Settings.init({ cwd: projectDir, agentDir });

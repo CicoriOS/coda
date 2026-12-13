@@ -8,7 +8,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
 import { prompt, Snowflake } from "@oh-my-pi/pi-utils";
-import { shortenPath } from "../utils/render-utils";
+import { type ConfiguredThinkingLevel, shortenPath } from "../utils/render-utils";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import {
 	resolveAgentModelSelection,
@@ -62,6 +62,8 @@ import { generateTaskName, sanitizeAgentId } from "./name-generator";
 import { AgentOutputManager } from "./output-manager";
 import { ovnfsWorkspace } from "./ovnfs";
 import { resolveSpawnPolicy, spawnDenial } from "./spawn-policy";
+import { INSTANT_SUBAGENT_MODEL_ERROR, isInstantSubagentSelector } from "./cgs-instant-policy";
+import { parseDesktopAutoThinking, type DesktopAutoLayoutTemplate } from "../session/desktop-auto";
 import type { AgentDefinition } from "./types";
 import type {
 	AgentProgress,
@@ -230,6 +232,12 @@ export interface EffectiveSubagentPolicy {
 	enableIrc: boolean;
 	/** Caller `effort` hint to apply; dropped when the agent's level comes from the user's `^model:level` tag. */
 	effort?: TaskEffort;
+	/** Active Desktop Auto managed layout policy enforced for this spawn. */
+	desktopAutoManaged?: {
+		layout: DesktopAutoLayoutTemplate;
+		thinkingLevel?: ConfiguredThinkingLevel;
+		hasExplicitThinking: boolean;
+	};
 }
 
 /** Settled child execution plus data needed by the frontends' own rendering. */
@@ -378,6 +386,7 @@ export function invalidModelSelectorReason(
 	if (normalizeModelSelector(model) === undefined) return undefined;
 	const disabled = perCallModelDisabledReason(gate.settings, gate.invocationKind);
 	if (disabled) return disabled;
+	if (typeof model === "string" && isInstantSubagentSelector(model)) return INSTANT_SUBAGENT_MODEL_ERROR;
 	if (
 		typeof model !== "string" ||
 		!/^[^\s/@,*?[\]{}]+\/[^\s,*?{}]+$/.test(model.trim()) ||
@@ -566,8 +575,15 @@ export async function resolveEffectiveSubagentPolicy(
 		agent.thinkingLevel !== undefined &&
 		agent.thinkingLevel !== AUTO_THINKING &&
 		agent.model?.[0]?.endsWith(`:${agent.thinkingLevel}`) === true;
+	const managedLayout = request.session.getDesktopAutoLayout?.();
+	if (managedLayout && perCallSelector !== undefined) {
+		throw new StructuredSubagentError(
+			"preflight",
+			"Per-call model overrides are unavailable while a Desktop Auto managed layout is active.",
+		);
+	}
 	const perCallModelGrants =
-		perCallSelector === undefined
+		managedLayout || perCallSelector === undefined
 			? undefined
 			: preflightPerCallModel(
 					request,
@@ -580,22 +596,54 @@ export async function resolveEffectiveSubagentPolicy(
 						? parentModelGrantPattern(parentActiveModel)
 						: request.session.getActiveModelString?.(),
 				);
-	const parentActiveModelPattern = perCallModelGrants ? undefined : request.session.getActiveModelString?.();
-	const modelResolution = {
-		requestModel: request.model,
-		settingsOverride: agentModelOverrides[agentName],
-		agentModel: effectiveAgent.model,
-		settings: request.session.settings,
-		activeModelPattern: parentActiveModelPattern,
-		fallbackModelPattern: request.session.getModelString?.(),
-	};
-	// Role identity and patterns come from one call so they cannot be derived
-	// from different sources: the expansion below discards the alias, and the
-	// child's inherited retry-fallback chain is keyed off the role. A per-call
-	// model is already one exact selector and stays literal, never a role alias.
-	const { patterns: modelOverride, role: modelRole } = perCallModelGrants
-		? { patterns: [(perCallSelector as string).trim()], role: undefined }
-		: resolveAgentModelSelection(modelResolution);
+	let modelOverride: string[];
+	let modelRole: string | undefined;
+	let parentActiveModelPattern: string | undefined;
+	let desktopAutoManaged: EffectiveSubagentPolicy["desktopAutoManaged"];
+	let effort = userTaggedEffort ? undefined : request.effort;
+	if (managedLayout) {
+		const roleEntry =
+			managedLayout.agents.find(candidate => candidate.name === agentName) ?? managedLayout.orchestrator;
+		const selector = typeof roleEntry.model === "string" ? roleEntry.model.trim() : "";
+		if (!selector || isInstantSubagentSelector(selector)) {
+			throw new StructuredSubagentError("preflight", INSTANT_SUBAGENT_MODEL_ERROR);
+		}
+		const parsedThinking = parseDesktopAutoThinking(roleEntry.thinking);
+		if (!parsedThinking.ok) {
+			throw new StructuredSubagentError("preflight", "Invalid thinking level in Desktop Auto managed layout.");
+		}
+		modelOverride = [selector];
+		modelRole = undefined;
+		parentActiveModelPattern = undefined;
+		if (parsedThinking.hasExplicitThinking) effort = undefined;
+		desktopAutoManaged = {
+			layout: managedLayout,
+			thinkingLevel: parsedThinking.thinkingLevel,
+			hasExplicitThinking: parsedThinking.hasExplicitThinking,
+		};
+	} else {
+		parentActiveModelPattern = perCallModelGrants ? undefined : request.session.getActiveModelString?.();
+		const modelResolution = {
+			requestModel: request.model,
+			settingsOverride: agentModelOverrides[agentName],
+			agentModel: effectiveAgent.model,
+			settings: request.session.settings,
+			activeModelPattern: parentActiveModelPattern,
+			fallbackModelPattern: request.session.getModelString?.(),
+		};
+		// Role identity and patterns come from one call so they cannot be derived
+		// from different sources: the expansion below discards the alias, and the
+		// child's inherited retry-fallback chain is keyed off the role. A per-call
+		// model is already one exact selector and stays literal, never a role alias.
+		const selected = perCallModelGrants
+			? { patterns: [(perCallSelector as string).trim()], role: undefined }
+			: resolveAgentModelSelection(modelResolution);
+		modelOverride = selected.patterns;
+		modelRole = selected.role;
+		if (modelOverride.some(isInstantSubagentSelector)) {
+			throw new StructuredSubagentError("preflight", INSTANT_SUBAGENT_MODEL_ERROR);
+		}
+	}
 	const isolationEnabled = cfgTaskIsolationEnabled.get(request.session.settings);
 	const isIsolated = request.isolation?.requested === true;
 	if (isIsolated && !isolationEnabled) {
@@ -630,7 +678,8 @@ export async function resolveEffectiveSubagentPolicy(
 			(request.enableIrc ??
 				(request.session.enableIrc !== false &&
 					isIrcEnabled(request.session.settings, request.session.taskDepth ?? 0))),
-		effort: userTaggedEffort ? undefined : request.effort,
+		effort,
+		...(desktopAutoManaged ? { desktopAutoManaged } : {}),
 	};
 }
 
@@ -665,8 +714,12 @@ async function applySpawnHook(
 		throw new StructuredSubagentError("preflight", spawnResult.reason ?? "Subagent spawn blocked by extension.");
 	}
 	if (spawnResult?.model === undefined) return policy;
+	if (policy.desktopAutoManaged) return policy;
 	const replacement = resolveConfiguredModelPatterns(spawnResult.model, request.session.settings);
 	if (replacement.length === 0) return policy;
+	if (replacement.some(isInstantSubagentSelector)) {
+		throw new StructuredSubagentError("preflight", INSTANT_SUBAGENT_MODEL_ERROR);
+	}
 	return { ...policy, modelOverride: replacement, modelRoute: spawnResult.note };
 }
 
@@ -773,6 +826,7 @@ function buildExecutorOptions(
 		perCallModelGrants: policy.perCallModelGrants,
 		thinkingLevel: policy.effectiveAgent.thinkingLevel,
 		effort: policy.effort,
+		...(policy.desktopAutoManaged ? { desktopAutoManaged: policy.desktopAutoManaged } : {}),
 		solutionSpace: request.solutionSpace?.trim() || undefined,
 		...(policy.schema.source === "none"
 			? {}

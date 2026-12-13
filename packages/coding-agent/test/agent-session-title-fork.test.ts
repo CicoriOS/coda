@@ -106,6 +106,21 @@ function nextTitle(target: AgentSession): Promise<void> {
 }
 
 describe("AgentSession title fork", () => {
+	it("uses the explicit title model instead of forking the foreground reply or generating a card", async () => {
+		const main = createMockModel({ responses: [{ content: ["Reading the park tests first."] }] });
+		const side = createMockModel({ handler: { content: [CARD_REPLY] } });
+		const target = await createSession(main, side, {
+			modelRoles: { tiny: "anthropic/claude-sonnet-4-5", title: "anthropic/claude-haiku-4-5" },
+		});
+		const complete = vi.spyOn(ai, "completeSimple").mockResolvedValue(createAssistantMessage("<title>Park tests</title>"));
+		const titled = nextTitle(target);
+		await target.prompt(FIRST_MESSAGE);
+		await titled;
+		expect(target.sessionName).toBe("Park tests");
+		expect(complete.mock.calls.map(([model]) => model.id)).toEqual(["claude-haiku-4-5"]);
+		expect(side.calls).toHaveLength(0);
+	});
+
 	it("titles the session from a fork of the first reply, sharing the main request's prefix and cache key", async () => {
 		const main = createMockModel({ responses: [{ content: ["Reading the park tests first."] }] });
 		const side = createMockModel({ handler: { content: [CARD_REPLY] } });

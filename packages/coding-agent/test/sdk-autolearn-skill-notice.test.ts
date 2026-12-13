@@ -93,7 +93,7 @@ describe("auto-learn skill notice", () => {
 			sessionManager,
 			authStorage,
 			modelRegistry: new ModelRegistry(authStorage, path.join(tempHome, "models.yml")),
-			settings: Settings.isolated({ "compaction.enabled": false, "autolearn.enabled": true }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false, "autolearn.enabled": true }),
 			model,
 			disableExtensionDiscovery: true,
 			contextFiles: [],

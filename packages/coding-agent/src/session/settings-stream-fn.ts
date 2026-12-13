@@ -75,7 +75,7 @@ export interface SettingsStreamSlowModeContext {
 	/** Record which account lane served the session's latest Anthropic request. */
 	onLane?: (lane: string) => void;
 	/** Never inject the opt-in server-side fallback chain (per-call `model` workers never switch models). */
-	disableServerSideFallback?: boolean;
+	disableServerSideFallback?: boolean | (() => boolean);
 }
 
 /**
@@ -192,7 +192,9 @@ export function createSettingsAwareStreamFn(
 			...(storeResponses !== undefined ? { storeResponses } : {}),
 			// A per-call worker never switches models: no fallback chain, including a
 			// caller-supplied one, and Factory drops its own refusal chain.
-			...(slowModeContext?.disableServerSideFallback || cfgOffline.get(settings)
+			...((typeof slowModeContext?.disableServerSideFallback === "function"
+				? slowModeContext.disableServerSideFallback()
+				: slowModeContext?.disableServerSideFallback) || cfgOffline.get(settings)
 				? { fallbacks: undefined, disableServerSideFallback: true }
 				: {}),
 			...(codexAccessPrograms !== undefined ? { codexAccessPrograms } : {}),

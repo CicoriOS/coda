@@ -16,6 +16,7 @@
  */
 import type { Api, Model } from "@oh-my-pi/pi-ai";
 import type { AgentSource } from "./task-details";
+import { INSTANT_SUBAGENT_MODEL_ERROR, isInstantModel, isInstantSubagentSelector } from "./cgs-instant-policy";
 import { MAX_THINKING_SUFFIX_OPTIONS, splitThinkingSuffix } from "../config/model-selector";
 import type { ModelRegistry } from "../config/model-registry";
 import {
@@ -84,6 +85,7 @@ function exactIdentity(entry: string, catalog: Model<Api>[]): string | undefined
 
 /** A parent only grants a route that an exact selector can represent without discarding routing policy. */
 export function parentModelGrantPattern(model: Model<Api>): string | undefined {
+	if (isInstantModel(model)) return undefined;
 	const selector = formatModelStringWithRouting(model);
 	const compat = model.compat;
 	if (!compat || typeof compat !== "object") return selector;
@@ -208,7 +210,7 @@ function advertisedGrants(
 	const [operatorAllow, liveAllow] = allowlists;
 	let models: { chat: Model<Api>[]; catalog: Model<Api>[]; preferences: ModelMatchPreferences } | undefined;
 	const advertise = (pattern: string): string | undefined => {
-		if (/[*?]/.test(pattern)) return undefined;
+		if (isInstantSubagentSelector(pattern) || /[*?]/.test(pattern)) return undefined;
 		if (pattern.includes("/")) {
 			const base = splitThinkingSuffix(pattern, -1, MAX_THINKING_SUFFIX_OPTIONS).base;
 			return allowlistsAdmitIdentity(allowlists, base) || allowlistsAdmitIdentity(allowlists, pattern)
@@ -222,7 +224,7 @@ function advertisedGrants(
 			preferences: getModelMatchPreferences(authority),
 		};
 		const resolved = resolveGrantPattern(pattern, models.chat, models.catalog, models.preferences);
-		if (!resolved.model) return undefined;
+		if (!resolved.model || isInstantModel(resolved.model)) return undefined;
 		const identity = formatModelStringWithRouting(resolved.model);
 		if (!allowlistsAdmitIdentity(allowlists, identity)) return undefined;
 		return resolved.explicitThinkingLevel && resolved.thinkingLevel
@@ -239,7 +241,7 @@ function advertisedGrants(
 		catalog: models?.catalog,
 		roles,
 		allowlist: [...new Set((operatorAllow.length > 0 ? operatorAllow : liveAllow).map(entry => entry.trim()))].filter(
-			entry => allowlistsAdmitIdentity(allowlists, entry),
+			entry => !isInstantSubagentSelector(entry) && allowlistsAdmitIdentity(allowlists, entry),
 		),
 		allowlists,
 	};
@@ -324,6 +326,7 @@ export function assertPerCallModelApproved(
 	grants: PerCallModelGrants,
 	registry: ApprovalRegistry,
 ): void {
+	if (isInstantModel(model)) throw new PerCallModelError(INSTANT_SUBAGENT_MODEL_ERROR);
 	const target = formatModelStringWithRouting(model);
 	let cache = decisionCache.get(grants);
 	if (!cache || !isCurrent(cache, grants.settings, registry)) {

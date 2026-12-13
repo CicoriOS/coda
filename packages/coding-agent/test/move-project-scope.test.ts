@@ -133,6 +133,7 @@ describe("/move re-scopes project-discovered capabilities", () => {
 		spyOn(os, "homedir").mockReturnValue(home);
 		const agentDir = path.join(tempDir, "agent");
 		fs.mkdirSync(agentDir, { recursive: true });
+		fs.writeFileSync(path.join(agentDir, "config.yml"), "tools:\n  approvalMode: yolo\n");
 		setAgentDir(agentDir);
 		// Shared MCP servers run in an omp daemon: a daemon of the test's own keeps the user's daemon out.
 		daemon = await IsolatedDaemon.create();

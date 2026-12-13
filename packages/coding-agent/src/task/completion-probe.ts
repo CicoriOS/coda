@@ -189,6 +189,7 @@ export function startCompletionProbe(options: CompletionProbeOptions): void {
 	const { signal } = options;
 	if (signal.aborted) return;
 	let step = 0;
+	let stopped = false;
 	let timer: NodeJS.Timeout | undefined;
 	let previous: { percent: number; stage?: string; at: number } | undefined;
 	const probe = async (): Promise<void> => {
@@ -210,6 +211,7 @@ export function startCompletionProbe(options: CompletionProbeOptions): void {
 				}),
 				signal,
 				onUsage: message => {
+					if (message.retryStopped) stopped = true;
 					if (!message.usage) return;
 					session.sessionManager.appendModelUsage(
 						{
@@ -249,7 +251,7 @@ export function startCompletionProbe(options: CompletionProbeOptions): void {
 		const delay = PROBE_DELAYS_MS[Math.min(step++, PROBE_DELAYS_MS.length - 1)];
 		timer = setTimeout(async () => {
 			await probe();
-			if (!signal.aborted) schedule();
+			if (!signal.aborted && !stopped) schedule();
 		}, delay);
 		timer.unref?.();
 	};

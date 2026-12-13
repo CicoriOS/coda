@@ -19,11 +19,11 @@ import { $env, isTerminalHeadless, isWsl, logger, prompt } from "@oh-my-pi/pi-ut
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
 import { roleCandidatePool } from "../config/model-roles";
-import { formatModelStringWithRouting } from "../config/model-resolver";
+import { formatModelStringWithRouting, resolveExactModelIdentity } from "../config/model-resolver";
 import { collectOnlineTinyCandidates, expandOnlineTinyModelFallbacks } from "../tiny/online-candidates";
 import type { Settings } from "../config/settings";
 import titleMarkerInstruction from "../prompts/system/title-marker-instruction.md" with { type: "text" };
-import titleSystemPrompt from "../prompts/system/title-system.md" with { type: "text" };
+import titleSystemPromptTemplate from "../prompts/system/title-system.md" with { type: "text" };
 import { cfgRetryModelFallback } from "../session/settings";
 import { isLowSignalTitleInput, isNoTitleSentinel, normalizeGeneratedTitle } from "../tiny/text";
 import { tinyTitleClient } from "../tiny/title-client";
@@ -33,7 +33,7 @@ import { writeTerminalSequence } from "@oh-my-pi/pi-tui/driver/session";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatTitleUserMessage } from "../tiny/message-preproc";
 
-const TITLE_SYSTEM_PROMPT = prompt.render(titleSystemPrompt);
+const TITLE_SYSTEM_PROMPT = prompt.render(titleSystemPromptTemplate);
 const TITLE_MARKER_INSTRUCTION = prompt.render(titleMarkerInstruction);
 
 // Plain π, not the nerd-font `icon.omp` glyph: window/tab titles render in the
@@ -152,10 +152,18 @@ const LEADING_PROSE_THINKING_PREAMBLE_RE =
 	/^[ \t]*(?:(?:here(?:['’]s| is)[ \t]+(?:a|the|my)[ \t]+)|my[ \t]+)?(?:thinking|thought|reasoning)[ \t]+process[ \t]*:?[ \t]*(?:\r?\n|$)/i;
 
 function getTitleModels(registry: ModelRegistry, settings: Settings, currentModel?: Model<Api>): Model<Api>[] {
+	if (currentModel?.capabilities?.instant === true) return [currentModel];
 	const offline = cfgOffline.get(settings);
 	if (offline && !currentModel?.provider) return [];
 	const availableModels = roleCandidatePool("tiny", settings, registry);
 	if (availableModels.length === 0) return [];
+
+	// An explicit title role is exclusive, including when unavailable or blocked by offline policy.
+	const title = settings.getModelRole("title")?.trim();
+	if (title) {
+		const model = resolveExactModelIdentity(title, { getAvailable: () => availableModels });
+		return model && (!offline || model.provider === currentModel?.provider) ? [model] : [];
+	}
 
 	const models = collectOnlineTinyCandidates(["tiny", "commit", "smol"], settings, availableModels).map(
 		candidate => candidate.model,
@@ -254,6 +262,7 @@ export function unmeteredMessage(model: Model<Api>, text: string): AssistantMess
  * @param onUsage Optional reporter for every title attempt the provider billed
  *   and for a local model's title, so the caller can journal the request on
  *   the session's cost ledger.
+ * @param titleLanguage Optional language for the generated title text; null or English keeps the default.
  */
 export async function generateSessionTitle(
 	firstMessage: string,
@@ -266,6 +275,8 @@ export async function generateSessionTitle(
 	signal?: AbortSignal,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
+	titleLanguage?: string | null,
+	headers?: Record<string, string>,
 ): Promise<string | null> {
 	// Defer titling for greetings / acknowledgements / empty input. The default
 	// tiny title model can't reliably decline trivial input, so this happens
@@ -284,6 +295,7 @@ export async function generateSessionTitle(
 	}
 
 	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
+	const language = titleLanguage && titleLanguage.toLowerCase() !== "english" ? titleLanguage : undefined;
 	if (firstModel.api !== "local-inference") {
 		return generateTitleOnlineWithModels(
 			firstMessage,
@@ -295,6 +307,8 @@ export async function generateSessionTitle(
 			titleSystemPrompt,
 			credentialSourceSessionId,
 			onUsage,
+			language,
+			headers,
 		);
 	}
 
@@ -302,17 +316,23 @@ export async function generateSessionTitle(
 	// fails (download missing, runtime crash, abort, or no output), leave the
 	// session untitled rather than advancing into a paid fallback candidate.
 	try {
+		let localSystemPrompt = titleSystemPrompt;
+		if (language) {
+			localSystemPrompt = titleSystemPrompt
+				? [titleSystemPrompt, prompt.render(titleMarkerInstruction, { language })].join("\n\n")
+				: prompt.render(titleSystemPromptTemplate, { language });
+		}
 		const started = performance.now();
 		let localTitle: string | null;
 		if (signal) {
 			localTitle = await tinyTitleClient.generate(
 				firstModel.id,
 				firstMessage,
-				titleSystemPrompt ? { signal, systemPrompt: titleSystemPrompt } : { signal },
+				localSystemPrompt ? { signal, systemPrompt: localSystemPrompt } : { signal },
 			);
-		} else if (titleSystemPrompt) {
+		} else if (localSystemPrompt) {
 			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage, {
-				systemPrompt: titleSystemPrompt,
+				systemPrompt: localSystemPrompt,
 			});
 		} else {
 			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage);
@@ -384,6 +404,8 @@ async function generateTitleOnlineWithModels(
 	customSystemPrompt?: string,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
+	language?: string,
+	headers?: Record<string, string>,
 ): Promise<string | null> {
 	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
 	// The model is always asked to wrap the title in `<title>...</title>` and
@@ -391,7 +413,9 @@ async function generateTitleOnlineWithModels(
 	// scheme, but hosts that ignore or reject forced `tool_choice` then echoed
 	// the prompt's `{"title": ...}` JSON example verbatim as the session title;
 	// markers work uniformly everywhere.
-	const systemPrompt = titleSystemPrompt ? [titleSystemPrompt, TITLE_MARKER_INSTRUCTION] : [TITLE_SYSTEM_PROMPT];
+	const systemPrompt = titleSystemPrompt
+		? [titleSystemPrompt, language ? prompt.render(titleMarkerInstruction, { language }) : TITLE_MARKER_INSTRUCTION]
+		: [language ? prompt.render(titleSystemPromptTemplate, { language }) : TITLE_SYSTEM_PROMPT];
 	const userMessage = formatTitleUserMessage(firstMessage);
 
 	for (const model of models) {
@@ -461,6 +485,7 @@ async function generateTitleOnlineWithModels(
 						{
 							apiKey: registry.resolver(model, sessionId),
 							sessionId,
+							headers,
 							maxTokens,
 							disableReasoning: true,
 							// Greedy decode: titling is extraction, not generation. Backends that
@@ -490,6 +515,7 @@ async function generateTitleOnlineWithModels(
 			}
 
 			if (response.stopReason === "error") {
+				if (response.retryStopped || model.provider.startsWith("cgs-")) return null;
 				logger.warn("title-generator: response error", {
 					...modelContext,
 					reason: "provider-response-error",

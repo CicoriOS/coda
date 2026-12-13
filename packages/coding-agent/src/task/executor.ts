@@ -12,6 +12,8 @@ import type { AgentEvent, AgentIdentity, AgentMessage, AgentTelemetryConfig } fr
 import { AgentBusyError, extractIntent, recordHandoff, resolveTelemetry } from "@oh-my-pi/pi-agent-core";
 import type { Api, AssistantMessageEvent, Model, ServiceTierByFamily, ToolCall, Usage } from "@oh-my-pi/pi-ai";
 import { isCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
+import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import {
 	isRecord,
 	logger,
@@ -42,6 +44,7 @@ import {
 	resolveAgentPrewalkPattern,
 	resolveConfiguredModelPatterns,
 	resolveExplicitModelRole,
+	disabledProviderIds,
 	resolveModelOverride,
 	resolveModelOverrideWithAuthFallback,
 } from "../config/model-resolver";
@@ -90,6 +93,7 @@ import { isLocalAgentSession } from "../session/agent-session-handle";
 import type { AgentSessionDisposeOptions } from "../session/agent-session-types";
 import { type ArtifactManagerApi, writeArtifact } from "../session/artifacts";
 import { ASYNC_RESULT_MESSAGE_TYPE } from "../session/async-job-delivery";
+import type { DesktopAutoLayoutTemplate } from "../session/desktop-auto";
 import type { AuthStorage } from "../session/auth-storage";
 import { type CostCapRefusal, CostCapError, type CostGateApi } from "../session/cost-gate";
 import { INTERRUPTED_TURN_ERROR } from "../session/exit-diagnostics";
@@ -101,6 +105,7 @@ import {
 	AUTO_THINKING,
 	assertModelSupportsEffortCeiling,
 	clampThinkingLevelToCeiling,
+	resolveThinkingLevelForModel,
 	prewalkWouldBeNoop,
 	resolveTaskEffortLevel,
 	type TaskEffort,
@@ -108,6 +113,8 @@ import {
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { ContextFileEntry, ToolSession } from "../tools";
 import { resolveEvalBackends } from "../tools/eval-backends";
+import { cfgToolsApprovalMode } from "../tools/settings";
+import { assertSubagentModel, INSTANT_SUBAGENT_MODEL_ERROR, isInstantModel, isInstantSubagentSelector } from "./cgs-instant-policy";
 import { isIrcEnabled } from "../irc/messaging";
 import { LIST_STATUS_ORDER } from "../irc/irc-types";
 import { DEFAULT_PEER_ROSTER_LIMIT } from "../irc/irc-types";
@@ -318,7 +325,7 @@ function resolveSubagentRetryFallbackCandidates(
 	const disabledProviders = new Set(cfgDisabledProviders.get(settings));
 	for (const pattern of modelPatterns) {
 		const resolved = resolveModelOverride([pattern], modelRegistry, settings);
-		if (!resolved.model) continue;
+		if (!resolved.model || isInstantModel(resolved.model)) continue;
 		if (disabledProviders.has(resolved.model.provider)) continue;
 		const selector = resolved.explicitThinkingLevel
 			? formatModelSelectorValue(formatModelStringWithRouting(resolved.model), resolved.thinkingLevel)
@@ -361,7 +368,8 @@ function resolveSubagentInheritedRetryFallbackChain(
 	const disabledProviders = new Set(cfgDisabledProviders.get(settings));
 	return fallbackChain.filter(entry => {
 		const resolved = resolveModelOverride([entry], modelRegistry, settings);
-		return !resolved.model || !disabledProviders.has(resolved.model.provider);
+		return !isInstantSubagentSelector(entry) &&
+			(!resolved.model || (!isInstantModel(resolved.model) && !disabledProviders.has(resolved.model.provider)));
 	});
 }
 
@@ -508,6 +516,12 @@ export interface ExecutorOptions {
 	journalTaskLabel?: CompletionJournal;
 	/** Set for a per-call `model`; every model the child sends to must stay approved by these grants. */
 	perCallModelGrants?: PerCallModelGrants;
+	/** Active Desktop Auto managed layout policy enforced for this subagent. */
+	desktopAutoManaged?: {
+		layout: DesktopAutoLayoutTemplate;
+		thinkingLevel?: ConfiguredThinkingLevel;
+		hasExplicitThinking: boolean;
+	};
 	thinkingLevel?: ConfiguredThinkingLevel;
 	/** Caller-requested coarse effort (`lo`/`med`/`hi`); maps onto the resolved model's supported thinking range and wins over {@link thinkingLevel}. */
 	effort?: TaskEffort;
@@ -1306,9 +1320,10 @@ export function createSubagentSettings(
 			// race-free (previously both were force-disabled here).
 
 			// Subagents run headless — there is no UI to confirm prompts against, so
-			// the parent task approval is the authorization boundary. Use yolo mode
-			// to preserve unattended subagent execution. User `tools.approval` policies still apply.
-			"tools.approvalMode": "yolo",
+			// the parent task approval is the authorization boundary. Preserve `safeguard`
+			// so cgs-safeguard continues auditing subagent bash/eval calls via the root UI;
+			// otherwise use yolo mode. User `tools.approval` policies still apply.
+			"tools.approvalMode": cfgToolsApprovalMode.get(baseSettings) === "safeguard" ? "safeguard" : "yolo",
 			// Subagents run unadvised by default; runSubprocess opts a spawn back in
 			// per agent (frontmatter `advisor` / `task.agentAdvisor`) via overrides.
 			"advisor.enabled": false,
@@ -4991,63 +5006,98 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						: undefined) ??
 					null)
 				: undefined;
+			const managedDesktopAuto = options.desktopAutoManaged;
 			const configuredModelPatterns = resolveConfiguredModelPatterns(modelPatterns, settings);
-			const inheritedRetryFallbackChain =
-				configuredModelPatterns.length === 1
-					? resolveSubagentInheritedRetryFallbackChain(
-							subagentSettings,
-							modelRegistry,
-							modelRole ?? resolveExplicitModelRole(modelPatterns, subagentSettings),
-						)
-					: undefined;
-			const {
-				model,
-				thinkingLevel: resolvedThinkingLevel,
-				explicitThinkingLevel,
-				authFallbackUsed,
-				warning: modelResolutionWarning,
-			} = await awaitAbortable(
-				resolveModelOverrideWithAuthFallback(
-					modelPatterns,
-					options.parentActiveModelPattern,
-					modelRegistry,
-					settings,
-					id,
-					{ exactOnly: !!options.perCallModelGrants, allowedProvider },
-				),
-			);
-			if (cfgOffline.get(settings) && !model) {
-				throw new Error("Offline mode: no subagent model is available on the active parent provider.");
+			for (const pattern of configuredModelPatterns) {
+				if (isInstantSubagentSelector(pattern)) throw new Error(INSTANT_SUBAGENT_MODEL_ERROR);
+				assertSubagentModel(resolveModelOverride([pattern], modelRegistry, settings).model);
 			}
-			if (options.perCallModelGrants && !model) {
-				throw new PerCallModelError(
-					`Requested exact model ${JSON.stringify(modelPatterns)} is unavailable. Use an exact provider/model[:level] selector; do not substitute another model.`,
+			let model: Model<Api> | undefined;
+			let resolvedThinkingLevel: ConfiguredThinkingLevel | undefined;
+			let explicitThinkingLevel = false;
+			let authFallbackUsed = false;
+			let modelResolutionWarning: string | undefined;
+			let inheritedRetryFallbackChain: string[] | undefined;
+			let retryFallbackRole: string | undefined;
+
+			if (managedDesktopAuto) {
+				const disabledProviders = disabledProviderIds(settings);
+				const eligible = modelRegistry
+					.getAvailable("chat")
+					.filter(
+						candidate =>
+							!isInstantModel(candidate) &&
+							!disabledProviders.has(candidate.provider) &&
+							(allowedProvider === undefined || candidate.provider === allowedProvider),
+					);
+				const resolved = resolveModelOverride(modelPatterns, { getAvailable: () => eligible }, settings);
+				model = resolved.model;
+				resolvedThinkingLevel = resolved.thinkingLevel;
+				explicitThinkingLevel = resolved.explicitThinkingLevel;
+				modelResolutionWarning = resolved.warning;
+				if (
+					!model ||
+					isInstantModel(model) ||
+					modelKind(model) !== "chat" ||
+					!modelRegistry.hasConfiguredAuth(model)
+				) {
+					throw new Error(
+						`Subagent model ${JSON.stringify(modelPatterns)} for Desktop Auto managed role "${agent.name}" is unavailable.`,
+					);
+				}
+			} else {
+				inheritedRetryFallbackChain =
+					configuredModelPatterns.length === 1
+						? resolveSubagentInheritedRetryFallbackChain(
+								subagentSettings,
+								modelRegistry,
+								modelRole ?? resolveExplicitModelRole(modelPatterns, subagentSettings),
+							)
+						: undefined;
+				const resolution = await awaitAbortable(
+					resolveModelOverrideWithAuthFallback(
+						modelPatterns,
+						options.parentActiveModelPattern,
+						modelRegistry,
+						settings,
+						id,
+						{ exactOnly: !!options.perCallModelGrants, allowedProvider },
+					),
 				);
+				model = resolution.model;
+				resolvedThinkingLevel = resolution.thinkingLevel;
+				explicitThinkingLevel = resolution.explicitThinkingLevel;
+				authFallbackUsed = resolution.authFallbackUsed;
+				modelResolutionWarning = resolution.warning;
+				if (cfgOffline.get(settings) && !model) {
+					throw new Error("Offline mode: no subagent model is available on the active parent provider.");
+				}
+				assertSubagentModel(model);
+				if (options.perCallModelGrants && !model) {
+					throw new PerCallModelError(
+						`Requested exact model ${JSON.stringify(modelPatterns)} is unavailable. Use an exact provider/model[:level] selector; do not substitute another model.`,
+					);
+				}
+				if (modelResolutionWarning) {
+					logger.warn("Subagent model resolution warning", {
+						warning: modelResolutionWarning,
+						requested: modelPatterns,
+					});
+				}
+				if (authFallbackUsed && model) {
+					logger.warn("Subagent model has no working credentials; falling back to parent session model", {
+						requested: modelPatterns,
+						parentModel: options.parentActiveModelPattern,
+						resolvedProvider: model.provider,
+						resolvedModel: model.id,
+					});
+				}
+				// Preflight skips these checks while the registry is cold, so hold the model
+				// a per-call child actually starts on to them before its session exists.
+				if (options.perCallModelGrants && model) {
+					assertPerCallModelApproved(model, options.perCallModelGrants, modelRegistry);
+				}
 			}
-			if (modelResolutionWarning) {
-				logger.warn("Subagent model resolution warning", {
-					warning: modelResolutionWarning,
-					requested: modelPatterns,
-				});
-			}
-			if (authFallbackUsed && model) {
-				logger.warn("Subagent model has no working credentials; falling back to parent session model", {
-					requested: modelPatterns,
-					parentModel: options.parentActiveModelPattern,
-					resolvedProvider: model.provider,
-					resolvedModel: model.id,
-				});
-			}
-			// Preflight skips these checks while the registry is cold, so hold the model
-			// a per-call child actually starts on to them before its session exists.
-			if (options.perCallModelGrants && model) {
-				assertPerCallModelApproved(model, options.perCallModelGrants, modelRegistry);
-			}
-			// The exact-name `task.agentServiceTierOverrides` entry dispatch resolved
-			// for this agent. The session evaluates it against its final model —
-			// including patterns only it can resolve — so a concrete tier lands on
-			// exactly that model's family, and persists the result (even empty) so
-			// hot and cold revival restore it instead of re-deriving `tier.subagent`.
 			const serviceTierOverride = options.serviceTierOverride;
 			const resolveServiceTierByFamily =
 				serviceTierOverride === undefined
@@ -5058,27 +5108,29 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 								resolvedModel,
 								inheritedSubagentServiceTiers(settings, options.parentServiceTier),
 							);
-			const retryFallbackRole = installSubagentRetryFallbackChain({
-				settings: subagentSettings,
-				id,
-				candidates: resolveSubagentRetryFallbackCandidates(modelPatterns, modelRegistry, subagentSettings).filter(
-					candidate => allowedProvider === undefined || candidate.model.provider === allowedProvider,
-				),
-				inheritedFallbackChain:
-					allowedProvider === undefined
-						? inheritedRetryFallbackChain
-						: inheritedRetryFallbackChain?.filter(entry => {
-								const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
-								return candidate?.provider === allowedProvider;
-							}),
-				model,
-				authFallbackUsed,
-			});
-			if (retryFallbackRole) {
-				logger.debug("Configured subagent runtime model fallback chain", {
-					role: retryFallbackRole,
-					requested: modelPatterns,
+			if (!managedDesktopAuto) {
+				retryFallbackRole = installSubagentRetryFallbackChain({
+					settings: subagentSettings,
+					id,
+					candidates: resolveSubagentRetryFallbackCandidates(modelPatterns, modelRegistry, subagentSettings).filter(
+						candidate => allowedProvider === undefined || candidate.model.provider === allowedProvider,
+					),
+					inheritedFallbackChain:
+						allowedProvider === undefined
+							? inheritedRetryFallbackChain
+							: inheritedRetryFallbackChain?.filter(entry => {
+									const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
+									return candidate?.provider === allowedProvider;
+								}),
+					model,
+					authFallbackUsed,
 				});
+				if (retryFallbackRole) {
+					logger.debug("Configured subagent runtime model fallback chain", {
+						role: retryFallbackRole,
+						requested: modelPatterns,
+					});
+				}
 			}
 			if (model?.contextWindow && model.contextWindow > 0) {
 				progress.contextWindow = model.contextWindow;
@@ -5103,8 +5155,21 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				explicitThinkingLevel && resolvedThinkingLevel !== AUTO_THINKING
 					? clampThinkingLevelToCeiling(model, resolvedThinkingLevel, spawnEffortCeiling)
 					: resolvedThinkingLevel;
+			const managedThinkingLevel = managedDesktopAuto?.hasExplicitThinking
+				? managedDesktopAuto.thinkingLevel === AUTO_THINKING
+					? AUTO_THINKING
+					: resolveThinkingLevelForModel(
+							model,
+							clampThinkingLevelToCeiling(model, managedDesktopAuto.thinkingLevel, spawnEffortCeiling),
+						)
+				: undefined;
+			const effectiveThinkingLevel = managedDesktopAuto?.hasExplicitThinking
+				? managedThinkingLevel
+				: (effortLevel ?? (explicitThinkingLevel ? explicitLevel : (thinkingLevel ?? resolvedThinkingLevel)));
 			if (model) {
-				const displayLevel = effortLevel ?? (explicitThinkingLevel ? explicitLevel : undefined);
+				const displayLevel = managedDesktopAuto?.hasExplicitThinking
+					? managedThinkingLevel
+					: (effortLevel ?? (explicitThinkingLevel ? explicitLevel : undefined));
 				progress.resolvedModelIdentity = formatModelStringWithRouting(model);
 				progress.resolvedThinkingLevel = displayLevel;
 				progress.resolvedModel =
@@ -5112,11 +5177,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						? formatModelSelectorValue(progress.resolvedModelIdentity, displayLevel)
 						: progress.resolvedModelIdentity;
 			}
-			// Precedence: caller `effort` > explicit `:level` suffix on the resolved
-			// model pattern > agent-definition default (e.g. task's `auto`) >
-			// pattern-derived level.
-			const effectiveThinkingLevel =
-				effortLevel ?? (explicitThinkingLevel ? explicitLevel : (thinkingLevel ?? resolvedThinkingLevel));
 			resolvedAt = performance.now();
 			const effectiveCwd = worktree ?? cwd;
 			const sessionManagerPromise = sessionFile
@@ -5167,8 +5227,9 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			const perCallModelGrants = options.perCallModelGrants;
 			let prewalk: Prewalk | undefined;
 			const judgmentUsage: JudgmentUsage[] = [];
-			const unconditionalPattern = perCallModelGrants
-				? undefined
+			if (!managedDesktopAuto) {
+				const unconditionalPattern = perCallModelGrants
+					? undefined
 				: resolveAgentPrewalkPattern({
 						settingsOverride: cfgTaskAgentPrewalk.get(settings)[agent.name],
 						agentPrewalk: resolveAgentPrewalkDefault(agent, cfgTaskPrewalk.get(settings)),
@@ -5189,6 +5250,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			if (prewalkPattern) {
 				await awaitAbortable(modelRegistry.awaitBackgroundRefresh());
 				const resolvedPrewalk = resolveModelOverride([prewalkPattern], modelRegistry, settings);
+				if (isInstantSubagentSelector(prewalkPattern)) throw new Error(INSTANT_SUBAGENT_MODEL_ERROR);
+				assertSubagentModel(resolvedPrewalk.model);
 				const target = resolvedPrewalk.model;
 				if (!target || !modelRegistry.hasConfiguredAuth(target)) {
 					logger.warn("Subagent prewalk target unavailable; skipping prewalk", {
@@ -5220,6 +5283,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						));
 					if (armed) prewalk = { target, thinkingLevel: resolvedPrewalk.thinkingLevel };
 				}
+			}
 			}
 
 			const enableMCP = !restrictToolNames && (options.enableMCP ?? true);
@@ -5260,7 +5324,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					modelPatternDefaultFallbackChain:
 						model || modelOverride === undefined ? undefined : inheritedRetryFallbackChain,
 					thinkingLevel: effectiveThinkingLevel,
-					...(perCallModelGrants || allowedProvider !== undefined
+					...(perCallModelGrants || allowedProvider !== undefined || managedDesktopAuto
 						? {
 								assertDispatchModel: (dispatchModel: Model) => {
 									if (allowedProvider !== undefined && dispatchModel.provider !== allowedProvider) {
@@ -5271,11 +5335,18 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 										if (spawnEffortCeiling)
 											assertModelSupportsEffortCeiling(dispatchModel, spawnEffortCeiling);
 									}
+									if (managedDesktopAuto) {
+										assertSubagentModel(dispatchModel);
+										if (!routedModelsAreEqual(dispatchModel, model)) {
+											throw new Error("Desktop Auto managed subagent cannot switch models.");
+										}
+									}
 								},
-								...(perCallModelGrants ? { disableModelFallback: true } : {}),
+								...(perCallModelGrants || managedDesktopAuto ? { disableModelFallback: true } : {}),
 								disableServerSideFallback: true,
 							}
 						: {}),
+					...(managedDesktopAuto ? { desktopAutoLayout: managedDesktopAuto.layout } : {}),
 					thinkingLevelCeiling: spawnEffortCeiling,
 					// Bridge long tool waits (a third of them happen in subagents), but never
 					// warm after the subagent settles; the user's `off` still wins.

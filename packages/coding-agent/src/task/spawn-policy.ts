@@ -1,5 +1,6 @@
 import { $env } from "@oh-my-pi/pi-utils";
 import type { ToolSession } from "../tools";
+import { INSTANT_SUBAGENT_DISABLED, isInstantModel } from "./cgs-instant-policy";
 import { cfgTaskMaxRecursionDepth } from "./settings";
 import { canSpawnAtDepth } from "./types";
 
@@ -64,10 +65,11 @@ export function resolveSpawnPolicy(parentSpawns: string | boolean | null | undef
 
 /** Why a session cannot use an agent kind under its depth, recursion, and spawn policy. */
 export function spawnDenial(
-	session: Pick<ToolSession, "settings" | "taskDepth" | "getSessionSpawns">,
+	session: Pick<ToolSession, "settings" | "taskDepth" | "getSessionSpawns" | "getActiveModel">,
 	agent: string,
 	blockedAgent = $env.PI_BLOCKED_AGENT,
 ): string | undefined {
+	if (isInstantModel(session.getActiveModel?.())) return INSTANT_SUBAGENT_DISABLED;
 	const depth = session.taskDepth ?? 0;
 	const maxDepth = cfgTaskMaxRecursionDepth.get(session.settings);
 	if (!canSpawnAtDepth(maxDepth, depth)) {

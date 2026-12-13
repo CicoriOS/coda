@@ -835,16 +835,18 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const sessionAgents = this.session.advertisedSessionAgents?.() ?? this.session.getSessionAgents?.() ?? [];
 		const planMode = this.session.getPlanModeState?.()?.enabled === true;
 		const isolationEnabled = cfgTaskIsolationEnabled.get(this.session.settings);
-		const perCallModel = perCallModelEnabled(this.session.settings, "task");
-		const perCallModelAdvertisement =
-			this.session.advertisedPerCallModel?.() ??
-			(perCallModel
-				? getPerCallModelAdvertisement(
-						this.session.settings,
-						this.session.getActiveModel?.(),
-						this.session.modelRegistry,
-					)
-				: undefined);
+		const managedDesktopAuto = this.session.getDesktopAutoLayout?.() !== undefined;
+		const perCallModel = !managedDesktopAuto && perCallModelEnabled(this.session.settings, "task");
+		const perCallModelAdvertisement = managedDesktopAuto
+			? undefined
+			: (this.session.advertisedPerCallModel?.() ??
+				(perCallModel
+					? getPerCallModelAdvertisement(
+							this.session.settings,
+							this.session.getActiveModel?.(),
+							this.session.modelRegistry,
+						)
+					: undefined));
 		return renderDescription({
 			agents,
 			sessionAgents,

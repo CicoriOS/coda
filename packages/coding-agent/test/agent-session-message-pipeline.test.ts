@@ -119,7 +119,7 @@ describe("AgentSession message pipeline", () => {
 				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			obfuscator: finalFlush ? new SecretObfuscator([{ type: "plain", content: "test-secret" }]) : undefined,
 			sideStreamFn: () => {
@@ -148,7 +148,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: (target, context, options) =>
 				streamSimple(target, context, {
@@ -226,7 +226,7 @@ describe("AgentSession message pipeline", () => {
 				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: (_model, _context, options) => {
 				providerSignal = options?.signal;
@@ -265,7 +265,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: () => {
 				calls++;
@@ -287,7 +287,7 @@ describe("AgentSession message pipeline", () => {
 				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			onPayload:
 				kind === "payload"
@@ -345,7 +345,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: () => {
 				calls++;
@@ -378,7 +378,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: () => {
 				calls++;
@@ -437,7 +437,7 @@ describe("AgentSession message pipeline", () => {
 					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 				}),
 				sessionManager: manager,
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: registry,
 				extensionRunner: runner,
 				sideStreamFn: (_model, _context, options) => {
@@ -516,7 +516,7 @@ describe("AgentSession message pipeline", () => {
 					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 				}),
 				sessionManager: manager,
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: registry,
 				extensionRunner: runner,
 				sideStreamFn: (_model, _context, options) => {
@@ -603,7 +603,7 @@ describe("AgentSession message pipeline", () => {
 					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 				}),
 				sessionManager: manager,
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: registry,
 				extensionRunner: runner,
 				sideStreamFn: inference,
@@ -648,7 +648,7 @@ describe("AgentSession message pipeline", () => {
 				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: manager,
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: registry,
 			extensionRunner: runner,
 			onPayload: (payload, model, signal) => runner.emitBeforeProviderRequest(payload, model, signal),
@@ -701,7 +701,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: new Agent({ initialState: { model: getBundledModel("openai", "gpt-4o-mini") } }),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
 			transformContext: messages => [...messages, note],
 			convertToLlm,
@@ -724,7 +724,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 		});
 		sessions.push(session);
@@ -750,7 +750,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 		});
 		sessions.push(session);
@@ -824,7 +824,7 @@ describe("AgentSession message pipeline", () => {
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			model,
 			disableExtensionDiscovery: true,
 			skills: [],
@@ -904,7 +904,7 @@ describe("AgentSession message pipeline", () => {
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			model,
 			disableExtensionDiscovery: true,
 			skills: [],
@@ -946,7 +946,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 			transformContext: wrapSteeringForModel,
 			convertToLlm,
@@ -981,7 +981,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 			onPayload: sessionOnPayload,
 		});
@@ -1005,7 +1005,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 			onPayload: async () => controller.abort(new Error("cancelled by payload hook")),
 		});
@@ -1069,7 +1069,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager,
-			settings: Settings.isolated({ "compaction.enabled": false, "providers.openaiWebsockets": "on" }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false, "providers.openaiWebsockets": "on" }),
 			modelRegistry,
 		});
 		sessions.push(session);
@@ -1157,7 +1157,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn,
 		});
@@ -1244,7 +1244,7 @@ describe("AgentSession message pipeline", () => {
 			getAvailable: () => [vision],
 			getAvailableForProviders: () => [vision],
 		};
-		const settings = Settings.isolated({ "compaction.enabled": false });
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false });
 		const artifacts = TempDir.createSync("@pi-ephemeral-image-");
 		try {
 			const descriptions = createTestImageDescriptions({
@@ -1326,7 +1326,7 @@ describe("AgentSession message pipeline", () => {
 					},
 				}),
 				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: createModelRegistryStub() as never,
 				sideStreamFn: (target, context, options) =>
 					streamSimple(target, context, {
@@ -1441,7 +1441,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn,
 		});
@@ -1485,7 +1485,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["system prompt"], messages: [], tools: [] } }),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: (_model, _context, options) => {
 				capturedOptions = options;
@@ -1524,7 +1524,7 @@ describe("AgentSession message pipeline", () => {
 			const session = new AgentSession({
 				agent: new Agent({ initialState: { model, systemPrompt: ["system prompt"], messages: [], tools: [] } }),
 				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: createModelRegistryStub() as never,
 				sideStreamFn: (_model, _context, options) => {
 					captured.push(options);
@@ -1575,7 +1575,7 @@ describe("AgentSession message pipeline", () => {
 					},
 				}),
 				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: createModelRegistryStub() as never,
 				sideStreamFn: (target, context, options) =>
 					streamSimple(target, context, {
@@ -1637,7 +1637,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: () => {
 				calls++;
@@ -1672,7 +1672,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			obfuscator,
 			sideStreamFn: (_model, sent) => {
@@ -1713,7 +1713,7 @@ describe("AgentSession message pipeline", () => {
 					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), messages: [], tools: [] },
 				}),
 				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: createModelRegistryStub() as never,
 				sideStreamFn: () => {
 					calls++;
@@ -1746,7 +1746,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn,
 		});
@@ -1811,7 +1811,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {
 				getApiKey: vi.fn(async () => "old-key"),
 				resolver,
@@ -1865,7 +1865,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"providers.openrouterVariant": "nitro",
 			}),
@@ -1919,7 +1919,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			obfuscator,
 			transformContext: async messages => {
@@ -2020,7 +2020,7 @@ describe("AgentSession message pipeline", () => {
 			const session = new AgentSession({
 				agent,
 				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: createModelRegistryStub() as never,
 				obfuscator,
 			});
@@ -2043,7 +2043,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 			onSseEvent: requestOnSseEvent,
 		});
@@ -2069,7 +2069,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: createAgent(),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: {} as never,
 			extensionRunner: {
 				hasHandlers: () => true,
@@ -2187,7 +2187,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false, "provider.appendOnlyContext": "on" }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false, "provider.appendOnlyContext": "on" }),
 			modelRegistry: createModelRegistryStub() as never,
 			rebuildSystemPrompt: async () => ({
 				systemPrompt: remembered
@@ -2260,7 +2260,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["base"], messages: [], tools: [] }, convertToLlm }),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 		});
 		sessions.push(session);
@@ -2333,7 +2333,7 @@ describe("AgentSession message pipeline", () => {
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"provider.appendOnlyContext": "auto",
 			}),
@@ -2399,6 +2399,7 @@ describe("AgentSession message pipeline", () => {
 		};
 		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		authStorage.keys.setRuntime(model.provider, "test-key");
 		const sessionManager = SessionManager.inMemory(tempDir.path());
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
@@ -2406,7 +2407,7 @@ describe("AgentSession message pipeline", () => {
 			sessionManager,
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			model,
 			disableExtensionDiscovery: true,
 			extensions: [rewrite],
@@ -2477,6 +2478,7 @@ describe("AgentSession message pipeline", () => {
 		};
 		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		authStorage.keys.setRuntime(model.provider, "test-key");
 		const sessionManager = SessionManager.inMemory(tempDir.path());
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
@@ -2484,7 +2486,7 @@ describe("AgentSession message pipeline", () => {
 			sessionManager,
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			model,
 			disableExtensionDiscovery: true,
 			extensions: [rewrite],
@@ -2573,13 +2575,14 @@ describe("AgentSession message pipeline", () => {
 		};
 		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		authStorage.keys.setRuntime(model.provider, "test-key");
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
 			agentDir: tempDir.path(),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"bash.autoBackground.enabled": false,
 				"bashInterceptor.enabled": false,
@@ -2655,7 +2658,7 @@ describe("AgentSession message pipeline", () => {
 			id: "local-tool-context-model",
 			name: "Local Tool Context Model",
 			api,
-			provider: "ollama",
+			provider: "unit-tool-pipeline",
 			baseUrl: "http://127.0.0.1:11434",
 			reasoning: false,
 			input: ["text"],
@@ -2675,13 +2678,14 @@ describe("AgentSession message pipeline", () => {
 		};
 		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		authStorage.keys.setRuntime(model.provider, "test-key");
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
 			agentDir: tempDir.path(),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"bash.autoBackground.enabled": false,
 				"bashInterceptor.enabled": false,
@@ -2755,7 +2759,7 @@ describe("AgentSession message pipeline", () => {
 			id: "local-invoke-model",
 			name: "Local Invoke Model",
 			api,
-			provider: "ollama",
+			provider: "unit-tool-pipeline",
 			baseUrl: "http://127.0.0.1:11434",
 			reasoning: false,
 			input: ["text"],
@@ -2793,13 +2797,14 @@ describe("AgentSession message pipeline", () => {
 		};
 		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		authStorage.keys.setRuntime(model.provider, "test-key");
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
 			agentDir: tempDir.path(),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"bash.autoBackground.enabled": false,
 				"bashInterceptor.enabled": false,
@@ -2868,7 +2873,7 @@ describe("AgentSession message pipeline", () => {
 			id: "local-web-search-override-model",
 			name: "Local Web Search Override Model",
 			api,
-			provider: "ollama",
+			provider: "unit-tool-pipeline",
 			baseUrl: "http://127.0.0.1:11434",
 			reasoning: false,
 			input: ["text"],
@@ -2895,13 +2900,14 @@ describe("AgentSession message pipeline", () => {
 		};
 		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		authStorage.keys.setRuntime(model.provider, "test-key");
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
 			agentDir: tempDir.path(),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
 			modelRegistry,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"tools.commands": false,
 				"web_search.enabled": true,
@@ -3001,7 +3007,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"memory.backend": "mnemopi",
 				"provider.appendOnlyContext": "on",
@@ -3095,7 +3101,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"memory.backend": "mnemopi",
 				"provider.appendOnlyContext": "on",
@@ -3193,7 +3199,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent,
 			sessionManager,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"compaction.enabled": false,
 				"memory.backend": "mnemopi",
 				"provider.appendOnlyContext": "on",
@@ -3243,7 +3249,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			sideStreamFn: () => {
 				calls++;
@@ -3313,7 +3319,7 @@ describe("AgentSession message pipeline", () => {
 					},
 				}),
 				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({ "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 				modelRegistry: createModelRegistryStub() as never,
 			});
 			sessions.push(session);
@@ -3390,7 +3396,7 @@ describe("AgentSession message pipeline", () => {
 				},
 			}),
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 		});
 		sessions.push(session);

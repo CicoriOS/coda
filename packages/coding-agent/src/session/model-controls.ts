@@ -32,6 +32,7 @@ import {
 } from "../config/model-resolver";
 import { buildServiceTierByFamily } from "../config/service-tier";
 import type { Settings } from "../config/settings";
+import { assertSubagentModel, isInstantModel } from "../task/cgs-instant-policy";
 import { containsMagicKeyword } from "./magic-keywords";
 import type { ModelRoleLookup } from "../modes/view-model/overlays/model-browser";
 import type { MagicKeywordId } from "../modes/magic-keywords";
@@ -152,12 +153,14 @@ export interface ModelControlsHost {
 	sessionManager: SessionManager;
 	providerSessionState: Map<string, ProviderSessionState>;
 	assertDispatchModel?: (model: Model) => void;
+	isSubagent?: boolean;
 	model(): Model | undefined;
 	sessionId(): string;
 	promptGeneration(): number;
 	resolveActiveEditMode(): EditModeSetting;
 	syncAfterModelChange(previousEditMode: EditModeSetting): Promise<void>;
 	setModelWithProviderSessionReset(model: Model, selection?: "explicit" | "automatic"): Promise<void>;
+	onManualModelSelected?: () => void;
 	clearActiveRetryFallback(): void;
 	clearInheritedProviderPromptCacheKey(): void;
 	magicKeywordEnabled(keyword: MagicKeywordId): boolean;
@@ -242,8 +245,10 @@ export class ModelControls {
 	/** Models explicitly scoped to the session's cycle command, minus currently disabled providers. */
 	get scopedModels(): ReadonlyArray<{ model: Model; thinkingLevel?: ThinkingLevel }> {
 		const disabledProviders = cfgDisabledProviders.get(this.#host.settings);
-		if (disabledProviders.length === 0) return this.#scopedModels;
-		return this.#scopedModels.filter(scoped => !disabledProviders.includes(scoped.model.provider));
+		if (disabledProviders.length === 0 && !this.#host.isSubagent) return this.#scopedModels;
+		return this.#scopedModels.filter(
+			scoped => !disabledProviders.includes(scoped.model.provider) && (!this.#host.isSubagent || !isInstantModel(scoped.model)),
+		);
 	}
 
 	/**
@@ -292,12 +297,11 @@ export class ModelControls {
 		this.#serviceTierByFamily = tiers;
 	}
 	resolveRoleModel(role: string): Model | undefined {
-		return resolveRoleModelFull(this.#host.settings, role, this.#host.modelRegistry.getAvailable(), this.#model)
-			.model;
+		return this.resolveRoleModelWithThinking(role).model;
 	}
 
 	resolveRoleModelWithThinking(role: string): ResolvedModelRoleValue {
-		return resolveRoleModelFull(this.#host.settings, role, this.#host.modelRegistry.getAvailable(), this.#model);
+		return resolveRoleModelFull(this.#host.settings, role, this.#availableModels(), this.#model);
 	}
 
 	async setModel(
@@ -309,12 +313,14 @@ export class ModelControls {
 			persist?: boolean;
 		},
 	): Promise<{ switched: boolean }> {
+		if (this.#host.isSubagent) assertSubagentModel(model);
 		const previousEditMode = this.#host.resolveActiveEditMode();
 		if (!this.#host.modelRegistry.hasConfiguredAuth(model)) {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
 		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
+		if (this.#host.isSubagent) assertSubagentModel(targetModel);
 
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
 		this.#host.clearActiveRetryFallback();
@@ -335,6 +341,7 @@ export class ModelControls {
 		}
 		this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
 
+		this.#host.onManualModelSelected?.();
 		this.#reapplyThinkingLevel(targetModel.thinking?.defaultLevel);
 		await this.#host.syncAfterModelChange(previousEditMode);
 		return { switched: true };
@@ -354,6 +361,7 @@ export class ModelControls {
 		selection: "explicit" | "automatic" = "explicit",
 		isCurrent?: () => boolean,
 	): Promise<boolean> {
+		if (this.#host.isSubagent) assertSubagentModel(model);
 		const previousEditMode = this.#host.resolveActiveEditMode();
 		if (!this.#host.modelRegistry.hasConfiguredAuth(model)) {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
@@ -364,6 +372,7 @@ export class ModelControls {
 			? model
 			: await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
 		if (isCurrent?.() === false) return false;
+		if (this.#host.isSubagent) assertSubagentModel(targetModel);
 
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
 		this.#host.clearActiveRetryFallback();
@@ -415,6 +424,7 @@ export class ModelControls {
 		for (const pattern of change.patterns) {
 			const selection = resolveModelOverride([pattern], lookup, settings);
 			if (!selection.model) continue;
+			if (this.#host.isSubagent) assertSubagentModel(selection.model);
 			try {
 				assertDispatchModel?.(selection.model);
 			} catch (error) {
@@ -457,7 +467,7 @@ export class ModelControls {
 	 * still guard on `models.length`).
 	 */
 	getRoleModelCycle(roleOrder: readonly string[]): RoleModelCycle | undefined {
-		const availableModels = this.#host.modelRegistry.getAvailable();
+		const availableModels = this.#availableModels();
 		if (availableModels.length === 0 || !this.#model) return undefined;
 		return resolveRoleModelCycle(
 			this.#host.settings,
@@ -541,6 +551,7 @@ export class ModelControls {
 		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(next.model));
 		this.#host.settings.getStorage()?.recordModelUsage(`${next.model.provider}/${next.model.id}`);
 
+		this.#host.onManualModelSelected?.();
 		// Apply the scoped model's configured thinking level, preserving auto.
 		this.setThinkingLevel(this.#autoThinking ? AUTO_THINKING : next.thinkingLevel);
 		await this.#host.syncAfterModelChange(previousEditMode);
@@ -550,7 +561,7 @@ export class ModelControls {
 
 	async #cycleAvailableModel(direction: "forward" | "backward"): Promise<ModelCycleResult | undefined> {
 		const previousEditMode = this.#host.resolveActiveEditMode();
-		const availableModels = this.#host.modelRegistry.getAvailable();
+		const availableModels = this.#availableModels();
 		if (availableModels.length <= 1) return undefined;
 
 		const currentModel = this.#model;
@@ -571,6 +582,7 @@ export class ModelControls {
 		await this.#host.setModelWithProviderSessionReset(nextModel);
 		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(nextModel));
 		this.#host.settings.getStorage()?.recordModelUsage(`${nextModel.provider}/${nextModel.id}`);
+		this.#host.onManualModelSelected?.();
 		// Re-apply the current thinking level (or auto) for the newly selected model
 		this.#reapplyThinkingLevel();
 		await this.#host.syncAfterModelChange(previousEditMode);
@@ -584,10 +596,15 @@ export class ModelControls {
 	 * See {@link filterAvailableModelsByEnabledPatterns} for supported pattern forms and limitations.
 	 */
 	getAvailableModels(roleLookup?: ModelRoleLookup): Model[] {
-		const all = this.#host.modelRegistry.getAvailable();
+		const all = this.#availableModels();
 		const patterns = cfgEnabledModels.get(this.#host.settings);
 		if (!patterns || patterns.length === 0) return all;
 		return filterAvailableModelsByEnabledPatterns(all, patterns, this.#host.settings, roleLookup);
+	}
+
+	#availableModels(): Model[] {
+		const all = this.#host.modelRegistry.getAvailable();
+		return this.#host.isSubagent ? all.filter(model => !isInstantModel(model)) : all;
 	}
 
 	// =========================================================================
@@ -606,6 +623,7 @@ export class ModelControls {
 	 * user turn. Later classifications persist only changed concrete resolutions.
 	 */
 	setThinkingLevel(level: ConfiguredThinkingLevel | undefined, persist: boolean = false): void {
+		if (isInstantModel(this.#model)) return;
 		if (level === AUTO_THINKING) {
 			const provisional = clampThinkingLevelToCeiling(
 				this.#model,
@@ -672,7 +690,7 @@ export class ModelControls {
 
 	/** All selectable effort selectors for the active model, in cycle order. */
 	getAvailableEffortSelectors(): ConfiguredThinkingLevel[] {
-		if (!this.#model?.reasoning) return [];
+		if (!this.#model?.reasoning || isInstantModel(this.#model)) return [];
 		const efforts = this.getAvailableThinkingLevels();
 		const ceiling = this.#thinkingLevelCeiling;
 		const selectable =

@@ -119,7 +119,7 @@ async function harness(options: Partial<CreateAgentSessionOptions> = {}, inline 
 		modelRegistry,
 		model: mock,
 		sessionManager: SessionManager.inMemory(root.path()),
-		settings: Settings.isolated({
+		settings: Settings.isolated({ "tools.approvalMode": "yolo",
 			"async.enabled": true,
 			"task.batch": false,
 			inlineToolDescriptors: inline,

@@ -54,7 +54,7 @@ describe("restricted sessions sharing extension providers", () => {
 		setAgentDir(testAgentDir);
 		authStorage = createInMemoryAuthStorage();
 		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-		settings = Settings.isolated();
+		settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("default", `${providerName}/${modelId}`);
 		providerRequests = 0;
 	});

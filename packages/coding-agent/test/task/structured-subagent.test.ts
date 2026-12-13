@@ -148,6 +148,29 @@ afterEach(() => {
 });
 
 describe("structured subagent primitive", () => {
+	it("rejects task and eval launches from an Instant session", async () => {
+		const instantSession = session();
+		const instant = { ...createMockModel(), capabilities: { instant: true } };
+		instantSession.getActiveModel = () => instant;
+		for (const invocationKind of ["task", "eval"] as const) {
+			await expect(
+				resolveEffectiveSubagentPolicy(request({ session: instantSession, invocationKind })),
+			).rejects.toThrow("Subagents are unavailable in Instant sessions.");
+		}
+	});
+
+	it("rejects an Instant role override even with a paid fallback", async () => {
+		mockDiscovery();
+		const configured = session({
+			settings: Settings.isolated({
+				"task.agentModelOverrides": { worker: ["cgs-openai/cgs-instant", "mock/paid"] },
+			}),
+		});
+		await expect(resolveEffectiveSubagentPolicy(request({ session: configured }))).rejects.toThrow(
+			"Instant cannot run subagents. Choose a different subagent model.",
+		);
+	});
+
 	it("resolves user-tagged model agents for task and eval but rejects untagged names", async () => {
 		mockDiscovery();
 		const taggedSession = session();
@@ -1606,7 +1629,11 @@ describe("session upstream routing inheritance", () => {
 		using dir = TempDir.createSync("@omp-subagent-upstream-");
 		const authStorage = await AuthStorage.create(dir.join("auth.db"));
 		authStorage.keys.setRuntime("openrouter", "test-key");
-		const settings = Settings.isolated({ "task.isolation.enabled": false, "async.enabled": false });
+		const settings = Settings.isolated({
+			"task.isolation.enabled": false,
+			"async.enabled": false,
+			"tools.approvalMode": "yolo",
+		});
 		const { session: parentSession } = await sdkModule.createAgentSession({
 			cwd: dir.path(),
 			authStorage,

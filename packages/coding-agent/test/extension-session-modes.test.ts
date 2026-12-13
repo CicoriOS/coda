@@ -69,6 +69,7 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 			model: getBundledModel("openai", "gpt-4o-mini"),
 			sessionManager: SessionManager.create(dir.path(), dir.path()),
 			settings: Settings.isolated({
+			"tools.approvalMode": "yolo",
 				"plan.enabled": true,
 				"goal.enabled": true,
 				"goal.continuationModes": [],

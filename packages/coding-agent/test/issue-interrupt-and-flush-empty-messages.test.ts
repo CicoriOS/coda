@@ -14,6 +14,7 @@ function createContext(options?: {
 	const updatePendingMessagesDisplay = vi.fn();
 	const showError = vi.fn();
 	const ctx = {
+		standby: { active: false },
 		composer: draftComposer(options?.pendingImages, options?.pendingImageLinks),
 		session: {
 			isStreaming: true,

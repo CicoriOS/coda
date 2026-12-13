@@ -97,7 +97,7 @@ describe("generate_image tool gating", () => {
 			enableMCP: false,
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "plan.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "plan.enabled": false }),
 			model: getBundledModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			toolNames,
@@ -119,7 +119,7 @@ describe("generate_image tool gating", () => {
 	});
 
 	it("respects generate_image.enabled=false even when requested", async () => {
-		const names = await activeToolNames(Settings.isolated({ "generate_image.enabled": false }), [
+		const names = await activeToolNames(Settings.isolated({ "tools.approvalMode": "yolo", "generate_image.enabled": false }), [
 			"read",
 			"generate_image",
 		]);
@@ -127,7 +127,7 @@ describe("generate_image tool gating", () => {
 	});
 
 	it("includes generate_image top-level when explicitly requested and enabled", async () => {
-		const names = await activeToolNames(Settings.isolated({ "generate_image.enabled": true }), [
+		const names = await activeToolNames(Settings.isolated({ "tools.approvalMode": "yolo", "generate_image.enabled": true }), [
 			"read",
 			"generate_image",
 		]);
@@ -144,7 +144,7 @@ describe("generate_image tool gating", () => {
 			agentDir: registryDir,
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "generate_image.enabled": true }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "generate_image.enabled": true }),
 			model: getBundledModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 		});
@@ -173,7 +173,7 @@ describe("generate_image tool gating", () => {
 			agentDir: registryDir,
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "generate_image.enabled": true }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "generate_image.enabled": true }),
 			model: getBundledModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			toolNames: ["read", "generate_image"],
@@ -287,7 +287,7 @@ describe("generate_image tool gating", () => {
 			agentDir: registryDir,
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "plan.enabled": false, "generate_image.enabled": false }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "plan.enabled": false, "generate_image.enabled": false }),
 			model: getBundledModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			enableMCP: false,

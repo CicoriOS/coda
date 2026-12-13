@@ -85,7 +85,7 @@ const FILLER_TITLE_TOKENS = new Set<string>([
 	"anyway",
 ]);
 
-const TITLE_WORD = /[\p{L}\p{N}]+/gu;
+const TITLE_WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const COMMON_TITLE_ACRONYMS = new Set<string>([
 	"API",
 	"CLI",

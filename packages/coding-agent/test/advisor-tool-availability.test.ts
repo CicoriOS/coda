@@ -69,7 +69,7 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 			agentDir: tempDir,
 			authStorage,
 			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"launch.enabled": true,
 				"async.enabled": true,
 				"find.enabled": "on",

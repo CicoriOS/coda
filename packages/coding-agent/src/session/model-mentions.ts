@@ -5,6 +5,7 @@ import type { ModelRegistry } from "../config/model-registry";
 import { formatModelString } from "../config/model-resolver";
 import modelMentionDescription from "../prompts/agents/model-mention.md" with { type: "text" };
 import { getBundledAgent } from "../task/agents";
+import { isInstantModel, isInstantSubagentSelector } from "../task/cgs-instant-policy";
 import type { AgentDefinition } from "../task/types";
 import {
 	MODEL_MENTION_RE,
@@ -39,6 +40,7 @@ export function readModelMentions(entries: readonly SessionEntry[]): ModelMentio
 			typeof agent !== "string" ||
 			!/^m\d+$/.test(agent) ||
 			typeof selector !== "string" ||
+			isInstantSubagentSelector(selector) ||
 			typeof name !== "string" ||
 			(thinkingLevel !== undefined &&
 				(typeof thinkingLevel !== "string" ||
@@ -108,12 +110,12 @@ export class ModelMentionRegistry {
 		const scoped = this.#host.scopedModels();
 		const models = scoped.length > 0 ? scoped : this.#host.modelRegistry.getAvailable();
 		const exact = models.find(model => formatModelString(model) === selector);
-		if (exact) return { selector, name: modelMentionDisplayName(exact) };
+		if (exact) return isInstantModel(exact) ? undefined : { selector, name: modelMentionDisplayName(exact) };
 		const colon = selector.lastIndexOf(":");
 		if (colon <= 0) return undefined;
 		const base = selector.slice(0, colon);
 		const model = models.find(candidate => formatModelString(candidate) === base);
-		if (!model) return undefined;
+		if (!model || isInstantModel(model)) return undefined;
 		const suffix = selector.slice(colon + 1);
 		if (suffix === AUTO_THINKING) return { selector: base, name: modelMentionDisplayName(model) };
 		const effort = parseEffort(suffix);

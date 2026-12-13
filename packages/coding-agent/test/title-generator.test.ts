@@ -55,6 +55,25 @@ afterEach(() => {
 });
 
 describe("title generator", () => {
+	it("does not substitute another model for a missing or failing title role", async () => {
+		const main = getModelOrThrow("claude-sonnet-4-5");
+		const title = getModelOrThrow("claude-haiku-4-5");
+		const settings = Settings.isolated({
+			modelRoles: { title: `anthropic/${title.id}`, tiny: `anthropic/${main.id}` },
+			"retry.fallbackChains": { title: [`anthropic/${main.id}`] },
+		});
+		const complete = vi.spyOn(ai, "completeSimple").mockResolvedValue({
+			stopReason: "error", errorMessage: "invalid request", content: [],
+		} as never);
+		for (const available of [[main], [main, title]]) {
+			const result = await generateSessionTitle(
+				"Investigate the resolver", createRegistry(main, available), settings, undefined, main,
+			);
+			expect(result).toBeNull();
+		}
+		expect(complete.mock.calls.map(([model]) => model.id)).toEqual([title.id]);
+	});
+
 	it("returns the marker-wrapped title without forcing a tool call", async () => {
 		const model = getModelOrThrow("claude-sonnet-4-5");
 		const completeSimpleMock = vi.spyOn(ai, "completeSimple").mockResolvedValue({
@@ -78,6 +97,30 @@ describe("title generator", () => {
 		expect(options?.disableReasoning).toBe(true);
 		const messages = completeSimpleMock.mock.calls[0]?.[1].messages;
 		expect(messages?.map(message => message.role)).toEqual(["user"]);
+	});
+
+	it("requests a title in the chosen language for non-ASCII input", async () => {
+		const model = getModelOrThrow("claude-sonnet-4-5");
+		const complete = vi.spyOn(ai, "completeSimple").mockResolvedValue({
+			stopReason: "stop",
+			content: [{ type: "text", text: "<title>修复缓存失效</title>" }],
+		} as never);
+		expect(
+			await generateSessionTitle(
+				"请修复缓存失效问题",
+				createRegistry(model),
+				createSettings(model),
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				"Chinese (Simplified)",
+			),
+		).toBe("修复缓存失效");
+		expect(String(complete.mock.calls[0]?.[1].systemPrompt)).toContain("Write the title text in Chinese (Simplified)");
 	});
 
 	it("selects an available local-inference model from the tiny role", async () => {

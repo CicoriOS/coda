@@ -348,7 +348,7 @@ describe("retain.execute", () => {
 
 		expect(retainBatchSpy).toHaveBeenCalledTimes(2);
 		const requests = retainBatchSpy.mock.calls.map(([, items]) =>
-			items.map(item => ({ content: item.content, tags: item.tags })),
+			items.map(item => ({ content: item.content, tags: item.tags })).sort((a, b) => b.content.localeCompare(a.content)),
 		);
 		expect(requests).toEqual(
 			expect.arrayContaining([

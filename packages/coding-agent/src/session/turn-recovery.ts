@@ -21,6 +21,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { calculateRateLimitBackoffMs, isBillingCapUsageLimit, parseRateLimitReason } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
+import { type CgsInference, newCgsInference } from "@oh-my-pi/pi-ai";
 import { shouldDropTruncatedThinkingOnlyAssistant } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
@@ -419,6 +420,22 @@ export class TurnRecovery {
 	readonly #unexpectedStopJudgeTimeoutMs: number;
 	#retryAbortController: AbortController | undefined;
 	#retryAttempt = 0;
+	inference?: CgsInference;
+	#pendingInference?: { state: CgsInference; generation: number };
+
+	beginInference(model: Model, maxAttempts?: number): CgsInference | undefined {
+		const pending = this.#pendingInference;
+		this.#pendingInference = undefined;
+		if (pending && pending.generation === this.#host.promptGeneration() && this.#retryAttempt > 0) {
+			return this.inference = pending.state;
+		}
+		if (!model.provider.startsWith("cgs-")) return this.inference = undefined;
+		const settings = cfgRetry.get(this.#host.settings);
+		const state = newCgsInference(Math.min(maxAttempts ?? 4, settings.enabled ? settings.maxRetries + 1 : 1));
+		state.maxDelayMs = settings.maxDelayMs;
+		state.session = true;
+		return this.inference = state;
+	}
 	#genericAbortStreak = 0;
 	/**
 	 * Selectors a classifier refusal has already moved off in the current retry saga; see the walk
@@ -880,6 +897,7 @@ export class TurnRecovery {
 	 * the active account.
 	 */
 	async recordUsageLimitOutcome(message: AssistantMessage): Promise<boolean> {
+		if (this.inference?.stop || message.errorCode === "retry_limit_exceeded") return false;
 		if (message.stopReason !== "error") return false;
 		const id = this.#classifyRetryMessage(message);
 		const activeModel = this.#host.model();
@@ -1677,6 +1695,9 @@ export class TurnRecovery {
 	 */
 	isRetryableError(message: AssistantMessage): boolean {
 		if (message.stopReason !== "error") return false;
+		if (message.retryStopped) return false;
+		if (this.#host.model()?.capabilities?.instant === true) return false;
+		if (this.inference?.innerStopped && this.inference.retryAt && message.errorStatus === 503) return true;
 		if (this.#isUsagePreflightBlocked(message)) return false;
 		if (AIError.isResponsesRequestBodyReadTimeout(message)) return false;
 		const model = this.#host.model();
@@ -2453,8 +2474,11 @@ export class TurnRecovery {
 			!!sourceModel &&
 			sourceModel.provider === latestAssistant.provider &&
 			sourceModel.id === latestAssistant.model;
-		for (const role of this.retryFallbackChainKeys(currentSelector)) {
-			for (const selector of this.findRetryFallbackCandidates(role, currentSelector, undefined, options)) {
+		const state = this.inference;
+		const roles = this.retryFallbackChainKeys(currentSelector);
+		if (state) state.chain ??= roles[0];
+		for (const role of state ? (state.chain ? [state.chain] : []) : roles) {
+			for (const selector of this.findRetryFallbackCandidates(role, currentSelector, undefined, state ? undefined : options)) {
 				if (this.isRetryFallbackSelectorSuppressed(selector)) continue;
 				// A refusal walk visits any one model at most once per turn. Without this a
 				// pair of chains naming each other alternates: each hop is a model the walk
@@ -2463,6 +2487,7 @@ export class TurnRecovery {
 				const resolved = resolveModelOverride([selector.raw], this.#host.modelRegistry, this.#host.settings);
 				const candidate = resolved.model ?? this.#host.modelRegistry.find(selector.provider, selector.id);
 				if (!candidate) continue;
+				if (state?.blocked?.(candidate.provider, candidate.id)) continue;
 				if (cfgOffline.get(this.#host.settings) && candidate.provider !== sourceModel?.provider) continue;
 				// A candidate that would leave the request exactly as it is — same
 				// routed model, same effective thinking level — is not a switch, and
@@ -2825,6 +2850,11 @@ export class TurnRecovery {
 	async #applyRetryPolicy(message: AssistantMessage, options?: RetryPolicyOptions): Promise<boolean> {
 		const retrySettings = cfgRetry.get(this.#host.settings);
 		if (this.#host.abortInProgress() || this.#host.isDisposed()) return false;
+		const inference = this.inference;
+		if (inference && (inference.unsafe || inference.sent >= inference.limit ||
+			inference.stop === "retry_limit_exceeded" || inference.stop === "replay_forbidden" ||
+			inference.stop === "retry_deadline_exceeded" || inference.stop === "retry_budget_exhausted" ||
+			this.#hasReplayUnsafeOutput(message))) return false;
 		// The Fireworks Fast→base degrade is an intrinsic model-selection safety net,
 		// not a retry loop, so it runs even when the user disabled retries: it switches
 		// the model once and lets the base turn proceed.
@@ -2861,6 +2891,17 @@ export class TurnRecovery {
 
 		const errorMessage = message.errorMessage || "Unknown error";
 		const id = this.#classifyRetryMessage(message);
+		// Terminal gateway responses never enter account rotation or same-model backoff.
+		if (inference?.stop) {
+			const model = this.#host.model();
+			if (!model || model.capabilities?.instant || this.#host.modelFallbackDisabled?.() ||
+				!retrySettings.modelFallback || !retryFallbackAdmits(retrySettings.fallbackOn, false) ||
+				retryBudgetExhausted || !(await this.#tryRetryModelFallback(
+					formatRetryFallbackSelector(model, this.#host.thinkingLevel()), message,
+				))) return false;
+			inference.stop = undefined;
+			return this.#scheduleRetry(message, generation, maxRetries, false, false, true, 0);
+		}
 		const requestProvider = (message as IssuedProviderAssistantMessage)[kUsageLimitRequestProvider];
 		const oldProviderLimitFor = (model: Model | undefined): boolean =>
 			requestProvider !== undefined &&
@@ -3378,6 +3419,13 @@ export class TurnRecovery {
 			return false;
 		}
 
+		return this.#scheduleRetry(message, generation, maxRetries, preserveFailedTurn, switchedCredential, switchedModel, delayMs);
+	}
+
+	async #scheduleRetry(message: AssistantMessage, generation: number, maxRetries: number,
+		preserveFailedTurn: boolean, switchedCredential: boolean, switchedModel: boolean, delayMs: number): Promise<boolean> {
+		const id = this.#classifyRetryMessage(message);
+		const errorMessage = message.errorMessage || "Unknown error";
 		await this.#recordPendingRetryError(message, id, { switchedCredential, switchedModel, delayMs });
 		// Quota resets elapse while the machine sleeps; capture the deadline before event delivery.
 		const usageResetDeadline = AIError.is(id, AIError.Flag.UsageLimit) ? Date.now() + delayMs : undefined;
@@ -3445,6 +3493,10 @@ export class TurnRecovery {
 		// continuation that still fails locally must close the retry saga —
 		// otherwise auto_retry_end never fires, retryPromise stays pending, and
 		// the in-flight prompt() (and the TUI retry indicator) hang forever.
+		if (this.inference) {
+			this.inference.innerStopped = false;
+			this.#pendingInference = { state: this.inference, generation };
+		}
 		this.#host.scheduleAgentContinue({
 			source: "automatic-retry",
 			delayMs: 1,

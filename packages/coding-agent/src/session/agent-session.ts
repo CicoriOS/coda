@@ -85,6 +85,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { type Effort, SERVICE_TIER_UNAVAILABLE_FEATURE, serviceTierFamily, streamSimple } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
+import { cgsFailure, cgsInference } from "@oh-my-pi/pi-ai";
 import { clearAnthropicFastModeFallback } from "@oh-my-pi/pi-ai/providers/anthropic-state";
 import { prewarmModelConnection } from "@oh-my-pi/pi-ai/providers/connection-prewarm";
 import { isPromptPerturbationEnabled, perturbPromptText } from "@oh-my-pi/pi-ai/prompts/perturbation";
@@ -150,6 +151,18 @@ import {
 	sessionModelDiscoveryProviders,
 	withUpstreamPinOf,
 } from "../config/model-resolver";
+import { InstantError, instantHeaders, instantHost, isInstant, type InstantState, type InstantTarget } from "./instant";
+import {
+	DesktopAutoError,
+	desktopAutoHost,
+	isDesktopAutoClassifiedTier,
+	isDesktopAutoManagedTier,
+	isDesktopAutoMode,
+	resolveDesktopAutoEntry,
+	type DesktopAutoLayoutTemplate,
+	type DesktopAutoMode,
+	type DesktopAutoState,
+} from "./desktop-auto";
 import { expandPromptTemplate, type PromptTemplate } from "../config/prompt-templates";
 import { buildServiceTierByFamily, isServiceTierForFamily, serviceTierSettingToTier } from "../config/service-tier";
 import { combine, type SettingsScope } from "../config/registry";
@@ -256,6 +269,7 @@ import {
 	AUTO_THINKING,
 	parseConfiguredThinkingLevel,
 	shouldDisableReasoning,
+	newSessionThinkingLevel,
 	toReasoningEffort,
 } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
@@ -469,6 +483,7 @@ import {
 	USER_INTERRUPT_LABEL,
 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
 } from "./messages";
+import { markTaskStartMessage } from "./codex-task-reminder";
 import { ModelControls, type ModelControlsHost } from "./model-controls";
 import {
 	isPrewalkPlanNudge,
@@ -1286,6 +1301,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *  see {@link setPromptDropped}. */
 	#promptDropped: ((prompt: DroppedPrompt) => void) | undefined;
 	#titleGenerationAbortController = new AbortController();
+	#titleLanguage: string | null = null;
 	#toolChoiceQueue = new ToolChoiceQueue();
 
 	readonly #bash: BashRunner;
@@ -1373,6 +1389,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Creation-time permission for switchSession to keep the current model when a target's saved model is unrestorable. */
 	readonly #allowSessionModelFallback: boolean;
 	readonly #disableModelFallback: boolean;
+	#desktopAutoMode: DesktopAutoMode = "manual";
+	#desktopAutoExplicit = false;
+	#activeDesktopAutoLayout: DesktopAutoLayoutTemplate | undefined;
+	readonly #subagentDesktopAutoLayout: DesktopAutoLayoutTemplate | undefined;
+	#desktopAutoGeneration = 0;
+	#desktopAutoResolveAbort: AbortController | undefined;
 	/** Creation-time: false when the extension UI context cannot reach a human (ACP without form elicitation). */
 	readonly #interactivePrompts: boolean;
 	/** Newest usage reports, cached by fetchUsageReports. */
@@ -2276,6 +2298,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#modelRegistry = config.modelRegistry;
 		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
 		this.#disableModelFallback = config.disableModelFallback === true;
+		this.#subagentDesktopAutoLayout = config.desktopAutoLayout;
 		this.#interactivePrompts = config.interactivePrompts !== false;
 		this.#extensionRoots =
 			config.extensionRoots ??
@@ -2459,6 +2482,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			sessionManager: this.sessionManager,
 			providerSessionState: this.#providerSessionState,
 			assertDispatchModel: config.assertDispatchModel,
+			isSubagent: config.agentKind === "sub",
 			model: () => this.model,
 			sessionId: () => this.sessionId,
 			promptGeneration: () => this.#promptGeneration,
@@ -2470,6 +2494,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				// selection without a window where the new model is live but the handoff still owns the session.
 				if (selection === "explicit") this.#prewalk.releaseHandoff();
 				await this.#setModelWithProviderSessionReset(model);
+			},
+			onManualModelSelected: () => {
+				if (this.#agentKind !== "sub") this.#clearDesktopAutoOverlay();
 			},
 			clearActiveRetryFallback: () => this.#recovery.clearActiveRetryFallback(),
 			clearInheritedProviderPromptCacheKey: () => this.#clearInheritedProviderPromptCacheKey(),
@@ -2517,7 +2544,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			configuredThinkingLevel: () => this.configuredThinkingLevel(),
 			setThinkingLevel: level => this.#models.setThinkingLevel(level),
 			thinkingLevelCeiling: () => this.#models.thinkingLevelCeiling,
-			modelFallbackDisabled: () => this.#disableModelFallback,
+			modelFallbackDisabled: () =>
+				this.#disableModelFallback || isInstant(this.model) || this.isDesktopAutoManaged(),
 			isDisposed: () => this.#isDisposed,
 			isStreaming: () => this.isStreaming,
 			isCompacting: () => this.isCompacting,
@@ -2550,6 +2578,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			deferFallbackChainValidation: this.#fallbackChainValidationDeferred,
 			unexpectedStopJudgeTimeoutMs: config.unexpectedStopJudgeTimeoutMs,
 		});
+		const dispatch = this.agent.streamFn;
+		this.agent.streamFn = (model, context, options) => {
+			const state = this.#recovery.beginInference(model, options?.maxHttpAttempts);
+			return state
+				? cgsInference.run(state, () => dispatch(model, context, options))
+				: dispatch(model, context, options);
+		};
 		this.#detachUsageBeforeQueueDequeue = this.agent.addBeforeQueuedMessageDequeueHook(async signal => {
 			if (
 				!cfgRetryUsageAwareFallback.get(this.settings) ||
@@ -2840,6 +2875,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			localProtocolOptions: () => this.#localProtocolOptions(),
 			evalPreludes: () => this.getEvalPreludes(),
 			sessionAgents: () => this.getSessionAgents(),
+			isDesktopAutoManaged: () => this.isDesktopAutoManaged(),
 			waitForUser: dialog => this.waitForUser(dialog),
 		};
 		this.#tools = new SessionTools(sessionToolsHost, {
@@ -2857,6 +2893,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			getMcpServerInstructions: config.getMcpServerInstructions,
 			bindsMcpToEval: config.bindsMcpToEval,
 			evalBoundToolNames: config.evalBoundToolNames,
+			initialBlockedSubagentTools: config.initialBlockedSubagentTools,
 			toolCommands: config.toolCommands,
 			setActiveToolNames: config.setActiveToolNames,
 			baseSystemPrompt: this.agent.state.systemPrompt,
@@ -3115,7 +3152,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			model: () => this.model,
 			thinkingLevel: () => this.thinkingLevel,
 			isDisposed: () => this.#isDisposed,
-			modelFallbackDisabled: () => this.#disableModelFallback,
+			modelFallbackDisabled: () =>
+				this.#disableModelFallback || isInstant(this.model) || this.isDesktopAutoManaged(),
 			isStreaming: () => this.isStreaming,
 			isSessionTransitioning: () => this.isSessionTransitioning,
 			waitForIdle: () => this.waitForIdle(),
@@ -5370,6 +5408,25 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			);
 			const msg = this.#lastAssistantMessage ?? fallbackAssistant;
 			this.#lastAssistantMessage = undefined;
+			const inference = this.#recovery.inference;
+			if (msg?.stopReason === "error" && inference) {
+				cgsFailure(msg, inference);
+				if (inference.stop) {
+					const retry = await this.#recovery.handleRetryableError(msg, { hardErrorFallback: true });
+					if (!retry) {
+						await this.#recovery.persistTerminalEmptyErrorTurn(msg);
+						await this.#recovery.onErrorSettledWithoutRetry(msg, COMPACTION_CHECK_NONE);
+						this.#recovery.resolveRetry();
+					}
+					endLoop(retry ? { continuing: true } : undefined);
+					return;
+				}
+			}
+			if (isInstant(this.model) && msg?.errorCode === "instant_quota_exhausted") {
+				void this.#reportInstantExhaustion();
+				endLoop();
+				return;
+			}
 			if (!msg) {
 				this.#lastSuccessfulYieldToolCallId = undefined;
 				logger.debug("agent_end maintenance routing", {
@@ -5383,6 +5440,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// A turn that ended on its own (not the interrupt's aborted message) closes the stopped run.
 			if (!isUserInterruptAbort(msg)) this.#turnSettledSinceUserInterrupt = true;
 			if (msg.stopReason !== "aborted" && msg.stopReason !== "error") this.#maybeRefreshTitleAfterPrompts();
+			if (isInstant(this.model) && msg.stopReason !== "error" && msg.stopReason !== "aborted") {
+				void this.waitForIdle().then(() => { if (isInstant(this.model)) this.#maybeStartTitle(); });
+			}
 
 			const yieldOnThisMessage = this.#assistantEndedWithSuccessfulYield(msg);
 			const successfulYieldMessage = yieldOnThisMessage
@@ -7282,6 +7342,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#cacheWarmer.onRefreshEnd = undefined;
 			this.#cacheWarmer.cancel();
 		}
+		this.cancelDesktopAutoResolve();
 		this.#recordSessionExit(options.reason ?? "dispose");
 		this.#cancelExitRecorder?.();
 		this.#cancelExitRecorder = undefined;
@@ -8319,6 +8380,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#tools.refreshRpcHostTools(rpcTools);
 	}
 
+	setDesktopCompact(controller?: SessionMaintenance["controller"]) {
+		this.#maintenance.controller = controller;
+	}
+
+	checkDesktopCompact(boundary: "settled" | "idle") {
+		return this.#maintenance.checkDesktop(boundary);
+	}
+
 	/** Whether compaction blocks prompt admission and holds new input in the UI. */
 	get isCompacting(): boolean {
 		return this.#maintenance.isCompacting;
@@ -8971,7 +9040,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	#isScoutAvailable(): boolean {
-		return this.#scoutAllowedBySpawnPolicy && !cfgTaskDisabledAgents.get(this.settings).includes("scout");
+		return !isInstant(this.model) && this.#scoutAllowedBySpawnPolicy && !cfgTaskDisabledAgents.get(this.settings).includes("scout");
 	}
 
 	async #buildPlanModeMessage(): Promise<CustomMessage | null> {
@@ -9182,6 +9251,318 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#admitSubmission(() => this.#prompt(text, options));
 	}
 
+	get instantSegment(): string {
+		const compaction = this.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
+		return new Bun.CryptoHasher("sha256")
+			.update(JSON.stringify([this.sessionManager.getSessionId(), compaction?.id])).digest("hex");
+	}
+
+	async instantState(refresh = false, armForConfirmation = false): Promise<InstantState | null> {
+		if (!isInstant(this.model)) return null;
+		const sessionId = this.sessionManager.getSessionId();
+		const snapshot = await instantHost()?.snapshot(refresh);
+		if (!isInstant(this.model) || this.sessionManager.getSessionId() !== sessionId) return null;
+		const selector = instantHost()?.mainAgent();
+		const target = selector ? resolveSessionModelSelector(this.#modelRegistry, selector)?.model : undefined;
+		if (armForConfirmation) {
+			this.#instantExhaustedTarget = snapshot?.status === "exhausted" ? { sessionId, selector } : undefined;
+		}
+		return {
+			status: snapshot?.status ?? "unknown",
+			nextRefreshAt: snapshot?.nextRefreshAt,
+			mainAgent: target && !isInstant(target) && this.#modelRegistry.hasConfiguredAuth(target)
+				? { provider: target.provider, modelId: target.id } : undefined,
+		};
+	}
+
+	async switchInstantToMain(target: InstantTarget): Promise<InstantTarget> {
+		const sessionId = this.sessionManager.getSessionId();
+		const approved = this.#instantExhaustedTarget;
+		const state = await this.instantState(true);
+		const selector = instantHost()?.mainAgent();
+		const selected = selector ? resolveSessionModelSelector(this.#modelRegistry, selector) : undefined;
+		if (!approved || approved !== this.#instantExhaustedTarget || approved.sessionId !== sessionId || approved.selector !== selector ||
+			!selected || !state?.mainAgent || state.status !== "exhausted" ||
+			this.sessionManager.getSessionId() !== sessionId ||
+			state.mainAgent.provider !== target.provider || state.mainAgent.modelId !== target.modelId) {
+			throw new Error("The Instant quota or Main Agent changed. Check its current state before confirming again.");
+		}
+		const switched = await this.#models.setModelTemporary(selected.model, selected.thinkingLevel, undefined, "explicit",
+			() => (isInstant(this.model) || routedModelsAreEqual(this.model, selected.model)) &&
+				this.#instantExhaustedTarget === approved && this.sessionManager.getSessionId() === sessionId &&
+				instantHost()?.mainAgent() === selector);
+		if (!switched) throw new Error("The session or Main Agent changed before switching.");
+		this.#instantExhaustedTarget = undefined;
+		this.#clearDesktopAutoOverlay();
+		return target;
+	}
+
+	#instantExhaustedTarget: { sessionId: string; selector?: string } | undefined;
+	async #reportInstantExhaustion(snapshot?: InstantState): Promise<void> {
+		const sessionId = this.sessionManager.getSessionId();
+		const state = snapshot ?? await this.instantState(true);
+		if (this.sessionManager.getSessionId() !== sessionId || !isInstant(this.model)) return;
+		this.#instantExhaustedTarget = { sessionId, selector: instantHost()?.mainAgent() };
+		const exhausted = { ...state, status: "exhausted" } as const;
+		this.#emit({ type: "instant_quota_exhausted", ...exhausted });
+		void instantHost()?.exhausted(sessionId, exhausted, target => this.switchInstantToMain(target));
+	}
+
+	desktopAutoAvailable(): boolean {
+		return desktopAutoHost()?.getConfig() != null;
+	}
+
+	desktopAutoMode(): DesktopAutoMode {
+		if (!this.desktopAutoAvailable()) return "manual";
+		if (!this.#desktopAutoExplicit && isInstant(this.model)) return "instant";
+		return this.#desktopAutoMode;
+	}
+
+	getDesktopAuto(): DesktopAutoState {
+		return { available: this.desktopAutoAvailable(), mode: this.desktopAutoMode() };
+	}
+
+	getDesktopAutoLayout(): DesktopAutoLayoutTemplate | undefined {
+		if (this.#subagentDesktopAutoLayout) return this.#subagentDesktopAutoLayout;
+		if (!isDesktopAutoManagedTier(this.#desktopAutoMode)) return undefined;
+		return desktopAutoHost()?.getConfig()?.layouts[this.#desktopAutoMode] ?? this.#activeDesktopAutoLayout;
+	}
+
+	isDesktopAutoManaged(): boolean {
+		return this.getDesktopAutoLayout() !== undefined;
+	}
+
+	cancelDesktopAutoResolve(): void {
+		this.#desktopAutoGeneration++;
+		this.#desktopAutoResolveAbort?.abort();
+		this.#desktopAutoResolveAbort = undefined;
+	}
+
+	#clearDesktopAutoOverlay(): void {
+		this.cancelDesktopAutoResolve();
+		this.#desktopAutoMode = "manual";
+		this.#desktopAutoExplicit = true;
+		this.#activeDesktopAutoLayout = undefined;
+	}
+
+	#resetDesktopAutoForSessionTransition(): void {
+		this.cancelDesktopAutoResolve();
+		this.#desktopAutoMode = "manual";
+		this.#desktopAutoExplicit = false;
+		this.#activeDesktopAutoLayout = undefined;
+	}
+
+	async setDesktopAuto(mode: DesktopAutoMode): Promise<DesktopAutoState> {
+		if (!isDesktopAutoMode(mode)) {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		if (mode === "manual") {
+			this.#clearDesktopAutoOverlay();
+			return this.getDesktopAuto();
+		}
+		await this.#modelRegistry.awaitBackgroundRefresh();
+		const config = desktopAutoHost()?.getConfig();
+		if (!config) {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		this.cancelDesktopAutoResolve();
+		const gen = ++this.#desktopAutoGeneration;
+		const sessionId = this.sessionId;
+		const sessionGen = this.#sessionGeneration;
+		const isCurrent = () =>
+			this.#desktopAutoGeneration === gen &&
+			!this.#isDisposed &&
+			this.sessionId === sessionId &&
+			this.#sessionGeneration === sessionGen;
+
+		if (mode === "auto") {
+			this.#desktopAutoMode = "auto";
+			this.#desktopAutoExplicit = true;
+			this.#activeDesktopAutoLayout = undefined;
+			return { available: this.desktopAutoAvailable(), mode: "auto" };
+		}
+
+		if (mode === "instant") {
+			const instant = this.#modelRegistry.find("cgs-openai", "cgs-instant");
+			if (
+				!instant ||
+				disabledProviderIds(this.settings).has("cgs-openai") ||
+				!isInstant(instant) ||
+				!this.#modelRegistry.hasConfiguredAuth(instant)
+			) {
+				throw new DesktopAutoError("instant_unavailable");
+			}
+			let landed = false;
+			try {
+				landed = await this.#models.setModelTemporary(instant, undefined, undefined, "explicit", isCurrent);
+			} catch (err) {
+				if (err instanceof DesktopAutoError) throw err;
+				throw new DesktopAutoError("instant_unavailable");
+			}
+			if (!landed || !isCurrent()) {
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			this.#desktopAutoMode = "instant";
+			this.#desktopAutoExplicit = true;
+			this.#activeDesktopAutoLayout = undefined;
+			return { available: this.desktopAutoAvailable(), mode: "instant" };
+		}
+
+		const layout = config.layouts[mode];
+		if (!layout) {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		const resolved = resolveDesktopAutoEntry(layout.orchestrator, this.#modelRegistry, this.settings);
+		const targetThinking = resolved.hasExplicitThinking
+			? resolved.thinkingLevel
+			: newSessionThinkingLevel(
+					resolved.model,
+					undefined,
+					parseConfiguredThinkingLevel(cfgDefaultThinkingLevel.get(this.settings)),
+				);
+		let landed = false;
+		try {
+			landed = await this.#models.setModelTemporary(
+				resolved.model,
+				targetThinking,
+				undefined,
+				"explicit",
+				isCurrent,
+			);
+		} catch (err) {
+			if (err instanceof DesktopAutoError) throw err;
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		if (!landed || !isCurrent()) {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		this.#desktopAutoMode = mode;
+		this.#desktopAutoExplicit = true;
+		this.#activeDesktopAutoLayout = layout;
+		return { available: this.desktopAutoAvailable(), mode };
+	}
+
+	async resolveDesktopAuto(text: string): Promise<DesktopAutoState> {
+		if (typeof text !== "string") {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		const host = desktopAutoHost();
+		if (!host) {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		if (this.desktopAutoMode() !== "auto") {
+			return this.getDesktopAuto();
+		}
+		const config = host.getConfig();
+		if (!config) {
+			throw new DesktopAutoError("desktop_auto_failed");
+		}
+		const gen = ++this.#desktopAutoGeneration;
+		const sessionId = this.sessionId;
+		const sessionGen = this.#sessionGeneration;
+		this.#desktopAutoResolveAbort?.abort();
+		const controller = new AbortController();
+		this.#desktopAutoResolveAbort = controller;
+		const isCurrent = () =>
+			!controller.signal.aborted &&
+			this.#desktopAutoGeneration === gen &&
+			!this.#isDisposed &&
+			this.sessionId === sessionId &&
+			this.#sessionGeneration === sessionGen &&
+			this.desktopAutoMode() === "auto";
+
+		try {
+			await this.#modelRegistry.awaitBackgroundRefresh();
+			if (!isCurrent()) {
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			const disabled = disabledProviderIds(this.settings);
+			const result = await host.classify({
+				text,
+				signal: controller.signal,
+				findModel: (provider, modelId) => {
+					const candidate = this.#modelRegistry.find(provider, modelId);
+					if (!candidate || disabled.has(candidate.provider) || !this.#modelRegistry.hasConfiguredAuth(candidate)) {
+						return undefined;
+					}
+					return candidate as unknown as Record<string, unknown>;
+				},
+			});
+			if (!isCurrent()) {
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			if (!result.ok || !isDesktopAutoClassifiedTier(result.tier)) {
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			if (result.tier === "instant") {
+				const instant = this.#modelRegistry.find("cgs-openai", "cgs-instant");
+				if (
+					!instant ||
+					disabled.has("cgs-openai") ||
+					!isInstant(instant) ||
+					!this.#modelRegistry.hasConfiguredAuth(instant)
+				) {
+					throw new DesktopAutoError("instant_unavailable");
+				}
+				let landed = false;
+				try {
+					landed = await this.#models.setModelTemporary(instant, undefined, undefined, "explicit", isCurrent);
+				} catch (err) {
+					if (err instanceof DesktopAutoError) throw err;
+					throw new DesktopAutoError("instant_unavailable");
+				}
+				if (!landed || !isCurrent()) {
+					throw new DesktopAutoError("desktop_auto_failed");
+				}
+				this.#desktopAutoMode = "instant";
+				this.#desktopAutoExplicit = true;
+				this.#activeDesktopAutoLayout = undefined;
+				return { available: this.desktopAutoAvailable(), mode: "instant" };
+			}
+
+			const liveConfig = host.getConfig() ?? config;
+			const layout = liveConfig.layouts[result.tier];
+			if (!layout) {
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			const resolved = resolveDesktopAutoEntry(layout.orchestrator, this.#modelRegistry, this.settings);
+			const targetThinking = resolved.hasExplicitThinking
+				? resolved.thinkingLevel
+				: newSessionThinkingLevel(
+						resolved.model,
+						undefined,
+						parseConfiguredThinkingLevel(cfgDefaultThinkingLevel.get(this.settings)),
+					);
+			let landed = false;
+			try {
+				landed = await this.#models.setModelTemporary(
+					resolved.model,
+					targetThinking,
+					undefined,
+					"explicit",
+					isCurrent,
+				);
+			} catch (err) {
+				if (err instanceof DesktopAutoError) throw err;
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			if (!landed || !isCurrent()) {
+				throw new DesktopAutoError("desktop_auto_failed");
+			}
+			this.#desktopAutoMode = result.tier;
+			this.#desktopAutoExplicit = true;
+			this.#activeDesktopAutoLayout = layout;
+			return { available: this.desktopAutoAvailable(), mode: result.tier };
+		} catch (err) {
+			if (err instanceof DesktopAutoError) throw err;
+			throw new DesktopAutoError("desktop_auto_failed");
+		} finally {
+			if (this.#desktopAutoResolveAbort === controller) {
+				this.#desktopAutoResolveAbort = undefined;
+			}
+		}
+	}
+
 	/**
 	 * Resume the agent for the operator's `.`/`c` continue shortcut. A running turn
 	 * is interrupted first, as Esc would, so the continuation starts from the
@@ -9370,7 +9751,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		// Expand file-based prompt templates if requested
 		const templated = expandPromptTemplates ? expandPromptTemplate(text, [...this.#promptTemplates]) : text;
-		const expandedText = options?.synthetic ? templated : this.#modelMentions.expandMentions(templated);
+		const expandedText = options?.synthetic ? templated : this.#expandModelMentions(templated);
 
 		// Magic keywords (see modes/magic-keywords.ts): append hidden system notices after the
 		// user's message that steer this turn. User-authored prompts only — synthetic /
@@ -9430,6 +9811,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Skip eager preludes when the user has already queued a directive
 		const hasPendingUserDirective = this.#toolChoiceQueue.inspect().includes("user-force");
 		const activeModel = this.agent.state.model;
+		if (isInstant(activeModel)) {
+			const instant = await this.instantState(true);
+			if (instant?.status === "exhausted") {
+				void this.#reportInstantExhaustion(instant);
+				const refresh = instant.nextRefreshAt ? new Date(instant.nextRefreshAt * 1000).toLocaleString() : "unknown";
+				throw new InstantError("instant_quota_exhausted", "Instant free quota exhausted. Next refresh: " + refresh + ". Wait for refresh or explicitly select another model.");
+			}
+			if (instant?.status === "recharge_required") throw new InstantError("instant_recharge_required", "A recharge is required to use Instant.");
+			if (instant?.status === "suspended" || instant?.status === "budget_paused") {
+				throw new InstantError(`instant_${instant.status}`, "Instant is temporarily unavailable.");
+			}
+		}
 		const externalThinkingToolChoice =
 			!options?.synthetic &&
 			!hasPendingUserDirective &&
@@ -9788,11 +10181,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const promptText = text.join("\n\n");
 		const preparationImages = images.length > 0 ? images : undefined;
 		// Steering amends the running task; only a follow-up starts a new one worth routing.
+		// A batch starts one new task, so only its final qualifying user prompt is marked.
+		const task = queue === "followUp" ? userMessages.findLast(message => this.#isUserTask(message)) : undefined;
+		const taskMessages = task ? [task] : [];
 		const preparation =
-			queue === "followUp" && userMessages.some(message => this.#isUserTask(message))
+			taskMessages.length > 0
 				? this.#prepareQueuedUserTask(first, promptText, preparationImages, signal)
 				: this.#prepareAgentStart(first, promptText, preparationImages, this.#promptGeneration, signal, "queued");
-		return this.#commitOnDelivery(preparation, messages, promptText);
+		return this.#commitOnDelivery(preparation, messages, promptText, taskMessages);
 	};
 
 	/**
@@ -9806,6 +10202,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		pending: Promise<QueuedMessagePreparation>,
 		messages: readonly AgentMessage[],
 		promptText: string,
+		taskMessages: readonly AgentMessage[],
 	): Promise<QueuedMessagePreparation> {
 		const referenced = referencedModelAgents(promptText);
 		const preparation = await pending;
@@ -9813,6 +10210,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			commit: () => {
 				const additional = preparation.commit();
 				if (additional === undefined) return undefined;
+				// Only now that delivery is owned: a withdrawn/cancelled batch never becomes a task.
+				for (const message of taskMessages) markTaskStartMessage(message);
 				this.#models.applyChillax(promptText);
 				if (referenced.size === 0) return additional;
 				const notice = this.#tools.takeSessionAgentNotice(
@@ -9838,20 +10237,22 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	): Promise<QueuedMessagePreparation> {
 		const generation = this.#promptGeneration;
 		const laps = new Laps();
-		await this.#prewalk.beginAutoTask(message);
+		const prewalkAllowed = !isInstant(this.model) && !this.isDesktopAutoManaged();
+		if (prewalkAllowed) await this.#prewalk.beginAutoTask(message);
 		laps.lap("beginTaskMs");
 		// Past the cap, the before-model-call gate refuses this task's first request and reports it; judging it, or
 		// moving it to an `escalate` planner, would only spend and switch for a request that is never sent.
 		const capped = this.#costGate.check() !== undefined;
 		const autoParallel = !capped && message.role === "user" ? this.#autoParallel.start(prompt, signal) : undefined;
-		const autoPrewalk = capped
-			? undefined
-			: await this.#prewalk.classifyAuto(
-					prompt,
-					signal,
-					message,
-					() => !signal.aborted && this.#promptGeneration === generation,
-				);
+		const autoPrewalk =
+			capped || !prewalkAllowed
+				? undefined
+				: await this.#prewalk.classifyAuto(
+						prompt,
+						signal,
+						message,
+						() => !signal.aborted && this.#promptGeneration === generation,
+					);
 		laps.lap("prewalkRouteMs");
 		const preparation = await this.#prepareAgentStart(message, prompt, images, generation, signal, "queued");
 		laps.lap("agentStartMs");
@@ -10038,21 +10439,27 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// then judge this task alongside the rest of setup; the decision is applied right before dispatch.
 			// When `escalate` can move the task to its planner, that settles first, so setup runs on the planner.
 			const userTask = this.#isUserTask(message);
-			if (userTask) await this.#prewalk.beginAutoTask(message);
+			const prewalkAllowed = !isInstant(this.model) && !this.isDesktopAutoManaged();
+			if (userTask) {
+				// The task's outbound text carries the extension reminder; the stored message stays untouched.
+				markTaskStartMessage(message);
+				if (prewalkAllowed) await this.#prewalk.beginAutoTask(message);
+			}
 			// A capped session hands the prompt back rather than start a run whose first request it refuses; refusing
 			// before the judges spares their calls and keeps `escalate` from moving a task that will not run.
 			if (this.#refuseOverCostCap()) return false;
 			// Auto-parallel splits typed prompts only; a skill prompt's body is instructions, not a list of tasks.
 			const autoParallel =
 				userTask && message.role === "user" ? this.#autoParallel.start(expandedText, setupAbort.signal) : undefined;
-			const autoPrewalk = userTask
-				? await this.#prewalk.classifyAuto(
-						expandedText,
-						setupAbort.signal,
-						message,
-						() => this.#promptGeneration === generation,
-					)
-				: undefined;
+			const autoPrewalk =
+				userTask && prewalkAllowed
+					? await this.#prewalk.classifyAuto(
+							expandedText,
+							setupAbort.signal,
+							message,
+							() => this.#promptGeneration === generation,
+						)
+					: undefined;
 			if (!(await logger.time("prompt:usagePreflight", () => this.#runUsageAwarePreflightForNextModelCall())))
 				return false;
 			// Flush any pending bash messages before the new prompt
@@ -10523,7 +10930,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		attribution: MessageAttribution = "user",
 	): { text: string; prependMessages: CustomMessage[] } {
 		if (attribution !== "user") return { text, prependMessages: [] };
-		const expandedText = this.#modelMentions.expandMentions(text);
+		const expandedText = this.#expandModelMentions(text);
 		const sessionAgentNotice = this.#takeQueuedSessionAgentNotice(expandedText, mode);
 		return { text: expandedText, prependMessages: sessionAgentNotice ? [sessionAgentNotice] : [] };
 	}
@@ -11508,13 +11915,28 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			excludeFromContext: normalizedPayload.excludeFromContext,
 			timestamp: Date.now(),
 		};
-		const normalizedAppMessage = await this.#normalizeAgentMessageImages(appMessage);
+		const normalizedAppMessage =
+			typeof appMessage.content === "string" ? appMessage : await this.#normalizeAgentMessageImages(appMessage);
 		if (normalizedAppMessage.excludeFromContext) {
 			// The model never sees this row, so it must not start or extend a turn: a steer or aside would
-			// buy a provider call on unchanged context. Mid-run (prompt setup included) it is queued like
-			// a `!!` bash row and drawn and saved when the run ends or the next prompt starts; idle it is
-			// appended where the caller asked.
+			// buy a provider call on unchanged context. Mid-run (prompt setup or live streaming) it is queued
+			// like a `!!` bash row and drawn and saved when the run ends; between tool boundaries (no active
+			// streamMessage and explicit deliverAs omitted) a displayable card emits immediately in-turn.
 			if (this.isStreaming) {
+				const inToolPhase =
+					this.agent.state.pendingToolCalls.size > 0 || this.agent.state.messages.at(-1)?.role === "assistant";
+				if (
+					normalizedAppMessage.display === true &&
+					options?.deliverAs === undefined &&
+					!options?.triggerTurn &&
+					this.#unsubscribeAgent !== undefined &&
+					!this.#abortInProgress &&
+					!this.agent.state.streamMessage &&
+					inToolPhase
+				) {
+					this.#recordWithoutTurn([normalizedAppMessage]);
+					return false;
+				}
 				this.#pendingExcludedRows.push(normalizedAppMessage);
 				return false;
 			}
@@ -12064,7 +12486,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		body: string,
 	): BuiltSkillPromptMessage {
 		return renderSkillPromptMessage(skill, input, body, "user", {
-			expandUserArgs: args => this.#modelMentions.expandMentions(args),
+			expandUserArgs: args => this.#expandModelMentions(args),
 		});
 	}
 
@@ -12101,7 +12523,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Session-local general-purpose agents pinned to user-tagged models. */
 	getSessionAgents(): AgentDefinition[] {
-		return this.#modelMentions.sessionAgents();
+		return isInstant(this.model) || this.isDesktopAutoManaged() ? [] : this.#modelMentions.sessionAgents();
+	}
+
+	#expandModelMentions(text: string): string {
+		return isInstant(this.model) || this.isDesktopAutoManaged() ? text : this.#modelMentions.expandMentions(text);
 	}
 
 	/** Registered model pseudonyms on the active branch. */
@@ -12111,7 +12537,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Resolve a `provider/id[:level]` mention within the session picker's scope. */
 	resolveModelMention(selector: string): ResolvedModelMention | undefined {
-		return this.#modelMentions.resolve(selector);
+		return isInstant(this.model) || this.isDesktopAutoManaged() ? undefined : this.#modelMentions.resolve(selector);
 	}
 
 	getTodoPhases(): TodoPhase[] {
@@ -12336,9 +12762,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const sessionId = this.sessionManager.getSessionId();
 		if (!input?.replied || input.tried || input.sessionId !== sessionId || this.sessionName) return false;
 		if (this.#titleGenerationInFlightFor === sessionId) return false;
+		if (isInstant(this.model) && (this.isStreaming || this.isCompacting)) return false;
 		input.tried = true;
 		this.#deferredTitle = { sessionId, declined: false, replied: false, words: 0 };
-		if (this.#cardsAutoTitles() && this.model !== undefined) this.#forkTitle(input);
+		if (this.#cardsAutoTitles() && this.model !== undefined && !isInstant(this.model)) this.#forkTitle(input);
 		else this.#titleWithTitleModel(input);
 		return true;
 	}
@@ -12370,6 +12797,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			promptText: prompt.render(titleForkPrompt, {
 				card: icons !== "boring",
 				nerdFonts: icons === "nf+emoji",
+				language: this.#titleLanguage,
 			}),
 			// Journaled where the billed message exists, so a fork that ends in a
 			// provider error still records its spend before rejecting.
@@ -12423,7 +12851,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * TITLE_SYSTEM.md override. `tiny` and an override name plain titles.
 	 */
 	#cardsAutoTitles(): boolean {
-		return cfgTitleGenerator.get(this.settings) === "fork" && this.#titleSystemPrompt === undefined;
+		return (
+			!this.settings.getModelRole("title")?.trim() &&
+			cfgTitleGenerator.get(this.settings) === "fork" &&
+			this.#titleSystemPrompt === undefined
+		);
 	}
 
 	/** The icons a new card may show: `title.icons`, an emoji where Nerd Fonts glyphs do not render, no card when boring. */
@@ -12548,9 +12980,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		firstMessage: string,
 		customSystemPrompt?: string,
 		signal?: AbortSignal,
+		language = this.#titleLanguage,
 	): Promise<string | null> {
 		const parentSessionId = this.sessionId;
 		const sessionGeneration = this.#sessionGeneration;
+		const model = this.model;
+		if (isInstant(model) && (this.isStreaming || this.isCompacting)) return null;
 		const sessionId = this.#resolveTitleProviderSessionId(parentSessionId);
 		// Journal ownership follows the session manager, not the provider-side id
 		// titles request under (`sessionId` above is an isolated side identity).
@@ -12571,7 +13006,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#modelRegistry,
 				this.settings,
 				sessionId,
-				this.model,
+				model,
 				provider => buildSessionMetadata(sessionId, provider, this.#modelRegistry.authStorage),
 				customSystemPrompt ?? this.#titleSystemPrompt,
 				titleSignal,
@@ -12580,6 +13015,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					costGate.record(message.usage.cost.total);
 					this.#reportTitleUsage(usageOwner, "title", message, prompt);
 				},
+				language,
+				isInstant(model) ? instantHeaders(this.instantSegment) : undefined,
 			),
 		);
 		if (await this.#sessionGenerationChanged(sessionGeneration)) return null;
@@ -12672,8 +13109,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async #cardTitle(title: string, signal?: AbortSignal): Promise<string> {
 		const icons = this.#cardIcons();
 		if (icons === "boring" || splitCardTitle(title)) return title;
-		const cardPrompt = prompt.render(titleCardPrompt, { nerdFonts: icons === "nf+emoji" });
-		const reply = await this.generateTitle(title, cardPrompt, signal);
+		const cardPrompt = prompt.render(titleCardPrompt, {
+			nerdFonts: icons === "nf+emoji",
+			language: this.#titleLanguage,
+		});
+		// The retry supplies only the card; the existing title text is kept verbatim.
+		const reply = await this.generateTitle(title, cardPrompt, signal, null);
 		const card = reply ? parseCardReply(reply, icons) : undefined;
 		return card ? formatCardTitle(card, title) : title;
 	}
@@ -12830,6 +13271,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const unwind = Promise.withResolvers<void>();
 		this.#abortUnwinds.add(unwind.promise);
 		try {
+			this.cancelDesktopAutoResolve();
 			this.#titleGenerationAbortController.abort();
 			if (!this.#isDisposed) this.#titleGenerationAbortController = new AbortController();
 			this.#abortAutolearnCapture();
@@ -12987,6 +13429,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#bash.finishSessionTransition(bashTransition, sessionTransitioned);
 			}
 
+			this.#resetDesktopAutoForSessionTransition();
 			this.#clearSessionScopedToolState();
 			this.#clearCheckpointRuntimeState();
 			this.setTodoPhases([]);
@@ -13066,6 +13509,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	setSessionName(name: string, source: "auto" | "user" = "auto", trigger?: SessionNameTrigger): Promise<boolean> {
 		const setSessionName = this.sessionManager.setSessionName as SetSessionNameWithTrigger;
 		return setSessionName.call(this.sessionManager, name, source, trigger);
+	}
+
+	/** Set the title language for subsequent requests, without changing any saved title. */
+	setTitleLanguage(language: string | null): void {
+		this.#titleLanguage = language?.toLowerCase() === "english" ? null : language;
 	}
 
 	/** Write pending bash output and every session entry to the session file, as {@link fork} does before copying it. */
@@ -13257,7 +13705,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			persist?: boolean;
 		},
 	): Promise<{ switched: boolean }> {
-		return this.#models.setModel(model, role, options);
+		const result = await this.#models.setModel(model, role, options);
+		if (result.switched && role === "default" && options?.persist && this.#agentKind !== "sub") {
+			instantHost()?.choice(isInstant(model));
+		}
+		return result;
 	}
 
 	/** Selects a model for this session without updating persisted model settings. */
@@ -13932,6 +14384,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async #setModelWithProviderSessionReset(model: Model): Promise<void> {
 		const currentModel = this.model;
 		const isChanging = !routedModelsAreEqual(currentModel, model);
+		if (isChanging && (isInstant(currentModel) || isInstant(model))) {
+			this.#titleGenerationAbortController.abort();
+			this.#titleGenerationAbortController = new AbortController();
+		}
 		if (currentModel) {
 			this.#closeProviderSessionsForModelSwitch(currentModel, model);
 			if (isChanging) {
@@ -14398,6 +14854,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * rather than missing context.
 	 */
 	async runEphemeralTurn(args: EphemeralTurnOptions): Promise<EphemeralTurnResult> {
+		if (isInstant(this.model) && (this.isStreaming || this.isCompacting)) throw new Error("Instant is busy; try again after the current request.");
 		const model = this.model;
 		if (!model) {
 			throw new Error("No active model on session");
@@ -14916,6 +15373,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 
 			// Persisted once the switch can no longer roll back, below.
+			this.#resetDesktopAutoForSessionTransition();
 			this.agent.replaceMessages(sessionContext.messages);
 			this.#reseedTokenRate();
 			this.#advisors.resetSessionState({ preserveCost: true });

@@ -141,6 +141,48 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		tempDir.removeSync();
 	});
 
+	it("CGS terminal failures never rotate or resume without an explicit eligible target", async () => {
+		const primary = { ...model, provider: "cgs-claude" };
+		for (const code of ["upstream_disabled", "retry_limit_exceeded", "no_upstream_configured"]) {
+			const host = createHost(primary, modelRegistry);
+			const recovery = new TurnRecovery(host);
+			const state = recovery.beginInference(primary)!;
+			state.stop = code;
+			const failed = { ...makeMessage([], primary), errorCode: code, errorStatus: code === "retry_limit_exceeded" ? 429 : 422 };
+			expect(await recovery.recordUsageLimitOutcome(failed)).toBe(false);
+			expect(await recovery.handleRetryableError(failed)).toBe(false);
+			recovery.resolveRetry();
+		}
+	});
+
+	it("CGS walks only the original chain, skipping blocked targets and preserving the budget on continuation", async () => {
+		const source = `${model.provider}/${model.id}`;
+		const host = createHost(model, modelRegistry, {
+			fallbackChains: { [source]: [source, "openai/gpt-4o-mini", "anthropic/claude-opus-4-5", source],
+				"anthropic/claude-opus-4-5": ["openai/gpt-4o"] },
+		});
+		Object.assign(host.agent.state, { systemPrompt: [], tools: [] });
+		const changes: string[] = [];
+		Object.assign(host.sessionManager, { appendModelChange: (id: string) => changes.push(id) });
+		let active = model;
+		host.model = () => active;
+		host.setModelWithProviderSessionReset = async next => { active = next; };
+		const recovery = new TurnRecovery(host);
+		const state = recovery.beginInference({ ...model, provider: "cgs-claude" })!;
+		state.sent = 2;
+		state.stop = "upstream_disabled";
+		state.blocked = (_, id) => id === model.id || id === "gpt-4o-mini";
+		expect(await recovery.handleRetryableError(makeMessage([], model))).toBe(true);
+		expect(active.id).toBe("claude-opus-4-5");
+		expect(recovery.beginInference(active)).toBe(state);
+		state.sent++;
+		state.stop = "no_upstream_configured";
+		expect(await recovery.handleRetryableError(makeMessage([], active))).toBe(false);
+		expect(changes).toEqual(["anthropic/claude-opus-4-5"]);
+		expect(active.id).toBe("claude-opus-4-5");
+		recovery.resolveRetry();
+	});
+
 	it("rolls back a usage fallback cancelled during model reconciliation", async () => {
 		const fallback = getBundledModel("openai", "gpt-4o-mini");
 		if (!fallback) throw new Error("Expected bundled fallback model");

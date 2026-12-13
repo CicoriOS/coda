@@ -38,6 +38,7 @@ import type { TtsrManager } from "../export/ttsr";
 import type { LoadedCustomCommand } from "../extensibility/custom-commands";
 import type { CustomTool } from "../extensibility/custom-tools/types";
 import type { ExtensionRunner, PreparedExtension } from "../extensibility/extensions";
+import type { DesktopAutoLayoutTemplate } from "./desktop-auto";
 import type { MCPLoadResult } from "../mcp";
 import type { CacheWarmer } from "./cache-warmer";
 import type { ContextUsage } from "../extensibility/extensions/types";
@@ -239,6 +240,8 @@ export interface AgentSessionConfig {
 	 * startup fallback, are not affected.
 	 */
 	disableModelFallback?: boolean;
+	/** Session-local Desktop Auto managed layout inherited by a spawned subagent. */
+	desktopAutoLayout?: DesktopAutoLayoutTemplate;
 	/** Retry chain ownership when startup selected one of its fallback entries. */
 	initialRetryFallback?: InitialRetryFallbackState;
 	/** Skip retry.fallbackChains validation at construction; the host calls `validateRetryFallbackChains()` later. */
@@ -393,6 +396,7 @@ export interface AgentSessionConfig {
 	bindsMcpToEval?: () => boolean;
 	/** MCP tools of the initial slate presented as eval namespace methods. */
 	evalBoundToolNames?: Iterable<string>;
+	initialBlockedSubagentTools?: Iterable<string>;
 	/** Accessor for live MCP server instructions. */
 	getMcpServerInstructions?: () => Map<string, string> | undefined;
 	/** Installs a host-owned MCP instructions source; see {@link AgentSession.setMcpServerInstructionsSource}. */

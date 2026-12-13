@@ -51,6 +51,7 @@ import type { ServingModel } from "./retry-fallback-chains";
 import type { AdvisorStatusOverviewEntry } from "./session-advisors";
 import type { SessionContext, TranscriptSessionContextOptions } from "./session-context";
 import type { ModelUsageRecord, SessionEntry, UsageStatistics } from "./session-entries";
+import type { DesktopAutoLayoutTemplate } from "./desktop-auto";
 
 /** Session-manager reads other agents' code performs on a session it does not own. */
 export interface AgentSessionManagerHandle {
@@ -153,6 +154,10 @@ export interface AgentSessionHandle {
 	getAdvisorStatusOverview(): AgentSessionAdvisorOverview;
 	/** Session-local general-purpose agents pinned to user-tagged models. */
 	getSessionAgents(): AgentDefinition[];
+	/** Whether this session is currently enforcing a Desktop Auto managed layout. */
+	isDesktopAutoManaged?(): boolean;
+	/** Active Desktop Auto managed layout template for this session, if any. */
+	getDesktopAutoLayout?(): DesktopAutoLayoutTemplate | undefined;
 	/** Whether a message from `from` still waits for a turn of its own. */
 	hasQueuedIrcFrom(from: string): boolean;
 	/** Whether a queued IRC message, injected as a user turn at the next step boundary, ends a `wait`. */

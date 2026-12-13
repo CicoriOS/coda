@@ -146,7 +146,7 @@ describe("task subagent OAuth pin inheritance", () => {
 			expect(authStorage.sessions.pin("anthropic", parentProviderSessionId, accountB.credentialId)).toBe(true);
 
 			const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
-			const settings = Settings.isolated({
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 				"async.enabled": false,
 				"compaction.enabled": false,
 				"task.batch": true,
@@ -310,7 +310,7 @@ describe("task subagent OAuth pin inheritance", () => {
 				sessionManager: childTranscript,
 				authStorage,
 				modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
-				settings: Settings.isolated({ "async.enabled": false, "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "async.enabled": false, "compaction.enabled": false }),
 				model,
 				credentialSourceSessionId: parentProviderSessionId,
 				oauthAccountPools,
@@ -366,7 +366,7 @@ describe("task subagent OAuth pin inheritance", () => {
 				agentDir: tempDir.path(),
 				authStorage,
 				modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
-				settings: Settings.isolated({ "async.enabled": false, "compaction.enabled": false }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "async.enabled": false, "compaction.enabled": false }),
 				model,
 				credentialSourceSessionId: parentProviderSessionId,
 				toolNames: ["read"],
@@ -423,7 +423,7 @@ describe("task subagent OAuth pin inheritance", () => {
 			expect(authStorage.sessions.pin("anthropic", parentProviderSessionId, storedB.credentialId)).toBe(true);
 
 			const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
-			const settings = Settings.isolated({
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 				"async.enabled": false,
 				"compaction.enabled": false,
 				"task.batch": true,
@@ -514,7 +514,7 @@ describe("task subagent OAuth pin inheritance", () => {
 			// An unrestricted lookup takes the runtime key first.
 			authStorage.keys.setRuntime("anthropic", "runtime-key");
 			const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
-			const settings = Settings.isolated({
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 				"async.enabled": false,
 				"compaction.enabled": false,
 				"task.batch": true,

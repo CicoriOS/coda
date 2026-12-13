@@ -95,6 +95,7 @@ import {
 } from "../tools/settings";
 import type { LocalProtocolOptions } from "../internal-urls";
 import { SPECIAL_TOOL_NAMES, specialToolApplies } from "../tools";
+import { INSTANT_SUBAGENT_DISABLED, isInstantModel, isSubagentToolName } from "../task/cgs-instant-policy";
 
 /**
  * Registered tools a mode may activate mid-session that `active` leaves out, for {@link Agent.setStandbyTools}:
@@ -163,6 +164,8 @@ export interface SessionToolsHost {
 	evalPreludes(): readonly EvalPreludeDefinition[];
 	/** Live user-tagged model agents; candidates for the next base rebuild's advertised snapshot. */
 	sessionAgents(): readonly AgentDefinition[];
+	/** Whether Desktop Auto managed layout is active on the session. */
+	isDesktopAutoManaged?: () => boolean;
 	/** Runs a wait for the user's answer, such as an ACP client's permission request. */
 	waitForUser<T>(dialog: () => Promise<T>): Promise<T>;
 }
@@ -219,6 +222,7 @@ interface SessionToolsOptions {
 	bindsMcpToEval?: () => boolean;
 	/** Eval-bound names of the construction slate ({@link SessionTools.getEvalBoundToolNames}). */
 	evalBoundToolNames?: Iterable<string>;
+	initialBlockedSubagentTools?: Iterable<string>;
 	toolCommands?: ToolCommandState;
 	setActiveToolNames?: (names: Iterable<string>) => void;
 	baseSystemPrompt: string[];
@@ -508,6 +512,8 @@ export class SessionTools {
 	#promptRosterHeld = false;
 	/** Full enabled set, including tools demoted from the model-visible surface. */
 	#enabledToolNames = new Set<string>();
+	#instantToolPolicy = false;
+	#desktopAutoManagedPolicy = false;
 	/** Enabled MCP tools presented only as eval namespace methods: neither top-level nor a tool command. */
 	#evalBoundNames = new Set<string>();
 	/** Enabled mountable tools presented top-level only because `bash`, the command transport, is not enabled. */
@@ -641,6 +647,9 @@ export class SessionTools {
 			this.#evalBoundNames.add(name);
 			this.#enabledToolNames.add(name);
 		}
+		this.#instantToolPolicy = isInstantModel(host.model());
+		this.#desktopAutoManagedPolicy = host.isDesktopAutoManaged?.() === true;
+		for (const name of options.initialBlockedSubagentTools ?? []) this.#enabledToolNames.add(name);
 		this.#promptSurface = this.#derivePromptSurface();
 		this.#basePromptRoutedToolCommandNames = this.#routedSummaryToolCommandNames();
 		this.#promptModelKey = this.#currentPromptModelKey();
@@ -870,11 +879,10 @@ export class SessionTools {
 			sessionAgents: this.#host.sessionAgents(),
 			// Eval-bound tools stay callable by name; their namespaces advertise them.
 			evalToolNames: this.getEvalBridgeToolNames().filter(name => !this.#evalBoundNames.has(name)),
-			perCallModelAdvertisement: getPerCallModelAdvertisement(
-				this.#host.settings,
-				this.#host.model(),
-				this.#host.modelRegistry,
-			),
+			perCallModelAdvertisement:
+				this.#host.isDesktopAutoManaged?.() || isInstantModel(this.#host.model())
+					? { roles: [], allowlist: [], parentModelWithheld: false }
+					: getPerCallModelAdvertisement(this.#host.settings, this.#host.model(), this.#host.modelRegistry),
 		};
 	}
 	/** Drops cached per-session ACP `allow_always`/`reject_always` decisions. */
@@ -902,6 +910,11 @@ export class SessionTools {
 	}
 	/** Enabled top-level and tool command names. */
 	getEnabledToolNames(): string[] {
+		const names = this.#getSelectedToolNames();
+		return isInstantModel(this.#host.model()) ? names.filter(name => !isSubagentToolName(name)) : names;
+	}
+
+	#getSelectedToolNames(): string[] {
 		// Union live mounts so commands mounted out-of-band (plugins writing
 		// to toolCommands state directly) survive the next apply.
 		const mountedNames = this.#toolCommands?.mountedNames;
@@ -1060,7 +1073,12 @@ export class SessionTools {
 
 	/** Names of every registered tool. */
 	getAllToolNames(): string[] {
-		return Array.from(this.#toolRegistry.keys());
+		if (!isInstantModel(this.#host.model())) return Array.from(this.#toolRegistry.keys());
+		const names: string[] = [];
+		for (const name of this.#toolRegistry.keys()) {
+			if (!isSubagentToolName(name)) names.push(name);
+		}
+		return names;
 	}
 
 	/**
@@ -1072,7 +1090,10 @@ export class SessionTools {
 	 * `sourceInfo.source` unchanged.
 	 */
 	getAllToolInfos(): ToolInfo[] {
-		return Array.from(this.#toolRegistry, ([name, tool]) => {
+		const instant = isInstantModel(this.#host.model());
+		const infos: ToolInfo[] = [];
+		for (const [name, tool] of this.#toolRegistry) {
+			if (instant && isSubagentToolName(name)) continue;
 			const source = this.#builtInToolNames.has(name)
 				? "builtin"
 				: isMCPToolName(name)
@@ -1094,8 +1115,9 @@ export class SessionTools {
 			if (typeof mcp.mcpServerName === "string") info.mcpServerName = mcp.mcpServerName;
 			if (typeof mcp.mcpToolName === "string") info.mcpToolName = mcp.mcpToolName;
 			if (typeof mcp.mcpReadOnlyHint === "boolean") info.mcpReadOnlyHint = mcp.mcpReadOnlyHint;
-			return info;
-		});
+			infos.push(info);
+		}
+		return infos;
 	}
 
 	#wrapRuntimeTool(tool: AgentTool): AgentTool {
@@ -1107,6 +1129,7 @@ export class SessionTools {
 	/** Installs and activates the ephemeral vibe tool set. */
 	activateVibeTools(baseToolNames: string[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
+			if (isInstantModel(this.#host.model())) throw new Error(INSTANT_SUBAGENT_DISABLED);
 			const createVibeTools = this.#createVibeTools;
 			if (!createVibeTools) {
 				throw new Error("Vibe tools are unavailable in this session.");
@@ -1214,6 +1237,11 @@ export class SessionTools {
 	 * compares against the model the prompt describes.
 	 */
 	async syncAfterModelChange(previousEditMode: EditModeSetting, options?: { retryFallback?: boolean }): Promise<void> {
+		const managedChanged = this.#desktopAutoManagedPolicy !== (this.#host.isDesktopAutoManaged?.() === true);
+		if (this.#instantToolPolicy !== isInstantModel(this.#host.model()) || managedChanged) {
+			await this.applyActiveToolsByName(this.#getSelectedToolNames(), true);
+			return;
+		}
 		const currentEditMode = this.resolveActiveEditMode();
 		const templateChanged = this.#currentPromptTemplate() !== this.#promptTemplate;
 		if (options?.retryFallback) {
@@ -1279,7 +1307,10 @@ export class SessionTools {
 							autoApprove: this.#autoApprove,
 							settings: this.#host.settings,
 						});
-						const mode = approvalMode === "yolo" && !explicitAutoApprove ? "always-ask" : approvalMode;
+						const mode =
+							(approvalMode === "yolo" || approvalMode === "safeguard") && !explicitAutoApprove
+								? "always-ask"
+								: approvalMode;
 						const resolved = resolveApproval(
 							target,
 							args,
@@ -1505,6 +1536,15 @@ export class SessionTools {
 		// Special tools are never selected: their presentation follows the command
 		// transport and whether each has something to act on.
 		toolNames = normalizeToolNames(toolNames).filter(name => !SPECIAL_TOOL_NAMES.has(name));
+		const instant = isInstantModel(this.#host.model());
+		// The suspended names never appear in the public roster. Retain their
+		// selection across Instant tool reconciles so a paid model restores it.
+		const blockedNames = instant
+			? [...this.#enabledToolNames, ...toolNames].filter(
+					name => isSubagentToolName(name) && this.#toolRegistry.has(name),
+				)
+			: [];
+		if (instant) toolNames = toolNames.filter(name => !isSubagentToolName(name));
 		// Goal mode may have been enabled after session creation, leaving the
 		// registry without `goal`. Register it before resolving the selection so
 		// `#enterGoalMode`'s `[...tools, "goal"]` request is honored instead of
@@ -1564,7 +1604,7 @@ export class SessionTools {
 		const previousEnabledToolNames = this.#enabledToolNames;
 		const previousEvalBoundNames = this.#evalBoundNames;
 		const previousTransportDemotedNames = this.#transportDemotedNames;
-		this.#enabledToolNames = new Set([...validToolNames, ...mountNames, ...evalBound]);
+		this.#enabledToolNames = new Set([...validToolNames, ...mountNames, ...evalBound, ...blockedNames]);
 		this.#evalBoundNames = evalBound;
 		this.#transportDemotedNames = transportDemotedNames;
 		this.#setMountedNames(mountNames);
@@ -1654,6 +1694,8 @@ export class SessionTools {
 			this.#host.agent.setTools(tools);
 		}
 		this.#host.agent.setStandbyTools(standbyTools(this.#toolRegistry, validToolNames));
+		this.#instantToolPolicy = instant;
+		this.#desktopAutoManagedPolicy = this.#host.isDesktopAutoManaged?.() === true;
 		// The first primary model call can capture the prompt while the rebuild
 		// awaits; that prompt is bound from then on, so an implicit rebuild ends
 		// exactly as if it had frozen up front. Before that call, a resumed

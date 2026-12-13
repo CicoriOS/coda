@@ -144,6 +144,8 @@ import {
 	cfgSnapcompactShape,
 } from "./context-settings";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
+import { type Boundary, type DesktopController, compactDecision, desktopPolicy } from "./desktop-compact";
+import { isInstant } from "./instant";
 import { cfgProvidersOpenaiCodexDaybreak, cfgRetry } from "./settings";
 
 export type CompactionCheckResult = Readonly<{
@@ -701,7 +703,75 @@ export class SessionMaintenance {
 
 	/** Compaction policy in force for the active model (its `compaction.modelThresholds` entry applied). */
 	get #compactionSettings(): CompactionSettings {
-		return resolveModelCompactionSettings(this.#host.settings, this.#model);
+		const model = this.#model;
+		const settings = resolveModelCompactionSettings(this.#host.settings, model);
+		if (!isInstant(model) || !model) return settings;
+		const threshold = model.capabilities?.auto_compact_threshold;
+		return {
+			...settings,
+			enabled: true,
+			asyncEnabled: false,
+			midTurnEnabled: false,
+			experimentalContextManagement: false,
+			autoContinue: false,
+			methodOrder: sendsImageInputOnWire(model) ? ["snapcompact", "soft"] : ["soft"],
+			...(threshold === undefined ? {} : { thresholdPercent: threshold, thresholdTokens: 0 }),
+		};
+	}
+
+	controller?: DesktopController;
+	#lastAttempt?: string;
+
+	async checkDesktop(boundary: Boundary, activeMessages?: AgentMessage[], signal?: AbortSignal, context?: AgentTurnEndContext) {
+		const controller = this.controller;
+		const model = this.#model;
+		if (!controller || !model || isInstant(model) || this.isCompacting || this.isBackgroundCompacting ||
+			this.#host.isDisposed() || this.#host.isSessionTransitioning() || !controller.available()) return false;
+		const policy = desktopPolicy(model, controller.policies);
+		if (!policy) return false;
+		const manager = this.#host.sessionManager;
+		const sessionId = manager.getSessionId();
+		if (context && !(await this.#host.persistTurnMessagesForMidRunCompaction(context))) return false;
+		if (signal?.aborted || this.controller !== controller || !controller.available() || this.#model !== model ||
+			manager.getSessionId() !== sessionId || this.isCompacting || this.isBackgroundCompacting ||
+			this.#host.isDisposed() || this.#host.isSessionTransitioning()) return false;
+		const branch = manager.getBranch();
+		const assistant = this.#host.findLastAssistantMessage();
+		const used = compactionContextTokens(assistant ? calculateContextTokens(assistant.usage) : 0, this.#estimateStoredContextTokens());
+		const decision = compactDecision(policy, boundary, used, model.contextWindow, branch, Date.now());
+		if (!decision || this.#lastAttempt === sessionId + decision.anchor) return false;
+		this.#lastAttempt = sessionId + decision.anchor;
+		const mode = policy.mode === "snapcompact" && sendsImageInputOnWire(model) ? "snapcompact" : "soft";
+		const event = { type: "smart_compact", reason: decision.reason };
+		const desktop = { mode, actual: mode, committed: false };
+		controller.output({ ...event, phase: "start", mode });
+		try {
+			await this.runAutoCompaction("threshold", false, { desktop, autoContinue: false, suppressContinuation: true,
+				triggerContextTokens: used, phase: activeMessages ? "mid_turn" : "standalone_turn", detachPostCommit: !!activeMessages });
+			if (activeMessages && desktop.committed && !signal?.aborted) this.#replaceActiveMessages(activeMessages);
+		} catch (error) {
+			logger.warn("Smart compaction failed", { error: String(error) });
+		} finally {
+			controller.output({ ...event, phase: "end", mode: desktop.actual, fallback: desktop.actual !== mode, success: desktop.committed });
+		}
+		return desktop.committed;
+	}
+
+	#instantCompactionDue(includeIdle: boolean): boolean {
+		const model = this.#model;
+		const policy = model?.capabilities?.auto_compact;
+		if (!isInstant(model) || !policy) return false;
+		let tools = 0;
+		let lastActivity: number | undefined;
+		const branch = this.#host.sessionManager.getBranch();
+		for (let i = branch.length - 1; i >= 0; i--) {
+			const entry = branch[i];
+			if (entry.type === "compaction") break;
+			if (entry.type !== "message") continue;
+			if (entry.message.role === "toolResult" && ++tools >= policy.tool_use_threshold) return true;
+			lastActivity ??= Date.parse(entry.timestamp);
+		}
+		return includeIdle && lastActivity !== undefined && Date.now() - lastActivity >= policy.idle_seconds * 1000;
 	}
 
 	get #tokenizer() {
@@ -1333,7 +1403,11 @@ export class SessionMaintenance {
 		onCommitted?: () => void,
 	): Promise<CompactionResult> {
 		const ownsCompactionController = retryController === undefined;
-		const compactMode = options?.mode ? findCompactMode(options.mode) : undefined;
+		const instant = isInstant(this.#model);
+		if (instant && ownsCompactionController && this.#host.isStreaming()) {
+			throw new ManualCompactionNoOpError("Instant is busy; try again after the current request.");
+		}
+		const compactMode = !instant && options?.mode ? findCompactMode(options.mode) : undefined;
 		const background = compactMode?.background === true;
 		if (
 			(this.#compactionAbortController && this.#compactionAbortController !== retryController) ||
@@ -2428,6 +2502,7 @@ export class SessionMaintenance {
 
 	/** Trigger idle compaction through the auto-compaction flow (with UI events). */
 	async runIdleCompaction(): Promise<void> {
+		if (isInstant(this.#model)) return;
 		if (this.#host.isStreaming() || this.isCompacting || this.isBackgroundCompacting || this.#idleCompactionCleanup) {
 			return;
 		}
@@ -3125,7 +3200,7 @@ export class SessionMaintenance {
 		const contextTokens = this.#estimatePrePromptContextTokens(messages, contextWindow);
 		const pendingMidTurnDeadEnd = this.#midTurnDeadEndPendingPrePrompt;
 		this.#midTurnDeadEndPendingPrePrompt = undefined;
-		if (!shouldCompact(contextTokens, contextWindow, compactionSettings)) {
+		if (!this.#instantCompactionDue(messages.some(message => message.role === "user")) && !shouldCompact(contextTokens, contextWindow, compactionSettings)) {
 			this.maybeStartSpeculativeCompaction(contextTokens, contextWindow);
 			return;
 		}
@@ -3222,6 +3297,9 @@ export class SessionMaintenance {
 			}
 		}
 		if (!context?.willContinue || signal?.aborted) return;
+		if (context.toolResults.length && context.message.role === "assistant" && context.message.stopReason !== "error" &&
+			context.message.stopReason !== "aborted" && await this.checkDesktop("tools", activeMessages, signal, context)) return;
+		if (signal?.aborted || this.#host.isDisposed()) return;
 
 		const model = this.#model;
 		const contextWindow = model?.contextWindow ?? 0;
@@ -3901,7 +3979,7 @@ export class SessionMaintenance {
 			storedContextTokens,
 		);
 		const thresholdTokens = resolveThresholdTokens(contextWindow, compactionSettings);
-		const shouldThresholdCompact = shouldCompact(contextTokens, contextWindow, compactionSettings);
+		const shouldThresholdCompact = this.#instantCompactionDue(false) || shouldCompact(contextTokens, contextWindow, compactionSettings);
 		logger.debug("Auto-compaction threshold decision", {
 			phase: "post-agent-end",
 			goalModeEnabled: this.#goalModeState?.enabled === true,
@@ -4038,6 +4116,8 @@ export class SessionMaintenance {
 		availableModels: Model[],
 		filter?: (model: Model) => boolean,
 	): Model[] {
+		const active = this.#model;
+		if (active && isInstant(active)) return !filter || filter(active) ? [active] : [];
 		// Shared catalog rows carry the registry's extended-window opt-ins; judge
 		// and compact with the window this session's settings select.
 		const registry = this.#host.modelRegistry;
@@ -5590,6 +5670,7 @@ export class SessionMaintenance {
 		reason: "overflow" | "threshold" | "idle" | "incomplete",
 		willRetry: boolean,
 		options: {
+			desktop?: { mode: string; actual: string; committed: boolean };
 			autoContinue?: boolean;
 			triggerContextTokens?: number;
 			/** Tokens from pending messages included in triggerContextTokens but absent from the prepared history. */
@@ -5625,7 +5706,9 @@ export class SessionMaintenance {
 			bridgeSpeculation?: ArmedSpeculation;
 		} = {},
 	): Promise<CompactionCheckResult> {
-		const compactionSettings = this.#compactionSettings;
+		const desktop = options.desktop;
+		const compactionSettings: CompactionSettings = desktop ? { ...this.#compactionSettings, enabled: true,
+			methodOrder: desktop.mode === "snapcompact" ? ["snapcompact", "soft"] : ["soft"] } : this.#compactionSettings;
 		// An explicit model-requested rollover bypasses the Auto-Compact toggle;
 		// automatic threshold rollover stays gated exactly as before.
 		const explicitNewContextRequest = options.explicitNewContextRequest === true;
@@ -5637,7 +5720,7 @@ export class SessionMaintenance {
 			const deadEnd = this.#thresholdFixedContextDeadEnd();
 			if (deadEnd) return deadEnd;
 		}
-		if (this.#usesExperimentalContextManagement()) {
+		if (!desktop && this.#usesExperimentalContextManagement()) {
 			return await this.#runExperimentalContextRollover(reason, willRetry, options);
 		}
 		// The explicit request is valid only on the notes-backed rollover path.
@@ -5714,7 +5797,8 @@ export class SessionMaintenance {
 		// only when settings/model changed since arming) never overrides it.
 		const claimedSpec =
 			bridgeSpec ?? this.#claimArmedSpeculation(options.triggerContextTokens, options.pendingContextTokens);
-		const armedSpec = method === "snapcompact" ? undefined : claimedSpec;
+		const armedSpec = desktop || method === "snapcompact" ? undefined : claimedSpec;
+		if (desktop) desktop.actual = method;
 
 		const effectiveSettings = resolveMethodSettings(compactionSettings, method);
 		const fallbackFromShake = options.fallbackFromShake === true;
@@ -5845,6 +5929,7 @@ export class SessionMaintenance {
 
 			let pathEntriesForCompaction = pathEntries;
 			let preparation = prepareCompaction(pathEntriesForCompaction, effectiveSettings, this.#model, this.#tokenizer);
+			if (!preparation && desktop) throw new Error("No compressible history");
 			if (!preparation) {
 				// prepareCompaction found nothing to summarize because the kept region
 				// is a single oversized recent turn — findCutPoint never cuts inside a
@@ -6310,7 +6395,7 @@ export class SessionMaintenance {
 				preserveData = { ...compactionPrep.preserveData, ...snapcompactResult.preserveData };
 			} else {
 				const liveModel = this.#model;
-				const candidates = this.#getCompactionModelCandidates(
+				const candidates = desktop && liveModel ? [liveModel] : this.#getCompactionModelCandidates(
 					availableModels,
 					method === "remote" && !effectiveSettings.remoteEndpoint && liveModel
 						? candidate => canUseLiveProviderNativeCompaction(candidate, liveModel, effectiveSettings)
@@ -6389,7 +6474,9 @@ export class SessionMaintenance {
 									oneshotRetry: false,
 									// The default transport, wrapped so every provider attempt is journaled.
 									completeImpl: async (requestModel, requestContext, requestOptions) => {
-										const message = await completeSimple(requestModel, requestContext, requestOptions);
+										const message = isInstant(requestModel)
+											? await (await this.#host.sideStreamFn(requestModel, requestContext, requestOptions)).result()
+											: await completeSimple(requestModel, requestContext, requestOptions);
 										journal?.(message);
 										return message;
 									},
@@ -6441,6 +6528,7 @@ export class SessionMaintenance {
 							// transient/usage-limit arms, which a provider blob can trip on
 							// coincidence alone.
 							const shouldRetry =
+								!isInstant(candidate) &&
 								retrySettings.enabled &&
 								attempt < retrySettings.maxRetries &&
 								!AIError.is(id, AIError.Flag.ContextOverflow) &&
@@ -6629,6 +6717,7 @@ export class SessionMaintenance {
 				autoCompactionSignal,
 				onCommitted: () => {
 					compactionCommitted = true;
+					if (desktop) desktop.committed = true;
 				},
 			});
 		} catch (error) {

@@ -24,6 +24,7 @@ import type { CacheWarmingRefreshEnd, CacheWarmingRefreshStart } from "./cache-w
  */
 export type AgentSessionEvent =
 	| AgentEvent
+	| { type: "instant_quota_exhausted"; status: "exhausted"; nextRefreshAt?: number; mainAgent?: { provider: string; modelId: string } }
 	| {
 			type: "agent_pause";
 			/** Messages of the model loop that stopped, as its `agent_end` would carry them. */

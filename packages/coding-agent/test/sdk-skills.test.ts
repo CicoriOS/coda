@@ -18,7 +18,7 @@ import { cfgAutolearnEnabled } from "@oh-my-pi/pi-coding-agent/autolearn/setting
 import { cfgSkillsCustomDirectories } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 
 function createIsolatedSkillsSettings(extensions: string[] = []): Settings {
-	return Settings.isolated({
+	return Settings.isolated({ "tools.approvalMode": "yolo",
 		"skills.enabled": true,
 		"skills.enableCodexUser": false,
 		"skills.enableClaudeUser": false,
@@ -351,7 +351,7 @@ This skill is added after session creation.
 		const originalAgentDir = getAgentDir();
 		const managedAgentDir = path.join(tempHomeDir, ".omp", "agent");
 		setAgentDir(managedAgentDir);
-		const settings = Settings.isolated({
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"skills.enabled": true,
 			"skills.enableCodexUser": false,
 			"skills.enableClaudeUser": false,
