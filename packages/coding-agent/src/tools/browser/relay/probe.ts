@@ -160,7 +160,7 @@ export async function requestRelayRestart(
 }
 
 /** The steps that replace an out-of-date relay extension. */
-export const UPDATE_RELAY_EXTENSION = "Run `omp browser-relay install` and reload the omp extension in Chrome.";
+export const UPDATE_RELAY_EXTENSION = "Run `coda browser-relay install` and reload the omp extension in Chrome.";
 
 /**
  * Notice for an open through a ready relay where a connected extension was

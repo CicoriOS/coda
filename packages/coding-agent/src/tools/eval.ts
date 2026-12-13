@@ -33,6 +33,7 @@ import evalDescription from "../prompts/tools/eval.md" with { type: "text" };
 import { type EvalToolDescriptionOptions, evalTemplateContext, getEvalDocTopics } from "./eval-doc-topics";
 import { DEFAULT_MAX_BYTES, findColumnCapped, OutputSink, type OutputSummary, TailBuffer } from "./streaming-output";
 import { sessionDelegationBias } from "../task/prompt-policy";
+import { isInstantModel } from "../task/cgs-instant-policy";
 import { canSpawnAtDepth } from "../task/types";
 import { webpExclusionForModel } from "../utils/image-input";
 import { formatDimensionNote, resizeImage } from "../utils/image-resize";
@@ -309,16 +310,17 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 		const session = this.session;
 		if (!session) return {};
 		const backends = resolveAdvertisedEvalBackends(session);
-		const depthAllowsSpawning = canSpawnAtDepth(
-			cfgTaskMaxRecursionDepth.get(session.settings),
-			session.taskDepth ?? 0,
-		);
-		const perCallModel = perCallModelEnabled(session.settings, "eval");
+		const activeModel = session.getActiveModel?.();
+		const instant = isInstantModel(activeModel);
+		const managedDesktopAuto = session.getDesktopAutoLayout?.() !== undefined;
+		const depthAllowsSpawning =
+			!instant && canSpawnAtDepth(cfgTaskMaxRecursionDepth.get(session.settings), session.taskDepth ?? 0);
+		const perCallModel = !instant && !managedDesktopAuto && perCallModelEnabled(session.settings, "eval");
 		const perCallModelAdvertisement =
-			session.advertisedPerCallModel?.() ??
-			(perCallModel
-				? getPerCallModelAdvertisement(session.settings, session.getActiveModel?.(), session.modelRegistry)
-				: undefined);
+			instant || managedDesktopAuto
+				? undefined
+				: session.advertisedPerCallModel?.() ??
+					(perCallModel ? getPerCallModelAdvertisement(session.settings, activeModel, session.modelRegistry) : undefined);
 		return {
 			py: backends.python,
 			js: backends.js,

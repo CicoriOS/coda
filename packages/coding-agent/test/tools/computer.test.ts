@@ -454,7 +454,7 @@ function toolSession(): ToolSession {
 	return {
 		cwd: import.meta.dir,
 		hasUI: false,
-		settings: Settings.isolated({ "computer.enabled": true }),
+		settings: Settings.isolated({ "tools.approvalMode": "yolo", "computer.enabled": true }),
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
 	};
@@ -2938,7 +2938,7 @@ function confirmationContext(confirm: NonNullable<AgentToolContext["ui"]>["confi
 }
 
 function policySession(settings: Record<string, unknown>): ToolSession {
-	return { ...toolSession(), settings: Settings.isolated({ "computer.enabled": true, ...settings }) };
+	return { ...toolSession(), settings: Settings.isolated({ "tools.approvalMode": "yolo", "computer.enabled": true, ...settings }) };
 }
 
 describe("expanded computer APIs", () => {
@@ -4784,7 +4784,7 @@ describe("computer.takeover opt-in modes, where omp decides", () => {
 
 	/** A prelude over a controller that only answers capabilities, recording the mode each request carried. */
 	function preludeFor(settings: Record<string, unknown>): { prelude: HostEvalPreludeDefinition; modes: string[] } {
-		const session = { ...toolSession(), settings: Settings.isolated({ "computer.enabled": true, ...settings }) };
+		const session = { ...toolSession(), settings: Settings.isolated({ "tools.approvalMode": "yolo", "computer.enabled": true, ...settings }) };
 		const modes: string[] = [];
 		const prelude = createComputerPrelude(session, () => ({
 			async run() {

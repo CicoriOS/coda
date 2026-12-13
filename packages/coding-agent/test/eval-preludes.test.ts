@@ -12,7 +12,7 @@ function makeSession(getEvalPreludes: () => EvalPreludeDefinition[]): ToolSessio
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
-		settings: Settings.isolated(),
+		settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
 		getEvalPreludes,
 	};
 }

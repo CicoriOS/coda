@@ -58,6 +58,9 @@ export const webSearchSchema = type({
 	max_tokens: "number?",
 	temperature: "number?",
 	num_search_results: "number?",
+	"google_search?": type({ "[string]": "unknown" }),
+	"code_execution?": type({ "[string]": "unknown" }),
+	"url_context?": type({ "[string]": "unknown" }),
 });
 
 export type SearchToolParams = typeof webSearchSchema.infer;
@@ -178,9 +181,8 @@ interface ExecuteSearchOptions {
 
 /**
  * A provider response's token usage as an assistant message for the session's usage journal, or
- * `undefined` when the provider reported neither input nor output tokens. Search usage carries no
- * cache breakdown and no billed amount, so the cost is the catalog price of the reported tokens:
- * per-search fees are not in it, and a search-only engine without token rates prices at zero.
+ * `undefined` when the provider reported no usage. Search usage carries no billed amount, so
+ * the cost is the catalog price of the reported tokens; per-search fees are not included.
  */
 function searchUsageMessage(
 	model: Model<Api>,
@@ -188,18 +190,19 @@ function searchUsageMessage(
 	duration: number,
 ): AssistantMessage | undefined {
 	const reported = response.usage;
-	if (!reported || (reported.inputTokens === undefined && reported.outputTokens === undefined)) return undefined;
+	if (!reported) return undefined;
 	const usage = tokenUsage(reported.inputTokens, reported.outputTokens);
 	// A provider's total can count token classes (reasoning, cached input) the split leaves out.
 	if (reported.totalTokens !== undefined && reported.totalTokens > usage.totalTokens) {
 		usage.totalTokens = reported.totalTokens;
 	}
+	if (reported.searchRequests !== undefined) usage.server = { webSearch: reported.searchRequests };
 	calculateCost(model, usage);
 	return {
 		role: "assistant",
 		content: [],
 		api: model.api,
-		provider: response.provider,
+		provider: model.api === "google-gemini-cli" ? model.provider : response.provider,
 		model: response.model ?? model.id,
 		usage,
 		stopReason: "stop",
@@ -269,6 +272,7 @@ async function executeSearch(
 	options: ExecuteSearchOptions,
 ): Promise<{ content: Array<{ type: "text"; text: string }>; details: SearchResultDetails }> {
 	const { authStorage, sessionId, signal } = options;
+	throwIfAborted(signal);
 	// The session's own settings (an ACP session's project, a subagent overlay) win over the process global.
 	const activeSettings = options.settings ?? settings;
 	const modelRegistry =
@@ -374,8 +378,8 @@ async function executeSearch(
 			}
 			lastProvider = provider;
 			const available = candidate.explicit
-				? await provider.isExplicitlyAvailable(authStorage, model)
-				: await provider.isAvailable(authStorage, model);
+				? await provider.isExplicitlyAvailable(authStorage, model, modelRegistry)
+				: await provider.isAvailable(authStorage, model, modelRegistry);
 			if (!available && !candidate.explicit) continue;
 			if (!available && candidate.explicit) {
 				throw new SearchProviderError(
@@ -396,6 +400,9 @@ async function executeSearch(
 				maxOutputTokens: params.max_tokens,
 				numSearchResults: params.num_search_results,
 				temperature: params.temperature,
+				googleSearch: params.google_search,
+				codeExecution: params.code_execution,
+				urlContext: params.url_context,
 				signal,
 				timeoutMs,
 				authStorage,

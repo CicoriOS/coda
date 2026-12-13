@@ -66,7 +66,7 @@ function makeSession(getPreludes?: () => readonly EvalPreludeDefinition[]): Tool
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
-		settings: Settings.isolated({
+		settings: Settings.isolated({ "tools.approvalMode": "yolo",
 			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,

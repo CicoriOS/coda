@@ -40,7 +40,7 @@ export type { ToolApproval, ToolApprovalDecision, ToolTier } from "@oh-my-pi/pi-
 export type ApprovalPolicy = "allow" | "deny" | "prompt";
 
 /** Every approval mode: the type below and `isApprovalMode` read from one list. */
-const APPROVAL_MODES = ["always-ask", "always-ask-cached", "write", "yolo"] as const;
+const APPROVAL_MODES = ["safeguard", "always-ask", "always-ask-cached", "write", "yolo"] as const;
 export type ApprovalMode = (typeof APPROVAL_MODES)[number];
 
 /** The slice of `AgentToolContext` that approval resolution actually reads. */
@@ -106,7 +106,7 @@ export function resolveApprovalFromContext(context?: ApprovalContextSource | nul
 	}
 	const configured: unknown = cfgToolsApprovalMode.get(settings);
 	return {
-		approvalMode: isApprovalMode(configured) ? configured : "yolo",
+		approvalMode: isApprovalMode(configured) ? configured : "always-ask",
 		userPolicies: asPolicyMap(cfgToolsApproval.get(settings)),
 	};
 }
@@ -153,6 +153,7 @@ const APPROVAL_MODE_MAX_TIER: Record<ApprovalMode, ToolTier> = {
 	"always-ask": "read",
 	"always-ask-cached": "read",
 	write: "write",
+	safeguard: "exec",
 	yolo: "exec",
 };
 
@@ -425,7 +426,7 @@ function resolvePolicy(
 		};
 	}
 
-	if (mode === "yolo") {
+	if (mode === "yolo" || mode === "safeguard") {
 		if (decision.policy) {
 			return {
 				policy: decision.policy,

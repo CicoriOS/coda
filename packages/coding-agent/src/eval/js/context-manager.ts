@@ -23,6 +23,7 @@ import { ToolAbortError } from "../../tools/tool-errors";
 import { ToolError } from "../../tools/tool-errors";
 import { safeSend as safeSendIpc } from "../../utils/ipc";
 import { EVAL_TIMEOUT_PAUSE_OP, EVAL_TIMEOUT_RESUME_OP } from "../bridge-timeout";
+import { readCgsExecutionSlotPatch } from "../../extensibility/cgs-safeguard-hooks";
 import { getEnabledEvalPreludes } from "../preludes";
 import {
 	abortReasonError,
@@ -598,6 +599,7 @@ async function runOnce(
 	try {
 		if (options.packageRoot !== undefined) session.packageRoot = options.packageRoot;
 		if (options.packageEnvironment !== undefined) session.packageEnvironment = options.packageEnvironment;
+		const envPatch = readCgsExecutionSlotPatch();
 		const snapshot = {
 			cwd: options.cwd,
 			sessionId: options.sessionId,
@@ -605,6 +607,7 @@ async function runOnce(
 			preludes: javascriptPreludeSources(options.session),
 			packageRoot: session.packageRoot,
 			packageEnvironment: session.packageEnvironment,
+			...(Object.keys(envPatch).length > 0 ? { env: envPatch } : {}),
 		};
 		if (options.expectedRevision !== undefined && options.expectedDigest !== undefined) {
 			const id = `shadow-run-${Snowflake.next()}`;

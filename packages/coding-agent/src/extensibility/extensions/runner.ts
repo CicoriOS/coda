@@ -44,6 +44,7 @@ import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/age
 import { MAIN_AGENT_ID } from "../../registry/agent-registry";
 import type { SessionManager } from "../../session/session-manager";
 import type { ApprovalRecordSink } from "../../session/tool-approval-records";
+import { resolveApprovalFromContext } from "../../tools/approval";
 import { addFileDeleteFallback, addFileWriteFallback } from "../../tools/file-write-fallback";
 import type { BranchHandler, NavigateTreeHandler, NewSessionHandler } from "../session-handler-types";
 import { accumulateToolCallResult, buildAggregatedToolCallResult } from "../shared-events";
@@ -53,6 +54,8 @@ import { trackUserWaits, type UserWaitTracker } from "./user-wait";
 import { sanitizeDisplayLine } from "../inventory/display-text";
 import type { TodoPhase } from "../../tools/details/todo";
 import { extensionLinkClicksAvailable } from "./link-clicks";
+import { CGS_TOOL_TIMEOUT_PAUSE_HOOK } from "../cgs-safeguard-hooks";
+import { createCgsAgentToolsHost, type CgsAgentToolsHost, type CgsAgentToolsHostOptions } from "../cgs-agent-tools-host";
 import {
 	notifyTranscriptPresentersChanged,
 	readTranscriptPresentation,
@@ -228,6 +231,19 @@ const RELEASING_SIGNAL_EVENTS: Record<string, true> = {
 interface HandlerTimeoutBudget {
 	pause(): void;
 	resume(): void;
+}
+
+const cgsToolTimeoutStorage = new AsyncLocalStorage<HandlerTimeoutBudget>();
+if (Reflect.get(globalThis, CGS_TOOL_TIMEOUT_PAUSE_HOOK) === undefined) {
+	Reflect.set(globalThis, CGS_TOOL_TIMEOUT_PAUSE_HOOK, async <T>(work: () => Promise<T>): Promise<T> => {
+		const budget = cgsToolTimeoutStorage.getStore();
+		budget?.pause();
+		try {
+			return await work();
+		} finally {
+			budget?.resume();
+		}
+	});
 }
 
 function attachHandlerSignal(
@@ -413,7 +429,7 @@ async function raceHandlerWithTimeout<T>(
 	armTimer();
 	try {
 		if (signal?.aborted) return EXTENSION_HANDLER_ABORTED;
-		const workPromise = Promise.resolve(work(handlerSignal, timeoutBudget));
+		const workPromise = Promise.resolve(cgsToolTimeoutStorage.run(timeoutBudget, () => work(handlerSignal, timeoutBudget)));
 		const result = await Promise.race([workPromise, interruptPromise]);
 		if (result === EXTENSION_HANDLER_TIMEOUT) {
 			await Promise.race([
@@ -898,6 +914,8 @@ export class ExtensionRunner {
 		)) as AgentToolResult<TDetails>;
 	}
 
+	readonly #cgsAgentTools: CgsAgentToolsHost;
+
 	constructor(
 		private readonly extensions: Extension[],
 		private readonly runtime: ExtensionRuntime,
@@ -913,11 +931,19 @@ export class ExtensionRunner {
 		private readonly agent: ExtensionAgentIdentity = TOP_LEVEL_AGENT,
 		/** Builds `ctx.annotations`; supplied by the host that wires the bundled `/annotate` command. */
 		createAnnotations?: ExtensionAnnotationsFactory,
+		getAgentSession?: CgsAgentToolsHostOptions["getSession"],
 	) {
 		this.#uiContext = noOpUIContext;
 		this.#getMemoryFn = getMemory;
 		this.#createAnnotations = createAnnotations;
 		this.#getAsyncJobSnapshotFn = getAsyncJobSnapshot ?? (() => null);
+		this.#cgsAgentTools = createCgsAgentToolsHost({
+			getSession: getAgentSession,
+			getCwd: () => this.cwd,
+			settings,
+			modelRegistry,
+			getModel: () => this.#getModel(),
+		});
 		this.runtime.getShortcutConflict = (shortcut, extensionPath) => this.getShortcutConflict(shortcut, extensionPath);
 	}
 
@@ -1193,6 +1219,14 @@ export class ExtensionRunner {
 
 	getUIContext(): ExtensionUIContext {
 		return this.#uiContext;
+	}
+
+	/**
+	 * Replaces the UI extension dialogs use: a remote client attached to a terminal session takes it (and gives it back
+	 * on takeover). `hasUI` is unchanged: a UI exists either way.
+	 */
+	setUIContext(uiContext: ExtensionUIContext): void {
+		this.#uiContext = uiContext;
 	}
 
 	hasUI(): boolean {
@@ -1977,6 +2011,7 @@ export class ExtensionRunner {
 				return getModel();
 			},
 			models: createExtensionModelQuery(this.modelRegistry, this.settings, getModel),
+			cgsAgentTools: agent === this.agent ? this.#cgsAgentTools : undefined,
 			isIdle: () => this.#isIdleFn(),
 			abort: () => this.#abortFn(),
 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
@@ -2500,6 +2535,14 @@ export class ExtensionRunner {
 		agent?: ExtensionAgentIdentity,
 	): Promise<ToolCallEventResult | undefined> {
 		const ctx = this.createContext(undefined, undefined, agent);
+		const effectiveEvent: ToolCallEvent =
+			event.approvalMode !== undefined
+				? event
+				: {
+						...event,
+						approvalMode: resolveApprovalFromContext(this.settings ? { settings: this.settings } : undefined)
+							.approvalMode,
+					};
 		const timeoutMs = normalizeHandlerTimeout(
 			(this.settings ? cfgExtensionHandlersToolCallTimeoutMs.get(this.settings) : undefined) ??
 				extensionHandlerTimeoutMs,
@@ -2514,7 +2557,7 @@ export class ExtensionRunner {
 			for (const handler of handlers) {
 				const handlerResult = (await this.#runHandlerWithTimeout(
 					handler,
-					event,
+					effectiveEvent,
 					ctx,
 					ext,
 					timeoutMs,

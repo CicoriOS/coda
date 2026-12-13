@@ -2,21 +2,19 @@
  * Google Gemini Web Search Provider
  *
  * Uses Gemini's Google Search grounding via Cloud Code Assist API.
- * Cloud Code Assist auth is resolved through `AuthStorage.oauth.access(...)`
- * for the selected catalog provider; developer API auth uses the selected
- * model's registry resolver. The broker is the sole refresh authority, so this module never opens a
- * sibling SQLite store and never POSTs the broker sentinel to a Google token
- * endpoint.
+ * Native OAuth is refreshed through AuthStorage; configured credentials use
+ * the selected model's registry resolver, just like ordinary inference.
  */
 import {
 	type Api,
 	type AuthStorage,
 	type FetchImpl,
 	type Model,
-	type OAuthAccess,
 	withAuth,
 	withOAuthAccess,
 } from "@oh-my-pi/pi-ai";
+import { parseGeminiCliCredentials } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
+import { isAntigravityProvider } from "@oh-my-pi/pi-catalog/compat/cgs-style";
 import { clampThinkingLevelForModel, resolveWireModelId } from "@oh-my-pi/pi-catalog/model-thinking";
 import { parseCloudflareCredential } from "@oh-my-pi/pi-catalog/wire/cloudflare";
 import { getAntigravityHeaders } from "@oh-my-pi/pi-catalog/wire/gemini-headers";
@@ -24,7 +22,7 @@ import { type ConfiguredThinkingLevel } from "../../../utils/render-utils";
 import { concreteThinkingLevel, toReasoningEffort } from "../../../thinking/levels";
 import { fetchWithRetry, USER_AGENT } from "@oh-my-pi/pi-utils";
 
-import type { SearchCitation, SearchResponse, SearchSource } from "../types";
+import type { SearchCitation, SearchResponse, SearchSource, SearchUsage } from "../types";
 import type { ModelRegistry } from "../../../config/model-registry";
 import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, GOOGLE_QUERY_SYNTAX, parseSearchQuery, type StructuredQuery } from "../query";
@@ -102,32 +100,13 @@ interface GeminiAuth {
 	isAntigravity: boolean;
 }
 
-/** First configured Gemini OAuth provider plus its pre-resolved access. */
-interface GeminiAuthSeed {
-	provider: string;
-	access: OAuthAccess;
-	projectId: string;
-}
-
 interface GeminiSearchResult {
 	answer: string;
 	sources: SearchSource[];
 	citations: SearchCitation[];
 	searchQueries: string[];
 	model: string;
-	usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
-}
-
-/** Resolve the selected Gemini provider's OAuth access and required project identity. */
-export async function findGeminiAuth(
-	authStorage: AuthStorage,
-	provider: string,
-	sessionId: string | undefined,
-	signal: AbortSignal | undefined,
-): Promise<GeminiAuthSeed | null> {
-	const access = await authStorage.oauth.access(provider, sessionId, { signal });
-	if (!access?.accessToken || !access.projectId) return null;
-	return { provider, access, projectId: access.projectId };
+	usage?: SearchUsage;
 }
 
 /** Cloud Code Assist API response types */
@@ -185,7 +164,8 @@ async function parseGeminiSearchStream(
 	const searchQueries: string[] = [];
 	const seenUrls = new Set<string>();
 	let model = fallbackModel;
-	let usage: { inputTokens: number; outputTokens: number; totalTokens: number } | undefined;
+	let usage: SearchUsage | undefined;
+	let searchRequests = 0;
 
 	const reader = body.getReader();
 	const decoder = new TextDecoder();
@@ -259,12 +239,17 @@ async function parseGeminiSearchStream(
 						}
 					}
 
-					if (groundingMetadata.webSearchQueries) {
+					if (Array.isArray(groundingMetadata.webSearchQueries)) {
+						let reportedSearches = 0;
 						for (const q of groundingMetadata.webSearchQueries) {
+							if (typeof q !== "string" || !q.trim()) continue;
+							reportedSearches++;
 							if (!searchQueries.includes(q)) {
 								searchQueries.push(q);
 							}
 						}
+						// Grounding snapshots can repeat on later stream chunks.
+						searchRequests = Math.max(searchRequests, reportedSearches);
 					}
 				}
 
@@ -291,7 +276,7 @@ async function parseGeminiSearchStream(
 		citations,
 		searchQueries,
 		model,
-		usage,
+		usage: searchRequests > 0 ? { ...usage, searchRequests } : usage,
 	};
 }
 
@@ -331,6 +316,7 @@ async function finalizeGeminiSearchResult(
 	fetchImpl: FetchImpl | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<GeminiSearchResult> {
+	signal?.throwIfAborted();
 	if (!result.answer && result.sources.length === 0) {
 		throw new SearchProviderError("gemini", "Gemini API returned an empty grounded response", 502);
 	}
@@ -344,7 +330,6 @@ async function finalizeGeminiSearchResult(
 	}
 	if (redirectUrls.size === 0) return result;
 
-	signal?.throwIfAborted();
 	const resolvedEntries = await Promise.all(
 		[...redirectUrls].map(async url => [url, await resolveGroundingRedirect(url, fetchImpl, signal)] as const),
 	);
@@ -370,11 +355,6 @@ async function finalizeGeminiSearchResult(
 
 /**
  * Calls the Cloud Code Assist API with Google Search grounding enabled.
- *
- * If a request returns a refreshable auth failure (401/403/auth-flavoured 400),
- * we ask AuthStorage to invalidate + refresh the credential and retry once.
- * Provider-direct refresh helpers are intentionally not used: AuthStorage owns
- * the single-flight refresh and broker round-trip.
  */
 async function callGeminiSearch(
 	auth: GeminiAuth,
@@ -391,7 +371,12 @@ async function callGeminiSearch(
 	timeoutMs: number | undefined,
 ): Promise<GeminiSearchResult> {
 	const endpoint = baseUrl.replace(/\/+$/, "");
-	const headers = auth.isAntigravity ? getAntigravityHeaders() : { Accept: "text/event-stream" };
+	const headers = new Headers({
+		Authorization: `Bearer ${auth.accessToken}`,
+		"Content-Type": "application/json",
+		...(auth.isAntigravity ? getAntigravityHeaders() : { Accept: "text/event-stream" }),
+	});
+	for (const [name, value] of Object.entries(configuredHeaders ?? {})) headers.set(name, value);
 
 	const requestMetadata = auth.isAntigravity
 		? {
@@ -441,12 +426,7 @@ async function callGeminiSearch(
 	}
 	const response = await fetchWithRetry(() => `${endpoint}/v1internal:streamGenerateContent?alt=sse`, {
 		method: "POST",
-		headers: {
-			...configuredHeaders,
-			Authorization: `Bearer ${auth.accessToken}`,
-			"Content-Type": "application/json",
-			...headers,
-		},
+		headers,
 		body: JSON.stringify(requestBody),
 		signal: withHardTimeout(signal, timeoutMs),
 		fetch: fetchImpl,
@@ -568,44 +548,36 @@ export async function searchGemini(params: GeminiSearchParams): Promise<SearchRe
 	let result: GeminiSearchResult;
 
 	if (params.model.api === "google-gemini-cli") {
-		const seed = await findGeminiAuth(params.authStorage, params.model.provider, params.sessionId, params.signal);
-		if (!seed) {
-			throw new Error(`No Gemini OAuth credentials found for selected provider "${params.model.provider}".`);
-		}
-		const isAntigravity = params.model.provider === "google-antigravity";
-		result = await withOAuthAccess(
-			params.authStorage,
-			seed.provider,
-			async access => {
-				// Derive bearer + projectId from the access this attempt received; a
-				// re-resolved access may omit projectId, in which case the seed's
-				// project is still the right tenant for the credential.
-				const configuredHeaders = await params.modelRegistry.resolveModelHeaders(params.model, params.signal);
-				return callGeminiSearch(
-					{
-						accessToken: access.accessToken,
-						projectId: access.projectId ?? seed.projectId,
-						isAntigravity,
-					},
-					selectedModel,
-					params.model.baseUrl,
-					configuredHeaders,
-					searchQuery,
-					params.system_prompt,
-					params.max_output_tokens,
-					params.temperature,
-					{
-						google_search: params.google_search,
-						code_execution: params.code_execution,
-						url_context: params.url_context,
-					},
-					params.fetch,
-					params.signal,
-					params.timeoutMs,
-				);
-			},
-			{ sessionId: params.sessionId, signal: params.signal, seed: seed.access },
-		);
+		const { authStorage, model, modelRegistry, sessionId, signal } = params;
+		const isAntigravity = isAntigravityProvider(model.provider);
+		const attempt = async ({ accessToken, projectId }: { accessToken: string; projectId?: string }) => {
+			if (!accessToken || !projectId) {
+				throw new SearchProviderError("gemini", "Selected Gemini credential requires a token and project ID.");
+			}
+			const configuredHeaders = await modelRegistry.resolveModelHeaders(model, signal);
+			return callGeminiSearch(
+				{ accessToken, projectId, isAntigravity },
+				selectedModel,
+				model.baseUrl,
+				configuredHeaders,
+				searchQuery,
+				params.system_prompt,
+				params.max_output_tokens,
+				params.temperature,
+				params,
+				params.fetch,
+				signal,
+				params.timeoutMs,
+			);
+		};
+		const source = authStorage.keys.source(model.provider, { env: "aliases" });
+		// A configured proxy credential must win over native OAuth on the same id.
+		result = (source ? source.kind === "oauth" : authStorage.credentials.hasOAuth(model.provider))
+			? await withOAuthAccess(authStorage, model.provider, attempt, { sessionId, signal })
+			: await withAuth(modelRegistry.resolver(model, sessionId), key => attempt(parseGeminiCliCredentials(key)), {
+					signal,
+					missingKeyMessage: `No Gemini credentials found for selected provider "${model.provider}".`,
+				});
 	} else if (params.model.api === "google-generative-ai") {
 		const endpoint = resolveGeminiDeveloperEndpoint(params.model.baseUrl);
 		const keyOrResolver = params.modelRegistry.resolver(params.model, params.sessionId);
@@ -671,10 +643,12 @@ export class GeminiProvider extends SearchProvider {
 	readonly id = "gemini";
 	readonly label = "Gemini";
 
-	isAvailable(authStorage: AuthStorage, model?: Model<Api>): boolean {
+	isAvailable(authStorage: AuthStorage, model?: Model<Api>, modelRegistry?: ModelRegistry): boolean {
 		if (model) {
-			if (model.api === "google-gemini-cli") return authStorage.credentials.hasOAuth(model.provider);
-			if (model.api === "google-generative-ai") return authStorage.keys.source(model.provider) !== undefined;
+			if (model.api === "google-gemini-cli" && authStorage.credentials.hasOAuth(model.provider)) return true;
+			if (model.api === "google-gemini-cli" || model.api === "google-generative-ai") {
+				return modelRegistry?.hasConfiguredAuth(model) ?? authStorage.keys.source(model.provider) !== undefined;
+			}
 			return false;
 		}
 		return authStorage.credentials.hasOAuth("google-antigravity") || authStorage.keys.source("google") !== undefined;

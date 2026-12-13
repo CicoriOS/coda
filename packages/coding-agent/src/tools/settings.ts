@@ -305,45 +305,44 @@ export const cfgToolsApproval = register({
 });
 
 // Default tool approval mode (interaction tab, but governs the tool wrapper).
-//   "always-ask"        — auto-approves read-tier tools only; prompts for write/exec.
-//   "always-ask-cached" — like always-ask, but file reads and writes can be approved
-//                         for a file or folder, this session or across sessions.
+//   "safeguard"         — auto-approves read/write tools; Safeguard audits sensitive exec tools.
 //   "write"             — auto-approves read and write-tier tools; prompts for exec.
-//   "yolo"              — auto-approves every tier.
+//   "always-ask"        — auto-approves read-only tools; prompts for write and exec (default).
+//   "yolo"              — auto-approves every tier without confirmation or Safeguard execution audit.
 export const cfgToolsApprovalMode = register({
 	id: "tools.approvalMode",
 	type: "enum",
-	values: ["always-ask", "always-ask-cached", "write", "yolo"] as const,
-	default: "yolo",
+	values: ["safeguard", "write", "always-ask", "yolo", "always-ask-cached"] as const,
+	default: "always-ask",
 	ui: {
 		tab: "interaction",
 		group: "Approvals",
 		label: "Tool Approval",
 		description:
-			"Default approval behavior for tool calls. 'Always ask' auto-approves read-only tools only. 'Ask and remember' also asks before file reads, and can remember a file or folder. 'Write' auto-approves read and workspace-write tools. 'Yolo' auto-approves all tiers; user policy may still prompt or block.",
+			"Default approval behavior for tool calls. 'Safeguard' auto-approves read/write tools and lets Safeguard audit sensitive shell/eval commands. 'Edits only' auto-approves file edits and prompts for exec tools. 'Ask every time' (default) prompts for write and exec tools. 'YOLO' auto-approves all tools without Safeguard execution audit.",
 		options: [
 			{
-				value: "always-ask",
-				label: "Always ask",
-				description: "Auto-approve read-only tools; require confirmation for write and exec tools.",
-			},
-			{
-				value: "always-ask-cached",
-				label: "Ask and remember",
+				value: "safeguard",
+				label: "Safeguard",
 				description:
-					"Ask before reading or writing a file, with answers that remember the file or its folder for this session or every session; require confirmation for exec tools.",
+					"Auto-approve read and write tools, with Safeguard pre-execution audit for sensitive shell/eval commands.",
 			},
 			{
 				value: "write",
-				label: "Write",
+				label: "Edits only",
 				description:
-					"Auto-approve read-only and write tools; require confirmation for exec tools such as bash, eval, browser, and task.",
+					"Auto-approve read-only and file edit/write tools; require confirmation for exec tools such as bash, eval, browser, and task.",
+			},
+			{
+				value: "always-ask",
+				label: "Ask every time",
+				description: "Auto-approve read-only tools; require confirmation for write and exec tools.",
 			},
 			{
 				value: "yolo",
-				label: "Yolo",
+				label: "YOLO",
 				description:
-					"Auto-approve read, write, and exec tools. User policy can still require confirmation or block calls.",
+					"Auto-approve read, write, and exec tools without Safeguard execution audit. User policy can still require confirmation or block calls.",
 			},
 		],
 	},

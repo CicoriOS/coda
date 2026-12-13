@@ -12,7 +12,7 @@ import { cfgAstGrepEnabled, cfgToolsCommands } from "@oh-my-pi/pi-coding-agent/t
 import { cfgCompactionExperimentalContextManagement } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 
 function createSession(enabled: boolean, restricted = false): ToolSession {
-	const settings = Settings.isolated();
+	const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 	cfgCompactionExperimentalContextManagement.override(settings, enabled);
 	cfgToolsCommands.override(settings, false);
 	cfgAstGrepEnabled.override(settings, false);
@@ -69,7 +69,7 @@ describe("experimental context tool registration", () => {
 				cwd: tempDir.path(),
 				agentDir: tempDir.path(),
 				sessionManager,
-				settings: Settings.isolated({ "compaction.experimentalContextManagement": true }),
+				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.experimentalContextManagement": true }),
 				modelRegistry: new ModelRegistry(authStorage),
 				model: getBundledModel("openai", "gpt-4o-mini"),
 				toolNames: ["read", "grep"],

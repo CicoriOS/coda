@@ -73,7 +73,7 @@ export interface SearchCitation {
 export interface SearchUsage {
 	inputTokens?: number;
 	outputTokens?: number;
-	/** Anthropic: number of web search requests made */
+	/** Number of web search requests reported by the provider. */
 	searchRequests?: number;
 	/** Perplexity: combined token count */
 	totalTokens?: number;

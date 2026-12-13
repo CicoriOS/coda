@@ -236,7 +236,7 @@ async function fixture(maxTimeout = 0) {
 			hasUI: false,
 			getSessionFile: () => null,
 			getSessionSpawns: () => null,
-			settings: Settings.isolated({ "tools.maxTimeout": maxTimeout }),
+			settings: Settings.isolated({ "tools.approvalMode": "yolo", "tools.maxTimeout": maxTimeout }),
 			registerDisposeCallback: callback => {
 				callbacks.add(callback);
 				return () => {

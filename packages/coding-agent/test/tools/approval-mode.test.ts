@@ -14,6 +14,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 
 const BASE_SETTINGS = {
+	"tools.approvalMode": "yolo" as const,
 	"async.enabled": false,
 	"bash.autoBackground.enabled": false,
 	"bashInterceptor.enabled": false,
@@ -87,7 +88,7 @@ describe("tools.approvalMode setting", () => {
 		return bash;
 	}
 
-	it("yolo mode (default) bypasses approval for non-overriding tool calls", async () => {
+	it("explicit yolo mode bypasses approval for non-overriding tool calls", async () => {
 		const settings = approvalSettings();
 		const result = await bashTool().execute("yolo", { command: "echo ok" }, undefined, undefined, {
 			settings,
@@ -102,7 +103,7 @@ describe("tools.approvalMode setting", () => {
 
 	it("missing execute-time context fails closed for an exec-tier tool", async () => {
 		// Explicit empty context: no settings and no --auto-approve. Omitting the
-		// argument inherits the session runner's settings (schema default yolo),
+		// argument inherits the session runner's settings (explicit yolo),
 		// which is the live-session path used by direct execute() callers.
 		await expect(
 			bashTool().execute("no-context", { command: "echo leaked" }, undefined, undefined, {} as AgentToolContext),

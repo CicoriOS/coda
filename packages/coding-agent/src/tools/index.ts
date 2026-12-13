@@ -41,6 +41,7 @@ import type { CustomMessage } from "../session/messages";
 import type { UsageStatistics } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
 import type { ToolChoiceQueue } from "../session/tool-choice-queue";
+import type { DesktopAutoLayoutTemplate } from "../session/desktop-auto";
 import { TaskTool } from "../task";
 import type { PerCallModelAdvertisement } from "../task/model-approval";
 import type { AgentOutputManager } from "../task/output-manager";
@@ -463,6 +464,8 @@ export interface ToolSession {
 	getActiveModel?: () => Model | undefined;
 	/** Get the session's live per-family service tiers (undefined = none). Source of truth for subagent `tier.subagent: inherit`. */
 	getServiceTierByFamily?: () => ServiceTierByFamily | undefined;
+	/** Active Desktop Auto managed layout template for this session, if any. */
+	getDesktopAutoLayout?: () => DesktopAutoLayoutTemplate | undefined;
 	/**
 	 * Fires `before_subagent_spawn` on this session's extensions before a child's
 	 * model resolves. `signal` cancels awaiting handlers. Undefined when the

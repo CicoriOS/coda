@@ -4,6 +4,9 @@ Output exactly one line: the title inside `<title>` tags, or `<title/>` when the
 
 Rules:
 - Name the user's goal as a short imperative phrase built from the user's own key words (the feature, component, or error they name). Avoid vague filler like "logic", "issues", "functionality".
+{{#if language}}
+- Write the title text in {{language}}. Keep the output form exactly as specified above. If a card is requested, keep its icon and code format, using only uppercase Latin letters (A-Z) and digits for the code.
+{{/if}}
 - `[Image #N, WxH]` marks an image you cannot see. Never mention it or guess what it shows; title the task the surrounding words name.
 - Answer `<title/>` for greetings, acknowledgements, gibberish, or requests too vague to name without context you cannot see ("help", "fix this", "what's wrong?").
 - A `<chat>` block summarizes a longer session: its first `<user>` turn is the opening request, followed by recent turns (often the assistant's working notes). Title the goal the session is working on, using the opening request unless later turns clearly moved to a new task; never title the current micro-step, and ignore file names and symbols unless they are the subject.

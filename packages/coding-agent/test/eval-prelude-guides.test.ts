@@ -48,7 +48,7 @@ describe("Eval first-call guide messages", () => {
 			modelRegistry,
 			sessionManager,
 			toolNames,
-			settings: Settings.isolated({
+			settings: Settings.isolated({ "tools.approvalMode": "yolo",
 				"browser.enabled": true,
 				"browser.headless": true,
 				"browser.relay": false,

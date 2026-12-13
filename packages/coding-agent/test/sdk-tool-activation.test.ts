@@ -137,7 +137,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		agentDir: tempDir,
 		modelRegistry,
 		sessionManager: SessionManager.inMemory(),
-		settings: Settings.isolated(),
+		settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
 		model: getBundledModel("openai", "gpt-4o-mini"),
 		disableExtensionDiscovery: true,
 		skills: [],
@@ -169,6 +169,32 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		// The discovered auth DB lives in registryAuthDir; Windows cannot delete it while open.
 		modelRegistry.authStorage.close();
 		removeSyncWithRetries(registryAuthDir);
+	});
+
+	it("hides Instant delegation tools from the roster and eval and restores them after a model switch", async () => {
+		const paid = requireBundledModel("openai", "gpt-4o-mini");
+		const instant = { ...paid, id: "test-instant", capabilities: { ...paid.capabilities, instant: true } };
+		modelRegistry.authStorage.keys.setRuntime("openai", "test-key");
+		const { session } = await createAgentSession({
+			...baseOptions(makeTempDir()),
+			model: instant,
+			toolNames: ["read", "task", "eval"],
+		});
+		try {
+			expect(session.getEnabledToolNames()).toContain("eval");
+			expect(session.getEnabledToolNames()).not.toContain("task");
+			expect(session.getAllToolNames()).not.toContain("task");
+			expect(session.getEvalBridgeToolNames()).not.toContain("task");
+			expect(session.getToolForEvalBridge("task")).toBeUndefined();
+			await session.setActiveToolsByName(session.getEnabledToolNames());
+			await session.setModel(paid);
+			expect(session.getEnabledToolNames()).toContain("task");
+			await session.setModel(instant);
+			expect(session.getEnabledToolNames()).not.toContain("task");
+		} finally {
+			await session.dispose();
+			modelRegistry.authStorage.keys.removeRuntime("openai");
+		}
 	});
 
 	it("excludes defaultInactive extension tools from the initial active set unless explicitly requested", async () => {
@@ -2524,7 +2550,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		// Driven through the real SDK session rather than a fabricated ToolCommandState,
 		// because the absence of that state is precisely what is under test.
 		const tempDir = makeTempDir();
-		const settings = Settings.isolated();
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		cfgToolsCommands.set(settings, false);
 
 		await withProviderAuth(["openai"], async () => {

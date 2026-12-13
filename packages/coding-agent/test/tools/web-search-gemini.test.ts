@@ -6,6 +6,11 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { serializeCloudflareCredential } from "@oh-my-pi/pi-catalog/wire/cloudflare";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import { WebSearchTool } from "@oh-my-pi/pi-coding-agent/web/search";
 import { GeminiProvider, searchGemini } from "@oh-my-pi/pi-coding-agent/web/search/providers/gemini";
 
 const SSE_RESPONSE =
@@ -137,7 +142,7 @@ describe("searchGemini tools serialization", () => {
 			answer: "Developer answer",
 			sources: [{ title: "Bun", url: "https://bun.sh" }],
 			searchQueries: ["latest Bun version"],
-			usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 },
+			usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7, searchRequests: 1 },
 		});
 	});
 
@@ -423,5 +428,190 @@ describe("searchGemini tools serialization", () => {
 
 		expect(capturedRequest?.body?.userAgent).toBe("antigravity");
 		expect(capturedRequest?.body?.requestType).toBeUndefined();
+	});
+});
+
+describe("Gemini through web_search", () => {
+	const cgsModel = "gemini-3.1-flash-lite";
+	const cgsProvider = "cgs-antigravity";
+	const cgsBaseUrl = "http://cgsconnect.invalid/cgs-antigravity";
+	const nativeProvider = oauthModel.provider;
+	const nativeModel = oauthModel.id;
+	const cgsResponse = DEVELOPER_SSE_RESPONSE.replace(/^data: (.+)$/, 'data: {"response":$1}');
+	let authStorage: AuthStorage;
+
+	beforeEach(() => {
+		authStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		authStorage.close();
+	});
+
+	function toolSession(provider: string, model: string) {
+		const selector = `${provider}/${model}`;
+		const settings = Settings.isolated({ "retry.fallbackChains": { web: [selector] } });
+		settings.setModelRole("web", selector);
+		const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
+		if (provider === nativeProvider) {
+			// Supply the native roster without live provider discovery.
+			vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([{ ...oauthModel, webSearch: "gemini" }]);
+		}
+		const sessionManager = SessionManager.inMemory();
+		const tool = new WebSearchTool({
+			authStorage,
+			modelRegistry,
+			sessionManager,
+			getSessionId: () => sessionManager.getSessionId(),
+			settings,
+			cwd: process.cwd(),
+			hasUI: false,
+			getSessionFile: () => null,
+		} satisfies ToolSession);
+		return { tool, modelRegistry, sessionManager };
+	}
+
+	function registerCgs(modelRegistry: ModelRegistry) {
+		modelRegistry.registerProvider(cgsProvider, {
+			api: "google-gemini-cli",
+			baseUrl: cgsBaseUrl,
+			apiKey: JSON.stringify({ token: "fixture-cgs", projectId: "fixture-project" }),
+			headers: { "x-fixture-route": "tenant", "user-agent": "fixture-antigravity" },
+			models: [{ id: cgsModel, name: cgsModel, contextWindow: 1_000_000, maxTokens: 8192 }],
+		});
+	}
+
+	it("routes the configured CGS model through global fetch and journals grounded search usage", async () => {
+		const { tool, modelRegistry, sessionManager } = toolSession(cgsProvider, cgsModel);
+		registerCgs(modelRegistry);
+		const oauth = vi.spyOn(authStorage.oauth, "access");
+		const transport = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(cgsResponse));
+
+		const result = await tool.execute("search-call", {
+			query: "Bun releases",
+			google_search: { dynamicRetrievalConfig: { mode: "MODE_DYNAMIC" } },
+			code_execution: {},
+			url_context: {},
+		});
+
+		expect(oauth).not.toHaveBeenCalled();
+		expect(transport).toHaveBeenCalledTimes(1);
+		const [url, init] = transport.mock.calls[0]!;
+		expect(String(url)).toBe(`${cgsBaseUrl}/v1internal:streamGenerateContent?alt=sse`);
+		expect(Object.fromEntries(new Headers(init?.headers))).toMatchObject({
+			authorization: "Bearer fixture-cgs",
+			"accept-encoding": "gzip",
+			"user-agent": "fixture-antigravity",
+			"x-fixture-route": "tenant",
+		});
+		expect(JSON.parse(init?.body as string)).toMatchObject({
+			project: "fixture-project",
+			model: cgsModel,
+			userAgent: "antigravity",
+			request: {
+				systemInstruction: { role: "user" },
+				tools: [
+					{ googleSearch: { dynamicRetrievalConfig: { mode: "MODE_DYNAMIC" } } },
+					{ codeExecution: {} },
+					{ urlContext: {} },
+				],
+			},
+		});
+		expect(result.details?.error).toBeUndefined();
+		expect(result.details?.response).toMatchObject({
+			provider: "gemini",
+			sources: [{ title: "Bun", url: "https://bun.sh" }],
+			citations: [{ title: "Bun", url: "https://bun.sh", citedText: "Developer answer" }],
+			searchQueries: ["latest Bun version"],
+			usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7, searchRequests: 1 },
+		});
+		expect(sessionManager.getEntries().filter(entry => entry.type === "model_usage")).toMatchObject([
+			{ purpose: "web-search", provider: cgsProvider, usage: { input: 3, output: 4, server: { webSearch: 1 } } },
+		]);
+	});
+
+	it("refreshes rejected native OAuth and resends the grounded request with the new bearer", async () => {
+		await authStorage.credentials.set(nativeProvider, [
+			{
+				type: "oauth",
+				access: "first-bearer",
+				refresh: "fixture-refresh",
+				expires: Date.now() + 60_000,
+				projectId: "first-project",
+			},
+		]);
+		const { tool, sessionManager } = toolSession(nativeProvider, nativeModel);
+		const access = vi
+			.spyOn(authStorage.oauth, "access")
+			.mockResolvedValueOnce({ accessToken: "first-bearer", projectId: "first-project" })
+			.mockResolvedValueOnce({ accessToken: "second-bearer", projectId: "second-project" });
+		const transport = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+			.mockResolvedValueOnce(new Response(DEVELOPER_SSE_RESPONSE));
+		const signal = new AbortController().signal;
+
+		const result = await tool.execute("native-call", { query: "Bun releases" }, signal);
+		expect(result.details?.error).toBeUndefined();
+		expect(result.details?.response.sources).toEqual([{ title: "Bun", url: "https://bun.sh" }]);
+		expect(access).toHaveBeenCalledTimes(2);
+		expect(access).toHaveBeenLastCalledWith(
+			nativeProvider,
+			sessionManager.getSessionId(),
+			expect.objectContaining({ forceRefresh: true, rejectedAccessToken: "first-bearer", signal }),
+		);
+		expect(
+			transport.mock.calls.map(([, init]) => [
+				new Headers(init?.headers).get("authorization"),
+				JSON.parse(init?.body as string).project,
+			]),
+		).toEqual([
+			["Bearer first-bearer", "first-project"],
+			["Bearer second-bearer", "second-project"],
+		]);
+	});
+
+	it("does not send a request when the only search model lacks credentials", async () => {
+		const { tool } = toolSession(nativeProvider, nativeModel);
+		const transport = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected HTTP request"));
+		const result = await tool.execute("missing-call", { query: "Bun releases" });
+		expect(result.details?.error).toContain("Gemini web search is unavailable");
+		expect(transport).not.toHaveBeenCalled();
+	});
+
+	it("surfaces cancellation without retry or fallback", async () => {
+		const { tool, modelRegistry } = toolSession(cgsProvider, cgsModel);
+		registerCgs(modelRegistry);
+		const requested = Promise.withResolvers<AbortSignal>();
+		const transport = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+			const signal = init?.signal;
+			if (!signal) throw new Error("missing request signal");
+			requested.resolve(signal);
+			const { promise, reject } = Promise.withResolvers<Response>();
+			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+			return promise;
+		});
+		const controller = new AbortController();
+		const pending = tool.execute("cancelled-call", { query: "Bun releases" }, controller.signal);
+		const signal = await Promise.race([
+			requested.promise,
+			pending.then(() => {
+				throw new Error("search did not start a request");
+			}),
+		]);
+		controller.abort();
+		await expect(pending).rejects.toBeInstanceOf(ToolAbortError);
+		expect(signal.aborted).toBe(true);
+		expect(transport).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects a Gemini text-only answer as a search without sources", async () => {
+		const { tool, modelRegistry } = toolSession(cgsProvider, cgsModel);
+		registerCgs(modelRegistry);
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(SSE_RESPONSE));
+		const result = await tool.execute("ungrounded-call", { query: "Bun releases" });
+		expect(result.details?.failures).toMatchObject([{ provider: "gemini", status: 204 }]);
+		expect(result.details?.error).toContain("returned no sources");
 	});
 });

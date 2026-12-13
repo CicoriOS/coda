@@ -237,6 +237,10 @@ export interface ExtensionUIDialogOptions {
 	onTimeoutStart?: () => void;
 	/** Invoked when user input resets a UI-managed timeout countdown */
 	onTimeoutReset?: () => void;
+	/** Invoked when an active client focuses/interacts with the dialog and pauses auto-deny */
+	onTimeoutPause?: () => void;
+	/** Invoked when the client leaves/blurs and resumes auto-deny with a fresh timeout window */
+	onTimeoutResume?: (timeoutMs: number) => void;
 	/**
 	 * Form dialogs: invoked when `signal` closes the form before a submit (a message the user sent
 	 * instead), with the answers the user changed from the form's defaults and their option notes.
@@ -847,6 +851,8 @@ export interface ExtensionContext {
 	model: Model | undefined;
 	/** Read-only model query facade: list / current / resolve / family. */
 	models: ExtensionModelQuery;
+	/** Session-scoped agent model settings and observed subagent models for the bundled CGS extension. */
+	cgsAgentTools?: import("../cgs-agent-tools-host").CgsAgentToolsHost;
 	/** Whether the agent is idle (not streaming) */
 	isIdle(): boolean;
 	/** Abort the current agent operation */
@@ -1065,6 +1071,8 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 	defaultInactive?: boolean;
 	/** How this tool is presented when enabled. See {@link ToolLoadMode}. Extension tools default to `"discoverable"`; set `"essential"` to stay top-level. */
 	loadMode?: ToolLoadMode;
+	/** Provider ids whose requests may declare this tool; omitted or empty means every provider. */
+	providerScope?: readonly string[];
 	/** If true, tool may stage deferred changes that require explicit resolve/discard. */
 	deferrable?: boolean;
 	/** Whether this tool can read `skill://` instruction content. */
@@ -1590,6 +1598,8 @@ interface ToolEventIdentity {
 
 interface ToolCallEventBase extends ToolEventIdentity {
 	type: "tool_call";
+	/** Effective approval mode for this call (`safeguard`, `write`, `always-ask`, `yolo`, ...). */
+	approvalMode?: ApprovalMode;
 }
 
 export interface BashToolCallEvent extends ToolCallEventBase {
@@ -1723,6 +1733,38 @@ export function isToolCallEventType(toolName: string, event: ToolCallEvent): boo
 	return event.toolName === toolName;
 }
 
+/**
+ * TUI-only: fired once the local terminal owns the session (keybindings and UI hooks ready).
+ * `attach` opens the remote control channel; the TUI owns the returned handle and closes it on takeover.
+ * `session()` is read on demand (e.g. for a remote hello). It is not re-emitted per frame; extensions
+ * refresh their own copy from existing session events.
+ */
+export interface TuiAttachEvent {
+	type: "tui_attach";
+	/**
+	 * Opens the remote channel. `send` receives one complete RPC frame (a JSON line) per call; the line
+	 * `{"type":"taken_over"}` is sent last when the local TUI takes the session back.
+	 */
+	attach(send: (line: string) => void): TuiAttachHandle;
+	/** Current session snapshot. */
+	session(): TuiSessionSnapshot;
+}
+
+/** Session facts the remote side shows on attach. */
+export interface TuiSessionSnapshot {
+	cwd: string;
+	sessionPath?: string;
+	title?: string;
+	/** Thinking level of the session, when one is set. */
+	level?: string;
+}
+
+/** The channel `TuiAttachEvent.attach` returns. */
+export interface TuiAttachHandle {
+	receive(frame: unknown): void;
+	close(): void;
+}
+
 /** Union of all event types */
 export type ExtensionEvent =
 	| ResourcesDiscoverEvent
@@ -1766,7 +1808,8 @@ export type ExtensionEvent =
 	| ToolApprovalResolvedEvent
 	| PlanReviewRequestedEvent
 	| PlanReviewResolvedEvent
-	| ModeChangedEvent;
+	| ModeChangedEvent
+	| TuiAttachEvent;
 
 // ============================================================================
 // Event Results
@@ -1975,6 +2018,7 @@ export interface ExtensionAPI {
 		handler: ExtensionHandler<SessionBeforeShutdownEvent, SessionBeforeShutdownResult>,
 	): void;
 	on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+	on(event: "tui_attach", handler: ExtensionHandler<TuiAttachEvent>): void;
 	on(event: "session_before_tree", handler: ExtensionHandler<SessionBeforeTreeEvent, SessionBeforeTreeResult>): void;
 	on(event: "session_tree", handler: ExtensionHandler<SessionTreeEvent>): void;
 	on(event: "context", handler: ExtensionHandler<ContextEvent, ContextEventResult>): void;
@@ -2406,6 +2450,7 @@ export interface ProviderConfig extends Pick<
 
 /** Configuration for a model within a provider. */
 export interface ProviderModelConfig {
+	capabilities?: Model["capabilities"];
 	/** Model ID (e.g., "claude-sonnet-4@20250514"). */
 	id: string;
 	/** Display name (e.g., "Claude Sonnet 4 (Vertex)"). */

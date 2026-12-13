@@ -8,6 +8,7 @@ import {
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { readCgsExecutionSlotEnv } from "../extensibility/cgs-safeguard-hooks";
 import { type } from "@oh-my-pi/omptype";
 import type {
 	AgentTool,
@@ -1143,6 +1144,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			// Membership tag for processes the call leaves running (session-processes.ts).
 			[BASH_SESSION_ENV]: sessionId,
 			PI_TOOL_CALL_ID: toolCallId,
+			...readCgsExecutionSlotEnv(),
 		};
 	}
 
@@ -1953,7 +1955,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const rewritten = rewriteGitWorktreeAdd(command, resolveCliEntryCmd());
 			if (rewritten !== command) {
 				pendingNotices.push(
-					"Ran `git worktree add` as `omp worktree add`: a copy-on-write clone of the checkout without .git, other worktrees, or untracked .env files. Set worktree.clone=false for plain git.",
+					"Ran `git worktree add` as `coda worktree add`: a copy-on-write clone of the checkout without .git, other worktrees, or untracked .env files. Set worktree.clone=false for plain git.",
 				);
 				command = rewritten;
 			}

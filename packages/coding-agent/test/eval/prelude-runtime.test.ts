@@ -56,7 +56,7 @@ function session(getPreludes: () => readonly EvalPreludeDefinition[]): ToolSessi
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
-		settings: Settings.isolated(),
+		settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
 		getEvalPreludes: getPreludes,
 	};
 }

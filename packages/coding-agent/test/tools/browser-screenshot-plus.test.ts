@@ -20,7 +20,7 @@ function createHost(model?: Model) {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		getActiveModel: () => model,
-		settings: Settings.isolated({
+		settings: Settings.isolated({ "tools.approvalMode": "yolo",
 			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
@@ -313,7 +313,7 @@ body { margin: 0; }
 				hasUI: false,
 				getSessionFile: () => null,
 				getSessionSpawns: () => null,
-				settings: Settings.isolated({
+				settings: Settings.isolated({ "tools.approvalMode": "yolo",
 					"browser.webkit": false,
 					"browser.enabled": true,
 					"browser.headless": true,

@@ -303,7 +303,7 @@ describe("task sibling prompt-cache routing", () => {
 					providerPromptCacheKey: parentCacheKey,
 					taskPromptCacheKey: parentTaskKey,
 					sessionManager: SessionManager.create(directory.path(), directory.join("parent")),
-					settings: Settings.isolated({
+					settings: Settings.isolated({ "tools.approvalMode": "yolo",
 						"async.enabled": false,
 						"task.structured": true,
 						"marketplace.autoUpdate": "off",
@@ -504,7 +504,7 @@ describe("task sibling prompt-cache routing", () => {
 					providerSessionId: lineage,
 					providerPromptCacheKey: "",
 					sessionManager: SessionManager.create(directory.path(), directory.join(lineage)),
-					settings: Settings.isolated({
+					settings: Settings.isolated({ "tools.approvalMode": "yolo",
 						"async.enabled": false,
 						"task.structured": true,
 						"marketplace.autoUpdate": "off",
@@ -567,7 +567,7 @@ describe("task sibling prompt-cache routing", () => {
 		const optedModel = modelRegistry.find("opencode-go", "gpt-6-luna");
 		if (!initialModel) throw new Error("Model missing from offline catalog fixture: openai/gpt-5.4");
 		if (!optedModel) throw new Error("Model missing from offline catalog fixture: opencode-go/gpt-6-luna");
-		const sessionSettings = Settings.isolated({
+		const sessionSettings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"async.enabled": false,
 			"task.structured": true,
 			"marketplace.autoUpdate": "off",
@@ -793,7 +793,7 @@ describe("task sibling prompt-cache routing", () => {
 					modelPatternParentFallback: `${provider}/${modelId}`,
 					taskPromptCacheKey: "parent:task",
 					sessionManager: SessionManager.inMemory(directory.path()),
-					settings: Settings.isolated({
+					settings: Settings.isolated({ "tools.approvalMode": "yolo",
 						"async.enabled": false,
 						"marketplace.autoUpdate": "off",
 						"compaction.enabled": false,
@@ -875,7 +875,7 @@ describe("task sibling prompt-cache routing", () => {
 				providerPromptCacheKey: "configured-child",
 				taskPromptCacheKey: "parent:task",
 				sessionManager: SessionManager.inMemory(directory.path()),
-				settings: Settings.isolated({
+				settings: Settings.isolated({ "tools.approvalMode": "yolo",
 					"async.enabled": false,
 					"marketplace.autoUpdate": "off",
 					"compaction.enabled": false,

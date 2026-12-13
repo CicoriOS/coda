@@ -29,7 +29,7 @@ function createBrowserHost() {
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
-		settings: Settings.isolated({
+		settings: Settings.isolated({ "tools.approvalMode": "yolo",
 			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
@@ -66,7 +66,7 @@ describe("browser open during first-use Chromium download", () => {
 				hasUI: false,
 				getSessionFile: () => null,
 				getSessionSpawns: () => null,
-				settings: Settings.isolated({
+				settings: Settings.isolated({ "tools.approvalMode": "yolo",
 					"browser.webkit": false,
 					"async.enabled": false,
 					"browser.cmux": false,

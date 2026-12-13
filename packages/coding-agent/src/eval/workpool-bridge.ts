@@ -1,5 +1,6 @@
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
+import { INSTANT_SUBAGENT_DISABLED, isInstantModel } from "../task/cgs-instant-policy";
 import { createEvalCustomTools, describeEvalTools } from "../task/eval-tools";
 import {
 	invalidModelSelectorReason,
@@ -65,6 +66,7 @@ function getPool(options: EvalWorkpoolBridgeOptions, name: string) {
 
 /** Create or operate a process-local pool of keep-alive subagents. */
 export async function runEvalWorkpool(args: unknown, options: EvalWorkpoolBridgeOptions): Promise<EvalWorkpoolResult> {
+	if (isInstantModel(options.session.getActiveModel?.())) throw new ToolError(INSTANT_SUBAGENT_DISABLED);
 	const record = requireRecord(args);
 	const op = record.op;
 	if (typeof op !== "string") throw new ToolError("workpool() requires an op");

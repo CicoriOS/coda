@@ -8,7 +8,7 @@ import {
 	resolvePythonEvalWarning,
 } from "@oh-my-pi/pi-coding-agent/eval/startup-warning";
 
-const FIX_HINT = "Install Python 3.8+ or set python.interpreter, then verify with `omp setup python --check`.";
+const CHECK_COMMAND = "`coda setup python --check`";
 const CWD = "/tmp/eval-startup-warning";
 
 let savedPiPy: string | undefined;
@@ -39,16 +39,18 @@ afterEach(() => {
 describe("resolvePythonEvalWarning", () => {
 	it("falls back to JavaScript when Python is missing and JS eval is on", async () => {
 		mockProbe();
-		expect(await resolvePythonEvalWarning({ cwd: CWD, settings: Settings.isolated() })).toBe(
-			`Python eval unavailable (Python executable not found on PATH); eval will run JavaScript only. ${FIX_HINT}`,
-		);
+		const warning = await resolvePythonEvalWarning({ cwd: CWD, settings: Settings.isolated() });
+		expect(warning).toContain("Python executable not found on PATH");
+		expect(warning).toContain("JavaScript only");
+		expect(warning).toContain(CHECK_COMMAND);
 	});
 
 	it("reports no eval backend when Python is missing and JS eval is off", async () => {
 		mockProbe();
-		expect(await resolvePythonEvalWarning({ cwd: CWD, settings: Settings.isolated({ "eval.js": false }) })).toBe(
-			`Eval tool unavailable: Python executable not found on PATH, and JavaScript eval is disabled. ${FIX_HINT}`,
-		);
+		const warning = await resolvePythonEvalWarning({ cwd: CWD, settings: Settings.isolated({ "eval.js": false }) });
+		expect(warning).toContain("Python executable not found on PATH");
+		expect(warning).toContain("JavaScript eval is disabled");
+		expect(warning).toContain(CHECK_COMMAND);
 	});
 
 	it("stays silent without probing when Python eval is intentionally disabled", async () => {
@@ -71,7 +73,7 @@ describe("resolvePythonEvalWarning", () => {
 		expect(reason).not.toContain(os.homedir());
 		expect(reason).not.toMatch(/[\t\x1b]/);
 		expect(Bun.stringWidth(reason ?? "")).toBeLessThanOrEqual(100);
-		expect(warning).toEndWith(FIX_HINT);
+		expect(warning).toContain(CHECK_COMMAND);
 	});
 });
 

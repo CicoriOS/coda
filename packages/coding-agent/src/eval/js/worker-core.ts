@@ -1,4 +1,5 @@
 import { ToolError } from "../../tools/tool-errors";
+import { isCgsSlotEnvName } from "../../extensibility/cgs-safeguard-hooks";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { JsRuntime, type RuntimeCallIdentity, type RuntimeHooks, shadowSnapshotDigest } from "./shared/runtime";
 import type {
@@ -395,6 +396,13 @@ export class WorkerCore {
 			const runtime = this.#ensureRuntime(snapshot, runId);
 			runtime.setCwd(snapshot.cwd);
 			runtime.syncPreludes(snapshot.preludes ?? []);
+			if (snapshot.env) {
+				for (const [key, val] of Object.entries(snapshot.env)) {
+					if (!isCgsSlotEnvName(key)) continue;
+					if (typeof val === "string") process.env[key] = val;
+					else if (val === null) delete process.env[key];
+				}
+			}
 			const value = await runtime.run(code, filename, hooks, {
 				runId,
 				cwd: snapshot.cwd,
@@ -412,6 +420,11 @@ export class WorkerCore {
 			await Bun.sleep(0);
 			result = foldFloatingRejections(active, result, hooks);
 		} finally {
+			if (snapshot.env && this.#runs.size === 1) {
+				for (const key of Object.keys(snapshot.env)) {
+					if (isCgsSlotEnvName(key)) delete process.env[key];
+				}
+			}
 			this.#runs.delete(runId);
 			this.#rememberCellFile(filename);
 			this.#transport.send(result);

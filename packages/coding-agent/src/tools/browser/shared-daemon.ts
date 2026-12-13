@@ -193,7 +193,7 @@ export async function ensureSharedBrowser(opts: {
 		// start restores the stale session; the claim holder starts Chrome instead.
 		if (!claim) {
 			throw new ToolError(
-				`Shared browser daemon unavailable: ${reason ? `${reason}, and ` : ""}another omp process held the shared browser profile while starting Chrome. \`omp ps\` lists the ${name} unit.`,
+				`Shared browser daemon unavailable: ${reason ? `${reason}, and ` : ""}another omp process held the shared browser profile while starting Chrome. \`coda ps\` lists the ${name} unit.`,
 			);
 		}
 		await seedOwnedProfilePreferences(userDataDir);
@@ -208,7 +208,7 @@ export async function ensureSharedBrowser(opts: {
 		);
 		if (typeof started !== "string") return started;
 		throw new ToolError(
-			`Shared browser daemon unavailable: ${reason ? `${reason}; its replacement failed: ` : ""}${started}. \`omp ps\` lists the ${name} unit.`,
+			`Shared browser daemon unavailable: ${reason ? `${reason}; its replacement failed: ` : ""}${started}. \`coda ps\` lists the ${name} unit.`,
 		);
 	} finally {
 		claim?.release();

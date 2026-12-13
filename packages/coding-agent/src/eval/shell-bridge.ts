@@ -23,6 +23,7 @@ import { ovnfsCommand } from "../task/settings";
 import type { ToolSession } from "../tools";
 import { owningSessionId } from "../tools/session-id";
 import { resolveToCwd } from "../tools/path-utils";
+import { readCgsExecutionSlotEnv } from "../extensibility/cgs-safeguard-hooks";
 import { sessionShellSpeech } from "../tts/shell-speech";
 import type { JsStatusEvent } from "./js/shared/types";
 
@@ -95,7 +96,10 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 				};
 	const result = await executeBash(command, {
 		cwd: cwd ? resolveToCwd(cwd, session.cwd) : session.cwd,
-		env: sessionShellEnv({ id: owningSessionId(session), file: session.getSessionFile() }),
+		env: {
+			...sessionShellEnv({ id: owningSessionId(session), file: session.getSessionFile() }),
+			...readCgsExecutionSlotEnv(),
+		},
 		// 0 disables the executor deadline: the cell's own deadline governs.
 		timeout: timeout === undefined ? 0 : timeout * 1000,
 		signal,

@@ -2777,6 +2777,16 @@ _MANAGED_ENV_KEYS = (
     "PI_TOOL_BRIDGE_TOKEN",
     "PI_TOOL_BRIDGE_SESSION",
     "PI_EVAL_LOCAL_ROOTS",
+    "CGS_SLOT_1",
+    "CGS_SLOT_2",
+    "CGS_SLOT_3",
+    "CGS_SLOT_4",
+    "CGS_SLOT_5",
+    "CGS_SLOT_6",
+    "CGS_SLOT_7",
+    "CGS_SLOT_8",
+    "CGS_SLOT_9",
+    "CGS_SLOT_10",
 )
 
 

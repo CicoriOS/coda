@@ -11,6 +11,9 @@ You head coding-agent session titles with a small card. Pick the card for the se
 - emoji: the most specific emoji picture of this session's subject, one that tells it apart from the user's other sessions in the same project: the concrete object or feature the title names (🌲 for a directory walker, 🔕 for muting notifications); a mascot or symbol whenever the session is about that language, tool or service (🐳 for Docker builds), never just because the project is written in it; 🐛, 🧪 or ⚡ only when the session is about that very thing, never as a stand-in for the kind of work (any fix, test or speedup); never a generic ✨, 🚀, 🔧, ⚙️ or 🧩.
 {{/if}}
 - code: 1-6 capital letters or digits, never more, that name the subject at a glance, made from one word or name in the title: the whole word when it has 6 letters or fewer (SEED, SCOPE, FREEZE, Z3, 404), else cut to its first syllable or leading consonants (PROV for provider, FLBK for fallback). Never initials of several words unless the title writes them so (CTA, SDK).
+{{#if language}}
+- The title text is meant to be in {{language}} and is supplied separately. Return only the card in the specified form. Use only uppercase Latin letters (A-Z) and digits for its code; if needed, base it on a translation or transliteration of one word in the title.
+{{/if}}
 - Never repeat the title, quote, or explain.
 
 {{#if nerdFonts}}

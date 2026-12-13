@@ -94,6 +94,27 @@ describe("issue #5764: registerTool loadMode default", () => {
 		expect(isMountableAsToolCommand(adapter)).toBe(true);
 	});
 
+	it("RegisteredToolAdapter exposes providerScope to request filtering", () => {
+		const runner = {} as ExtensionRunner;
+		const adapter = new RegisteredToolAdapter(
+			{
+				definition: {
+					name: "claude_only",
+					label: "Claude Only",
+					description: "provider scoped",
+					parameters: emptySchema,
+					loadMode: "essential",
+					providerScope: ["cgs-claude"],
+					execute: noopExecute,
+				},
+				extensionPath: "<test>",
+				sourceInfo: extensionToolSourceInfo({ name: "claude_only" }, "<test>"),
+			},
+			runner,
+		);
+		expect(adapter.providerScope).toEqual(["cgs-claude"]);
+	});
+
 	it("CustomToolAdapter keeps a re-registered essential built-in essential", () => {
 		const adapter = new CustomToolAdapter(
 			{

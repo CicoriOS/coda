@@ -94,9 +94,13 @@ export abstract class SearchProvider {
 	 *
 	 * Drives role-chain admission: providers that return `false` are skipped.
 	 * Explicit selection uses {@link isExplicitlyAvailable} instead. The model
-	 * is supplied for providers whose authentication depends on its transport.
+	 * and registry are supplied when availability depends on model configuration.
 	 */
-	abstract isAvailable(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> | boolean;
+	abstract isAvailable(
+		authStorage: AuthStorage,
+		model?: Model<Api>,
+		modelRegistry?: ModelRegistry,
+	): Promise<boolean> | boolean;
 
 	/**
 	 * Returns `true` when this provider should run when the user explicitly
@@ -107,8 +111,12 @@ export abstract class SearchProvider {
 	 *
 	 * Defaults to mirroring {@link isAvailable}.
 	 */
-	isExplicitlyAvailable(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> | boolean {
-		return this.isAvailable(authStorage, model);
+	isExplicitlyAvailable(
+		authStorage: AuthStorage,
+		model?: Model<Api>,
+		modelRegistry?: ModelRegistry,
+	): Promise<boolean> | boolean {
+		return this.isAvailable(authStorage, model, modelRegistry);
 	}
 
 	/**
