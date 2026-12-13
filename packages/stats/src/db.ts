@@ -694,6 +694,8 @@ interface ResolvedCost {
 }
 
 function resolveStoredCost(stats: MessageStatsInput): ResolvedCost {
+	// CGS channels are billed by the API relay and shown on its own bill; omp's totals do not count them.
+	if (stats.provider === "cgs" || stats.provider.startsWith("cgs-")) return { cost: ZERO_USAGE_COST, unpriced: false };
 	// `usage.cost` is absent when the session entry recorded no price at all, and
 	// legacy payloads can carry a partially-populated cost object (e.g. only
 	// `total`). The messages table declares every cost_* column as REAL NOT NULL,
