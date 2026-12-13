@@ -26,7 +26,7 @@ Behavior notes:
 
 - `@file` CLI arguments are rejected in RPC mode.
 - `--no-ui` (with `--mode rpc` or `--mode rpc-ui`) runs extensions headless: `ctx.hasUI` is `false`, dialogs resolve to their defaults, and extension presentation updates are dropped. With `rpc-ui`, tool UI such as `ask` remains enabled. With `rpc`, no UI requests are emitted except for a host-issued `login`. See [Extension UI Sub-Protocol](#extension-ui-sub-protocol) for the exact boundaries.
-- CLI RPC modes disable automatic session title generation (`PI_NO_TITLE=1`) to avoid an extra model call. `rpc-ui` also sets `PI_NO_PTY=1`.
+- By default, `rpc`, `rpc-ui`, and `acp` disable automatic session title generation (`PI_NO_TITLE=1`) to avoid an extra model call. Hosts can set `PI_RPC_TITLE=1` to opt in; `--no-title` still takes precedence. `rpc-ui` also sets `PI_NO_PTY=1`.
 - RPC/ACP pin neutral defaults for settings declaring the corresponding `protocolDefault`, including task isolation/execution, memory, advisor, and advisor tier settings. RPC additionally pins async-job and bash/eval auto-background defaults. Explicit project/global config, `--config`, and isolated settings remain authoritative; on-disk config changes are watched in long-lived CLI RPC processes. Todo settings are not host-defaulted.
 - The process claims stdin before extension discovery, then parses it one non-empty JSONL line at a time. Malformed JSON emits a recoverable `command: "parse"` failure and does not terminate the loop.
 - At startup it writes a `ready` frame before processing commands. The frame advertises supported protocol versions and transport limits.
@@ -256,6 +256,7 @@ correlate it via `id`. Ordering across concurrent commands is not guaranteed
 - `{ id?, type: "get_branch_messages" }`
 - `{ id?, type: "get_last_assistant_text" }`
 - `{ id?, type: "set_session_name", name: string }`
+- `{ id?, type: "set_title_language", language: string | null }` → `data: { language: string | null }`: sets the language for future generated title text (e.g. `"Chinese (Simplified)"`). Pass `null` or `"English"` for the default. This setting lasts for the RPC process, is not saved to session files, and does not rename existing sessions or enable title generation. Card icons and codes keep their usual format.
 - `{ id?, type: "handoff", customInstructions?: string }`
 
 `handoff` fails while a response is streaming. On success, its payload is `{ savedPath? }` or `null` when no handoff was produced. Session transitions (`new_session`, `switch_session`, `branch`, `fork`, `open_session`) report cancellation when an extension prevents the transition.
@@ -1367,10 +1368,10 @@ Use `--mode rpc --no-ui` for a host without a tool UI surface; use `--mode rpc-u
 
 Runtime note:
 
-- Automatic session title generation is disabled in RPC mode, and `setTitle` UI
-  requests are also suppressed by default because most hosts do not have a
-  meaningful terminal-title surface. Set `PI_RPC_EMIT_TITLE=1` to opt back in to
-  the UI event only.
+- Automatic session title generation is disabled in RPC mode unless the host
+  sets `PI_RPC_TITLE=1`. Separately, `setTitle` UI requests are suppressed by
+  default because most hosts do not have a meaningful terminal-title surface.
+  Set `PI_RPC_EMIT_TITLE=1` to opt in to the UI event.
 
 Example:
 

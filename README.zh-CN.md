@@ -181,14 +181,6 @@ _[观看录屏 ↗](https://omp.sh/clips/irc.mp4)_
 
 _[观看录屏 ↗](https://omp.sh/clips/advisor.mp4)_
 
-### 07 · 把链接发给别人，他们就进来了。
-
-/collab 会把你的实时会话放到中继服务器上，并返回一个链接和二维码。队友可以在另一个终端用 omp join 加入，或者直接在浏览器中打开。以读写方式共享即可结对使用同一个智能体；/collab view 则生成只读链接，任何人都能观看但无法操控。数据帧在客户端加密，中继服务器永远拿不到你的密钥。
-
-![omp TUI：/collab view 打印 “Collab session started!”，附带 omp join 命令、my.omp.sh 浏览器链接、提示 “Anyone with this link can watch the session but cannot prompt the agent”，以及一个可扫描的大二维码。](https://omp.sh/clips/collab-poster.webp)
-
-_[观看录屏 ↗](https://omp.sh/clips/collab.mp4)_
-
 ### 08 · 读一篇 arXiv 上的 PDF？有何不可。
 
 web_search 串联了二十五个按优先级排列的搜索提供商，并把找到的 URL 直接交给 read。arXiv PDF、GitHub 页面、Stack Overflow 帖子都会以结构化 Markdown 返回，锚点完整保留——与处理本地文件使用同一套工具。引用、跟进、摘录，永远不会丢失出处。
