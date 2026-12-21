@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { closeSync, copyFileSync, constants, cpSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, constants, cpSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
@@ -7,9 +7,33 @@ import { credentialsPath, readAccount } from "../packages/connect/src/account.ts
 import { seedDistributionDefaults } from "../packages/connect/src/agent-config.ts";
 
 const receipt = ".coda-migrated";
+const runtimeConnectFiles: Record<string, true> = {
+  "device-seed": true, "cloudflare-ranges.json": true, "tunnel.json": true,
+  "inference.sqlite": true, "inference.sqlite-wal": true, "inference.sqlite-shm": true,
+};
+
+/** Coda can initialize these runtime files before the first migration. They carry no user configuration or sessions. */
+function targetState(target: string): "empty" | "runtime" | undefined {
+  const stat = lstatSync(target, { throwIfNoEntry: false });
+  if (!stat?.isDirectory()) return;
+  const entries = readdirSync(target);
+  if (!entries.length) return "empty";
+  if (entries.length !== 1 || entries[0] !== "connect") return;
+  const connect = join(target, "connect");
+  if (!lstatSync(connect, { throwIfNoEntry: false })?.isDirectory()) return;
+  return readdirSync(connect).every((name) => runtimeConnectFiles[name]) ? "runtime" : undefined;
+}
 
 // Old standalone processes do not participate in the daemon lock. Never print
 // process arguments (they can contain prompts). Fail closed if enumeration fails.
+const legacyExecutable = /^"?(?:[^"\n=]*?\/)?(?:cgs|CGS Desktop)(?:\.exe)?"?(?:\s|$)/i;
+const legacyPackage = /\/@cicori\/cgs\/(?:scripts|dist|packages)\//i;
+
+/** Match the executable/script, not Electron arguments such as `--user-data-dir=.../CGS Desktop`. */
+export function isLegacyProcessCommand(cmd: string, path: string, local: boolean): boolean {
+  return cmd.includes(path) || (local && (legacyExecutable.test(cmd) || legacyPackage.test(cmd)));
+}
+
 function assertIdle(source: string) {
   const windows = process.platform === "win32";
   const home = dirname(source);
@@ -26,8 +50,7 @@ function assertIdle(source: string) {
     const cmd = match[2]!.replaceAll("\\", "/");
     if (Number(match[1]) === process.ppid && process.env.CICORI_TRANSITION_PARENT === match[1]) continue;
     const local = home === homedir() || cmd.includes(home.replaceAll("\\", "/") + "/");
-    if (cmd.includes(path) || (local && (/^"?(?:[^"\n]*?\/)?(?:cgs|CGS Desktop)(?:\.exe)?"?(?:\s|$)/i.test(cmd)
-      || /\/@cicori\/cgs\/(?:scripts|dist|packages)\//i.test(cmd)))) {
+    if (isLegacyProcessCommand(cmd, path, local)) {
       throw new Error(`Close the old CGS process (${match[1]}) before migrating.`);
     }
     if (process.platform === "linux") {
@@ -145,13 +168,19 @@ export function migrateHome(home = homedir(), canvas = false, root?: string) {
       return;
     }
     if (!lstatSync(source).isDirectory()) throw new Error("Expected a local .cgs directory");
+    let targetKind: "empty" | "runtime" | undefined;
     if (existsSync(target)) {
       if (lstatSync(target).isDirectory() && existsSync(join(target, receipt))
         && readFileSync(join(target, receipt), "utf8") === source) {
         if (root) takeOverLegacy(root, home);
         return;
       }
-      throw new Error("Both .cgs and .cicori exist; resolve the conflict without overwriting either directory.");
+      targetKind = targetState(target);
+      if (!targetKind) {
+        const stat = lstatSync(target, { throwIfNoEntry: false });
+        const entries = stat?.isDirectory() ? readdirSync(target).slice(0, 8).join(", ") : "not a directory";
+        throw new Error(`Both .cgs and .cicori exist; resolve the conflict without overwriting either directory (.cicori: ${entries || "unreadable"}).`);
+      }
     }
     if (!canvas && existsSync(join(source, "desktop.json"))) {
       const marker = JSON.parse(readFileSync(join(source, "desktop.json"), "utf8"));
@@ -177,7 +206,7 @@ export function migrateHome(home = homedir(), canvas = false, root?: string) {
       if (root) verifyCore(stage, root);
       writeFileSync(join(stage, receipt), source, { flag: "wx", mode: 0o600 });
       assertIdle(source);
-      if (lstatSync(target, { throwIfNoEntry: false })) throw new Error("The destination appeared during migration.");
+      if (!targetKind && lstatSync(target, { throwIfNoEntry: false })) throw new Error("The destination appeared during migration.");
       if (root) takeOverLegacy(root, home);
       // Recheck after replacing all old entry points, including writers that
       // started and finished while the launchers were being switched.
@@ -187,8 +216,26 @@ export function migrateHome(home = homedir(), canvas = false, root?: string) {
       for (const [file, stamp] of before) if (after.get(file) !== stamp) {
         throw new Error("The old data changed during migration. Close CGS and retry.");
       }
+      if (!targetKind && lstatSync(target, { throwIfNoEntry: false })) throw new Error("The destination appeared during migration.");
+      let movedTarget: string | undefined;
+      if (targetKind) {
+        if (targetState(target) !== targetKind) throw new Error("The destination changed during migration.");
+        if (targetKind === "empty") rmdirSync(target);
+        else {
+          movedTarget = `${target}.pre-migration-${crypto.randomUUID()}`;
+          renameSync(target, movedTarget);
+        }
+      }
       if (lstatSync(target, { throwIfNoEntry: false })) throw new Error("The destination appeared during migration.");
-      renameSync(stage, target);
+      try {
+        renameSync(stage, target);
+        movedTarget = undefined;
+      } catch (error) {
+        if (movedTarget && !existsSync(target)) {
+          try { renameSync(movedTarget, target); } catch { /* keep the preserved copy */ }
+        }
+        throw error;
+      }
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
