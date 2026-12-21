@@ -74,21 +74,6 @@ export function createHandlers(ctx: SidecarContext, options: SettingsHandlerOpti
   };
   return {
     "settings.usage": () => usage(),
-    "cmcc.request": async (params) => {
-      const via = options.fetch ?? trafficFor().fetch;
-      const manager = createTokenManager({ agentDir: ctx.agentDir, via });
-      const account = await manager.getAccount();
-      if (!account) throw new CallError("login_required");
-      const body = JSON.stringify(params);
-      if (!body || Buffer.byteLength(body) > 65536) throw new CallError("invalid_request");
-      const send = (token: string) => via(new Request(new URL("/cgi/cmcc/endpoint", account.baseUrl), {
-        method: "POST", signal: AbortSignal.timeout(30000), redirect: "error", body,
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      }));
-      const response = await send(account.accessToken);
-      if (!response.ok) throw new CallError("cmcc_unavailable");
-      return response.json();
-    },
     "settings.safety.read": () => readSafety(ctx),
     "settings.safety.save": (params) => saveSafety(ctx, params),
     "settings.agents.read": () => agentsView(ctx),
