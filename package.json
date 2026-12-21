@@ -2,11 +2,12 @@
 	"name": "omp",
 	"private": true,
 	"homepage": "https://omp.sh",
-	"license": "MIT",
+	"license": "SEE LICENSE IN LICENSE-CICORI",
 	"author": { "name": "Stencil Labs, Inc.", "url": "https://stencil.so" },
 	"workspaces": {
 		"packages": [
 			"packages/*",
+			"plugin/*",
 			"python/robomp/web"
 		],
 		"catalog": {
@@ -66,7 +67,15 @@
 		}
 	},
 	"type": "module",
+	"dependencies": {
+		"@noble/ciphers": "^2.4.0",
+		"@noble/curves": "^2.4.0",
+		"@noble/hashes": "^2.4.0",
+		"werift": "0.29.3",
+		"yaml": "^2.9.1"
+	},
 	"scripts": {
+		"typecheck:connect": "bunx tsc -p tsconfig.connect.json --noEmit",
 		"setup": "bun scripts/setup.ts",
 		"dev": "bun --cwd=packages/coding-agent src/cli.ts",
 		"dev:timing": "PI_TIMING=x bun --cwd=packages/coding-agent --preload ../utils/src/module-timer.ts src/cli.ts",
@@ -166,6 +175,7 @@
 	},
 	"devDependencies": {
 		"@types/bun": "catalog:",
+		"bun-types": "1.4.2",
 		"lint-staged": "catalog:",
 		"oxfmt": "catalog:",
 		"oxlint": "catalog:",

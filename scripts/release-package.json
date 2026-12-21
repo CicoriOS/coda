@@ -1,0 +1,10 @@
+{
+  "name": "@cicori/coda",
+  "version": "1.0.0",
+  "description": "Cicori Coda",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE-CICORI",
+  "repository": { "type": "git", "url": "git+https://github.com/CicoriOS/coda.git" },
+  "publishConfig": { "access": "public" },
+  "bin": { "coda": "scripts/coda.ts" }
+}
