@@ -1,5 +1,7 @@
 # Development Rules
 
+> **Cicori Coda repository.** This is a fork of Oh-My-Pi at `v19.2.1` (`b55cd1bb664d8ab46ddc77f2a34eb47555dbf1ac`) with Cicori patches replayed as commits and Cicori packages added. Upstream omp code remains MIT (`LICENSE`); Cicori-owned code and modifications are source-available under `LICENSE-CICORI`. Design docs live in `CicoriOS/cgs-client-docs`; do not add branches there and do not modify old `cgscli`/`cgs-desktop` history. Submitting a PR is deemed acceptance of `CLA.md`. See `README.md`, `NOTICE`, and `THIRD_PARTY.md` before changing licenses or packaging.
+
 ## Default Context
 
 This repo contains multiple packages, but **`packages/coding-agent/`** is the primary focus. Unless otherwise specified, assume work refers to this package.

@@ -1,0 +1,33 @@
+# NOTICE
+
+Cicori Coda
+Copyright (c) 2026 Cicori.
+
+This repository is a fork of Oh-My-Pi (https://github.com/can1357/oh-my-pi), pinned at tag `v19.2.1` / commit `b55cd1bb664d8ab46ddc77f2a34eb47555dbf1ac`. The upstream source and history are retained.
+
+## License layering
+
+- **Upstream Oh-My-Pi code** remains licensed under the MIT License. The original upstream license text and copyright notices are preserved in `LICENSE`.
+- **Cicori-owned code, new files and modifications** are licensed under the Source-Available License in `LICENSE-CICORI`: All Rights Reserved with a limited permission to view, clone, build and run tests for personal evaluation, security review and preparing pull requests. Commercial use, production/SaaS use, redistribution, competing products, AI/ML training, and removal of notices are prohibited.
+- **Third-party components** remain under their own licenses. See `THIRD_PARTY.md` and the upstream `THIRD-PARTY-NOTICES.txt` files shipped with the build.
+
+The repository-level `LICENSE` file is the upstream MIT license and does not replace `LICENSE-CICORI` for Cicori-owned material. Where a file carries its own license notice, that notice controls that file.
+
+## Contributions
+
+Submitting a pull request or other contribution is deemed acceptance of `CLA.md`. If you do not accept the CLA, do not submit a pull request. Contributors retain copyright and grant Cicori a perpetual, worldwide, irrevocable, royalty-free, sublicensable license to use, modify, distribute and relicense their contributions.
+
+## Third-party notices
+
+- Oh-My-Pi (can1357/oh-my-pi), MIT. Copyright (c) 2025 Mario Zechner; Copyright (c) 2025-2026 Can Bölük; Copyright (c) 2026 Stencil Labs, Inc. See `LICENSE`.
+- `@noble/curves`, `@noble/hashes`, `@noble/ciphers` (Paul Miller), MIT: used for Ed25519, X25519, BLAKE2s, ChaCha20-Poly1305.
+- `werift` (WebRTC implementation), MIT: used for WebRTC relay/P2P support.
+- `yaml`, ISC: used for configuration parsing.
+- Noise_NK parameters and the tunnel configuration format follow new-api tunnelkit (AGPL-3.0, same owner). The client does not link AGPL code; protocol/parameter compatibility only.
+- TSP framing follows stencil-hq/tern-sdk (MIT); retain its notice if code is copied from it.
+- ompweb (kahme247/ompweb, MIT, (c) agegr): interaction reference only, no code included.
+- Bundled components (Chromium, LLVM, cmake, ninja, Git for Windows) are downloaded unmodified; their licenses and source-availability statements are listed in `THIRD_PARTY.md` once `components.lock` has entries.
+
+## Trademarks
+
+No trademark, service-mark, trade-name or patent license is granted by this repository. "Cicori", "Coda", "Canvas", "Chorus", "Stage" and "Conduit" are marks of their respective owners.

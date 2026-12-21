@@ -1,0 +1,42 @@
+Cicori Coda — Source-Available License
+Copyright (c) 2026 Cicori. All rights reserved.
+
+This license applies to Cicori-owned code, new files and modifications in this repository, except files or directories that carry a separate license notice or are identified in NOTICE as upstream or third-party code. Upstream Oh-My-Pi code remains under the MIT License in LICENSE; third-party components remain under their own licenses.
+
+1. Limited permission
+
+Subject to your compliance with this license, Cicori grants you a limited, non-exclusive, non-transferable, revocable, royalty-free permission to:
+
+  (a) view and clone this repository; and
+  (b) build and run the software and its tests locally,
+
+solely for personal evaluation, security review and preparing a pull request or other contribution to Cicori.
+
+2. Restrictions
+
+You may not, and may not permit others to:
+
+  (a) use the software or any part of it for commercial purposes, production use, or as a hosted or software-as-a-service offering;
+  (b) sell, resell, redistribute, sublicense, publish, or otherwise make the software available to third parties, except as expressly permitted in Section 1;
+  (c) use the software to develop or operate a competing product or service;
+  (d) use the software or its source code for training, fine-tuning, evaluating or developing artificial-intelligence or machine-learning models;
+  (e) remove, obscure, or alter any copyright, license, attribution, or proprietary notice;
+  (f) use the name, logo, or trademarks of Cicori or its licensors except as required for factual attribution.
+
+3. Ownership and third-party terms
+
+Cicori and its licensors retain all right, title and interest in the software and source code, including all intellectual-property rights. No title or ownership is transferred to you. Upstream Oh-My-Pi code is licensed under the MIT License in LICENSE. Third-party components are governed by their own licenses identified in NOTICE and THIRD_PARTY.md. Nothing in this license limits rights you receive under those licenses.
+
+4. No trademark or patent license
+
+No trademark, service-mark, trade-name or patent license is granted under this license.
+
+5. Termination
+
+Your permission terminates automatically if you breach this license. On termination you must stop using the software and destroy all copies in your possession or control.
+
+6. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL CICORI OR ITS LICENSORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For permission requests outside this limited grant, contact Cicori.
