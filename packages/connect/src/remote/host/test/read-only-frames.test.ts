@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { READ_ONLY_FRAMES } from "../index.ts";
 
 /** The desktop checkout to read the page's copy from; the default is the sibling checkout of the development setup. */
-const DESKTOP_REPO = process.env.CICORI_DESKTOP_REPO ?? path.resolve(import.meta.dir, "../../../../../../..", "ompweb-desktop");
+const DESKTOP_REPO = process.env.CICORI_DESKTOP_REPO ?? path.resolve(import.meta.dir, "../../../../../../..", "canvas");
 const FRAMES_FILE = path.join(DESKTOP_REPO, "src", "core", "frames.ts");
 
 /** The keys of the page's `READ_ONLY_FRAMES` object, read as source because the two packages do not import each other. */
