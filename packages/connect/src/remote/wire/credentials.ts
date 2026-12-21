@@ -37,7 +37,7 @@ export function revokeBrowser(c: DeviceCredentials, id: string): DeviceCredentia
   return clone(c, c.browsers.filter((b) => b.id !== id));
 }
 
-/** `/connect forget`: no password, no authorized browsers. The device key is kept so its fingerprint stays the same. */
+/** `/conduit forget`: no password, no authorized browsers. The device key is kept so its fingerprint stays the same. */
 export function forgetCredentials(c: DeviceCredentials): DeviceCredentials {
   return clone(c, [], null);
 }

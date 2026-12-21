@@ -59,7 +59,7 @@ export interface SettingsHandlerOptions {
 
 interface UnitStatus { enabled?: unknown; hasPassword?: unknown; fingerprint?: unknown }
 
-/** Same floor as `/connect password` in the terminal. */
+/** Same floor as `/conduit password` in the terminal. */
 const MIN_PASSWORD = 8;
 
 /** The handler map the sidecar's registry picks up (`factoryOf` in sidecar.ts). */
@@ -169,7 +169,7 @@ async function setRemote(ctx: SidecarContext, params: unknown): Promise<DevicePa
     // The first time: remote access needs a password, and the page asks for it only when the device has none.
     if (password === undefined) throw new CallError("password_required");
     checkPassword(password);
-    // Entitlement first, like `/connect on`: a password for an account that cannot use remote access would be pointless.
+    // Entitlement first, like `/conduit on`: a password for an account that cannot use remote access would be pointless.
     const entitlement = await ctx.unit.call<{ allowed?: unknown }>("entitlement");
     if (entitlement?.allowed !== true) throw new CallError("remote_not_allowed");
     await ctx.unit.call("setPassword", { password });

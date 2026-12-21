@@ -5,7 +5,7 @@ type Ui = { notify(message: string, level: "warning"): void };
 
 const MESSAGES: Record<Issue, string> = {
   "account-sync": "Cicori Coda could not refresh account and model settings. Cached settings are still in use; if this persists, use /login.",
-  "live-registration": "Cicori Conduit could not register this terminal with the local service. Check /connect status.",
+  "live-registration": "Cicori Conduit could not register this terminal with the local service. Check /conduit status.",
 };
 
 export function createBackgroundNotices(warn: DiagnosticSink) {

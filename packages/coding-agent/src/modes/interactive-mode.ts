@@ -2476,7 +2476,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		const hookCommands: SlashCommand[] = (
 			this.session.extensionRunner?.getRegisteredCommands(BUILTIN_SLASH_COMMAND_RESERVED_NAMES) ?? []
-		).filter(cmd => cmd.name !== "connect" || !Reflect.get(globalThis, Symbol.for("cicori.mainland"))).map(cmd => ({
+		).filter(cmd => cmd.name !== "conduit" || !Reflect.get(globalThis, Symbol.for("cicori.mainland"))).map(cmd => ({
 			name: cmd.name,
 			description: cmd.description ?? "(hook command)",
 			icon: slashCommandIcon("extension"),

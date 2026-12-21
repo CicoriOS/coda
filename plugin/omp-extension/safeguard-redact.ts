@@ -1,5 +1,5 @@
 // Two-stage local outbound redaction engine + mandatory safeguard reminder injection (ADR 0059 §3).
-// Stage 1: Exact + derived-encoding match against active CGS_SLOT_1..10 secrets (highest priority).
+// Stage 1: Exact + derived-encoding match against active CICORI_SLOT_1..10 secrets (highest priority).
 // Stage 2: Sensitive file path detection + structural credential pattern masking (preserving keys/syntax).
 
 import type { SlotSecretEntry } from "./safeguard-slots.ts";

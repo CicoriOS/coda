@@ -12,7 +12,7 @@ import {
 import { EVAL_TIMEOUT_PAUSE_OP, EVAL_TIMEOUT_RESUME_OP, isEvalTimeoutControlEvent } from "./bridge-timeout";
 import type { JsStatusEvent } from "./js/shared/types";
 import { registerPyToolBridge } from "./py/tool-bridge";
-import { CGS_SLOT_ENV_NAMES, readCgsExecutionSlotEnv, readCgsExecutionSlotPatch } from "../extensibility/cgs-safeguard-hooks";
+import { CICORI_SLOT_ENV_NAMES, readCgsExecutionSlotEnv, readCgsExecutionSlotPatch } from "../extensibility/cgs-safeguard-hooks";
 import { getActiveEvalShadowCell } from "./speculation/runtime-context";
 import type { EvalDisplayOutput } from "./types";
 
@@ -354,7 +354,7 @@ export const MANAGED_KERNEL_ENV_KEYS = [
 	"PI_TOOL_BRIDGE_TOKEN",
 	"PI_TOOL_BRIDGE_SESSION",
 	"PI_EVAL_LOCAL_ROOTS",
-	...CGS_SLOT_ENV_NAMES,
+	...CICORI_SLOT_ENV_NAMES,
 ] as const;
 
 interface ManagedKernelEnvOptions {

@@ -1,4 +1,4 @@
-// 10-slot in-memory secret vault (CGS_SLOT_1..10) and `sensitive_input` tool (ADR 0059 §4).
+// 10-slot in-memory secret vault (CICORI_SLOT_1..10) and `sensitive_input` tool (ADR 0059 §4).
 // Secrets stay strictly in session memory, are never persisted to disk or transcripts, and are only injected into
 // bash / eval execution environments via patch P20's `cgscli.executionEnv` hook.
 
@@ -38,7 +38,7 @@ export interface SlotVault {
   clear(): void;
 }
 
-export const slotVarName = (slot: number): string => `CGS_SLOT_${slot}`;
+export const slotVarName = (slot: number): string => `CICORI_SLOT_${slot}`;
 
 export function createSlotVault(): SlotVault {
   const entries = new Map<number, { value: string; label: string }>();
@@ -120,7 +120,7 @@ export function sharedSlotVault(): SlotVault {
   return created;
 }
 
-/** Installs patch P20's per-execution hook so bash and eval cells receive active `CGS_SLOT_1..10` values. */
+/** Installs patch P20's per-execution hook so bash and eval cells receive active `CICORI_SLOT_1..10` values. */
 export function installExecutionEnvHook(vault: SlotVault): void {
   Reflect.set(globalThis, CGS_EXECUTION_ENV_HOOK, () => vault.envOverrides());
 }
@@ -210,7 +210,7 @@ export function createSensitiveInputTool(options: SensitiveInputToolOptions) {
     label: "Sensitive Input",
     loadMode: "essential" as const,
     description:
-      "Inspect or securely collect user secrets into local-only memory slots CGS_SLOT_1..CGS_SLOT_10. " +
+      "Inspect or securely collect user secrets into local-only memory slots CICORI_SLOT_1..CICORI_SLOT_10. " +
       "Never ask the user to paste secrets in chat; use action=\"set\" so the client prompts with masked input and injects the secret only into bash/eval execution environments.",
     parameters: buildParametersSchema(options.typebox),
     async execute(
@@ -266,7 +266,7 @@ export function createSensitiveInputTool(options: SensitiveInputToolOptions) {
             content: [
               {
                 type: "text",
-                text: "All 10 secret slots (CGS_SLOT_1..CGS_SLOT_10) are occupied. Call sensitive_input with action=\"list\" and explicitly choose a slot (1..10) to overwrite.",
+                text: "All 10 secret slots (CICORI_SLOT_1..CICORI_SLOT_10) are occupied. Call sensitive_input with action=\"list\" and explicitly choose a slot (1..10) to overwrite.",
               },
             ],
             details: { full: true },

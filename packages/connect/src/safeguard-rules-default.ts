@@ -6,7 +6,7 @@ export const DEFAULT_SAFEGUARD_RULES: SafeguardRulesConfig = {
   entropy_threshold: 4.25,
   entropy_min_length: 20,
   keywords: [
-    "CGS_SLOT_",
+    "CICORI_SLOT_",
     "CGS_CLIENT_SECRET",
     "CGS_ANTIGRAVITY_KEY",
     "credentials.json",

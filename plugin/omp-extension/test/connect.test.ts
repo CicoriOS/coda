@@ -66,7 +66,7 @@ test("a mainland account cannot start remote access from a typed command", async
   expect(unit.calls).toEqual([]);
 });
 
-test("the first /connect checks the entitlement, asks the password twice masked, then switches on", async () => {
+test("the first /conduit checks the entitlement, asks the password twice masked, then switches on", async () => {
   const dir = agentDir();
   const unit = fakeUnit(status());
   const c = createConnect({ agentDir: dir, openUnit: async () => unit.port, env: {}, argv: ["cgs", "-e", "/x/index.ts"], execPath: "/bin/cgs", deviceName: "Laptop" });
@@ -108,7 +108,7 @@ test("a mismatched or short password changes nothing", async () => {
   expect(unit.methods()).not.toContain("setPassword");
 });
 
-test("once set up, bare /connect only reports and /connect off keeps the password", async () => {
+test("once set up, bare /conduit only reports and /conduit off keeps the password", async () => {
   const unit = fakeUnit(status({ enabled: true, hasPassword: true, online: true }));
   const c = createConnect({ agentDir: agentDir(), openUnit: async () => unit.port, env: {} });
   const u = ui([]);
@@ -120,7 +120,7 @@ test("once set up, bare /connect only reports and /connect off keeps the passwor
   expect(u.notes.at(-1)).toContain("kept");
 });
 
-test("a daemon error gives /connect an actionable message without rendering the raw error", async () => {
+test("a daemon error gives /conduit an actionable message without rendering the raw error", async () => {
   const c = createConnect({ agentDir: agentDir(), openUnit: async () => { throw new Error("internal socket path"); }, env: {} });
   const u = ui([]);
   await c.run("status", u.ctx);
@@ -189,7 +189,7 @@ test("failed live registration warns in the TUI once until the live connection i
   c.tuiAttach({ session: () => ({ cwd: "/test" }), attach: () => ({ receive() {}, close() {} }) }, u.ctx);
   await logged.promise;
   await c.resume();
-  expect(u.notes).toEqual(["Cicori Conduit could not register this terminal with the local service. Check /connect status."]);
+  expect(u.notes).toEqual(["Cicori Conduit could not register this terminal with the local service. Check /conduit status."]);
   failed = false;
   await c.resume();
   expect(u.notes).toHaveLength(1);

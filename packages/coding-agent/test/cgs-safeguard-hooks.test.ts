@@ -10,7 +10,7 @@ import { ModelRegistry } from "../src/config/model-registry";
 import { Settings } from "../src/config/settings";
 import {
 	CGS_EXECUTION_ENV_HOOK,
-	CGS_SLOT_ENV_NAMES,
+	CICORI_SLOT_ENV_NAMES,
 	isCgsSlotEnvName,
 	readCgsExecutionSlotEnv,
 	readCgsExecutionSlotPatch,
@@ -29,40 +29,40 @@ afterEach(() => {
 	}
 });
 
-test("readCgsExecutionSlotEnv and readCgsExecutionSlotPatch allow only CGS_SLOT_1..10", () => {
+test("readCgsExecutionSlotEnv and readCgsExecutionSlotPatch allow only CICORI_SLOT_1..10", () => {
 	Reflect.deleteProperty(globalThis, CGS_EXECUTION_ENV_HOOK);
 	expect(readCgsExecutionSlotEnv()).toEqual({});
 	expect(readCgsExecutionSlotPatch()).toEqual({});
-	expect(CGS_SLOT_ENV_NAMES).toHaveLength(10);
-	expect(isCgsSlotEnvName("CGS_SLOT_1")).toBe(true);
-	expect(isCgsSlotEnvName("CGS_SLOT_10")).toBe(true);
-	expect(isCgsSlotEnvName("CGS_SLOT_11")).toBe(false);
+	expect(CICORI_SLOT_ENV_NAMES).toHaveLength(10);
+	expect(isCgsSlotEnvName("CICORI_SLOT_1")).toBe(true);
+	expect(isCgsSlotEnvName("CICORI_SLOT_10")).toBe(true);
+	expect(isCgsSlotEnvName("CICORI_SLOT_11")).toBe(false);
 	expect(isCgsSlotEnvName("PATH")).toBe(false);
 
 	Reflect.set(globalThis, CGS_EXECUTION_ENV_HOOK, () => ({
-		CGS_SLOT_1: "sec-one",
-		CGS_SLOT_10: "sec-ten",
+		CICORI_SLOT_1: "sec-one",
+		CICORI_SLOT_10: "sec-ten",
 		PATH: "/tmp/evil",
 		LD_PRELOAD: "/tmp/evil.so",
-		CGS_SLOT_11: "ignored",
-		CGS_SLOT_2: 123,
+		CICORI_SLOT_11: "ignored",
+		CICORI_SLOT_2: 123,
 	}));
 
 	expect(readCgsExecutionSlotEnv()).toEqual({
-		CGS_SLOT_1: "sec-one",
-		CGS_SLOT_10: "sec-ten",
+		CICORI_SLOT_1: "sec-one",
+		CICORI_SLOT_10: "sec-ten",
 	});
 	expect(readCgsExecutionSlotPatch()).toEqual({
-		CGS_SLOT_1: "sec-one",
-		CGS_SLOT_2: null,
-		CGS_SLOT_3: null,
-		CGS_SLOT_4: null,
-		CGS_SLOT_5: null,
-		CGS_SLOT_6: null,
-		CGS_SLOT_7: null,
-		CGS_SLOT_8: null,
-		CGS_SLOT_9: null,
-		CGS_SLOT_10: "sec-ten",
+		CICORI_SLOT_1: "sec-one",
+		CICORI_SLOT_2: null,
+		CICORI_SLOT_3: null,
+		CICORI_SLOT_4: null,
+		CICORI_SLOT_5: null,
+		CICORI_SLOT_6: null,
+		CICORI_SLOT_7: null,
+		CICORI_SLOT_8: null,
+		CICORI_SLOT_9: null,
+		CICORI_SLOT_10: "sec-ten",
 	});
 });
 

@@ -8,10 +8,10 @@ import { LIVE_BUSY_LINE, LIVE_READY_LINE, REMOTE_ATTACHED_LINE, REMOTE_DETACHED_
 import { readAccount, type Account } from "./account.ts";
 import type { createBackgroundNotices } from "./background-notices.ts";
 
-// `/connect`: this device's remote access (ADR 0036). The relay link, the password check and the sessions live in the
+// `/conduit`: this device's remote access (ADR 0036). The relay link, the password check and the sessions live in the
 // `cgsconnect` unit of omp's own daemon (patch P12), so remote works exactly while an omp process holds its lease.
 // This file is the omp side: it opens the unit, tells it the account and how to launch a session, and turns
-// `/connect` subcommands into calls on it. The password is only ever typed into a masked input and goes to the unit,
+// `/conduit` subcommands into calls on it. The password is only ever typed into a masked input and goes to the unit,
 // which keeps a verifier of it; it never appears in a command line, in history or on a wire.
 
 export const UNIT_KEY = "device";
@@ -212,7 +212,7 @@ export async function openDaemonInferTunnel(file: string, channel: string): Prom
 
 const MESSAGES: Record<string, string> = {
   remote_not_allowed: "This account is not allowed to use remote access. Ask your administrator to enable it.",
-  password_required: "Set a password first: run /connect.",
+  password_required: "Set a password first: run /conduit.",
   remote_api_unreachable: "The Chorus server could not be reached.",
 };
 
@@ -224,7 +224,7 @@ function describe(e: unknown): string {
 function stateOf(s: UnitStatus, now: number): string {
   if (!s.enabled) return "off";
   if (s.refused !== null) return `refused by the server (code ${s.refused})`;
-  const lock = s.lock.until > now ? `; locked for ${Math.ceil((s.lock.until - now) / 1000)} s (/connect unlock clears it)` : "";
+  const lock = s.lock.until > now ? `; locked for ${Math.ceil((s.lock.until - now) / 1000)} s (/conduit unlock clears it)` : "";
   return `${s.online ? "online" : "connecting"}${lock}`;
 }
 
@@ -246,7 +246,7 @@ function yieldBy(line: string): string {
 export interface Connect {
   /** Starts the unit in the background when signed in, reporting failures outside stdio. */
   resume(): Promise<void>;
-  /** The /connect handler. */
+  /** The /conduit handler. */
   run(args: string, ctx: CommandContext): Promise<void>;
   /** The TUI event (ADR 0027): this terminal registers as a live session, standing by only while a browser is attached. */
   tuiAttach(event: TuiAttachEvent, ctx: TuiContext): void;
@@ -512,7 +512,7 @@ export function createConnect(o: ConnectOptions): Connect {
         return report(ctx, await enable(port));
       case "off": {
         const r = await port.call<UnitStatus & { serverNotified: boolean }>("disable");
-        ctx.ui.notify(r.serverNotified ? "Remote access is off. The password and authorized browsers are kept; /connect on resumes." : "Remote access is off here, but the server could not be told; the console may still show this device online until it times out.", r.serverNotified ? "info" : "warning");
+        ctx.ui.notify(r.serverNotified ? "Remote access is off. The password and authorized browsers are kept; /conduit on resumes." : "Remote access is off here, but the server could not be told; the console may still show this device online until it times out.", r.serverNotified ? "info" : "warning");
         return;
       }
       case "forget":
@@ -530,7 +530,7 @@ export function createConnect(o: ConnectOptions): Connect {
         await port.call("unlock");
         return ctx.ui.notify("Password lock cleared.", "info");
       default:
-        return ctx.ui.notify("usage: /connect [status | on | off | forget | password | devices | unlock]", "warning");
+        return ctx.ui.notify("usage: /conduit [status | on | off | forget | password | devices | unlock]", "warning");
     }
   }
 
@@ -560,7 +560,7 @@ export function createConnect(o: ConnectOptions): Connect {
         const port = await ready(a);
         if (port) await dispatch(ctx, port, args.trim().toLowerCase());
       } catch (e) {
-        notices?.log("/connect failed", e);
+        notices?.log("/conduit failed", e);
         ctx.ui.notify(describe(e), "error");
       }
     },
@@ -572,7 +572,7 @@ export function createConnect(o: ConnectOptions): Connect {
 
 export function registerConnectCommand(pi: ConnectExtensionApi, o: ConnectOptions): Connect {
   const connect = createConnect(o);
-  pi.registerCommand("connect", {
+  pi.registerCommand("conduit", {
     description: "Cicori Conduit: remote access from the Chorus web console (on | off | forget | password | devices | unlock)",
     handler: (args, ctx) => connect.run(args, ctx),
   });

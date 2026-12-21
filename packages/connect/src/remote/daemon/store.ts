@@ -10,7 +10,7 @@ export const LOCK_BASE_MS = 60_000;
 export const LOCK_CAP_MS = 15 * 60_000;
 
 export interface Lockout {
-  /** Consecutive wrong passwords; reset by a correct one or `/connect unlock`. */
+  /** Consecutive wrong passwords; reset by a correct one or `/conduit unlock`. */
   failures: number;
   /** Epoch ms until which password handshakes are refused; 0 when not locked. */
   until: number;
@@ -18,7 +18,7 @@ export interface Lockout {
 
 export interface RemoteState {
   v: 1;
-  /** The device switch: `/connect` turns it on, `/connect off` turns it off. Survives restarts. */
+  /** The device switch: `/conduit` turns it on, `/conduit off` turns it off. Survives restarts. */
   enabled: boolean;
   credentials: DeviceCredentials;
   lock: Lockout;

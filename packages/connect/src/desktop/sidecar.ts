@@ -64,7 +64,7 @@ function implPath(): string {
 
 /**
  * The command that starts a session child: this same cgs, with the extension and config flags this process was started
- * with, exactly as the `/connect` extension computes it. A compiled binary is its executable; a bun-run install needs
+ * with, exactly as the `/conduit` extension computes it. A compiled binary is its executable; a bun-run install needs
  * the runtime plus the entry script.
  */
 function sessionCommand(argv: readonly string[]): string[] {

@@ -327,7 +327,7 @@ export class RemoteUnit {
     return this.status();
   }
 
-  /** `/connect forget`: no password, no browsers, switch off. */
+  /** `/conduit forget`: no password, no browsers, switch off. */
   async forget(): Promise<UnitStatus> {
     this.#state = await this.#file.update((s) => {
       s.credentials = forgetCredentials(s.credentials);
