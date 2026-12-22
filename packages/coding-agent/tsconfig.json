@@ -1,5 +1,11 @@
 {
 	"extends": "../tsconfig.workspace.json",
 	"include": ["src", "test", "scripts", "examples"],
-	"exclude": ["examples/extensions/with-deps"]
+	"exclude": [
+		"examples/extensions/with-deps",
+		"src/export/html/viewer",
+		"test/markdown.test.tsx",
+		"test/tool-view.test.tsx",
+		"test/export-viewer-build.test.ts"
+	]
 }

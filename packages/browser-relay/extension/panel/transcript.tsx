@@ -2,10 +2,10 @@
  * The panel transcript: right-aligned user cards with tab chips, full-width replies, Claude-style step groups,
  * the working row, compaction progress and jump-to-latest. Laid out for a narrow column at every width.
  */
-import { Markdown, StreamingMarkdown } from "@oh-my-pi/collab-web/src/components/transcript/Markdown";
-import type { Notice } from "@oh-my-pi/collab-web/src/lib/client";
-import { messageText } from "@oh-my-pi/collab-web/src/lib/format";
-import { ToolView } from "@oh-my-pi/collab-web/src/tool-render";
+import { Markdown, StreamingMarkdown } from "../../../coding-agent/src/export/html/viewer/components/transcript/Markdown";
+import { messageText } from "../../../coding-agent/src/export/html/viewer/lib/format";
+import { ToolView } from "../../../coding-agent/src/export/html/viewer/tool-render";
+import type { Notice } from "./session";
 import type { ImageContent, SessionEntry } from "@oh-my-pi/pi-wire";
 import {
 	ArrowDown,

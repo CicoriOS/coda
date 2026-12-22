@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { TempDir } from "@oh-my-pi/pi-utils/temp";
-import { buildExportViewer } from "../../../collab-web/scripts/build-export-viewer";
+import { buildExportViewer } from "../../scripts/build-export-viewer";
 import viewerAsset from "../../src/export/html/viewer.generated.json" with { type: "json" };
 
 /** Direct source exports need the pinned viewer even when install's prepare hook hasn't run. */

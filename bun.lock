@@ -58,10 +58,10 @@
       "name": "@oh-my-pi/browser-relay",
       "version": "0.1.0",
       "dependencies": {
-        "@oh-my-pi/collab-web": "workspace:*",
         "@oh-my-pi/pi-utils": "catalog:",
         "@oh-my-pi/pi-wire": "catalog:",
         "gifenc": "1.0.3",
+        "katex": "catalog:",
         "lucide-react": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
@@ -122,21 +122,9 @@
         "@opentelemetry/sdk-trace-base": "catalog:",
         "@opentelemetry/sdk-trace-node": "catalog:",
         "axe-core": "4.13.0",
-        "puppeteer-core": "catalog:",
-      },
-      "devDependencies": {
-        "@types/bun": "catalog:",
-      },
-    },
-    "packages/collab-web": {
-      "name": "@oh-my-pi/collab-web",
-      "version": "16.3.6",
-      "dependencies": {
-        "@oh-my-pi/omp-stats": "catalog:",
-        "@oh-my-pi/pi-utils": "catalog:",
-        "@oh-my-pi/pi-wire": "catalog:",
         "katex": "catalog:",
         "lucide-react": "catalog:",
+        "puppeteer-core": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
       },
@@ -654,8 +642,6 @@
     "@octokit/types": ["@octokit/types@18.0.0", "", { "dependencies": { "@octokit/openapi-types": "^29.0.1" } }, "sha512-l6bAF43PNxkJp6g+W4PjoUSSkxHomXw2nOum5CTftJz1NlV3vu93NImgOYtLf6CbBUb5j+fiuzW0PPQ5JTSvZA=="],
 
     "@oh-my-pi/browser-relay": ["@oh-my-pi/browser-relay@workspace:packages/browser-relay"],
-
-    "@oh-my-pi/collab-web": ["@oh-my-pi/collab-web@workspace:packages/collab-web"],
 
     "@oh-my-pi/omp-stats": ["@oh-my-pi/omp-stats@workspace:packages/stats"],
 

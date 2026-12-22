@@ -27,10 +27,7 @@
       // BOOT
       // ============================================================
       //
-      // Two boot paths share this template:
-      //  - Static export: session JSON rides base64-embedded in #session-data.
-      //  - Share viewer: share-loader.js sets `window.__OMP_SESSION_DATA__` to
-      //    a promise resolving to the session JSON (fetched + decrypted).
+      // Session JSON rides base64-embedded in #session-data.
       // The entire app lives in bootSession(); its body keeps the original
       // one-level indentation to avoid a whole-file reindent.
       function bootSession(data) {
@@ -913,7 +910,7 @@
       // ============================================================
       //
       // Tool calls use the hosted viewer's <omp-tool-view> web component,
-      // shared with collab-web.
+      // shared with the export viewer.
       // Payloads are handed over via a global store keyed by data-key, which
       // survives innerHTML serialization and cloneNode round trips.
 
@@ -1042,100 +1039,16 @@
       }
 
 
-      /**
-       * Build a shareable URL for a specific message.
-       * URL format: base?gistId&leafId=<leafId>&targetId=<entryId>
-       */
-      function buildShareUrl(entryId) {
-        // Check for injected base URL (used when loaded in iframe via srcdoc)
-        const baseUrlMeta = document.querySelector('meta[name="pi-share-base-url"]');
-        const baseUrl = baseUrlMeta ? baseUrlMeta.content : window.location.href.split('?')[0];
-
-        const url = new URL(window.location.href);
-        // Find the gist ID (first query param without value, e.g., ?abc123)
-        const gistId = Array.from(url.searchParams.keys()).find(k => !url.searchParams.get(k));
-
-        // Build the share URL
-        const params = new URLSearchParams();
-        params.set('leafId', currentLeafId);
-        params.set('targetId', entryId);
-        if (activeSessionKey) params.set('session', activeSessionKey);
-
-        // If we have an injected base URL (iframe context), use it directly
-        if (baseUrlMeta) {
-          return `${baseUrl}&${params.toString()}`;
-        }
-
-        // Otherwise build from current location (direct file access)
-        url.search = gistId ? `?${gistId}&${params.toString()}` : `?${params.toString()}`;
-        return url.toString();
-      }
-
-      /**
-       * Copy text to clipboard with visual feedback.
-       * Uses navigator.clipboard with fallback to execCommand for HTTP contexts.
-       */
-      async function copyToClipboard(text, button) {
-        let success = false;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(text);
-            success = true;
-          }
-        } catch {
-          // Clipboard API failed, try fallback
-        }
-
-        // Fallback for HTTP or when Clipboard API is unavailable
-        if (!success) {
-          try {
-            const textarea = document.createElement('textarea');
-            textarea.value = text;
-            textarea.style.position = 'fixed';
-            textarea.style.opacity = '0';
-            document.body.appendChild(textarea);
-            textarea.select();
-            success = document.execCommand('copy');
-            document.body.removeChild(textarea);
-          } catch {
-          }
-        }
-
-        if (success && button) {
-          const originalHtml = button.innerHTML;
-          button.innerHTML = '✓';
-          button.classList.add('copied');
-          setTimeout(() => {
-            button.innerHTML = originalHtml;
-            button.classList.remove('copied');
-          }, 1500);
-        }
-      }
-
-      /**
-       * Render the copy-link button HTML for a message.
-       */
-      function renderCopyLinkButton(entryId) {
-        return `<button class="copy-link-btn" data-entry-id="${entryId}" title="Copy link to this message">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-          </svg>
-        </button>`;
-      }
-
       function renderEntry(entry, sctx) {
         const ts = formatTimestamp(entry.timestamp);
         const tsHtml = ts ? `<div class="message-timestamp">${ts}</div>` : '';
         const entryId = `${sctx.idPrefix}${entry.id}`;
-        // Share links target main-session entries only; overlays skip them.
-        const copyBtnHtml = sctx.prefix === '' ? renderCopyLinkButton(entry.id) : '';
 
         if (entry.type === 'message') {
           const msg = entry.message;
 
           if (msg.role === 'user') {
-            let html = `<div class="user-message" id="${entryId}">${copyBtnHtml}${tsHtml}`;
+            let html = `<div class="user-message" id="${entryId}">${tsHtml}`;
             const content = msg.content;
 
             if (Array.isArray(content)) {
@@ -1159,7 +1072,7 @@
           }
 
           if (msg.role === 'developer') {
-            let html = `<div class="user-message developer-message" id="${entryId}">${copyBtnHtml}${tsHtml}`;
+            let html = `<div class="user-message developer-message" id="${entryId}">${tsHtml}`;
             const content = msg.content;
             const text = typeof content === 'string' ? content :
               content.filter(c => c.type === 'text').map(c => c.text).join('\n');
@@ -1171,7 +1084,7 @@
           }
 
           if (msg.role === 'assistant') {
-            let html = `<div class="assistant-message" id="${entryId}">${copyBtnHtml}${tsHtml}`;
+            let html = `<div class="assistant-message" id="${entryId}">${tsHtml}`;
 
             // Walk message.content once. Do not bucket blocks by type.
             for (let blockIndex = 0; blockIndex < msg.content.length; blockIndex++) {
@@ -1442,16 +1355,6 @@
           empty.textContent = 'This session has no transcript messages.';
           messagesEl.appendChild(empty);
         }
-
-        // Attach click handlers for copy-link buttons
-        messagesEl.querySelectorAll('.copy-link-btn').forEach(btn => {
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const entryId = btn.dataset.entryId;
-            const shareUrl = buildShareUrl(entryId);
-            copyToClipboard(shareUrl, btn);
-          });
-        });
 
         // Use setTimeout(0) to ensure DOM is fully laid out before scrolling
         setTimeout(() => {
@@ -1784,25 +1687,11 @@
       setView(urlParams.get('view'));
       } // end bootSession
 
-      function showLoadError(err) {
-        const messages = document.getElementById('messages');
-        if (!messages) return;
-        const div = document.createElement('div');
-        div.className = 'share-load-error';
-        div.textContent = 'Failed to load session: ' + (err && err.message ? err.message : String(err));
-        messages.appendChild(div);
+      const base64 = document.getElementById('session-data').textContent;
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
       }
-
-      const pending = window.__OMP_SESSION_DATA__;
-      if (pending && typeof pending.then === 'function') {
-        pending.then(bootSession, showLoadError);
-      } else {
-        const base64 = document.getElementById('session-data').textContent;
-        const binary = atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        bootSession(JSON.parse(new TextDecoder('utf-8').decode(bytes)));
-      }
+      bootSession(JSON.parse(new TextDecoder('utf-8').decode(bytes)));
     })();

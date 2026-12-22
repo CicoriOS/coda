@@ -1,0 +1,15 @@
+{
+	"extends": "../tsconfig.workspace.json",
+	"include": [
+		"src/export/html/viewer",
+		"scripts/build-export-viewer.ts",
+		"test/markdown.test.tsx",
+		"test/tool-view.test.tsx",
+		"test/export-viewer-build.test.ts",
+		"../stats/src/client/react-css.d.ts"
+	],
+	"compilerOptions": {
+		"lib": ["ES2024", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+		"types": ["bun", "assets", "react", "react-dom"]
+	}
+}

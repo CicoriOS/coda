@@ -2,8 +2,18 @@
  * The conversation the side panel shows: `sessions/rpc.ts` drives a worker-owned `omp --mode rpc` through the
  * native host. The UI renders only this interface.
  */
-import type { GuestSnapshot } from "@oh-my-pi/collab-web/src/lib/client";
-import type { CollabUiResponseValue, ImageContent } from "@oh-my-pi/pi-wire";
+import type {
+	AgentSnapshot,
+	AssistantMessage,
+	CollabUiRequest,
+	CollabUiResponseValue,
+	ImageContent,
+	SessionEntry,
+	SessionHeader,
+	SessionState,
+	SubagentLifecyclePayload,
+	SubagentProgressPayload,
+} from "@oh-my-pi/pi-wire";
 import type {
 	ConfiguredThinkingLevel,
 	ModelPickerResult,
@@ -17,7 +27,25 @@ export interface PanelWorker {
 	onEvent(listener: (event: PanelEvent) => void): () => void;
 }
 
-/** The transcript-facing part of collab-web's guest snapshot; rpc sessions produce the same shape. */
+export type ConnectionPhase = "connecting" | "waiting" | "live" | "reconnecting" | "ended";
+
+export interface ActiveTool {
+	toolCallId: string;
+	toolName: string;
+	args: unknown;
+	intent?: string;
+	partialResult?: unknown;
+	startedAt: number;
+}
+
+export interface Notice {
+	id: number;
+	level: "info" | "warning" | "error";
+	message: string;
+	at: number;
+}
+
+/** The transcript-facing part of the panel snapshot; rpc sessions produce this shape. */
 export type PanelSnapshot = PanelTranscript & {
 	/** The session's thinking selector, when the host lets the panel change it (rpc sessions). */
 	thinking?: PanelThinking;
@@ -31,24 +59,23 @@ export interface PanelThinking {
 	levels: readonly ConfiguredThinkingLevel[];
 }
 
-type PanelTranscript = Pick<
-	GuestSnapshot,
-	| "phase"
-	| "endedReason"
-	| "header"
-	| "entries"
-	| "state"
-	| "stream"
-	| "streamDone"
-	| "activeTools"
-	| "working"
-	| "readOnly"
-	| "uiRequest"
-	| "notices"
-	| "agents"
-	| "progress"
-	| "lifecycle"
->;
+type PanelTranscript = {
+	phase: ConnectionPhase;
+	endedReason: string | null;
+	header: SessionHeader | null;
+	entries: readonly SessionEntry[];
+	state: SessionState | null;
+	stream: AssistantMessage | null;
+	streamDone: boolean;
+	activeTools: ReadonlyMap<string, ActiveTool>;
+	working: boolean;
+	readOnly: boolean;
+	uiRequest: CollabUiRequest | null;
+	notices: readonly Notice[];
+	agents: readonly AgentSnapshot[];
+	progress: ReadonlyMap<string, SubagentProgressPayload>;
+	lifecycle: ReadonlyMap<string, SubagentLifecyclePayload>;
+};
 
 /** A model the session can switch to. */
 export interface PanelModel {

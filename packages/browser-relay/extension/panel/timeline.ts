@@ -2,7 +2,7 @@
  * The panel's reading of a session snapshot: user cards, replies, and Claude-style step groups. Tool calls between
  * two pieces of prose form one group (“4 steps”) instead of a stack of cards.
  */
-import type { ActiveTool } from "@oh-my-pi/collab-web/src/lib/client";
+import type { ActiveTool } from "./session";
 import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import {
 	type AssistantMessage,

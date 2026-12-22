@@ -122,7 +122,7 @@ describe("HTML export template", () => {
 		);
 		expect(reported).toContain(missingViewer);
 		expect(reported).toContain("Run bun gen:export-viewer");
-		expect(reported).toContain("packages/collab-web/scripts/build-export-viewer.ts");
+		expect(reported).toContain("packages/coding-agent/scripts/build-export-viewer.ts");
 	});
 
 	test("packaged exports load the version-pinned viewer after both integrity-checked shared libraries", async () => {
@@ -190,7 +190,7 @@ describe("HTML export template", () => {
 		const packDir = path.join(packWorkspace, packageRel);
 		await Bun.write(path.join(packDir, "package.json"), Bun.file(path.join(packageDir, "package.json")));
 		await fs.cp(productionDir, path.join(packDir, "dist"), { recursive: true });
-		const hostedAssets = ["shell.html", "template.css", "template.js", "share-loader.js"];
+		const hostedAssets = ["shell.html", "template.css", "template.js"];
 		for (const name of ["template.html.txt", "viewer.generated.json", ...hostedAssets]) {
 			const relative = path.join("src/export/html", name);
 			await Bun.write(path.join(packDir, relative), Bun.file(path.join(packageDir, relative)));

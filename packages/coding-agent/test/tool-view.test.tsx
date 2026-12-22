@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ToolView } from "../src/tool-render/ToolView";
+import { ToolView } from "../src/export/html/viewer/tool-render/ToolView";
 
 it("renders just the intent label before and after execution metadata arrives", () => {
 	const raw = "Checking http.py:42: Did Retry-After override the timer?";

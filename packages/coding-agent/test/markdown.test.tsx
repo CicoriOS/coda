@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { FrozenMarkdownPrefix } from "../src/components/transcript/Markdown";
-import { Markdown, renderStreamingMarkdown } from "../src/components/transcript/Markdown";
+import type { FrozenMarkdownPrefix } from "../src/export/html/viewer/components/transcript/Markdown";
+import { Markdown, renderStreamingMarkdown } from "../src/export/html/viewer/components/transcript/Markdown";
 
 function renderMarkdown(text: string): string {
 	return renderToStaticMarkup(<Markdown text={text} />);

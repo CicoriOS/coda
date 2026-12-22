@@ -662,55 +662,6 @@
       color: var(--assistantMessageText, var(--text));
     }
 
-    /* Copy link button - appears on hover */
-    .copy-link-btn {
-      position: absolute;
-      top: 5px;
-      right: 6px;
-      width: 24px;
-      height: 24px;
-      padding: 5px;
-      background: color-mix(in srgb, var(--body-bg) 70%, transparent);
-      border: 1px solid var(--hairline);
-      border-radius: var(--radius-ctl);
-      color: var(--muted);
-      cursor: pointer;
-      opacity: 0;
-      transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.08s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 10;
-    }
-
-    .copy-link-btn svg {
-      width: 12px;
-      height: 12px;
-    }
-
-    .user-message:hover .copy-link-btn,
-    .assistant-message:hover .copy-link-btn,
-    .copy-link-btn:focus-visible {
-      opacity: 1;
-    }
-
-    .copy-link-btn:hover {
-      background: var(--hover-wash);
-      color: var(--text);
-      border-color: var(--hairline-strong);
-    }
-
-    .copy-link-btn:active {
-      transform: scale(0.92);
-    }
-
-    .copy-link-btn.copied {
-      opacity: 1;
-      background: color-mix(in srgb, var(--success) 15%, transparent);
-      color: var(--success);
-      border-color: color-mix(in srgb, var(--success) 45%, transparent);
-    }
-
     /* Highlight effect for deep-linked messages */
     .user-message.highlight,
     .assistant-message.highlight {
@@ -967,17 +918,6 @@
     .error-text {
       color: var(--error);
       padding: 0 2px;
-    }
-
-    /* Share viewer fetch/decrypt failure (template.js showLoadError) */
-    .share-load-error {
-      margin: 36px auto;
-      max-width: 640px;
-      padding: 14px 16px;
-      background: color-mix(in srgb, var(--error) 7%, transparent);
-      border: 1px solid color-mix(in srgb, var(--error) 40%, transparent);
-      border-radius: var(--radius-card);
-      color: var(--error);
     }
 
     /* Images */
@@ -1275,14 +1215,13 @@
 
       .filter-btn:active,
       .sidebar-close:active,
-      .copy-link-btn:active,
       #hamburger:active {
         transform: none;
       }
     }
 
     @media print {
-      #sidebar, #sidebar-resizer, .topbar, #trace-panel, .copy-link-btn { display: none !important; }
+      #sidebar, #sidebar-resizer, .topbar, #trace-panel { display: none !important; }
       body { background: white; color: black; height: auto; overflow: visible; }
       #app, #workspace { display: block; height: auto; border: 0; overflow: visible; }
       #content { display: block !important; max-width: none; padding: 0; overflow: visible; }

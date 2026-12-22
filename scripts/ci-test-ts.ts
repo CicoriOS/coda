@@ -110,7 +110,6 @@ const fastWorkspacePackages = [
 const nativeAndIntegrationPackages = [
 	"packages/natives",
 	"packages/tui",
-	"packages/collab-web",
 	"packages/typescript-edit-benchmark",
 ];
 
