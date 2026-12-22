@@ -1,3 +1,4 @@
+import { registerTestModels } from "./helpers/model-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
@@ -83,6 +84,7 @@ describe("AgentSession auto-compaction progress guard", () => {
 		authStorage = await AuthStorage.create(":memory:");
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 	});
 
 	function createTestSession(manager: SessionManager): AgentSession {
@@ -1449,7 +1451,7 @@ describe("AgentSession auto-compaction progress guard", () => {
 			sessionManager.appendMessage({ role: "user", content: "next", timestamp: Date.now() });
 		}
 		session.agent.replaceMessages(session.buildDisplaySessionContext().messages);
-		const currentModel = session.agent.state.model;
+		const currentModel = session.agent.requireModel();
 		session.agent.setModel({ ...currentModel, contextWindow: 4096, maxTokens: 1024 });
 		cfgContextPromotionEnabled.set(session.settings, false);
 		cfgCompactionReserveTokens.set(session.settings, 16384);
@@ -1504,7 +1506,7 @@ describe("AgentSession auto-compaction progress guard", () => {
 			sessionManager.appendMessage({ role: "user", content: "next", timestamp: Date.now() });
 		}
 		session.agent.replaceMessages(session.buildDisplaySessionContext().messages);
-		const currentModel = session.agent.state.model;
+		const currentModel = session.agent.requireModel();
 		session.agent.setModel({ ...currentModel, contextWindow: 16385, maxTokens: 1024 });
 		cfgContextPromotionEnabled.set(session.settings, false);
 		// compaction.reserveTokens stays unset: the DEFAULTED reserve is the
@@ -1539,7 +1541,7 @@ describe("AgentSession auto-compaction progress guard", () => {
 		// but must respect a valid user reserve above the 15% default. Otherwise a
 		// prompt in the reserved headroom band can retry straight into overflow.
 		seedPriorTurns();
-		const currentModel = session.agent.state.model;
+		const currentModel = session.agent.requireModel();
 		session.agent.setModel({ ...currentModel, contextWindow: 20000, maxTokens: 1024 });
 		cfgContextPromotionEnabled.set(session.settings, false);
 		cfgCompactionReserveTokens.set(session.settings, 5000);
@@ -1571,7 +1573,7 @@ describe("AgentSession auto-compaction progress guard", () => {
 		// the remaining ~10k usable budget. The proportional fallback is only for
 		// default/impossible reserves, not explicit large reserves.
 		seedPriorTurns();
-		const currentModel = session.agent.state.model;
+		const currentModel = session.agent.requireModel();
 		session.agent.setModel({ ...currentModel, contextWindow: 100000, maxTokens: 1024 });
 		cfgContextPromotionEnabled.set(session.settings, false);
 		cfgCompactionReserveTokens.set(session.settings, 90000);

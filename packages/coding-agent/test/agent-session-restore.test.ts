@@ -432,7 +432,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 			[],
 			toolSession,
 		);
-		session.agent.state.model = undefined as unknown as Model;
+		session.agent.state.model = undefined;
 
 		await expect(session.restoreInterruptedTurn()).resolves.toBe(false);
 		expect(manager.getJob("bg_1")).toBeUndefined();

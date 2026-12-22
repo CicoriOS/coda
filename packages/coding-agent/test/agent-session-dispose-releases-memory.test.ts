@@ -82,7 +82,7 @@ describe("AgentSession dispose releases retained memory", () => {
 				data: `data: ${bulk}`,
 				raw: ["event: content_block_delta", `data: ${bulk}`],
 			},
-			current.agent.state.model,
+			current.agent.requireModel(),
 		);
 
 		// Precondition: the heavy state is actually present before dispose.
@@ -135,7 +135,7 @@ describe("AgentSession dispose releases retained memory", () => {
 				data: `data: ${bulk}`,
 				raw: ["event: content_block_delta", `data: ${bulk}`],
 			},
-			current.agent.state.model,
+			current.agent.requireModel(),
 		);
 
 		const order: string[] = [];

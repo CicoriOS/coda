@@ -1,3 +1,4 @@
+import { registerTestModels } from "./helpers/model-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
@@ -32,6 +33,7 @@ describe("AgentSession advisor descriptor thinking level", () => {
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const anthropic = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!anthropic) throw new Error("Expected bundled anthropic/claude-sonnet-4-5 to exist");
 		anthropicModel = anthropic;
@@ -115,8 +117,8 @@ describe("AgentSession advisor descriptor thinking level", () => {
 		// and the provider's default routing applies.
 		const advisor = session.getAdvisorAgent();
 		if (!advisor) throw new Error("Expected advisor Agent to be live");
-		expect(advisor.state.model.provider).toBe(devinModel.provider);
-		expect(advisor.state.model.id).toBe(devinModel.id);
+		expect(advisor.requireModel().provider).toBe(devinModel.provider);
+		expect(advisor.requireModel().id).toBe(devinModel.id);
 		expect(advisor.state.thinkingLevel).toBeUndefined();
 		// `Off` is reserved for the explicit "disable reasoning" selector; the
 		// Devin path forwards no effort while keeping reasoning enabled.
@@ -131,7 +133,7 @@ describe("AgentSession advisor descriptor thinking level", () => {
 
 		const advisor = session.getAdvisorAgent();
 		if (!advisor) throw new Error("Expected advisor Agent to be live");
-		expect(advisor.state.model.provider).toBe(anthropicModel.provider);
+		expect(advisor.requireModel().provider).toBe(anthropicModel.provider);
 		expect(advisor.state.thinkingLevel).toBe(Effort.Medium);
 	});
 

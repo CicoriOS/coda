@@ -23,7 +23,6 @@ import {
 import type { Dialect } from "@oh-my-pi/pi-ai/dialect";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import type { HarmonyAuditEvent } from "@oh-my-pi/pi-ai/utils/harmony-leak";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Laps, logger } from "@oh-my-pi/pi-utils";
 import {
 	AgentLoopError,
@@ -382,7 +381,7 @@ interface QueuedMessageClaim {
 export class Agent {
 	#state: AgentState = {
 		systemPrompt: [],
-		model: getBundledModel("google", "gemini-2.5-flash-lite-preview-06-17"),
+		model: undefined,
 		thinkingLevel: undefined,
 		disableReasoning: false,
 		tools: [],
@@ -392,7 +391,7 @@ export class Agent {
 		pendingToolCalls: new Set<string>(),
 		error: undefined,
 	};
-	#tokenizer = new Tokenizer(this.#state.model);
+	#tokenizer: Tokenizer;
 	#listeners = new Set<(e: AgentEvent) => void>();
 	#queueListeners = new Set<() => void>();
 	#pauseListeners = new Set<(paused: boolean) => void>();
@@ -540,7 +539,7 @@ export class Agent {
 		if (opts.initialState?.messages) this.#state.messages = opts.initialState.messages.slice();
 		if (opts.initialState?.pendingToolCalls)
 			this.#state.pendingToolCalls = new Set(opts.initialState.pendingToolCalls);
-		this.#syncTokenizer(this.#state.model);
+		this.#tokenizer = new Tokenizer(this.#state.model);
 		this.#convertToLlm = opts.convertToLlm || defaultConvertToLlm;
 		this.#transformContext = opts.transformContext;
 		this.#steeringMode = opts.steeringMode || "one-at-a-time";
@@ -869,6 +868,12 @@ export class Agent {
 	}
 	get state(): AgentState {
 		return this.#state;
+	}
+
+	requireModel(): Model {
+		const model = this.#state.model;
+		if (!model) throw new Error("No model configured");
+		return model;
 	}
 
 	/**
@@ -1702,8 +1707,7 @@ export class Agent {
 			throw new AgentBusyError();
 		}
 
-		const model = this.#state.model;
-		if (!model) throw new Error("No model configured");
+		this.requireModel();
 
 		let msgs: AgentMessage[];
 		let promptOptions: AgentPromptOptions | undefined;
@@ -1848,8 +1852,7 @@ export class Agent {
 		continuationSignal?: AbortSignal,
 		runStateClaimed = false,
 	) {
-		const model = this.#state.model;
-		if (!model) throw new Error("No model configured");
+		const model = this.requireModel();
 
 		let skipInitialSteeringPoll = options?.skipInitialSteeringPoll === true;
 		if (!runStateClaimed) {

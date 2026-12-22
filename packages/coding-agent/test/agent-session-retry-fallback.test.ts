@@ -2353,7 +2353,7 @@ describe("AgentSession retry fallback", () => {
 			await recovered.promise;
 
 			expect(requestedModels.map(selector)).toEqual([selector(primary), selector(compatible)]);
-			expect(advisor.state.model.api).toBe(compatible.api);
+			expect(advisor.requireModel().api).toBe(compatible.api);
 			const wire = JSON.stringify(
 				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls.at(-1)!.context),
 			);
@@ -2431,7 +2431,7 @@ describe("AgentSession retry fallback", () => {
 				fallbackSelector,
 				compatible ? primarySelector : fallbackSelector,
 			]);
-			expect(advisor.state.model.id).toBe(compatible ? primary.id : fallback.id);
+			expect(advisor.requireModel().id).toBe(compatible ? primary.id : fallback.id);
 			const wire = JSON.stringify(
 				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls.at(-1)!.context),
 			);

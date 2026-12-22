@@ -1,3 +1,4 @@
+import { registerTestModels } from "./helpers/model-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -47,6 +48,7 @@ describe("AgentSession advisor toggle", () => {
 		authStorage.keys.setRuntime("openai", "test-key");
 		authStorage.keys.setRuntime("openrouter", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic", "openai", "openrouter");
 		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
 		const replacement = getBundledModel("openai", "gpt-4o-mini");
 		if (!bundled) throw new Error("Expected built-in anthropic model to exist");
@@ -189,47 +191,47 @@ describe("AgentSession advisor toggle", () => {
 	it("explicit enable rebuilds the runtime when the advisor role changes", () => {
 		session.settings.setModelRole("advisor", `${model.provider}/${model.id}`);
 		expect(session.setAdvisorEnabled(true)).toBe(true);
-		expect(session.getAdvisorAgent()?.state.model.provider).toBe(model.provider);
-		expect(session.getAdvisorAgent()?.state.model.id).toBe(model.id);
+		expect(session.getAdvisorAgent()?.requireModel().provider).toBe(model.provider);
+		expect(session.getAdvisorAgent()?.requireModel().id).toBe(model.id);
 
 		session.settings.setModelRole("advisor", `${replacementModel.provider}/${replacementModel.id}`);
 		expect(session.setAdvisorEnabled(true)).toBe(true);
 
-		expect(session.getAdvisorAgent()?.state.model.provider).toBe(replacementModel.provider);
-		expect(session.getAdvisorAgent()?.state.model.id).toBe(replacementModel.id);
+		expect(session.getAdvisorAgent()?.requireModel().provider).toBe(replacementModel.provider);
+		expect(session.getAdvisorAgent()?.requireModel().id).toBe(replacementModel.id);
 	});
 
 	it("refreshes the live advisor when the advisor role setting changes", async () => {
 		session.settings.setModelRole("advisor", `${model.provider}/${model.id}`);
 		expect(session.setAdvisorEnabled(true)).toBe(true);
-		expect(session.getAdvisorAgent()?.state.model.provider).toBe(model.provider);
-		expect(session.getAdvisorAgent()?.state.model.id).toBe(model.id);
+		expect(session.getAdvisorAgent()?.requireModel().provider).toBe(model.provider);
+		expect(session.getAdvisorAgent()?.requireModel().id).toBe(model.id);
 
 		session.settings.setModelRole("advisor", `${replacementModel.provider}/${replacementModel.id}`);
 		// Role listeners run on the next microtask.
 		await Promise.resolve();
 
-		expect(session.getAdvisorAgent()?.state.model.provider).toBe(replacementModel.provider);
-		expect(session.getAdvisorAgent()?.state.model.id).toBe(replacementModel.id);
+		expect(session.getAdvisorAgent()?.requireModel().provider).toBe(replacementModel.provider);
+		expect(session.getAdvisorAgent()?.requireModel().id).toBe(replacementModel.id);
 	});
 
 	it("refreshes the live advisor when only the advisor route changes", async () => {
 		session.settings.setModelRole("advisor", "openrouter/z-ai/glm-4.7@cerebras");
 		expect(session.setAdvisorEnabled(true)).toBe(true);
-		expect(session.getAdvisorAgent()?.state.model.provider).toBe("openrouter");
-		expect(session.getAdvisorAgent()?.state.model.id).toBe("z-ai/glm-4.7");
+		expect(session.getAdvisorAgent()?.requireModel().provider).toBe("openrouter");
+		expect(session.getAdvisorAgent()?.requireModel().id).toBe("z-ai/glm-4.7");
 		expect(
-			(session.getAdvisorAgent()?.state.model.compat as { openRouterRouting?: { only?: string[] } } | undefined)
+			(session.getAdvisorAgent()?.requireModel().compat as { openRouterRouting?: { only?: string[] } } | undefined)
 				?.openRouterRouting?.only,
 		).toEqual(["cerebras"]);
 
 		session.settings.setModelRole("advisor", "openrouter/z-ai/glm-4.7@fireworks");
 		await Promise.resolve();
 
-		expect(session.getAdvisorAgent()?.state.model.provider).toBe("openrouter");
-		expect(session.getAdvisorAgent()?.state.model.id).toBe("z-ai/glm-4.7");
+		expect(session.getAdvisorAgent()?.requireModel().provider).toBe("openrouter");
+		expect(session.getAdvisorAgent()?.requireModel().id).toBe("z-ai/glm-4.7");
 		expect(
-			(session.getAdvisorAgent()?.state.model.compat as { openRouterRouting?: { only?: string[] } } | undefined)
+			(session.getAdvisorAgent()?.requireModel().compat as { openRouterRouting?: { only?: string[] } } | undefined)
 				?.openRouterRouting?.only,
 		).toEqual(["fireworks"]);
 	});
@@ -287,13 +289,13 @@ describe("AgentSession advisor toggle", () => {
 
 		try {
 			expect(customSession.setAdvisorEnabled(true)).toBe(true);
-			expect(customSession.getAdvisorAgent()?.state.model.provider).toBe(model.provider);
-			expect(customSession.getAdvisorAgent()?.state.model.id).toBe(model.id);
+			expect(customSession.getAdvisorAgent()?.requireModel().provider).toBe(model.provider);
+			expect(customSession.getAdvisorAgent()?.requireModel().id).toBe(model.id);
 
 			await settings.reloadForCwd(projectB);
 
-			expect(customSession.getAdvisorAgent()?.state.model.provider).toBe(replacementModel.provider);
-			expect(customSession.getAdvisorAgent()?.state.model.id).toBe(replacementModel.id);
+			expect(customSession.getAdvisorAgent()?.requireModel().provider).toBe(replacementModel.provider);
+			expect(customSession.getAdvisorAgent()?.requireModel().id).toBe(replacementModel.id);
 		} finally {
 			await customSession.dispose();
 			AgentStorage.close();

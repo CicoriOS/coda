@@ -504,7 +504,7 @@ describe("task sibling prompt-cache routing", () => {
 				});
 				// The explicit empty key survives the nullish fallbacks into the Task
 				// boundary verbatim; only the derivation step may decline to use it.
-				expect(parent.getPromptCacheKeyForModel(parent.agent.state.model)).toBe("");
+				expect(parent.getPromptCacheKeyForModel(parent.agent.requireModel())).toBe("");
 				const tool = parent.getToolByName("task") as TaskTool;
 				const result = await tool.execute(childName, {
 					name: childName,
@@ -721,7 +721,7 @@ describe("task sibling prompt-cache routing", () => {
 			// An explicitly empty parent lineage still derives no candidate, both
 			// before and across the model switch.
 			const emptyParent = await createParent("parent-lineage-empty", initialModel, "");
-			expect(emptyParent.getPromptCacheKeyForModel(emptyParent.agent.state.model)).toBe("");
+			expect(emptyParent.getPromptCacheKeyForModel(emptyParent.agent.requireModel())).toBe("");
 			await runTask(emptyParent.getToolByName("task") as TaskTool, "SiblingC");
 			expect(requests).toHaveLength(6);
 			expect(requests[5]?.cacheKey).toBeUndefined();

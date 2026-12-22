@@ -20,6 +20,12 @@ import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream"
 import { createAssistantMessage, createUserMessage } from "./helpers";
 
 describe("Agent", () => {
+	it("rejects a prompt before dispatch when no model was selected", async () => {
+		const agent = new Agent();
+		await expect(agent.prompt("hello")).rejects.toThrow("No model configured");
+		expect(agent.state.messages).toEqual([]);
+	});
+
 	it("classifies agent-authored steering as a parent steering message", async () => {
 		const toolSchema = type({ value: type("string") });
 		const executed: string[] = [];
@@ -296,7 +302,7 @@ describe("Agent", () => {
 
 	it("removes duplicate queued-message hooks independently", async () => {
 		const mock = createMockModel({ responses: [{ content: ["first"] }, { content: ["second"] }] });
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		agent.replaceMessages([createAssistantMessage([{ type: "text", text: "ready" }])]);
 		let calls = 0;
 		const signals: Array<AbortSignal | undefined> = [];
@@ -336,7 +342,7 @@ describe("Agent", () => {
 		// hooks, so the mock roundtrip must beat it even on starved CI runners.
 		// The hook itself parks until the deadline timer aborts the loop signal,
 		// so the expiry-during-hook branch stays exercised.
-		const agent = new Agent({ streamFn: mock.stream, deadline: Date.now() + 1_000 });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream, deadline: Date.now() + 1_000 });
 		let hookSignal: AbortSignal | undefined;
 		agent.addBeforeQueuedMessageDequeueHook(async signal => {
 			if (!signal) throw new Error("Expected the active loop signal");
@@ -424,7 +430,7 @@ describe("Agent", () => {
 				},
 			],
 		});
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		agent.replaceMessages([createAssistantMessage([{ type: "text", text: "ready" }])]);
 		agent.followUp({ role: "user", content: "continue", timestamp: Date.now() });
 
@@ -454,7 +460,7 @@ describe("Agent", () => {
 				},
 			],
 		});
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		let successor: Promise<void> | undefined;
 		agent.subscribe(event => {
 			if (event.type === "agent_end" && !successor) {
@@ -481,6 +487,7 @@ describe("Agent", () => {
 	it("classifies an in-flight continuation cancellation as aborted", async () => {
 		const providerStarted = Promise.withResolvers<AbortSignal>();
 		const agent = new Agent({
+			initialState: { model: createMockModel().model },
 			streamFn: (_model, _context, options) => {
 				const signal = options?.signal;
 				if (!signal) throw new Error("Expected provider abort signal");
@@ -568,7 +575,7 @@ describe("Agent", () => {
 
 	it("continue() should process queued follow-up messages after an assistant turn", async () => {
 		const mock = createMockModel({ responses: [{ content: ["Processed"] }] });
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 
 		agent.replaceMessages([
 			{
@@ -601,7 +608,7 @@ describe("Agent", () => {
 		const mock = createMockModel({
 			responses: [{ content: ["Processed 1"] }, { content: ["Processed 2"] }],
 		});
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		let dequeueHooks = 0;
 		const dequeueSignals: Array<AbortSignal | undefined> = [];
 		agent.addBeforeQueuedMessageDequeueHook(signal => {
@@ -646,7 +653,7 @@ describe("Agent", () => {
 		// (e.g. while onBeforeYield runs) was silently stranded in the queue until
 		// the next manual prompt. The outer yield drain must re-poll steering.
 		const mock = createMockModel({ responses: [{ content: ["First answer"] }, { content: ["Steer answer"] }] });
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		let injected = false;
 		agent.setOnBeforeYield(() => {
 			if (injected) return;
@@ -981,16 +988,18 @@ describe("Agent", () => {
 	});
 
 	it("preserves abort errorId and clears errorStatus when an aborted run catches a rejected stream", async () => {
+		const failure = await AIError.AnthropicApiError.fromResponse(new Response("Bad gateway response", { status: 502 }));
 		const makeAbortedAgent = () => {
 			const providerStarted = Promise.withResolvers<void>();
 			const agent = new Agent({
+				initialState: { model: createMockModel().model },
 				streamFn: async (_model, _context, options) => {
 					const signal = options?.signal;
 					if (!signal) throw new Error("Expected provider abort signal");
 					const aborted = Promise.withResolvers<never>();
 					signal.addEventListener(
 						"abort",
-						() => aborted.reject(new AIError.AuthGatewayError("Bad gateway response", 502)),
+						() => aborted.reject(failure),
 						{ once: true },
 					);
 					providerStarted.resolve();
