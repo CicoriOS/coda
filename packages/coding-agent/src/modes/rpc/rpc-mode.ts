@@ -1003,32 +1003,21 @@ export async function openRpcSession(
 	};
 }
 
-type RpcModelLookupSession = Pick<AgentSession, "getAvailableModels" | "modelRegistry">;
+type RpcModelLookupSession = Pick<AgentSession, "getAvailableModels">;
 
-/**
- * The available model with exactly this provider and id. Models missing from
- * the current catalog wait for in-flight background discovery first: on cold
- * start, discovery-backed providers (proxy / ollama / etc.) populate seconds
- * after session ready. Catalog hits skip the wait, so the RPC queue is not
- * stalled behind unrelated discovery.
- */
-async function findRpcModel(session: RpcModelLookupSession, provider: string, modelId: string) {
-	const find = () => session.getAvailableModels().find(m => m.provider === provider && m.id === modelId);
-	const model = find();
-	if (model) return model;
-	await session.modelRegistry.awaitBackgroundRefresh();
-	return find();
+function findRpcModel(session: RpcModelLookupSession, provider: string, modelId: string): Model | undefined {
+	return session.getAvailableModels().find(m => m.provider === provider && m.id === modelId);
 }
 
 /** The optional `provider`/`modelId` pair of `open_session` or `switch_session`, validated like `set_model`. */
-async function resolveRequestedRpcModel(
+function resolveRequestedRpcModel(
 	session: RpcModelLookupSession,
 	command: { provider?: string; modelId?: string },
-): Promise<Model | undefined> {
+): Model | undefined {
 	const { provider, modelId } = command;
 	if (provider === undefined && modelId === undefined) return undefined;
 	if (provider === undefined || modelId === undefined) throw new Error("provider and modelId must be given together");
-	const model = await findRpcModel(session, provider, modelId);
+	const model = findRpcModel(session, provider, modelId);
 	if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
 	return model;
 }
@@ -2464,7 +2453,7 @@ function createRpcDispatcher(
 					return error(id, "fork", new SessionBusyError("fork the session").message, "session_busy");
 				}
 				const requestedModel =
-					command.type === "switch_session" ? await resolveRequestedRpcModel(session, command) : undefined;
+					command.type === "switch_session" ? resolveRequestedRpcModel(session, command) : undefined;
 				// Validation first: a refused change must not cancel the running side question.
 				await btw.close();
 				await goalController.beginSessionChange();
@@ -2557,7 +2546,7 @@ function createRpcDispatcher(
 			}
 
 			case "open_session": {
-				const requestedModel = await resolveRequestedRpcModel(session, command);
+				const requestedModel = resolveRequestedRpcModel(session, command);
 				const fileBeforeOpen = session.sessionFile;
 				await btw.close();
 				await goalController.beginSessionChange();
@@ -2818,7 +2807,6 @@ function createRpcDispatcher(
 			case "switch_instant_to_main":
 				return success(id, "switch_instant_to_main", await session.switchInstantToMain(command));
 			case "get_desktop_auto": {
-				await session.modelRegistry.awaitBackgroundRefresh();
 				return success(id, "get_desktop_auto", session.getDesktopAuto());
 			}
 			case "set_desktop_auto": {
@@ -2842,7 +2830,7 @@ function createRpcDispatcher(
 			}
 
 			case "set_model": {
-				const model = await findRpcModel(session, command.provider, command.modelId);
+				const model = findRpcModel(session, command.provider, command.modelId);
 				if (!model) {
 					return error(id, "set_model", `Model not found: ${command.provider}/${command.modelId}`);
 				}
@@ -2860,7 +2848,6 @@ function createRpcDispatcher(
 			}
 
 			case "get_available_models": {
-				await session.modelRegistry.awaitBackgroundRefresh();
 				const models = session.getAvailableModels();
 				return success(id, "get_available_models", { models });
 			}
@@ -2870,7 +2857,6 @@ function createRpcDispatcher(
 				if (!Number.isInteger(limit) || limit < 1) {
 					return error(id, "get_model_picker", "`limit` must be a positive integer.");
 				}
-				await session.modelRegistry.awaitBackgroundRefresh();
 				return success(id, "get_model_picker", modelPicker.query(command.query ?? "", limit));
 			}
 
@@ -3148,13 +3134,6 @@ function createRpcDispatcher(
 							return (await uiCtx.input(prompt.message, prompt.placeholder, { timeout: 600_000 })) ?? "";
 						},
 					});
-					// Provider-scoped online refresh so the just-persisted credential
-					// re-runs discovery instead of reusing a fresh authoritative cache
-					// row (#5780).
-					await session.modelRegistry.refreshProvider(
-						knownProvider.storeCredentialsAs ?? knownProvider.id,
-						"online",
-					);
 					await session.refreshScopedModels();
 					return success(id, "login", { providerId: command.providerId });
 				} catch (err: unknown) {

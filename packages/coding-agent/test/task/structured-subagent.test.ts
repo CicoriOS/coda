@@ -440,7 +440,7 @@ describe("structured subagent primitive", () => {
 		const untagged: AgentDefinition = { ...AGENT, name: "m2", model: [selector], thinkingLevel: Effort.Medium };
 		const settings = Settings.isolated({ "task.maxEffort": "low", "task.isolation.enabled": false });
 		const parent = Object.assign(session({ settings, sessionAgents: [tagged, untagged] }), {
-			modelRegistry: { authStorage: {}, refresh: async () => {}, getAvailable: () => [model] },
+			modelRegistry: { authStorage: {}, getAvailable: () => [model] },
 			getApiKey: async () => "test-key",
 		});
 		const create = vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async () => {
@@ -1442,7 +1442,7 @@ describe("agent frontmatter structured opt-in", () => {
 describe("per-call model preflight", () => {
 	const target = createMockModel({ id: "target" });
 	const painter = { ...createMockModel({ id: "painter" }), kind: "image" as const };
-	function perCallSession(settings: Record<string, unknown>, warm = true, refreshPending = false): ToolSession {
+	function perCallSession(settings: Record<string, unknown>, warm = true): ToolSession {
 		return Object.assign(
 			session({
 				settings: Settings.isolated({ "task.isolation.enabled": false, "task.maxRecursionDepth": 2, ...settings }),
@@ -1452,7 +1452,6 @@ describe("per-call model preflight", () => {
 				modelRegistry: {
 					getAll: () => [target, painter],
 					getAvailable: (kind?: string) => (!warm ? [] : kind === "chat" ? [target] : [target, painter]),
-					isBackgroundRefreshPending: () => refreshPending,
 				},
 			},
 		);
@@ -1524,45 +1523,35 @@ describe("per-call model preflight", () => {
 	});
 
 	it.each([
-		["a selector that is not provider/model-id", "@smol", {}, false, /invalid `model`/],
+		["a selector that is not provider/model-id", "@smol", {}, /invalid `model`/],
 		// Shaped like provider/model-id, but names the configured custom role `review`.
-		["a legacy alias of a custom role", "pi/review", {}, false, /invalid `model`/],
-		["an unavailable model", "mock/missing", {}, false, /No available model matches/],
-		["a non-chat model", "mock/painter", {}, false, /image model; a subagent needs a chat model/],
-		["a non-chat model while discovery is running", "mock/painter", {}, true, /image model/],
-		["an unapproved model", "mock/target", { modelRoles: {} }, false, /not approved/],
+		["a legacy alias of a custom role", "pi/review", {}, /invalid `model`/],
+		["an unavailable model", "mock/missing", {}, /No available model matches/],
+		["a non-chat model", "mock/painter", {}, /image model; a subagent needs a chat model/],
+		["an unapproved model", "mock/target", { modelRoles: {} }, /not approved/],
 		[
 			"a model for an agent with an override",
 			"mock/target",
 			{ "task.agentModelOverrides": { worker: "mock/target" } },
-			false,
 			/conflicts with task\.agentModelOverrides/,
 		],
-	] as const)("rejects %s", async (_name, perCallModel, settings, refreshPending, error) => {
+	] as const)("rejects %s", async (_name, perCallModel, settings, error) => {
 		mockDiscovery();
 		await expect(
 			resolveEffectiveSubagentPolicy(
 				request({
-					session: perCallSession(
-						{ "task.perCallModel": "on", modelRoles: { review: "mock/x" }, ...settings },
-						true,
-						refreshPending,
-					),
+					session: perCallSession({ "task.perCallModel": "on", modelRoles: { review: "mock/x" }, ...settings }),
 					perCallModel,
 				}),
 			),
 		).rejects.toThrow(error);
 	});
 
-	// Both defer to the executor's post-refresh check: an unloaded model while discovery runs,
-	// and availability plus approval while the registry is cold.
-	it.each([
-		["a model discovery has not loaded yet", "mock/missing", true, true],
-		["an unapproved model while the registry is cold", "mock/target", false, false],
-	] as const)("defers %s to the executor", async (_name, perCallModel, warm, refreshPending) => {
+	it("defers approval to the executor when no models have registered yet", async () => {
+		const perCallModel = "mock/target";
 		mockDiscovery();
 		const policy = await resolveEffectiveSubagentPolicy(
-			request({ session: perCallSession({ "task.perCallModel": "on" }, warm, refreshPending), perCallModel }),
+			request({ session: perCallSession({ "task.perCallModel": "on" }, false), perCallModel }),
 		);
 		expect(policy.modelOverride).toEqual([perCallModel]);
 		expect(policy.perCallModelGrants).toBeDefined();

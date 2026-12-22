@@ -80,6 +80,7 @@ import {
 	type CreateAgentSessionResult,
 	createAgentSession,
 	discoverAuthStorage,
+	loadCliExtensionProviders,
 } from "../sdk";
 import {
 	type AgentSession,
@@ -4930,7 +4931,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		try {
 			checkAbort();
 			// Pin authStorage to modelRegistry.authStorage — mirrors the createAgentSession invariant.
-			const registryFromParent = options.modelRegistry !== undefined;
 			const modelRegistry =
 				options.modelRegistry ??
 				new ModelRegistry(options.authStorage ?? (await awaitAbortable(discoverAuthStorage())));
@@ -4941,15 +4941,9 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				);
 			}
 			checkAbort();
-			if (!registryFromParent) {
-				modelRegistry.refreshInBackground();
-			} else {
-				logger.debug("runSubagent: reusing parent modelRegistry; skipping refresh");
-			}
-			checkAbort();
-
-			if (options.perCallModelGrants) {
-				await awaitAbortable(modelRegistry.awaitBackgroundRefresh());
+			if (!options.modelRegistry) {
+				await awaitAbortable(loadCliExtensionProviders(modelRegistry, settings, cwd));
+				checkAbort();
 			}
 			const allowedProvider = cfgOffline.get(settings)
 				? (options.parentActiveProvider ??
@@ -5182,7 +5176,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						agentPrewalk: resolveAgentPrewalkDefault(agent, cfgTaskPrewalk.get(settings)),
 					});
 			if (prewalkPattern) {
-				await awaitAbortable(modelRegistry.awaitBackgroundRefresh());
 				const resolvedPrewalk = resolveModelOverride([prewalkPattern], modelRegistry, settings);
 				if (isInstantSubagentSelector(prewalkPattern)) throw new Error(INSTANT_SUBAGENT_MODEL_ERROR);
 				assertSubagentModel(resolvedPrewalk.model);

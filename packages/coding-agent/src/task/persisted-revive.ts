@@ -263,7 +263,6 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 					`Cannot revive subagent "${ref.id}": its per-call model identity and thinking level were not recorded separately, so they cannot be restored exactly. The agent was not revived.`,
 				);
 			}
-			await spec.modelRegistry.awaitBackgroundRefresh();
 			perCallModel = resolveExactModelIdentity(init.perCallModelIdentity, spec.modelRegistry);
 			if (!perCallModel) {
 				throw new PerCallModelError(

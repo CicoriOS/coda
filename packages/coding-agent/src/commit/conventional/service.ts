@@ -94,7 +94,6 @@ async function createOmpInference(
 	const authStorage = await discoverAuthStorage();
 	try {
 		const registry = new ModelRegistry(authStorage);
-		await registry.refresh();
 		await loadCliExtensionProviders(registry, settings, options.cwd);
 		const primary = await resolvePrimaryModel(options.modelOverride, settings, registry);
 		const smol = options.modelOverride

@@ -440,8 +440,6 @@ function preflightPerCallModel(
 	const model = resolveModelOverride([perCallModel], { getAvailable: () => available }, settings, {
 		exactOnly: true,
 	}).model;
-	// Discovery still running may add it; the executor checks again once the refresh settles.
-	if (!model && modelRegistry.isBackgroundRefreshPending()) return grants;
 	if (!model || modelKind(model) !== "chat") {
 		throw new StructuredSubagentError(
 			"preflight",

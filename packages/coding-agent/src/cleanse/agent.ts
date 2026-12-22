@@ -7,7 +7,7 @@ import { IrcBus } from "../irc/bus";
 import { holdSharedLsp } from "../lsp/client";
 import { cfgLspShared } from "../lsp/settings";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
-import { discoverAuthStorage } from "../sdk";
+import { discoverAuthStorage, loadCliExtensionProviders } from "../sdk";
 import { SessionManager } from "../session/session-manager";
 import { reserveStructuredSubagentId, runStructuredSubagent } from "../task/structured-subagent";
 import type { AgentProgress } from "../task/task-details";
@@ -73,7 +73,7 @@ export async function createCleanseAgentRuntime(options: {
 	const settings = await Settings.init({ cwd });
 	const authStorage = await discoverAuthStorage();
 	const modelRegistry = new ModelRegistry(authStorage);
-	await modelRegistry.refresh();
+	await loadCliExtensionProviders(modelRegistry, settings, cwd);
 	const resolved = resolveCliModel({ cliModel: options.model, modelRegistry, settings });
 	if (resolved.error || !resolved.model) {
 		throw new Error(resolved.error ?? `Model "${options.model}" not found`);

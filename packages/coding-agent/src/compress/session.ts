@@ -9,7 +9,7 @@ import { getProjectDir } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../config/model-registry";
 import { formatModelString, resolveCliModel } from "../config/model-resolver";
 import { Settings } from "../config/settings";
-import { createAgentSession, discoverAuthStorage } from "../sdk";
+import { createAgentSession, discoverAuthStorage, loadCliExtensionProviders } from "../sdk";
 import type { AgentSession } from "../session/agent-session";
 import systemPrompt from "./prompts/system.md" with { type: "text" };
 import type { CompressProtocol } from "./protocol";
@@ -32,7 +32,7 @@ export async function createCompressSession(options: {
 	const settings = await Settings.init({ cwd });
 	const authStorage = await discoverAuthStorage();
 	const modelRegistry = new ModelRegistry(authStorage);
-	await modelRegistry.refresh();
+	await loadCliExtensionProviders(modelRegistry, settings, cwd);
 	// An absent selector means "whatever the session is configured to use", which
 	// resolveCliModel reports as a model-less, error-less result.
 	const resolved = options.model ? resolveCliModel({ cliModel: options.model, modelRegistry, settings }) : undefined;

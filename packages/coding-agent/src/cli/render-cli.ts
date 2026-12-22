@@ -110,11 +110,9 @@ export async function runRenderCommand(args: RenderCommandArgs): Promise<number>
 
 		const authStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
 		const modelRegistry = new ModelRegistry(authStorage);
-		const model = modelRegistry.getAll()[0];
-		if (!model) throw new Error("No models available in the bundled catalog");
 
 		session = new AgentSession({
-			agent: new Agent({ initialState: { model, systemPrompt: [], tools: [], messages: [] } }),
+			agent: new Agent({ initialState: { systemPrompt: [], tools: [], messages: [] } }),
 			sessionManager,
 			settings,
 			modelRegistry,

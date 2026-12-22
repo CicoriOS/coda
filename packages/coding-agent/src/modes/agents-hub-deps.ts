@@ -132,7 +132,6 @@ export function createAgentsHubDeps(
 			writeAgentModelOverride(settings, name, value, "default");
 		},
 		generateAgent: async (description, onText) => {
-			await modelRegistry.refresh();
 			const patterns = resolveConfiguredModelPatterns(
 				activeModelPattern ?? defaultModelPattern ?? settings.getModelRole("default"),
 				settings,
