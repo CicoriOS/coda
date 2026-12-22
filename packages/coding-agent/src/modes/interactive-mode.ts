@@ -143,7 +143,6 @@ import type { LspStartupServerInfo } from "../tools";
 import { resolvePlanFilePath } from "../plan-mode/plan-files";
 import { resolveToCwd } from "../tools/path-utils";
 import type { StreamFrameSource } from "../stream/paint-encoder";
-import { StreamPublisher } from "../stream/publisher";
 import { newRecordingPath, SessionRecorder } from "../stream/recording";
 import { StreamRedactor } from "../stream/redactor";
 import { shortenEmbeddedPaths, shortenPath, TRUNCATE_LENGTHS } from "../utils/render-utils";
@@ -1106,7 +1105,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	fileSlashCommands: Set<string> = new Set();
 	skillCommands: Map<string, Skill> = new Map();
 	oauthManualInput: OAuthManualInputManager = new OAuthManualInputManager();
-	#streamPublisher: StreamPublisher | undefined;
 	#recorder: SessionRecorder | undefined;
 	#recorderStarting = false;
 
@@ -1171,7 +1169,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#jobsSheetHandle: OverlayHandle | undefined;
 	/** Re-renders the open jobs sheet so output tails and pids stay live. */
 	#jobsSheetTimer: NodeJS.Timeout | undefined;
-	/** The last frame the terminal renderer presented (seeds a new recorder or stream viewer). */
+	/** Last presented frame, used to seed a recording. */
 	#lastFrame: PresentedFrame | undefined;
 	#editorAreaDialog: OverlayHandle | undefined;
 	/** Until when a theme change replays history again (Ctrl+L's appearance query); 0 when none waits. */
@@ -1714,7 +1712,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		});
 	}
 
-	/** The terminal renderer's presented frames, for `/record` and the live stream (none natively). */
+	/** Presented terminal frames for `/record`. */
 	#frameSource(): StreamFrameSource {
 		return {
 			size: () => untrack(this.shell.size),
@@ -2153,43 +2151,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#syncEditorMaxHeight();
 		this.isInitialized = true;
 
-		const streamCwd = this.sessionManager.getCwd();
-		this.#streamPublisher =
-			(await StreamPublisher.connectLazy({
-				cwd: streamCwd,
-				sessionId: this.sessionManager.getSessionId(),
-				title: path.basename(streamCwd),
-				frames: this.#frameSource(),
-				loadRedactor: () => StreamRedactor.load(streamCwd, cfgStreamRedactPatterns.get(this.settings)),
-				onStatus: status => this.statusLine.setModes({ stream: status ?? undefined }),
-				onChat: message => {
-					const chat = truncateToWidth(
-						replaceTabs(sanitizeText(`${message.name}: ${message.text}`)).replace(/[\r\n]+/g, " "),
-						TRUNCATE_LENGTHS.LINE,
-					);
-					this.showStatus(chat);
-				},
-			})) ?? undefined;
-		if (this.#streamPublisher) {
-			// Live stream redaction follows `stream.redactPatterns` edits; only the
-			// newest edit's load applies, however the async loads interleave.
-			let redactorLoads = 0;
-			this.#eventBusUnsubscribers.push(
-				cfgStreamRedactPatterns.listen(this.settings, async patterns => {
-					const load = ++redactorLoads;
-					const redactor = await StreamRedactor.load(streamCwd, patterns);
-					if (load === redactorLoads) this.#streamPublisher?.setRedactor(redactor);
-				}),
-			);
-		}
-
-		// Prewarm the local tiny-title worker off the submit hot path: spawn it
-		// now, idle and unref'd, so the first submit reuses a live subprocess
-		// instead of paying spawn latency ahead of the first frame (issue #6462).
-		// No-ops for the online default and for already-named sessions that will
-		// not be titled. Deferred via setImmediate so it runs AFTER the render
-		// callback requestRender(true) queued above (immediates are FIFO) — the
-		// spawn syscall never lands in the same loop turn ahead of the first paint.
 		setImmediate(() => {
 			// Resumed sessions paint their restored transcript (code blocks, diffs)
 			// right after init; warm the native syntax set (~60ms, ~24 MiB) off-thread
@@ -6814,8 +6775,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		// mutex deny on arrival instead of prompting a torn-down UI. `init`
 		// installs a fresh one.
 		this.#dialogLifetime.abort();
-		this.#streamPublisher?.dispose();
-		this.#streamPublisher = undefined;
 		void this.#recorder?.stop();
 		this.#recorder = undefined;
 		this.#working.clear();
@@ -7089,8 +7048,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showStatus("Still closing… (flushing memory backend / network)");
 		}, STILL_CLOSING_DELAY_MS);
 		try {
-			this.#streamPublisher?.dispose();
-			this.#streamPublisher = undefined;
 			await this.#recorder?.stop();
 			this.#recorder = undefined;
 			await this.#btwController.dispose();
@@ -7937,9 +7894,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			const elapsed = active.elapsedMs;
 			await active.stop();
 			this.statusLine.setModes({ recording: false });
-			this.showStatus(
-				`Saved ${formatDuration(elapsed)} recording to ${active.path} · replay: coda play · share: coda clip`,
-			);
+			this.showStatus(`Saved ${formatDuration(elapsed)} recording to ${active.path} · replay: coda play`);
 			return;
 		}
 		if (this.#recorderStarting) return;

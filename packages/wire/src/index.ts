@@ -345,5 +345,4 @@ export function toolIntentLabel(intent: string): string {
 
 export * from "./shell-trace";
 export * from "./shell-viz";
-export * from "./stream";
 export * from "./tsp";

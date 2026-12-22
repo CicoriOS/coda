@@ -23,8 +23,7 @@ export default class Find extends Command {
 		json: Flags.boolean({ description: "Emit the full result as JSON" }),
 		quiet: Flags.boolean({ char: "q", description: "Suppress progress on stderr" }),
 		"no-judge": Flags.boolean({ description: "Disallow judge calls without an active session provider" }),
-		"no-spotlight": Flags.boolean({ description: "Disallow Spotlight calls without an active session provider" }),
-		offline: Flags.boolean({ description: "Apply both provider restrictions" }),
+		offline: Flags.boolean({ description: "Restrict judge calls to the active model's provider" }),
 	};
 
 	async run(): Promise<void> {
@@ -37,7 +36,6 @@ export default class Find extends Command {
 			json: flags.json ?? false,
 			quiet: flags.quiet ?? false,
 			noJudge: flags["no-judge"] ?? false,
-			noSpotlight: flags["no-spotlight"] ?? false,
 			offline: flags.offline ?? false,
 		});
 	}

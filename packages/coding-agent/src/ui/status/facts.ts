@@ -141,7 +141,6 @@ export interface StatusFacts {
 		readonly selectedLines: number;
 		readonly display: "text" | "icon" | "none";
 	};
-	readonly stream?: { readonly viewers: number };
 	readonly recording?: boolean;
 	/** Running subagents. */
 	readonly subagents: number;

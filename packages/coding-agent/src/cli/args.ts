@@ -83,7 +83,6 @@ export interface Args {
 	noLsp?: boolean;
 	noPty?: boolean;
 	noJudge?: boolean;
-	noSpotlight?: boolean;
 	offline?: boolean;
 	hooks?: string[];
 	extensions?: string[];
@@ -385,8 +384,6 @@ export function parseArgs(inputArgs: string[], extensionFlags?: Map<string, { ty
 			result.noPty = true;
 		} else if (arg === "--no-judge") {
 			result.noJudge = true;
-		} else if (arg === "--no-spotlight") {
-			result.noSpotlight = true;
 		} else if (arg === "--offline") {
 			result.offline = true;
 		} else if (arg === "--hide-thinking") {

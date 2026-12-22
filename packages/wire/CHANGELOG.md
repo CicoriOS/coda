@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Removed public livestream, clip and Skillshare registry protocols.
+
 ## [19.2.1] - 2026-11-25
 
 ### Added

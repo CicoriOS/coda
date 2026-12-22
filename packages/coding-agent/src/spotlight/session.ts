@@ -1,36 +1,26 @@
 import { logger } from "@oh-my-pi/pi-utils";
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
-import { cfgNoSpotlight, cfgOffline } from "../config/auxiliary-model-policy";
 import type { Settings } from "../config/settings";
 import type { CustomEntry } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
 import intentField from "../prompts/spotlight/intent-field.md" with { type: "text" };
 import intentGuidance from "../prompts/spotlight/intent-guidance.md" with { type: "text" };
-import { SpotlightClient } from "./client";
 import {
 	cfgSpotlightExperimentEnabled,
 	cfgSpotlightExperimentHoldout,
-	cfgSpotlightExperimentScoreFree,
 	cfgSpotlightExperimentTools,
-	cfgSpotlightModel,
-	cfgSpotlightThinking,
-	cfgSpotlightTimeoutMs,
-	cfgSpotlightUrl,
 } from "./settings";
 import { newShapeState, type ShapeState } from "./shape";
 import { ArtifactShapeSink, readArtifactText } from "./sink";
 import {
 	ALL_TOOLS,
-	DEFAULT_SPOTLIGHT_URL,
 	SPOTLIGHT_ENTRY,
 	type SpotlightEntryType,
 	type SpotlightSession,
-	type SpotlightThinking,
 } from "./types";
 
 /**
- * Schema description of the tool-call intent field `i` in experiment sessions. Spotlight ranks output against the
- * full intent, while the UI shows its brief label; `PI_INTENT_DESC` still overrides it.
+ * Tool-call intent in shaping sessions.
  */
 export const SPOTLIGHT_INTENT_DESCRIPTION: string = intentField.trim();
 
@@ -44,52 +34,21 @@ export const SPOTLIGHT_INTENT_GUIDANCE: string = intentGuidance.trim();
 export interface SpotlightSessionEntry extends SpotlightShares {
 	/** The tools whose results the session shapes and journals (`spotlight.experiment.tools`; `*`: every tool). */
 	tools: string[];
-	model: string;
-	thinking: SpotlightThinking;
-	/** Host of the Spotlight endpoint. */
-	urlHost: string;
 	piVersion: string;
 }
 
-/** The coins the experiment draws per result, as shares in [0, 1]. */
+/** Share of would-be cuts held out. */
 export interface SpotlightShares {
 	/** Would-be cuts held out (`spotlight.experiment.holdout`). */
 	holdout: number;
-	/** Results not held out that are shaped without Spotlight (`spotlight.experiment.scoreFree`). */
-	scoreFree: number;
 }
 
-/** The coins drawn for one result; at most one lands. */
-export interface SpotlightCoins {
-	holdout: boolean;
-	scoreFree: boolean;
-}
-
-/** How an experiment draws its coins and which tools it shapes. */
 export interface SpotlightExperimentOptions extends Partial<SpotlightShares> {
 	/** Tool names whose results are shaped (`*`: every tool); default every tool. */
 	tools?: readonly string[];
 }
 
-/** The `source` of the experiment's session notices. */
-export const SPOTLIGHT_NOTICE_SOURCE = "spotlight";
-
-/** The warning a session shows when Spotlight finds no Stencil credential. */
-export const NO_CREDENTIAL_NOTICE =
-	"No Stencil credential: Spotlight ranking is off, and tool output is cut by the unranked fallback rules. To restore it, run /login and choose Stencil, or set STENCIL_API_KEY.";
-
-/** The warning a session shows when Stencil Cloud refuses the account Spotlight access (`waitlisted`/`forbidden`). */
-export function accessDeniedNotice(reason: string): string {
-	return `Spotlight ranking is off: ${reason} Tool output is cut by the unranked fallback rules; omp asks again in a few hours, or as soon as you sign in to another Stencil account.`;
-}
-
-/**
- * The experiment's state for one session: the Spotlight client, the coin shares, and the per-session shaping state
- * (lines already shown, cuts made) shaping reads and updates.
- */
 export class SpotlightExperiment implements SpotlightSession {
-	readonly client: SpotlightClient;
-	readonly thinking: SpotlightThinking;
 	readonly sink: ArtifactShapeSink;
 	shapeState: ShapeState = newShapeState();
 	readonly shares: SpotlightShares;
@@ -100,27 +59,19 @@ export class SpotlightExperiment implements SpotlightSession {
 	/** Calls whose result was already shaped (or kept) and journaled, so no wrapper does it twice. */
 	#shapedCalls = new Set<string>();
 	readonly #sessionManager: SessionManager;
-	readonly #random: () => number;
 
 	constructor(
-		client: SpotlightClient,
-		thinking: SpotlightThinking,
 		sessionManager: SessionManager,
 		options: SpotlightExperimentOptions = {},
-		random: () => number = Math.random,
 	) {
-		this.client = client;
-		this.thinking = thinking;
 		this.shares = {
 			holdout: Math.min(1, Math.max(0, options.holdout ?? 0)),
-			scoreFree: Math.min(1, Math.max(0, options.scoreFree ?? 0)),
 		};
 		this.tools = (options.tools ?? [ALL_TOOLS]).flatMap(name =>
 			typeof name === "string" && name.trim() ? [name.trim()] : [],
 		);
 		this.#toolSet = this.tools.includes(ALL_TOOLS) ? null : new Set(this.tools);
 		this.#sessionManager = sessionManager;
-		this.#random = random;
 		this.sink = new ArtifactShapeSink(sessionManager);
 	}
 
@@ -139,15 +90,8 @@ export class SpotlightExperiment implements SpotlightSession {
 		return true;
 	}
 
-	/**
-	 * The coins of one result the arm is about to shape, drawn before shaping so the groups are alike: `holdout` with
-	 * probability {@link SpotlightShares.holdout}; else `scoreFree` with probability {@link SpotlightShares.scoreFree}.
-	 * At most one lands, and none is drawn after it.
-	 */
-	drawCoins(): SpotlightCoins {
-		const { holdout, scoreFree } = this.shares;
-		if (holdout > 0 && this.#random() < holdout) return { holdout: true, scoreFree: false };
-		return { holdout: false, scoreFree: scoreFree > 0 && this.#random() < scoreFree };
+	drawHoldout(): boolean {
+		return this.shares.holdout > 0 && Math.random() < this.shares.holdout;
 	}
 
 	log(type: SpotlightEntryType, data: Record<string, unknown>): void {
@@ -160,18 +104,9 @@ export class SpotlightExperiment implements SpotlightSession {
 
 	/** The `spotlight:session` entry this session writes. */
 	sessionEntry(): SpotlightSessionEntry {
-		let urlHost = this.client.url;
-		try {
-			urlHost = new URL(this.client.url).host;
-		} catch {
-			// A malformed URL keeps its text; ranking reports the transport failure.
-		}
 		return {
 			...this.shares,
 			tools: [...this.tools],
-			model: this.client.model,
-			thinking: this.thinking,
-			urlHost,
 			piVersion: VERSION,
 		};
 	}
@@ -191,7 +126,6 @@ export class SpotlightExperiment implements SpotlightSession {
 		const last = lastSessionEntry(this.#sessionManager.getEntries());
 		if (
 			last?.holdout === this.shares.holdout &&
-			last.scoreFree === this.shares.scoreFree &&
 			last.tools?.join(",") === this.tools.join(",")
 		) {
 			return;
@@ -200,48 +134,17 @@ export class SpotlightExperiment implements SpotlightSession {
 	}
 }
 
-/**
- * Starts the experiment for a session when `spotlight.experiment.enabled`: journals the `spotlight:session` entry
- * and wakes Spotlight, which ranks both shaping and `find`.
- */
 export function startSpotlightExperiment(
 	settings: Settings,
 	sessionManager: SessionManager,
-	getSessionProvider?: () => string | undefined,
 ): SpotlightExperiment | undefined {
 	if (!cfgSpotlightExperimentEnabled.get(settings)) return undefined;
-	const client = spotlightClient(settings, getSessionProvider);
-	const experiment = new SpotlightExperiment(client, cfgSpotlightThinking.get(settings), sessionManager, {
+	const experiment = new SpotlightExperiment(sessionManager, {
 		holdout: cfgSpotlightExperimentHoldout.get(settings),
-		scoreFree: cfgSpotlightExperimentScoreFree.get(settings),
 		tools: cfgSpotlightExperimentTools.get(settings),
 	});
 	experiment.log(SPOTLIGHT_ENTRY.session, { ...experiment.sessionEntry() });
-	client.warm();
 	return experiment;
-}
-
-/**
- * How `omp find` ranks filenames outside a session: Spotlight's handle when `spotlight.experiment.enabled`, else
- * undefined (the judge ranks). Nothing is journaled, since no session exists.
- */
-export function standaloneFindSpotlight(settings: Settings): Pick<SpotlightSession, "client" | "thinking"> | undefined {
-	if (!cfgSpotlightExperimentEnabled.get(settings) || cfgNoSpotlight.get(settings) || cfgOffline.get(settings)) {
-		return undefined;
-	}
-	return { client: spotlightClient(settings), thinking: cfgSpotlightThinking.get(settings) };
-}
-
-function spotlightClient(settings: Settings, getSessionProvider?: () => string | undefined): SpotlightClient {
-	const url = cfgSpotlightUrl.get(settings);
-	return new SpotlightClient({
-		url,
-		model: cfgSpotlightModel.get(settings),
-		timeoutMs: cfgSpotlightTimeoutMs.get(settings),
-		allowRequest: () =>
-			(!cfgNoSpotlight.get(settings) && !cfgOffline.get(settings)) ||
-			(url === DEFAULT_SPOTLIGHT_URL && getSessionProvider?.() === "stencil"),
-	});
 }
 
 /** The session's last journaled `spotlight:session` entry, as far as it is well-formed. */

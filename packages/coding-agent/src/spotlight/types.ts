@@ -1,25 +1,12 @@
 import type { SpotlightRank, SpotlightReason } from "../tools/details/spotlight";
-import type { SpotlightClient } from "./client";
 
 /**
- * Shared types of the Spotlight experiment: tool-output shaping for every tool's results, and file ranking in `find`,
- * both ranked by Stencil's Spotlight service (`POST /v1/spotlight`, {@link SpotlightClient}).
- *
- * With `spotlight.experiment.enabled`, every session shapes its tool output (code reads outlined, test logs cut to
- * failures, long docs to the needed sections, data dumps compacted, lines already seen collapsed, and any other result
- * over ~3.9k chars cut to the ~3k Spotlight ranks highest; source ranges the agent chose and ASCII pictures are never
- * cut, the agent's own script output only when very long; its rule, read narrowly and batch calls, is in the system
- * prompt), `find` ranks with Spotlight, and the session journals one entry per shaped result.
+ * Local tool-output shaping and session traces.
  *
  * "Plain" is what a result would be without shaping: the tool's own output with pi's read summarizer and bash
  * minimizer off (the experiment turns both off), under pi's normal limits. Held-out results get it, and savings count
  * against it.
  */
-
-/** Stencil Cloud's Spotlight route. */
-export const DEFAULT_SPOTLIGHT_URL = "https://cloud.stencil.so/v1/spotlight";
-/** The Spotlight model id requested by default. */
-export const DEFAULT_SPOTLIGHT_MODEL = "whiskers-latest";
 
 /**
  * The name of the tool whose result is shaped, as the agent called it. `read`, `bash` and `eval` shape their own
@@ -43,9 +30,6 @@ export const ALL_TOOLS = "*";
 
 /** Largest spilled output a shaping arm reads whole from its artifact; past it, it shapes what `plain` shows. */
 export const SPOTLIGHT_FULL_OUTPUT_MAX_BYTES = 4 * 1024 * 1024;
-
-/** Spotlight's `thinking` level: higher levels cost more. */
-export type SpotlightThinking = "low" | "med" | "high" | "max";
 
 /**
  * What the agent is doing at one tool call, as Spotlight's `state` and `source` carry it. Every field is cut to
@@ -75,12 +59,8 @@ export const CONTEXT_FIELD_CHARS = 2_000;
  * Scores compare within one call only.
  */
 export interface Scorer {
-	/** Never asks Spotlight (the score-free coin): every step takes its no-score rule without counting a request. */
+	/** Use local rules without scoring the input. */
 	readonly scoreFree?: boolean;
-	/**
-	 * One score per item, in item order, or null when Spotlight did not answer within its budget (no credential,
-	 * timeout, HTTP error): callers then fall back to a rule that needs no scores. Never throws for those.
-	 */
 	score(items: readonly string[], ctx: CallContext, signal?: AbortSignal): Promise<number[] | null>;
 }
 
@@ -187,8 +167,6 @@ export type SpotlightEntryType = (typeof SPOTLIGHT_ENTRY)[keyof typeof SPOTLIGHT
 
 /** The experiment's handle on one session, present on the tool session only while the experiment is enabled. */
 export interface SpotlightSession {
-	client: SpotlightClient;
-	thinking: SpotlightThinking;
 	/** Appends a journal entry; a no-op for sessions that are not persisted. */
 	log(type: SpotlightEntryType, data: Record<string, unknown>): void;
 }

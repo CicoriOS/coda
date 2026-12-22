@@ -4,6 +4,8 @@
 
 ### Removed
 
+- Removed Stencil authentication and cloud ranking. `find` uses the judge, and optional tool-output shaping uses local rules.
+- Removed livestreaming, public clips and the Skillshare registry. Local recordings, playback and local skills remain available.
 - Updates now use only `@cicori/coda`. Removed upstream channels, binary installers and automatic WebKit downloads; installed WebKit engines remain usable.
 - Removed vendor priority lists for model roles and commit generation. Role aliases and explicit retry chains still work.
 - Model selectors resolve slash-containing ids from registrations rather than a local vendor catalog.
