@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { CustomTool } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/types";
@@ -75,7 +75,7 @@ describe("subagent session MCP tools follow the shared manager", () => {
 			modelRegistry: new ModelRegistry(authStorage),
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],

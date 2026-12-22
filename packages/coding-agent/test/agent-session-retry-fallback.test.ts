@@ -22,7 +22,7 @@ import { CodexApiError } from "@oh-my-pi/pi-ai/providers/openai-codex/response-h
 import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { parseModelString } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
@@ -368,9 +368,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("advances through a role-keyed fallback chain across retries", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const firstFallback = getBundledModel("openai", "gpt-4o-mini");
-		const secondFallback = getBundledModel("openai", "gpt-4o");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const firstFallback = getFixtureModel("openai", "gpt-4o-mini");
+		const secondFallback = getFixtureModel("openai", "gpt-4o");
 		if (!primaryModel || !firstFallback || !secondFallback) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -501,8 +501,8 @@ describe("AgentSession retry fallback", () => {
 	])(
 		"records why $cause moved the session to a fallback on its model_change entry",
 		async ({ failure, trigger, notice }) => {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled test models to exist");
 			}
@@ -568,7 +568,7 @@ describe("AgentSession retry fallback", () => {
 	])(
 		"records why $cause moved a Fireworks Fast session to the Standard tier",
 		async ({ failure, trigger, notice }) => {
-			const fastModel = getBundledModel("fireworks", "kimi-k3-fast");
+			const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
 			if (!fastModel) throw new Error("Expected the bundled Fireworks Fast model to exist");
 			const fastSelector = `${fastModel.provider}/${fastModel.id}`;
 			const baseSelector = `fireworks/${fastModel.id.replace(/-fast$/, "")}`;
@@ -608,8 +608,8 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("walks the fallback chain when the primary provider has no credential, then restores it once one returns", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -670,8 +670,8 @@ describe("AgentSession retry fallback", () => {
 		// A session that starts on a default-hashline model and auto-falls-back to a
 		// variant-pinned model must rebuild its base prompt so the edit-mode policy
 		// tracks the model actually serving the turn (issue #11983).
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -740,8 +740,8 @@ describe("AgentSession retry fallback", () => {
 	// Re-rendering the prompt on a fallback hop changes the Model line and every byte after it, so
 	// Anthropic rewrites the whole cached conversation once per hop and again on the restore.
 	it("keeps the rendered system prompt across a retry-fallback hop that leaves the edit mode alone", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -803,8 +803,8 @@ describe("AgentSession retry fallback", () => {
 	// The hop kept the primary's prompt, but a rebuild while on the fallback (memory recall, a tool
 	// change) renders the fallback's policy; the restored primary must not keep it.
 	it("re-renders the primary's prompt on restore when a rebuild on the fallback rendered the fallback's", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -863,9 +863,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("hops to the chain owned by a fallback that is the last entry of the chain it came from", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const firstFallback = getBundledModel("openai", "gpt-4o-mini");
-		const secondFallback = getBundledModel("openai", "gpt-4o");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const firstFallback = getFixtureModel("openai", "gpt-4o-mini");
+		const secondFallback = getFixtureModel("openai", "gpt-4o");
 		if (!primaryModel || !firstFallback || !secondFallback) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -957,9 +957,9 @@ describe("AgentSession retry fallback", () => {
 		// longer than `retry.maxDelayMs` aborted the session after one attempt
 		// instead of walking `default`. The walk starts at that role's primary,
 		// which is deliberately not the live model.
-		const liveModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const rolePrimary = getBundledModel("openai", "gpt-4o");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const liveModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const rolePrimary = getFixtureModel("openai", "gpt-4o");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!liveModel || !rolePrimary || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -1016,8 +1016,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps non-Gemini empty-body errors on the model-fallback path", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled empty-body fallback models");
 		}
@@ -1059,8 +1059,8 @@ describe("AgentSession retry fallback", () => {
 		// A fallback candidate that availability-filtered resolution misses was
 		// looked up by name in the full catalog, so a chain naming a disabled
 		// provider's model sent the retry there anyway.
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const disabledModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const disabledModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !disabledModel) {
 			throw new Error("Expected bundled disabled-provider fallback models");
 		}
@@ -1100,8 +1100,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("forwards retry fallback events to extension handlers", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -1170,8 +1170,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("confirms before crossing models when the current login is inside reserve", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled reserve fallback models");
 		const requestedModels: string[] = [];
 		const mock = createMockModel({ responses: [{ content: ["continued with full context"] }] });
@@ -1224,8 +1224,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("lets the computer display sleep while the reserve fallback waits for the user", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled reserve fallback models");
 		const mock = createMockModel({ responses: [{ content: ["continued"] }] });
 		const agent = new Agent({
@@ -1281,8 +1281,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps a declined reserve fallback until the current login recovers", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled reserve fallback models");
 		const mock = createMockModel({ handler: { content: ["stayed on primary"] } });
 		const agent = new Agent({
@@ -1336,7 +1336,7 @@ describe("AgentSession retry fallback", () => {
 		await session.prompt("Keep the decision after resetting the provider connection");
 		await session.waitForIdle();
 		expect(confirmFallback).toHaveBeenCalledTimes(2);
-		const otherModel = getBundledModel("anthropic", "claude-haiku-4-5");
+		const otherModel = getFixtureModel("anthropic", "claude-haiku-4-5");
 		if (!otherModel) throw new Error("Expected another bundled reserve model");
 		await session.setModel(otherModel);
 		await session.prompt("Ask before spending another model's reserve");
@@ -1350,8 +1350,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("honors a live fail-closed policy after reserve spending was approved", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled reserve policy models");
 		const mock = createMockModel({ responses: [{ content: ["stayed on primary"] }] });
 		const agent = new Agent({
@@ -1395,7 +1395,7 @@ describe("AgentSession retry fallback", () => {
 		expect(usageHealth).toHaveBeenCalledTimes(3);
 	});
 	it("does not dispatch a prompt after its usage preflight is cancelled", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled preflight model");
 		const requestedModels: string[] = [];
 		const agent = new Agent({
@@ -1437,8 +1437,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("cancels a pending reserve confirmation without dispatching the prompt", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled confirmation cancellation models");
 		const requestedModels: string[] = [];
 		const agent = new Agent({
@@ -1490,8 +1490,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("defers usage fallback for a queued steer until the active stream finishes", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled queued fallback models");
 		const requestedModels: string[] = [];
 		const streamStarted = Promise.withResolvers<void>();
@@ -1562,7 +1562,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("answers queued steering after its usage preflight is interrupted", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const streamStarted = Promise.withResolvers<void>();
 		const firstResponse = Promise.withResolvers<{ content: string[] }>();
@@ -1615,8 +1615,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("cancels queued-turn usage confirmation when post-prompt work is disposed", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled queued cancellation models");
 		const requestedModels: string[] = [];
 		const agent = new Agent({
@@ -1665,7 +1665,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("does not reschedule a queued drain after a dequeue hook rejects", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled queued-drain model");
 		const requestedModels: string[] = [];
 		const agent = new Agent({
@@ -1701,7 +1701,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("enforces fail-closed usage health when model fallback is disabled", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled fail-closed model");
 		const agent = new Agent({
 			getApiKey: model => `${model.provider}-test-key`,
@@ -1729,8 +1729,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("does not degrade Fireworks Fast or retry a chain after queued fail-closed preflight", async () => {
-		const primaryModel = getBundledModel("fireworks", "kimi-k3-fast");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("fireworks", "kimi-k3-fast");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled queued fail-closed models");
 		const requestedModels: string[] = [];
 		const streamStarted = Promise.withResolvers<void>();
@@ -1795,7 +1795,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("rechecks fail-closed usage health before an internally scheduled continuation", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled scheduled continuation model");
 		const requestedModels: string[] = [];
 		let useReserve = false;
@@ -1848,7 +1848,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("rechecks fail-closed usage health before a same-turn tool continuation", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled tool-continuation model");
 		const requestedModels: string[] = [];
 		let useReserve = false;
@@ -1908,8 +1908,8 @@ describe("AgentSession retry fallback", () => {
 		expect(requestedModels).toEqual([`${primaryModel.provider}/${primaryModel.id}`]);
 	});
 	it("rechecks fail-closed usage health when prompt setup changes the model", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const setupTarget = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const setupTarget = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!primaryModel || !setupTarget) throw new Error("Expected bundled setup-handoff models");
 		const requestedModels: string[] = [];
 		const usageChecks: string[] = [];
@@ -1963,8 +1963,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("restarts usage preflight when the model changes during a health request", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const selectedModel = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const selectedModel = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!primaryModel || !selectedModel) throw new Error("Expected bundled preflight race models");
 		const requestedModels: string[] = [];
 		const usageChecks: string[] = [];
@@ -2041,8 +2041,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("continues a startup-owned role fallback chain from the active fallback", async () => {
-		const firstFallback = getBundledModel("openai", "gpt-4o-mini");
-		const secondFallback = getBundledModel("openai", "gpt-4o");
+		const firstFallback = getFixtureModel("openai", "gpt-4o-mini");
+		const secondFallback = getFixtureModel("openai", "gpt-4o");
 		if (!firstFallback || !secondFallback) {
 			throw new Error("Expected bundled fallback models to exist");
 		}
@@ -2153,10 +2153,10 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps advisor fallback recovery on its role chain when another role shares its model", async () => {
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const unrelatedFallback = getBundledModel("openai", "gpt-4o");
-		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const unrelatedFallback = getFixtureModel("openai", "gpt-4o");
+		const advisorFallback = getFixtureModel("google", "gemini-2.5-flash");
 		if (!mainModel || !advisorPrimary || !unrelatedFallback || !advisorFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -2287,13 +2287,13 @@ describe("AgentSession retry fallback", () => {
 	it.each(["enabled", "remote-disabled", "model-disabled"])(
 		"skips incompatible advisor retries and replays compatible history with %s compaction",
 		async policy => {
-			const primary = getBundledModel("openai-codex", "gpt-6.1-sol")!;
-			const compatibleBase = getBundledModel("openai-codex", "gpt-6-sol")!;
+			const primary = getFixtureModel("openai-codex", "gpt-6.1-sol")!;
+			const compatibleBase = getFixtureModel("openai-codex", "gpt-6-sol")!;
 			const compatible =
 				policy === "model-disabled"
 					? { ...compatibleBase, remoteCompaction: { ...compatibleBase.remoteCompaction, enabled: false } }
 					: compatibleBase;
-			const foreign = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+			const foreign = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 			const wrongApi: Model = { ...primary, id: "wrong-completions", api: "openai-completions" };
 			const wrongAnthropicApi: Model = {
 				...primary, id: "wrong-anthropic",
@@ -2367,13 +2367,13 @@ describe("AgentSession retry fallback", () => {
 		async policy => {
 			const compatible = policy !== "foreign";
 			const primaryBase = compatible
-				? getBundledModel("openai-codex", "gpt-6-sol")!
-				: getBundledModel("anthropic", "claude-sonnet-4-5")!;
+				? getFixtureModel("openai-codex", "gpt-6-sol")!
+				: getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 			const primary =
 				policy === "model-disabled"
 					? { ...primaryBase, remoteCompaction: { ...primaryBase.remoteCompaction, enabled: false } }
 					: primaryBase;
-			const fallback = getBundledModel("openai-codex", "gpt-6.1-sol")!;
+			const fallback = getFixtureModel("openai-codex", "gpt-6.1-sol")!;
 			const primarySelector = `${primary.provider}/${primary.id}`;
 			const fallbackSelector = `${fallback.provider}/${fallback.id}`;
 			const mainMock = createMockModel({
@@ -2441,9 +2441,9 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("switches an advisor off a dual-classified media-budget 413 with no token excess", async () => {
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorFallback = getFixtureModel("google", "gemini-2.5-flash");
 		if (!mainModel || !advisorPrimary || !advisorFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -2522,9 +2522,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps a usage-backed media-budget overflow from switching the advisor", async () => {
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorFallback = getFixtureModel("google", "gemini-2.5-flash");
 		if (!mainModel || !advisorPrimary || !advisorFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -2598,9 +2598,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("retries an advisor's transient error on its own model under retry.fallbackOn usage-limit", async () => {
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorFallback = getFixtureModel("google", "gemini-2.5-flash");
 		if (!mainModel || !advisorPrimary || !advisorFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -2666,9 +2666,9 @@ describe("AgentSession retry fallback", () => {
 
 	it("pauses an advisor on a usage limit instead of switching under retry.fallbackOn except-usage-limit", async () => {
 		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorFallback = getFixtureModel("google", "gemini-2.5-flash");
 		if (!mainModel || !advisorPrimary || !advisorFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -2739,8 +2739,8 @@ describe("AgentSession retry fallback", () => {
 		const markReached = vi
 			.spyOn(modelRegistry.authStorage.limits, "markReached")
 			.mockResolvedValue({ blockedUntilMs: Date.now() + 9_516 * 60_000 });
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!mainModel || !advisorModel) throw new Error("Expected bundled models to exist");
 
 		const advisorMock = createMockModel();
@@ -2792,8 +2792,8 @@ describe("AgentSession retry fallback", () => {
 	describe("advisor on a timed Codex capacity 429", () => {
 		async function runAdvisorAgainstCapacityErrors(failures: number, maxRetries: number) {
 			const markReached = vi.spyOn(modelRegistry.authStorage.limits, "markReached");
-			const mainModel = getBundledModel("openai", "gpt-4o-mini");
-			const advisorModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+			const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+			const advisorModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 			if (!mainModel || !advisorModel) throw new Error("Expected bundled models to exist");
 			// 10ms Retry-After keeps each provider-timed wait short.
 			const failure = await finalizeCodexCapacityError("0.01");
@@ -2866,10 +2866,10 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("hops an advisor to the chain owned by the fallback it landed on", async () => {
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
-		const secondFallback = getBundledModel("openai", "gpt-4o");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorFallback = getFixtureModel("google", "gemini-2.5-flash");
+		const secondFallback = getFixtureModel("openai", "gpt-4o");
 		if (!mainModel || !advisorPrimary || !advisorFallback || !secondFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -2961,9 +2961,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("ignores late advisor fallback credentials after a session transition", async () => {
-		const mainModel = getBundledModel("openai", "gpt-4o-mini");
-		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorFallback = getBundledModel("openai", "gpt-4o");
+		const mainModel = getFixtureModel("openai", "gpt-4o-mini");
+		const advisorPrimary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorFallback = getFixtureModel("openai", "gpt-4o");
 		if (!mainModel || !advisorPrimary || !advisorFallback) {
 			throw new Error("Expected bundled advisor fallback models to exist");
 		}
@@ -3031,8 +3031,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("activates a model-keyed fallback chain without any role assignment", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3083,9 +3083,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("prefers a model-keyed chain over the matching role chain", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const modelKeyFallback = getBundledModel("openai", "gpt-4o-mini");
-		const roleChainFallback = getBundledModel("openai", "gpt-4o");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const modelKeyFallback = getFixtureModel("openai", "gpt-4o-mini");
+		const roleChainFallback = getFixtureModel("openai", "gpt-4o");
 		if (!primaryModel || !modelKeyFallback || !roleChainFallback) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3136,8 +3136,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("allows model fallback on 402 Payment Required", async () => {
-		const primaryModel = getBundledModel("openai", "gpt-4o") ?? getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("google", "gemini-1.5-pro") ?? getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("openai", "gpt-4o") ?? getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("google", "gemini-1.5-pro") ?? getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3215,8 +3215,8 @@ describe("AgentSession retry fallback", () => {
 			fallsBack: false,
 		},
 	])("$name", async ({ message, fallsBack = true }) => {
-		const primaryModel = getBundledModel("openai", "gpt-4o") ?? getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("google", "gemini-1.5-pro") ?? getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("openai", "gpt-4o") ?? getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("google", "gemini-1.5-pro") ?? getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3272,8 +3272,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("applies a provider-wildcard chain to any model of that provider", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-opus-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-opus-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3326,8 +3326,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("consults the fallback chain on a non-retryable hard error instead of failing the turn", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3447,8 +3447,8 @@ describe("AgentSession retry fallback", () => {
 		async ({ fallbackOn, error, failures, requests, stop }) => {
 			mockSchedulerWaitWithClock();
 			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled test models to exist");
 			}
@@ -3504,8 +3504,8 @@ describe("AgentSession retry fallback", () => {
 		},
 	);
 	it("surfaces immutable Anthropic thinking errors without retry fallback", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled Anthropic test models to exist");
 		}
@@ -3580,8 +3580,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps signed Anthropic thinking on its source model during transient retry", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled Anthropic test models to exist");
 		}
@@ -3664,9 +3664,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("walks the Anthropic chain when the failed model did not sign the replayed thinking", async () => {
-		const signingModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const primaryModel = getBundledModel("openai", "gpt-4o-mini");
-		const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+		const signingModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!signingModel || !primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -3748,8 +3748,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("walks the Anthropic chain once same-model retries on the signing model are spent", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled Anthropic test models to exist");
 		}
@@ -3897,8 +3897,8 @@ describe("AgentSession retry fallback", () => {
 	])(
 		"reaches the Anthropic fallback after $primaryAttempts attempt(s) on the signing model when it fails with $name",
 		async ({ failure, extraSettings, primaryAttempts }) => {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled Anthropic test models to exist");
 			}
@@ -4013,8 +4013,8 @@ describe("AgentSession retry fallback", () => {
 	])(
 		"walks the Anthropic chain when the signing model fails with $name, which it does not retry",
 		async ({ failure, settings: extraSettings }) => {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled Anthropic test models to exist");
 			}
@@ -4093,8 +4093,8 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("keeps signed thinking in a preserved transport-error turn on its source Anthropic model", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled Anthropic test models to exist");
 		}
@@ -4160,8 +4160,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("surfaces a non-retryable error without same-model retries when no fallback candidate has a credential", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -4230,9 +4230,9 @@ describe("AgentSession retry fallback", () => {
 		}
 
 		it("skips the blocked candidate and switches to the next one in the chain", async () => {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const blockedModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-			const nextModel = getBundledModel("openai", "gpt-4o-mini");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const blockedModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+			const nextModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!primaryModel || !blockedModel || !nextModel) throw new Error("Expected bundled test models to exist");
 			blockProvider(blockedModel.provider);
 
@@ -4274,8 +4274,8 @@ describe("AgentSession retry fallback", () => {
 		});
 
 		it("ends the retry as a failure when the blocked candidate is the only one left", async () => {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const blockedModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const blockedModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 			if (!primaryModel || !blockedModel) throw new Error("Expected bundled test models to exist");
 			blockProvider(blockedModel.provider);
 
@@ -4313,8 +4313,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("substitutes the failing model id into provider-wildcard chain entries", async () => {
-		const primaryModel = getBundledModel("google", "gemini-3.5-flash");
-		const fallbackModel = getBundledModel("google-vertex", "gemini-3.5-flash");
+		const primaryModel = getFixtureModel("google", "gemini-3.5-flash");
+		const fallbackModel = getFixtureModel("google-vertex", "gemini-3.5-flash");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -4367,8 +4367,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("re-prefixes the failing model's bare id for id-prefixed wildcard chain entries", async () => {
-		const primaryModel = getBundledModel("google", "gemini-2.5-flash");
-		const fallbackModel = getBundledModel("openrouter", "google/gemini-2.5-flash");
+		const primaryModel = getFixtureModel("google", "gemini-2.5-flash");
+		const fallbackModel = getFixtureModel("openrouter", "google/gemini-2.5-flash");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -4422,8 +4422,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("matches id-prefixed wildcard keys and strips the vendor prefix for direct-provider targets", async () => {
-		const primaryModel = getBundledModel("openrouter", "google/gemini-3.5-flash");
-		const fallbackModel = getBundledModel("google-vertex", "gemini-3.5-flash");
+		const primaryModel = getFixtureModel("openrouter", "google/gemini-3.5-flash");
+		const fallbackModel = getFixtureModel("google-vertex", "gemini-3.5-flash");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -4477,9 +4477,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("uses the active initial model as the default fallback primary when other role fallback chains are configured", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
-		const otherRoleFallbackModel = getBundledModel("openai", "gpt-4o");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
+		const otherRoleFallbackModel = getFixtureModel("openai", "gpt-4o");
 		if (!primaryModel || !fallbackModel || !otherRoleFallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -4531,8 +4531,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("falls back on structured classifier refusals and pins the fallback", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -4658,8 +4658,8 @@ describe("AgentSession retry fallback", () => {
 			primaryResponses: MockResponse[],
 			prompts = 1,
 		): Promise<{ requests: string[]; answer: AssistantMessage }> {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!primaryModel || !fallbackModel) throw new Error("Expected bundled test models to exist");
 			const requests: string[] = [];
 			const mock = createMockModel();
@@ -4740,8 +4740,8 @@ describe("AgentSession retry fallback", () => {
 	])(
 		"redeems Anthropic fallback credit across a same-provider refusal fallback with signed thinking unless the swap rebuilt the prompt (%o)",
 		async ({ primaryId, fallbackId, swapRebuildsPrompt, nonTargetFirst }) => {
-			const primaryModel = getBundledModel("anthropic", primaryId);
-			const fallbackModel = getBundledModel("anthropic", fallbackId);
+			const primaryModel = getFixtureModel("anthropic", primaryId);
+			const fallbackModel = getFixtureModel("anthropic", fallbackId);
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled test models to exist");
 			}
@@ -4878,7 +4878,7 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("drops classifier refusal messages before later prompts", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) {
 			throw new Error("Expected bundled test model to exist");
 		}
@@ -4975,7 +4975,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps the pruned refusal visible to getLastAssistantMessage until the next run", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) {
 			throw new Error("Expected bundled test model to exist");
 		}
@@ -5037,9 +5037,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps walking the chain on a refusal after the retry budget is spent, each model once", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const firstFallback = getBundledModel("openai", "gpt-4o-mini");
-		const secondFallback = getBundledModel("openai", "gpt-4o");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const firstFallback = getFixtureModel("openai", "gpt-4o-mini");
+		const secondFallback = getFixtureModel("openai", "gpt-4o");
 		if (!primaryModel || !firstFallback || !secondFallback) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5155,8 +5155,8 @@ describe("AgentSession retry fallback", () => {
 		// A turn that spent its retries on transient provider errors used to get no fallback at all
 		// once the classifier declined, ending on the model it started on with the rest of the chain
 		// untried. `retry.maxRetries: 0` is that state on the first failure.
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5212,8 +5212,8 @@ describe("AgentSession retry fallback", () => {
 		// current model's own chain as well as the pinned one, so A -> B and B -> A alternate
 		// rather than loop in place, and every hop spent an attempt. With a refusal no longer
 		// stopped by the budget, the walk is bounded by visiting each model at most once.
-		const modelA = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const modelB = getBundledModel("openai", "gpt-4o-mini");
+		const modelA = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const modelB = getFixtureModel("openai", "gpt-4o-mini");
 		if (!modelA || !modelB) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5296,8 +5296,8 @@ describe("AgentSession retry fallback", () => {
 		// The walk records the current selector, which carries the thinking level (`…:high`), while
 		// chain entries name bare models. Both must reduce to the same model, or the walk asks the
 		// model that just refused a second time.
-		const modelA = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const modelB = getBundledModel("openai", "gpt-4o-mini");
+		const modelA = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const modelB = getFixtureModel("openai", "gpt-4o-mini");
 		if (!modelA || !modelB) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5353,10 +5353,10 @@ describe("AgentSession retry fallback", () => {
 		// so the run ended on the refusal with the rest of the chain untried. Anthropic's documented
 		// retry resends the history unchanged on the fallback model, which drops the blocks it cannot
 		// read. The walk follows the chain that served the refused model, not that model's own chain.
-		const requested = getBundledModel("openai-codex", "gpt-5.6-terra");
-		const fallback = getBundledModel("anthropic", "claude-opus-5-5");
-		const next = getBundledModel("anthropic", "claude-opus-5");
-		const fallbacksOwnNext = getBundledModel("anthropic", "claude-opus-4-8");
+		const requested = getFixtureModel("openai-codex", "gpt-5.6-terra");
+		const fallback = getFixtureModel("anthropic", "claude-opus-5-5");
+		const next = getFixtureModel("anthropic", "claude-opus-5");
+		const fallbacksOwnNext = getFixtureModel("anthropic", "claude-opus-4-8");
 		if (!requested || !fallback || !next || !fallbacksOwnNext) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5446,8 +5446,8 @@ describe("AgentSession retry fallback", () => {
 		// An abort during the fallback's request ends the turn without closing the retry saga, and a
 		// turn an extension starts skips prompt()'s per-prompt reset, so neither a new saga nor a new
 		// prompt is there to drop the walk. The walk the aborted turn left must still not follow it.
-		const modelA = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const modelB = getBundledModel("openai", "gpt-4o-mini");
+		const modelA = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const modelB = getFixtureModel("openai", "gpt-4o-mini");
 		if (!modelA || !modelB) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5531,7 +5531,7 @@ describe("AgentSession retry fallback", () => {
 		// while `retryAttempt (2) <= maxRetries (2)`, so it can't fall through
 		// the pre-existing maxRetries-exceeded path (which already emits
 		// `auto_retry_end`) — isolating the branch this regression covers.
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) {
 			throw new Error("Expected bundled test model to exist");
 		}
@@ -5601,7 +5601,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("uses Google retry hints in quota errors before quota backoff", async () => {
-		const model = getBundledModel("google", "gemini-1.5-flash");
+		const model = getFixtureModel("google", "gemini-1.5-flash");
 		if (!model) {
 			throw new Error("Expected bundled Google test model to exist");
 		}
@@ -5661,8 +5661,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps retry on the primary model when retry model fallback is disabled", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5741,7 +5741,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("auto-retries preserved OpenAI first-event timeout errors", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -5799,7 +5799,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("auto-retries stream stall errors", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -5857,7 +5857,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("auto-retries OpenAI processing-request transient errors", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -5919,8 +5919,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("restarts Responses provider state before retrying stale item-id replay errors", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
-		const fallbackModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5996,8 +5996,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("restarts Responses provider state before retrying Zero Data Retention errors", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
-		const fallbackModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -6074,7 +6074,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("auto-retries Anthropic stream-envelope failures before message_stop", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -6132,8 +6132,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("falls back on mid-stream Anthropic envelope failures without same-model retries", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -6214,7 +6214,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("closes the retry lifecycle when a retried turn ends with a non-retryable error", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) throw new Error("Expected bundled OpenAI test model to exist");
 
 		const retryableError = "rate limit exceeded retry-after-ms=5";
@@ -6264,7 +6264,7 @@ describe("AgentSession retry fallback", () => {
 	it.each(["Request was aborted.", "The operation was aborted", "The operation was aborted."])(
 		"auto-retries empty abort errors: %s",
 		async abortMessage => {
-			const model = getBundledModel("openai", "gpt-4o-mini");
+			const model = getFixtureModel("openai", "gpt-4o-mini");
 			if (!model) {
 				throw new Error("Expected bundled OpenAI test model to exist");
 			}
@@ -6323,7 +6323,7 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("matches plain fallback roles for compat-routed primary models", async () => {
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -6398,8 +6398,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps exact @-suffixed model IDs in fallback selectors", async () => {
-		const primaryModel = getBundledModel("openai", "gpt-4o-mini");
-		const fallbackModel = getBundledModel("google-vertex", "claude-opus-4-8@default");
+		const primaryModel = getFixtureModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("google-vertex", "claude-opus-4-8@default");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled OpenAI and Vertex Anthropic test models to exist");
 		}
@@ -6453,8 +6453,8 @@ describe("AgentSession retry fallback", () => {
 		expect(session.model?.id).toBe(fallbackModel.id);
 	});
 	it("suppresses cooled selectors and lazily reverts to the role primary after cooldown expiry", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -6522,8 +6522,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps credit with the fallback when a restored primary fails without serving", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -6598,10 +6598,10 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("reports a Fireworks Fast degrade as fallback-routed even though it arms no chain", async () => {
-		const fastModel = getBundledModel("fireworks", "kimi-k3-fast");
+		const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
 		if (!fastModel) throw new Error("Expected the bundled Fireworks Fast model to exist");
 		const baseId = fastModel.id.replace(/-fast$/, "");
-		const baseModel = getBundledModel("fireworks", baseId);
+		const baseModel = getFixtureModel("fireworks", baseId);
 		if (!baseModel) throw new Error("Expected the bundled Fireworks base model to exist");
 
 		const requestedModels: string[] = [];
@@ -6830,8 +6830,8 @@ describe("AgentSession retry fallback", () => {
 		{ label: "switches while model switching is allowed", disableModelFallback: false },
 		{ label: "retries the same model with disableModelFallback", disableModelFallback: true },
 	])("retry fallback: $label", async ({ disableModelFallback }) => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled test models to exist");
 		const requestedModels: string[] = [];
 		const agent = createFallbackAgent(primaryModel, requestedModels, {
@@ -6864,8 +6864,8 @@ describe("AgentSession retry fallback", () => {
 		{ label: "switches while model switching is allowed", disableModelFallback: false },
 		{ label: "stays on the depleted model with disableModelFallback", disableModelFallback: true },
 	])("usage-aware fallback: $label", async ({ disableModelFallback }) => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled test models to exist");
 		const requestedModels: string[] = [];
 		const mock = createMockModel();
@@ -7158,8 +7158,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("restores routed fallback primaries after cooldown expiry", async () => {
-		const openRouterModel = getBundledModel("openrouter", "z-ai/glm-4.7");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const openRouterModel = getFixtureModel("openrouter", "z-ai/glm-4.7");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!openRouterModel || !fallbackModel) {
 			throw new Error("Expected bundled OpenRouter and OpenAI test models to exist");
 		}
@@ -7241,8 +7241,8 @@ describe("AgentSession retry fallback", () => {
 		).toEqual(["cerebras"]);
 	});
 	it("preserves thinking on bare fallback selectors and does not overwrite user thinking on restore", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -7320,8 +7320,8 @@ describe("AgentSession retry fallback", () => {
 		expectedThinking: ConfiguredThinkingLevel;
 	}>) {
 		it(name, async () => {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled test models to exist");
 			}
@@ -7358,8 +7358,8 @@ describe("AgentSession retry fallback", () => {
 	}
 
 	it("clamps a fallback selector's explicit thinking level to the session effort ceiling", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -7402,9 +7402,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("skips usage fallbacks whose effort floor exceeds the session ceiling", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const incompatibleFallback = getBundledModel("openrouter", "deepseek/deepseek-v4-pro");
-		const compatibleFallback = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const incompatibleFallback = getFixtureModel("openrouter", "deepseek/deepseek-v4-pro");
+		const compatibleFallback = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !incompatibleFallback || !compatibleFallback) {
 			throw new Error("Expected bundled usage fallback effort models");
 		}
@@ -7449,7 +7449,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("warns on unknown or malformed model-selector chain keys at startup", () => {
-		const primaryModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -7482,7 +7482,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("surfaces deferred chain warnings once, with a config_warnings_changed event", () => {
-		const primaryModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -7542,7 +7542,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("auto-retries Gemini MALFORMED_FUNCTION_CALL after an unexecuted tool call", async () => {
-		const model = getBundledModel("google", "gemini-1.5-flash");
+		const model = getFixtureModel("google", "gemini-1.5-flash");
 		if (!model) {
 			throw new Error("Expected bundled Google test model to exist");
 		}
@@ -7640,7 +7640,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("continues a Gemini MALFORMED_FUNCTION_CALL transcribed as text with a corrective reminder", async () => {
-		const model = getBundledModel("google", "gemini-1.5-flash");
+		const model = getFixtureModel("google", "gemini-1.5-flash");
 		if (!model) {
 			throw new Error("Expected bundled Google test model to exist");
 		}
@@ -7709,7 +7709,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("injects a corrective developer reminder when retrying a content-less MALFORMED_RESPONSE on the same model", async () => {
-		const model = getBundledModel("google", "gemini-1.5-flash");
+		const model = getFixtureModel("google", "gemini-1.5-flash");
 		if (!model) {
 			throw new Error("Expected bundled Google test model to exist");
 		}
@@ -7766,7 +7766,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("auto-retries provider finish_reason errors after partial text", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -7832,7 +7832,7 @@ describe("AgentSession retry fallback", () => {
 		// scheduled continue() then rejected the assistant tail locally before
 		// any provider request, auto_retry_end never fired, and the in-flight
 		// prompt() hung forever behind the pending retryPromise.
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -7926,7 +7926,7 @@ describe("AgentSession retry fallback", () => {
 			failingWrite: FailingWrite;
 			end: { success: boolean; attempt: number; finalError?: unknown };
 		}): Promise<void> {
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 			const mock = createMockModel();
 			const agent = new Agent({
@@ -8024,7 +8024,7 @@ describe("AgentSession retry fallback", () => {
 		});
 
 		it("closes a saga whose hard error found no fallback to switch to", async () => {
-			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+			const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!fallbackModel) throw new Error("Expected bundled OpenAI test model to exist");
 			const getApiKey = modelRegistry.getApiKey.bind(modelRegistry);
 			vi.spyOn(modelRegistry, "getApiKey").mockImplementation((requestedModel, sessionId) =>
@@ -8074,8 +8074,8 @@ describe("AgentSession retry fallback", () => {
 	// parked agent. A fallback that errors on its first request produced none of
 	// the session's work, so announcing it credits the primary's output to it.
 	it("withholds the fallback selector until the target has served a turn", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -8154,8 +8154,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("reports the fallback selector once the target serves a turn", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -8200,8 +8200,8 @@ describe("AgentSession retry fallback", () => {
 		// of the real custom-session-files registry.
 		setAgentDir(path.join(tempDir.path(), "agent"));
 		try {
-			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+			const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled test models to exist");
 			}
@@ -8247,9 +8247,9 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("keeps attribution on a served fallback while the next candidate is unproven", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const firstFallback = getBundledModel("openai", "gpt-4o-mini");
-		const secondFallback = getBundledModel("google", "gemini-2.0-flash");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const firstFallback = getFixtureModel("openai", "gpt-4o-mini");
+		const secondFallback = getFixtureModel("google", "gemini-2.0-flash");
 		if (!primaryModel || !firstFallback || !secondFallback) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -8334,8 +8334,8 @@ describe("AgentSession retry fallback", () => {
 	// session — most visibly on the Main Session row, which has no executor
 	// progress to fall back on.
 	it("reports a usage-aware fallback selector without any retry saga", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -8406,8 +8406,8 @@ describe("AgentSession retry fallback", () => {
 	// not walk `retry.fallbackChains` or park the current selector on a cooldown,
 	// or a healthy planning turn gets replaced by another family (issue #8760).
 	it("retries the same model on a thinking-loop error instead of switching via fallback", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -8470,7 +8470,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("does not reset the retry budget for a chain entry that resolves to the failing model", async () => {
-		const primaryModel = getBundledModel("openrouter", "z-ai/glm-5.2");
+		const primaryModel = getFixtureModel("openrouter", "z-ai/glm-5.2");
 		if (!primaryModel) {
 			throw new Error("Expected bundled test model to exist");
 		}
@@ -8519,7 +8519,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("treats a chain entry clamped back to the current effort as no switch", async () => {
-		const primaryModel = getBundledModel("openrouter", "z-ai/glm-5.2");
+		const primaryModel = getFixtureModel("openrouter", "z-ai/glm-5.2");
 		if (!primaryModel) {
 			throw new Error("Expected bundled test model to exist");
 		}
@@ -8565,7 +8565,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("still switches to the same model on a different upstream route", async () => {
-		const openRouterModel = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const openRouterModel = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!openRouterModel) {
 			throw new Error("Expected bundled OpenRouter test model to exist");
 		}

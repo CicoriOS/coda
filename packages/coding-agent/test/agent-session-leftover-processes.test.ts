@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, TextContent } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/daemon-types";
@@ -55,7 +55,7 @@ describe.skipIf(process.platform === "win32")("AgentSession leftover background 
 		agentKind?: "main" | "sub";
 		toolSession?: ToolSession;
 	}): AgentSession {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected built-in anthropic model to exist");
 		const settings = Settings.isolated({
 			"compaction.enabled": false,

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { Rule } from "@oh-my-pi/pi-coding-agent/capability/rule";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -469,7 +469,7 @@ describe("createAgentSession session storage isolation", () => {
 					"- type: plain\n  content: sdk-secret-token-123456\n",
 				);
 
-				const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+				const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 				if (!model) throw new Error("Expected anthropic model");
 
 				const obfuscator = new secrets.SecretObfuscator(

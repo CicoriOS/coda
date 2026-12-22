@@ -8,7 +8,7 @@ import { MessagePort, parentPort } from "node:worker_threads";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Effort } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { AgentLifecycleManager } from "../../src/registry/agent-lifecycle";
@@ -104,7 +104,7 @@ let gate = Promise.withResolvers<void>();
 let gateOpen = false;
 
 async function makeSession(id: string, gated: boolean): Promise<AgentSession> {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("bundled model missing");
 	const mock = createMockModel({
 		handler: async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { initializeWithSettings } from "@oh-my-pi/pi-coding-agent/discovery";
@@ -24,7 +24,7 @@ async function createContextSession(
 	options: { advisor?: boolean } = {},
 ): Promise<{ session: AgentSession; authStorage: AuthStorage; sessionManager: SessionManager }> {
 	const authStorage = await AuthStorage.create(`${cwd}/auth.db`);
-	const model = getBundledModel("openai", "gpt-4o-mini");
+	const model = getFixtureModel("openai", "gpt-4o-mini");
 	if (options.advisor) {
 		authStorage.keys.setRuntime("openai", "test-key");
 		cfgAdvisorEnabled.set(settings, true);

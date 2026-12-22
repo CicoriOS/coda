@@ -10,7 +10,7 @@ import type { Model } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { registerTestModels } from "./helpers/model-fixtures";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/model-spec";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -46,7 +46,7 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 	});
 
 	function opus(contextWindow: number): Model {
-		const bundled = getBundledModel("anthropic", "claude-opus-5-5");
+		const bundled = getFixtureModel("anthropic", "claude-opus-5-5");
 		if (!bundled) throw new Error("Expected bundled claude-opus-5-5");
 		return { ...bundled, contextWindow, maxTokens: 64_000 };
 	}
@@ -337,7 +337,7 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 	});
 
 	it("follows the active model's trigger after a model switch", async () => {
-		const haiku = getBundledModel("anthropic", "claude-haiku-4-5");
+		const haiku = getFixtureModel("anthropic", "claude-haiku-4-5");
 		if (!haiku) throw new Error("Expected bundled claude-haiku-4-5");
 		// 20% of each model's window: 200k on Opus 1M, 40k on Haiku 200k.
 		const { session } = createSession(opus(1_000_000), { "compaction.thresholdPercent": 20 });
@@ -360,7 +360,7 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 
 	it("divides the room by a billing-verified frame price and keeps the ceiling for an unverified one", async () => {
 		const openai = (id: string): Model => {
-			const bundled = getBundledModel("openai", id);
+			const bundled = getFixtureModel("openai", id);
 			if (!bundled) throw new Error(`Expected bundled openai/${id}`);
 			return { ...bundled, contextWindow: 1_000_000, maxTokens: 64_000 };
 		};

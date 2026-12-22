@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -37,7 +37,7 @@ it("describes an @-mentioned image for a text-only model", async () => {
 	const authStorage = await AuthStorage.create(":memory:");
 	cleanups.push(() => authStorage.close());
 	authStorage.keys.setRuntime("anthropic", "test-key");
-	const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!bundled) throw new Error("Expected claude-sonnet-4-5 model to exist");
 	const textOnly: Model = { ...bundled, input: ["text"] };
 	const mock = createMockModel({ responses: [{ content: ["ok"] }] });

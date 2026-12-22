@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function createSseResponse(events: unknown[]): Response {
 	const payload = `${events
@@ -34,7 +34,7 @@ function baseContext(): Context {
 
 describe("issue #959 - deepseek chat-template token leakage", () => {
 	const model: Model<"openai-completions"> = {
-		...getBundledModel("deepseek", "deepseek-v4-flash"),
+		...getFixtureModel("deepseek", "deepseek-v4-flash"),
 	};
 
 	it("strips leaked deepseek chat-template markers from visible text for deepseek providers", async () => {

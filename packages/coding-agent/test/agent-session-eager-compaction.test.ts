@@ -6,7 +6,7 @@ import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { Model, TextContent } from "@oh-my-pi/pi-ai";
 import * as codexResponses from "@oh-my-pi/pi-ai/providers/openai-codex-state";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -163,7 +163,7 @@ describe("AgentSession eager prelude re-injection after compaction", () => {
 			predicate: (call: ObservedPromptCall) => boolean;
 			resolve: (call: ObservedPromptCall) => void;
 		}> = [];
-		const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const defaultModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!defaultModel) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const selectedModel = opts.model ?? defaultModel;
 		// Pin the window and output reservation: usage figures below trip the
@@ -396,7 +396,7 @@ describe("AgentSession eager prelude re-injection after compaction", () => {
 	});
 
 	it("resets Codex provider history after successful auto-compaction", async () => {
-		const model = getBundledModel("openai-codex", "gpt-5.6-terra");
+		const model = getFixtureModel("openai-codex", "gpt-5.6-terra");
 		if (!model) throw new Error("Expected gpt-5.6-terra model to exist");
 		const resetSpy = vi.spyOn(codexResponses, "resetOpenAICodexHistoryAfterCompaction");
 		const { session, waitForCall } = await createHarness({}, { model });

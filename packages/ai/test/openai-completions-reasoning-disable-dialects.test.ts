@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model, ModelSpec, OpenAICompat, Tool } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 // Each Chat Completions reasoning dialect carries "thinking is on" on a
 // different wire field. The `disableReasoningOnForcedToolChoice` /
@@ -90,7 +90,7 @@ async function captureForcedToolPayload(model: Model<"openai-completions">): Pro
 
 describe("Chat Completions reasoning-disable conflict policy (per dialect)", () => {
 	it("disables Go LongCat reasoning without selecting a nonexistent effort", async () => {
-		const model = getBundledModel<"openai-completions">("opencode-go", "longcat-2.5-preview-free");
+		const model = getFixtureModel<"openai-completions">("opencode-go", "longcat-2.5-preview-free");
 		const { promise, resolve } = Promise.withResolvers<unknown>();
 		streamOpenAICompletions(
 			model,

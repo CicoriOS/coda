@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:te
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -37,9 +37,9 @@ describe("advisor classifier-refusal fallback", () => {
 		authStorage.keys.setRuntime("openai", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 		registerTestModels(modelRegistry, "anthropic", "google", "openai");
-		const primary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallback = getBundledModel("google", "gemini-2.5-flash");
-		const second = getBundledModel("openai", "gpt-4o");
+		const primary = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallback = getFixtureModel("google", "gemini-2.5-flash");
+		const second = getFixtureModel("openai", "gpt-4o");
 		if (!primary || !fallback || !second) throw new Error("Expected bundled advisor models to exist");
 		advisorPrimary = primary;
 		advisorFallback = fallback;

@@ -9,7 +9,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { type BenchSummary, runBenchCommand } from "@oh-my-pi/pi-coding-agent/cli/bench-cli";
 import { type BenchModelRegistry, resolveBenchTargets } from "@oh-my-pi/pi-coding-agent/cli/bench-runtime";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -384,7 +384,7 @@ describe("bench Responses transport", () => {
 
 describe("bench service tier", () => {
 	it("rejects a priority run that fell back to standard speed", async () => {
-		const model = getBundledModel("anthropic", "claude-opus-4-5");
+		const model = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!model) throw new Error("Missing Anthropic model");
 		const registry = fakeRegistry({ models: [model], authedProviders: ["anthropic"] });
 		const summary = await runBenchCommand(

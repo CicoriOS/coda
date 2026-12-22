@@ -1,6 +1,6 @@
 import { type MessagePort, parentPort } from "node:worker_threads";
 import { Agent } from "@oh-my-pi/pi-agent-core";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
@@ -57,7 +57,7 @@ function isTestGlobals(value: unknown): value is MemoryTestGlobals {
 	return typeof value === "object" && value !== null && typeof Reflect.get(value, "ready") === "function";
 }
 
-const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 if (!model) throw new Error("memory fixture: bundled anthropic/claude-sonnet-4-5 missing");
 const modelRegistry = new ModelRegistry(createInMemoryAuthStorage());
 

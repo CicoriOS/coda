@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { type CreateAgentSessionOptions, createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -20,7 +20,7 @@ async function promptFor(options: CreateAgentSessionOptions): Promise<string> {
 		modelRegistry,
 		settings: Settings.isolated(),
 		sessionManager: SessionManager.inMemory(cwd),
-		model: getBundledModel("openai", "gpt-4o-mini"),
+		model: getFixtureModel("openai", "gpt-4o-mini"),
 		disableExtensionDiscovery: true,
 		skills: [],
 		contextFiles: [],

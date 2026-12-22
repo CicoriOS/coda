@@ -3,12 +3,12 @@ import { type } from "@oh-my-pi/omptype";
 import { Agent, type StreamFn, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { FetchImpl, Message, Model } from "@oh-my-pi/pi-ai";
 import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 
-const model = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
+const model = getFixtureModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
 
 function response(id: string): Response {
 	const events = [
@@ -85,7 +85,7 @@ describe("one-shot side request state", () => {
 	}
 
 	it("replays the main conversation's effort updates on side requests and minimizes effort as one more update", async () => {
-		const astra = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6-astra");
+		const astra = getFixtureModel<"openai-codex-responses">("openai-codex", "gpt-6-astra");
 		const bodies: ResponsesRequest[] = [];
 		const onPayload = (body: unknown) => {
 			bodies.push(responsesRequest.assert(body));

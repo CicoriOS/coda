@@ -5,7 +5,7 @@ import { buildRequest as buildGeminiRequest } from "@oh-my-pi/pi-ai/providers/go
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -843,7 +843,7 @@ describe("task sibling prompt-cache routing", () => {
 			registerTestModels(modelRegistry, "openai-codex");
 			const muse = modelRegistry.find("muse-code", modelId);
 			if (!muse) throw new Error(`Model missing from offline catalog fixture: muse-code/${modelId}`);
-			const luna = getBundledModel("openai-codex", "gpt-6-luna");
+			const luna = getFixtureModel("openai-codex", "gpt-6-luna");
 			const { session } = await sdk.createAgentSession({
 				cwd: directory.path(),
 				agentDir: directory.path(),

@@ -4,7 +4,7 @@ import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentTool, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { type Api, Effort, type Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { CustomToolAdapter } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/wrapper";
@@ -76,7 +76,7 @@ describe("AgentSession prewalk", () => {
 	});
 
 	function modelOrThrow(id: string): Model<Api> {
-		const model = getBundledModel("anthropic", id);
+		const model = getFixtureModel("anthropic", id);
 		if (!model) throw new Error(`Expected bundled model ${id}`);
 		return model;
 	}
@@ -203,7 +203,7 @@ describe("AgentSession prewalk", () => {
 	it.each(["main", "sub"] as const)(
 		"hands off a route-only %s prewalk and journals the selected route",
 		async agentKind => {
-			const row = getBundledModel("openrouter", "z-ai/glm-4.7");
+			const row = getFixtureModel("openrouter", "z-ai/glm-4.7");
 			if (!row) throw new Error("Expected bundled OpenRouter model");
 			const source = parseModelPattern("openrouter/z-ai/glm-4.7@cerebras", [row]).model;
 			const target = parseModelPattern("openrouter/z-ai/glm-4.7@sambanova", [row]).model;
@@ -233,7 +233,7 @@ describe("AgentSession prewalk", () => {
 	);
 
 	it("rejects a different upstream for an existing arm without partially restarting", async () => {
-		const row = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const row = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!row) throw new Error("Expected bundled OpenRouter model");
 		const target = parseModelPattern("openrouter/z-ai/glm-4.7@cerebras", [row]).model;
 		const other = parseModelPattern("openrouter/z-ai/glm-4.7@sambanova", [row]).model;
@@ -442,7 +442,7 @@ describe("AgentSession prewalk", () => {
 	});
 
 	it("keeps the arm when a literal model ID looks like the recorded pin", () => {
-		const row = getBundledModel("openrouter", "z-ai/glm-4.7")!;
+		const row = getFixtureModel("openrouter", "z-ai/glm-4.7")!;
 		const selector = "openrouter/z-ai/glm-4.7@sambanova";
 		const target = parseModelPattern(selector, [row]).model!;
 		const literal = { ...row, id: `${row.id}@sambanova` };
@@ -458,7 +458,7 @@ describe("AgentSession prewalk", () => {
 		["the bare model", "", false],
 		["a different pinned upstream", "@cerebras", true],
 	] as const)("handles a legacy bare prewalk journal restored on %s", (_case, restoredRoute, armed) => {
-		const row = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const row = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!row) throw new Error("Expected bundled OpenRouter model");
 		const source = parseModelPattern(`openrouter/z-ai/glm-4.7${restoredRoute}`, [row]).model;
 		const target = parseModelPattern("openrouter/z-ai/glm-4.7@sambanova", [row]).model;

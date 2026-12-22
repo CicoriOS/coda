@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Agent, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { IrcBus } from "../../src/irc/bus";
@@ -79,7 +79,7 @@ function mirrorOf(session: AgentSessionHandle | null | undefined): RemoteAgentSe
 }
 
 async function mainSession(id: string, sessionAgents?: AgentDefinition[]): Promise<AgentSession> {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("bundled model missing");
 	const mock = createMockModel({ handler: () => ({ content: ["Done"] }) });
 	const agent = new Agent({

@@ -9,7 +9,7 @@ import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Message, Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -54,7 +54,7 @@ describe("image descriptions follow the receiving model", () => {
 		startOn: "vision" | "text-only",
 		options: { description?: string; obfuscator?: SecretObfuscator } = {},
 	) {
-		const vision = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const vision = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!vision?.input.includes("image")) throw new Error("Expected an image-capable bundled model");
 		const textOnly = buildModel({
 			id: "text-only-switch-test",

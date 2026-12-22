@@ -15,7 +15,7 @@ import {
 	kCursorExecResolved,
 	kStreamingBlockIndex,
 } from "@oh-my-pi/pi-ai/utils/block-symbols";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { convertToLlm, wrapSteeringForModel } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -992,8 +992,8 @@ describe("ExtensionRunner", () => {
 
 	describe("before_provider_request chaining", () => {
 		it("exposes the request model instead of the primary session model", async () => {
-			const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-			const requestModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const primaryModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+			const requestModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!primaryModel || !requestModel) throw new Error("Expected bundled cross-provider models to exist");
 
 			const extCode = `
@@ -1209,8 +1209,8 @@ describe("ExtensionRunner", () => {
 		});
 
 		it("exposes the response model instead of the primary session model", async () => {
-			const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-			const requestModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const primaryModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+			const requestModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!primaryModel || !requestModel) throw new Error("Expected bundled cross-provider models to exist");
 
 			const eventsPath = path.join(tempDir.path(), "after-provider-response-model.jsonl");
@@ -5322,7 +5322,7 @@ describe("ExtensionRunner", () => {
 				sessionManager,
 				modelRegistry,
 			);
-			const model = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled Anthropic model to exist");
 			const messages: AgentMessage[] = [
 				{ role: "user", content: "persisted user", timestamp: 1 },
@@ -5436,7 +5436,7 @@ describe("ExtensionRunner", () => {
 		];
 
 		const captureAnthropicBody = async (transformed: AgentMessage[]): Promise<MessageCreateParams> => {
-			const model = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled Anthropic model to exist");
 			let body: MessageCreateParams | undefined;
 			const fetchMock = (async (_input: string | URL | Request, init?: RequestInit) => {

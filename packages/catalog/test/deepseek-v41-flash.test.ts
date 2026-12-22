@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { resolveCascade } from "../src/compat/cascade";
 import { Effort } from "../src/effort";
-import { getBundledModels } from "../src/models";
+import { getFixtureModels } from "./model-fixtures";
 import type { Model } from "../src/types";
 
-function bundled(provider: Parameters<typeof getBundledModels>[0], id: string): Model<"openai-completions"> {
-	const model = getBundledModels(provider).find(candidate => candidate.id === id);
+function bundled(provider: Parameters<typeof getFixtureModels>[0], id: string): Model<"openai-completions"> {
+	const model = getFixtureModels(provider).find(candidate => candidate.id === id);
 	if (!model) throw new Error(`${provider}/${id} is not bundled`);
 	return model as Model<"openai-completions">;
 }

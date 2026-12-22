@@ -1,12 +1,8 @@
-import { classifyModel } from "./compat/taxonomy";
 import { modelMatchesHost } from "./hosts";
-import { getCatalogProvider, getCatalogProviders, openModelCatalog } from "./model-catalog-format";
-import modelsData from "./models.json" with { type: "json" };
 import { dueDatedCard, dueEffectiveRate } from "./pricing";
 import type {
 	Api,
 	EffectiveTokenCost,
-	KnownProvider,
 	Model,
 	ModelCost,
 	ModelPricingStatus,
@@ -14,90 +10,6 @@ import type {
 	TokenCost,
 	Usage,
 } from "./types";
-
-/**
- * Static bundled model registry loaded from `models.json`.
- *
- * This module intentionally exposes compile-time defaults only.
- * It does not include runtime discovery, stencil.so overlays, or on-disk cache state.
- *
- * For runtime-aware resolution, use `createModelManager()` / `resolveProviderModels()`.
- */
-const catalog = openModelCatalog(modelsData);
-let bundledCatalogHash: string | undefined;
-
-/** Content identity of the generated catalog, independent of which providers have been decoded. */
-export function getBundledCatalogHash(): string {
-	return (bundledCatalogHash ??= Bun.hash(JSON.stringify(modelsData)).toString(36));
-}
-const bundledProviders: readonly KnownProvider[] = Object.freeze(getCatalogProviders(catalog) as KnownProvider[]);
-const bundledProviderSet = new Set<string>(bundledProviders);
-const modelRegistry = new Map<string, Map<string, Model<Api>>>();
-
-/** Return one provider's bundled models, materialized by the generator. */
-function getProviderModels(provider: string): Map<string, Model<Api>> | undefined {
-	const cachedModels = modelRegistry.get(provider);
-	if (cachedModels !== undefined) return cachedModels;
-	const rawModels = getCatalogProvider(catalog, provider);
-	if (!rawModels) return undefined;
-
-	const providerModels = new Map<string, Model<Api>>();
-	for (const id in rawModels) {
-		const row = rawModels[id];
-		// Rows baked before the compat engine (and stale cache snapshots) lack
-		// `identity`; classify lazily so consumers can rely on the field.
-		row.identity ??= classifyModel(provider, id, { lenient: true });
-		providerModels.set(id, row);
-	}
-	modelRegistry.set(provider, providerModels);
-	return providerModels;
-}
-
-/** Provider identifier accepted by the bundled model registry. */
-export type GeneratedProvider = string;
-
-/** Whether `provider` has bundled rows in models.json (e.g. a provider id authored in KDL). */
-export function isGeneratedProvider(provider: string): provider is GeneratedProvider {
-	return bundledProviderSet.has(provider);
-}
-
-/** Look up a bundled model; nested catalog values are shared and must not be mutated. */
-export function getBundledModel<TApi extends Api = Api>(provider: GeneratedProvider, modelId: string): Model<TApi> {
-	const providerModels = getProviderModels(provider);
-	return providerModels?.get(modelId) as Model<TApi>;
-}
-
-/** List providers with bundled rows; the array is shared and frozen. */
-export function getBundledProviders(): readonly KnownProvider[] {
-	return bundledProviders;
-}
-
-/** List a provider's bundled models; nested catalog values are shared and must not be mutated. */
-export function getBundledModels(provider: GeneratedProvider): Model<Api>[] {
-	const models = getProviderModels(provider);
-	return models ? (Array.from(models.values()) as Model<Api>[]) : [];
-}
-
-const bundledSlices = new Map<string, readonly Model<Api>[]>();
-const sharedSlices = new WeakSet<object>();
-const emptySlice: readonly Model<Api>[] = Object.freeze([]);
-
-/** Stable read-only view for consumers that reuse a bundled provider's content identity. */
-export function getBundledModelSlice(provider: GeneratedProvider): readonly Model<Api>[] {
-	const cached = bundledSlices.get(provider);
-	if (cached) return cached;
-	const models = getProviderModels(provider);
-	if (!models) return emptySlice;
-	const slice = Object.freeze(Array.from(models.values()));
-	bundledSlices.set(provider, slice);
-	sharedSlices.add(slice);
-	return slice;
-}
-
-/** Only catalog-owned slices have immutable membership and shared read-only rows. */
-export function isBundledModelSlice(models: readonly unknown[]): boolean {
-	return sharedSlices.has(models);
-}
 
 /** Resolve display semantics without mistaking an absent rate card for a free model. */
 export function getModelPricingStatus(model: Pick<Model<Api>, "cost" | "pricingStatus">): ModelPricingStatus {

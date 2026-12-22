@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AuthStorage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -62,7 +62,7 @@ describe("createAgentSession dispose releases postmortem registrations", () => {
 				modelRegistry,
 				sessionManager: SessionManager.inMemory(),
 				settings: Settings.isolated({}),
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getFixtureModel("openai", "gpt-4o-mini"),
 				hasUI: true,
 				bindProcessState: false,
 				enableMCP: true,

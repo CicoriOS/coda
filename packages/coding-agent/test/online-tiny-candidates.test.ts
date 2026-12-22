@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { getRoleInfo } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -8,13 +8,13 @@ import {
 	expandOnlineTinyModelFallbacks,
 } from "@oh-my-pi/pi-coding-agent/config/online-candidates";
 
-const localTiny = getBundledModel("local", "lfm2.5-230m")!;
-const primary = getBundledModel("google", "gemini-3.5-flash")!;
-const secondary = getBundledModel("openai", "gpt-4o-mini")!;
-const fallback = getBundledModel("google-vertex", "gemini-3.5-flash")!;
+const primary = getFixtureModel("google", "gemini-3.5-flash")!;
+const secondary = getFixtureModel("openai", "gpt-4o-mini")!;
+const fallback = getFixtureModel("google-vertex", "gemini-3.5-flash")!;
 const models = [primary, secondary, fallback];
 const primarySelector = `${primary.provider}/${primary.id}`;
-const localTinySelector = `${localTiny.provider}/${localTiny.id}`;
+const nonChat = { ...primary, id: "image-only", kind: "image" as const };
+const nonChatSelector = `${nonChat.provider}/${nonChat.id}`;
 const secondarySelector = `${secondary.provider}/${secondary.id}`;
 const fallbackSelector = `${fallback.provider}/${fallback.id}`;
 
@@ -29,12 +29,12 @@ function candidates(chains: Record<string, string[]>, modelFallback = true) {
 }
 
 describe("online tiny fallback candidates", () => {
-	it("excludes local inference even when named in a title fallback chain", () => {
+	it("excludes non-chat models even when named in a title fallback chain", () => {
 		const settings = Settings.isolated({
-			"retry.fallbackChains": { tiny: [localTinySelector, fallbackSelector, secondarySelector] },
+			"retry.fallbackChains": { tiny: [nonChatSelector, fallbackSelector, secondarySelector] },
 		});
 		settings.setModelRole("tiny", primarySelector);
-		const callerPool = [localTiny, primary, secondary, fallback].filter(getRoleInfo("tiny", settings).accepts);
+		const callerPool = [nonChat, primary, secondary, fallback].filter(getRoleInfo("tiny", settings).accepts);
 
 		expect(collectOnlineTinyCandidates(["tiny"], settings, callerPool).map(candidate => candidate.model)).toEqual([
 			primary,
@@ -45,8 +45,8 @@ describe("online tiny fallback candidates", () => {
 
 	it("does not let normal chat roles select a nonchat pool after caller filtering", () => {
 		const settings = Settings.isolated({});
-		settings.setModelRole("smol", localTinySelector);
-		const callerPool = [localTiny].filter(getRoleInfo("smol", settings).accepts);
+		settings.setModelRole("smol", nonChatSelector);
+		const callerPool = [nonChat].filter(getRoleInfo("smol", settings).accepts);
 
 		expect(collectOnlineTinyCandidates(["smol"], settings, callerPool)).toEqual([]);
 	});
@@ -75,7 +75,7 @@ describe("online tiny fallback candidates", () => {
 	});
 
 	it("uses the most specific wildcard key", () => {
-		const routed = getBundledModel("openrouter", "google/gemini-3.5-flash")!;
+		const routed = getFixtureModel("openrouter", "google/gemini-3.5-flash")!;
 		const settings = Settings.isolated({
 			"retry.fallbackChains": {
 				"openrouter/*": [secondarySelector],
@@ -130,7 +130,7 @@ describe("online tiny fallback candidates", () => {
 	});
 
 	it("strips upstream routing before expanding wildcard fallbacks", () => {
-		const routed = getBundledModel("openrouter", "google/gemini-3.5-flash")!;
+		const routed = getFixtureModel("openrouter", "google/gemini-3.5-flash")!;
 		const settings = Settings.isolated({
 			"retry.fallbackChains": {
 				"openrouter/*": ["google-vertex/*"],
@@ -145,7 +145,7 @@ describe("online tiny fallback candidates", () => {
 	});
 
 	it("keeps distinct @upstream routes for the same aggregator model", () => {
-		const routed = getBundledModel("openrouter", "google/gemini-3.5-flash")!;
+		const routed = getFixtureModel("openrouter", "google/gemini-3.5-flash")!;
 		const settings = Settings.isolated({ "retry.modelFallback": true });
 		settings.setModelRole("tiny", "openrouter/google/gemini-3.5-flash@cerebras");
 		settings.setModelRole("smol", "openrouter/google/gemini-3.5-flash@openai");
@@ -158,7 +158,7 @@ describe("online tiny fallback candidates", () => {
 	});
 
 	it("resolves routed @upstream fallback selectors before lookup", () => {
-		const routed = getBundledModel("openrouter", "google/gemini-3.5-flash")!;
+		const routed = getFixtureModel("openrouter", "google/gemini-3.5-flash")!;
 		const settings = Settings.isolated({
 			"retry.fallbackChains": {
 				tiny: ["openrouter/google/gemini-3.5-flash@cerebras"],

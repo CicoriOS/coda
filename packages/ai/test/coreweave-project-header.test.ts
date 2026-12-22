@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "bun:test";
 import { completeSimple } from "@oh-my-pi/pi-ai";
 import { resolveOpenAIRequestSetup } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import type { Context, FetchImpl } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const COREWEAVE_ENV_KEYS = ["COREWEAVE_PROJECT", "WANDB_INFERENCE_PROJECT", "WANDB_ENTITY", "WANDB_PROJECT"] as const;
 const ORIGINAL_ENV = new Map(COREWEAVE_ENV_KEYS.map(key => [key, Bun.env[key]]));
@@ -109,7 +109,7 @@ describe("CoreWeave Serverless Inference project header", () => {
 			return chatSse();
 		});
 
-		await completeSimple(getBundledModel("coreweave", "zai-org/GLM-5.2"), context, {
+		await completeSimple(getFixtureModel("coreweave", "zai-org/GLM-5.2"), context, {
 			apiKey: "coreweave-key",
 			fetch: fetchMock,
 			headers: { "openai-project": "   " },

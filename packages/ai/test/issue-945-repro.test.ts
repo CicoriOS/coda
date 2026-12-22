@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, Model, Tool } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const echoTool: Tool = {
 	name: "echo",
@@ -37,7 +37,7 @@ async function capturePayload(
 
 describe("OpenCode Go tool_choice compatibility", () => {
 	it("omits tool_choice from MiMo title-style payloads while preserving tools", async () => {
-		const model = getBundledModel("opencode-go", "mimo-v2.5-pro") as Model<"openai-completions">;
+		const model = getFixtureModel("opencode-go", "mimo-v2.5-pro") as Model<"openai-completions">;
 		const body = await capturePayload(model, { reasoning: "high", toolChoice: { type: "tool", name: "echo" } });
 		expect(body.tools).toBeDefined();
 		expect(body.tool_choice).toBeUndefined();
@@ -45,7 +45,7 @@ describe("OpenCode Go tool_choice compatibility", () => {
 	});
 
 	it("omits tool_choice from DeepSeek payloads but preserves tools and reasoning_effort", async () => {
-		const model = getBundledModel("opencode-go", "deepseek-v4-pro") as Model<"openai-completions">;
+		const model = getFixtureModel("opencode-go", "deepseek-v4-pro") as Model<"openai-completions">;
 		const body = await capturePayload(model, { reasoning: "high", toolChoice: "auto" });
 		expect(body.tools).toBeDefined();
 		expect(body.tool_choice).toBeUndefined();

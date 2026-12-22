@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { registerTestModels } from "./helpers/model-fixtures";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { Effort } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import {
 	acquireModelRoleMutation,
 	applyModelPreset,
@@ -37,7 +37,7 @@ const OPUS = "anthropic/claude-opus-4-5";
 
 function bundled(selector: string) {
 	const [, id] = selector.split("/");
-	const model = getBundledModel("anthropic", id!);
+	const model = getFixtureModel("anthropic", id!);
 	if (!model) throw new Error(`missing bundled model ${selector}`);
 	return model;
 }

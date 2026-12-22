@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function createSseResponse(events: unknown[]): Response {
 	const payload = `${events
@@ -40,7 +40,7 @@ function baseContext(): Context {
 // the literal `[object Object]` sequence the user observes.
 describe("issue #911 - Mistral Medium 3.5 array content parts", () => {
 	const model: Model<"openai-completions"> = {
-		...getBundledModel("mistral", "mistral-medium-2604"),
+		...getFixtureModel("mistral", "mistral-medium-2604"),
 	};
 
 	it("normalizes array-of-parts delta.content into the assembled text without [object Object]", async () => {

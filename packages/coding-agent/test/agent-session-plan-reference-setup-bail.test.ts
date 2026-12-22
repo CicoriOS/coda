@@ -24,7 +24,7 @@ import * as path from "node:path";
 import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { TextContent } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../src/config/model-registry";
 import { Settings } from "../src/config/settings";
@@ -113,7 +113,7 @@ describe("AgentSession plan-reference delivery tracking (issue #4094)", () => {
 	async function createHarness(): Promise<Harness> {
 		const observedCalls: ObservedPromptCall[] = [];
 
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const model = { ...bundled, contextWindow: 200_000, maxTokens: 64_000 };
 

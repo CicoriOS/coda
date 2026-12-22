@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { buildGoogleGenerateContentParams } from "@oh-my-pi/pi-ai/providers/google-shared";
 import { mapGoogleToolChoice } from "@oh-my-pi/pi-ai/stream";
 import type { Context, Tool, ToolChoice } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 describe("mapGoogleToolChoice (F7)", () => {
 	it("maps 'required' to 'any'", () => {
@@ -30,7 +30,7 @@ describe("mapGoogleToolChoice (F7)", () => {
 });
 
 describe("buildGoogleGenerateContentParams toolConfig serialization (F7)", () => {
-	const model = getBundledModel<"google-generative-ai">("google", "gemini-1.5-pro");
+	const model = getFixtureModel<"google-generative-ai">("google", "gemini-1.5-pro");
 	if (!model) throw new Error("expected gemini-1.5-pro to be bundled");
 
 	const tool: Tool = {

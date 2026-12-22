@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Context, FetchImpl, Model, ProviderResponseMetadata } from "@oh-my-pi/pi-ai/types";
 import { normalizeProviderResponse, notifyProviderResponse } from "@oh-my-pi/pi-ai/utils/provider-response";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 describe("provider response metadata", () => {
 	it("normalizes response status, headers, and request id", () => {
@@ -65,7 +65,7 @@ function createSseResponse(events: unknown[], headers: Record<string, string> = 
 describe("streamSimple onResponse propagation", () => {
 	it("invokes onResponse for the default openai-completions path through streamSimple", async () => {
 		const model: Model<"openai-completions"> = {
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 		};
 

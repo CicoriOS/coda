@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun
 import { type } from "@oh-my-pi/omptype";
 import { Agent, agentPauseGate, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -91,7 +91,7 @@ describe("AgentSession computer display hold per turn", () => {
 		releases.length = 0;
 		resumes.length = 0;
 		steps.length = 0;
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model claude-sonnet-4-5");
 		const mock = createMockModel({ responses });
 		const agent = new Agent({

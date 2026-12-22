@@ -3,7 +3,7 @@ import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { NON_VISION_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import type { AssistantMessage, Context, Model, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 
 const emptyUsage: Usage = {
@@ -131,7 +131,7 @@ describe("openai-completions convertMessages", () => {
 	});
 
 	it("batches tool-result images without unsupported original-detail metadata", () => {
-		const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+		const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 		const model: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -179,7 +179,7 @@ describe("openai-completions convertMessages", () => {
 		]);
 	});
 	it("serializes assistant tool-call turns with string content for strict OpenAI-compatible backends", () => {
-		const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+		const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 		const model: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -221,7 +221,7 @@ describe("openai-completions convertMessages", () => {
 	});
 
 	it("generates fallback tool_call_id values when assistant/tool IDs normalize to empty", () => {
-		const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+		const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 		const model: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -280,7 +280,7 @@ describe("openai-completions convertMessages", () => {
 	});
 
 	it("serializes string tool arguments into valid JSON objects", () => {
-		const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+		const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 		const model: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -327,7 +327,7 @@ describe("openai-completions convertMessages", () => {
 		// "Unexpected item type in content.". Verify both the synthesized user
 		// turn (text-only message) and the tool-result image batching path drop
 		// images for that combination, substituting the standard placeholder.
-		const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+		const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 		const model: Model<"openai-completions"> = buildModel({
 			id: "qwen3.7-max",
 			name: "qwen3.7-max",
@@ -414,7 +414,7 @@ describe("openai-completions convertMessages", () => {
 		// sort below 3.8 — so the text-only override must stay limited to the
 		// known text-only families.
 		for (const id of ["qwen3.7-plus", "qwen-vl-max", "qwen3.8-max", "qwen3.8-max-preview", "qwen3.10-max"]) {
-			const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+			const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 			const model: Model<"openai-completions"> = buildModel({
 				id,
 				name: id,
@@ -474,7 +474,7 @@ describe("openai-completions convertMessages", () => {
 			{ id: "deepseek-v4-provisioned", provider: "litellm", baseUrl: "https://llm-proxy.example.com/v1" },
 		];
 
-		const baseModel = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+		const baseModel = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 
 		for (const spec of deepseekModelIds) {
 			const model: Model<"openai-completions"> = buildModel({
@@ -547,7 +547,7 @@ describe("openai-completions convertMessages", () => {
 		}
 	});
 	it("preserves image_url for the multimodal DeepSeek OCR model", () => {
-		const model = getBundledModel("novita", "deepseek/deepseek-ocr-2") as Model<"openai-completions">;
+		const model = getFixtureModel("novita", "deepseek/deepseek-ocr-2") as Model<"openai-completions">;
 		const context: Context = {
 			messages: [
 				{
@@ -576,7 +576,7 @@ describe("openai-completions convertMessages", () => {
 		// DeepSeek's API serves both retired V4.0 Flash ids with V4.1 Flash, so
 		// the blanket DeepSeek text-only guard must not strip their image parts.
 		for (const id of ["deepseek-v4-flash-vision-exp", "deepseek-v4-flash"]) {
-			const model = getBundledModel("deepseek", id) as Model<"openai-completions">;
+			const model = getFixtureModel("deepseek", id) as Model<"openai-completions">;
 			const context: Context = {
 				messages: [
 					{

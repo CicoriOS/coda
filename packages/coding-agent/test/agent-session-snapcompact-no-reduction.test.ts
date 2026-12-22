@@ -23,7 +23,7 @@ import type { CompactionEntry } from "@oh-my-pi/pi-coding-agent/session/session-
 import type { Message } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { registerTestModels } from "./helpers/model-fixtures";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -48,7 +48,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 		registerTestModels(modelRegistry, "anthropic");
 		sessionManager = SessionManager.inMemory();
 
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected bundled claude-sonnet-4-5 model");
 		const model = { ...bundled, contextWindow: 200_000, maxTokens: 64_000 };
 		expect(model.input).toContain("image");
@@ -185,7 +185,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 
 	it("rejects non-shrinking remote/soft auto-compactions instead of committing tokensAfter >= tokensBefore", async () => {
 		const customSessionManager = SessionManager.inMemory();
-		const model = { ...getBundledModel("anthropic", "claude-haiku-5-5"), contextWindow: 100_000 };
+		const model = { ...getFixtureModel("anthropic", "claude-haiku-5-5"), contextWindow: 100_000 };
 
 		// Under testEnv byteEstimate (4 chars/token), 4 chars = 1 token.
 		const seed: Message[] = [
@@ -294,7 +294,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 
 	it("compacts a 100k-window session at its configured 40% trigger and lands the result in the recovery band", async () => {
 		const customSessionManager = SessionManager.inMemory();
-		const model = { ...getBundledModel("anthropic", "claude-haiku-5-5"), contextWindow: 100_000 };
+		const model = { ...getFixtureModel("anthropic", "claude-haiku-5-5"), contextWindow: 100_000 };
 
 		const agent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
@@ -435,7 +435,7 @@ describe("AgentSession snapcompact no-reduction guard on a resumed session that 
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const modelRegistry = new ModelRegistry(authStorage);
 		registerTestModels(modelRegistry, "anthropic");
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected bundled claude-sonnet-4-5 model");
 		const model = { ...bundled, contextWindow: 200_000, maxTokens: 64_000 };
 

@@ -9,7 +9,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/model-spec";
 import { decorateContextImages } from "@oh-my-pi/pi-coding-agent/blob-broker/context-images";
 import {
@@ -59,20 +59,20 @@ const ANTHROPIC_SPEC: ModelSpec<"anthropic-messages"> = {
 };
 const ANTHROPIC_MODEL = buildModel(ANTHROPIC_SPEC);
 const ANTHROPIC_PROXY_MODEL = buildModel({ ...ANTHROPIC_SPEC, baseUrl: "https://anthropic-proxy.example.com" });
-const CODEX_MODEL = getBundledModel("openai-codex", "gpt-6.1-sol");
+const CODEX_MODEL = getFixtureModel("openai-codex", "gpt-6.1-sol");
 const CODEX_PROXY_MODEL = buildModel({
 	...toModelSpec(CODEX_MODEL),
 	baseUrl: "https://codex-proxy.example/backend-api",
 });
-const ANTIGRAVITY_CLAUDE_MODEL = getBundledModel("google-antigravity", "claude-sonnet-4-6");
-const ANTIGRAVITY_GEMINI_MODEL = getBundledModel("google-antigravity", "gemini-3.7-flash");
-const XAI_MODEL = getBundledModel("xai", "grok-4.7");
-const XAI_OAUTH_MODEL = getBundledModel("xai-oauth", "grok-4.7");
+const ANTIGRAVITY_CLAUDE_MODEL = getFixtureModel("google-antigravity", "claude-sonnet-4-6");
+const ANTIGRAVITY_GEMINI_MODEL = getFixtureModel("google-antigravity", "gemini-3.7-flash");
+const XAI_MODEL = getFixtureModel("xai", "grok-4.7");
+const XAI_OAUTH_MODEL = getFixtureModel("xai-oauth", "grok-4.7");
 const DEEPSEEK_MODEL = buildModel({
-	...toModelSpec(getBundledModel("deepseek", "deepseek-flash")),
+	...toModelSpec(getFixtureModel("deepseek", "deepseek-flash")),
 });
 const DEEPSEEK_PROXY_MODEL = buildModel({
-	...toModelSpec(getBundledModel("deepseek", "deepseek-flash")),
+	...toModelSpec(getFixtureModel("deepseek", "deepseek-flash")),
 	baseUrl: "https://deepseek-proxy.example/v1",
 });
 

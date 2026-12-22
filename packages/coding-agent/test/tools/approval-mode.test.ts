@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -54,7 +54,7 @@ describe("tools.approvalMode setting", () => {
 			authStorage,
 			sessionManager,
 			settings: Settings.isolated(BASE_SETTINGS),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],

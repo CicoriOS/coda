@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { type Api, type AuthStorage, Effort, type Model } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { formatModelStringWithRouting, resolveModelScope } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
@@ -78,7 +78,7 @@ describe("watchScopedModelSettings", () => {
 		const target = "openrouter/z-ai/glm-4.7@cerebras";
 		const settings = Settings.isolated();
 		cfgEnabledModels.set(settings, [source]);
-		const bundled = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const bundled = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!bundled) throw new Error("Expected bundled OpenRouter model");
 		const registry = new FakeRegistry([bundled]);
 		const session = new FakeSession(await startupScope([source], registry, settings));
@@ -266,7 +266,7 @@ describe("buildSessionOptions --models scope selection", () => {
 		]);
 		const scoped = await resolveModelScope(
 			["anthropic/claude-sonnet-4-5:low"],
-			{ getAvailable: () => [getBundledModel("anthropic", "claude-sonnet-4-5")] },
+			{ getAvailable: () => [getFixtureModel("anthropic", "claude-sonnet-4-5")] },
 			undefined,
 		);
 
@@ -293,8 +293,8 @@ describe("buildSessionOptions --models scope selection", () => {
 			["anthropic/claude-sonnet-4-5:low", "anthropic/claude-opus-4-5:high"],
 			{
 				getAvailable: () => [
-					getBundledModel("anthropic", "claude-sonnet-4-5"),
-					getBundledModel("anthropic", "claude-opus-4-5"),
+					getFixtureModel("anthropic", "claude-sonnet-4-5"),
+					getFixtureModel("anthropic", "claude-opus-4-5"),
 				],
 			},
 			undefined,

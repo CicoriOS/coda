@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { CliUsageError } from "@oh-my-pi/pi-coding-agent/cli/usage-error";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -86,7 +86,7 @@ describe("--no-tools", () => {
 			modelRegistry,
 			sessionManager,
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			skills: [],
 			contextFiles: [],
 			promptTemplates: [],

@@ -13,7 +13,7 @@ import {
 	isProviderEnabled,
 	setDisabledProviders,
 } from "@oh-my-pi/pi-coding-agent/capability";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -1608,7 +1608,7 @@ describe("per-call model preflight", () => {
 
 describe("session upstream routing inheritance", () => {
 	it("preserves @upstream provider pinning on inherited subagent models", async () => {
-		const baseModel = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const baseModel = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!baseModel) throw new Error("Expected bundled openrouter/z-ai/glm-4.7");
 		const routedModel = parseModelPattern("openrouter/z-ai/glm-4.7@cerebras", [baseModel]).model;
 		if (!routedModel) throw new Error("Expected @cerebras routed model");

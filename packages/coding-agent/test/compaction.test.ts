@@ -17,7 +17,7 @@ import {
 import * as ai from "@oh-my-pi/pi-ai";
 import { encodeTextSignatureV1 } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import type { AssistantMessage, Model, ProviderPayload, Usage } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { buildSessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
 import type {
 	CompactionEntry,
@@ -402,7 +402,7 @@ describe("Tokenizer.countMessage excludeEncryptedReasoning (compaction floor)", 
 
 describe("bigint tool arguments", () => {
 	it("preserves exact values through local compaction estimation and summary rendering", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic/claude-sonnet-4-5 model to exist");
 
 		const toolCallMessage: AssistantMessage = {
@@ -460,7 +460,7 @@ describe("bigint tool arguments", () => {
 
 describe("remote compaction setting", () => {
 	it("forwards an explicit initiator override to local summarization requests", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic/claude-sonnet-4-5 model to exist");
 
 		const entries: SessionEntry[] = [
@@ -496,7 +496,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("uses local summarization when remote compaction is disabled", async () => {
-		const model = getBundledModel("openai", "gpt-4o");
+		const model = getFixtureModel("openai", "gpt-4o");
 		if (!model) {
 			throw new Error("Expected openai/gpt-4o model to exist");
 		}
@@ -544,7 +544,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("preserves prior compaction items and encrypted reasoning for OpenAI remote compaction", async () => {
-		const model = getBundledModel("openai", "gpt-5.1");
+		const model = getFixtureModel("openai", "gpt-5.1");
 		if (!model) {
 			throw new Error("Expected openai/gpt-5.1 model to exist");
 		}
@@ -642,7 +642,7 @@ describe("remote compaction setting", () => {
 		});
 	});
 	it("prefers persisted assistant native history snapshots for OpenAI remote compaction", async () => {
-		const model = getBundledModel("openai", "gpt-5.1");
+		const model = getFixtureModel("openai", "gpt-5.1");
 		if (!model) throw new Error("Expected openai/gpt-5.1 model to exist");
 
 		const assistantHistory = [
@@ -691,7 +691,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("uses the explicitly configured Codex compact endpoint for openai-codex models", async () => {
-		const baseModel = getBundledModel("openai", "gpt-5.1");
+		const baseModel = getFixtureModel("openai", "gpt-5.1");
 		if (!baseModel) throw new Error("Expected openai/gpt-5.1 model to exist");
 
 		const model: Model = {
@@ -734,7 +734,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("preserves codex assistant text signature metadata in remote compaction history", async () => {
-		const baseModel = getBundledModel("openai", "gpt-5.1");
+		const baseModel = getFixtureModel("openai", "gpt-5.1");
 		if (!baseModel) throw new Error("Expected openai/gpt-5.1 model to exist");
 
 		const model: Model = {
@@ -798,7 +798,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("filters remote compact output and uses explicit remote instructions", async () => {
-		const model = getBundledModel("openai", "gpt-5.1");
+		const model = getFixtureModel("openai", "gpt-5.1");
 		if (!model) throw new Error("Expected openai/gpt-5.1 model to exist");
 
 		const entries: SessionEntry[] = [
@@ -853,7 +853,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("clears stale OpenAI remote preserve data when local compaction runs", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic/claude-sonnet-4-5 model to exist");
 
 		const oldUser = createMessageEntry(createUserMessage("Older turn"));
@@ -896,7 +896,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("summarizes snapcompact archive text locally and stops carrying frames", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic/claude-sonnet-4-5 model to exist");
 
 		const oldUser = createMessageEntry(createUserMessage("Archived turn"));
@@ -946,7 +946,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("keeps snapcompact archive text when only split-turn prefix is summarized", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic/claude-sonnet-4-5 model to exist");
 
 		const oldUser = createMessageEntry(createUserMessage("Archived turn"));
@@ -1008,7 +1008,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("strips legacy frame-only snapcompact archives during local compaction", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic/claude-sonnet-4-5 model to exist");
 
 		const oldUser = createMessageEntry(createUserMessage("Archived turn"));
@@ -1048,7 +1048,7 @@ describe("remote compaction setting", () => {
 	});
 
 	it("sends snapcompact archive text to OpenAI remote compaction and strips frames", async () => {
-		const model = getBundledModel("openai", "gpt-5.1");
+		const model = getFixtureModel("openai", "gpt-5.1");
 		if (!model) throw new Error("Expected openai/gpt-5.1 model to exist");
 
 		const oldUser = createMessageEntry(createUserMessage("Archived turn"));
@@ -1310,7 +1310,7 @@ describe("prepareCompaction retained history", () => {
 	});
 
 	it("recovers a local kept region behind an unreadable remote compaction without duplicating reusable replay", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected anthropic test model");
 		const a = createMessageEntry(createUserMessage("Summarized A"));
 		const b = createMessageEntry(createUserMessage("Retained B"));
@@ -1651,7 +1651,7 @@ describe.skipIf(!e2eApiKey("ANTHROPIC_API_KEY"))("LLM summarization", () => {
 	it("should produce valid session after compaction", async () => {
 		const entries = await loadLargeSessionEntries();
 		const loaded = buildSessionContext(entries);
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 
 		const preparation = prepareCompaction(entries, DEFAULT_COMPACTION_SETTINGS);
 

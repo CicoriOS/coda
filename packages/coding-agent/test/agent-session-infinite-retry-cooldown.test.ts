@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -53,9 +53,9 @@ describe("AgentSession infinite retry via cooldown-expiry revert", () => {
 	});
 
 	it("does not revert to the primary model while an automatic retry saga is in flight", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackA = getBundledModel("openai", "gpt-4o-mini");
-		const fallbackB = getBundledModel("google", "gemini-2.0-flash");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const fallbackA = getFixtureModel("openai", "gpt-4o-mini");
+		const fallbackB = getFixtureModel("google", "gemini-2.0-flash");
 		if (!primaryModel || !fallbackA || !fallbackB) {
 			throw new Error("Expected bundled test models to exist");
 		}

@@ -3,7 +3,7 @@ import type { Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { CommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
@@ -20,8 +20,8 @@ import * as settingsStream from "@oh-my-pi/pi-coding-agent/session/settings-stre
 import type { TerminalLaunchRequest } from "@oh-my-pi/pi-coding-agent/subprocess/terminal-launch";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
-const muse = getBundledModel("muse-code", "muse-spark-1.3-contributor");
-const luna = getBundledModel("openai-codex", "gpt-6-luna");
+const muse = getFixtureModel("muse-code", "muse-spark-1.3-contributor");
+const luna = getFixtureModel("openai-codex", "gpt-6-luna");
 
 afterEach(() => {
 	vi.restoreAllMocks();

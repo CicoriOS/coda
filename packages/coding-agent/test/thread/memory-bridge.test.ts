@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { MessageChannel } from "node:worker_threads";
 import { Agent } from "@oh-my-pi/pi-agent-core";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { HindsightApi } from "../../src/hindsight/client";
@@ -50,7 +50,7 @@ describe("memory thread service", () => {
 
 	beforeEach(async () => {
 		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-memory-thread-"));
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("bundled anthropic/claude-sonnet-4-5 missing");
 		parentSession = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Parent"], tools: [], messages: [] } }),

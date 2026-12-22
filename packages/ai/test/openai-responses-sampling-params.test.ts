@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function mockSseFetch(): { fetchMock: FetchImpl; captured: Record<string, unknown> } {
 	const captured: Record<string, unknown> = {};
@@ -51,28 +51,28 @@ afterEach(() => {
 
 describe("openai-responses sampling-param gating (#5606)", () => {
 	it("omits temperature for OpenAI reasoning models that reject it", async () => {
-		const model = getBundledModel("openai", "gpt-5") as Model<"openai-responses">;
+		const model = getFixtureModel("openai", "gpt-5") as Model<"openai-responses">;
 		expect(model.compat.supportsSamplingParams).toBe(false);
 		const body = await drain(model);
 		expect(body).not.toHaveProperty("temperature");
 	});
 
 	it("omits temperature for GitHub Copilot gpt-5.6 (the reported model)", async () => {
-		const model = getBundledModel("github-copilot", "gpt-5.6-luna") as Model<"openai-responses">;
+		const model = getFixtureModel("github-copilot", "gpt-5.6-luna") as Model<"openai-responses">;
 		expect(model.compat.supportsSamplingParams).toBe(false);
 		const body = await drain(model);
 		expect(body).not.toHaveProperty("temperature");
 	});
 
 	it("still forwards temperature for non-restricted OpenAI models", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-responses">;
+		const model = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-responses">;
 		expect(model.compat.supportsSamplingParams).toBe(true);
 		const body = await drain(model);
 		expect(body.temperature).toBe(0);
 	});
 
 	it("disables native reasoning with effort none when an external scratchpad replaces it", async () => {
-		const model = getBundledModel("openai", "gpt-5") as Model<"openai-responses">;
+		const model = getFixtureModel("openai", "gpt-5") as Model<"openai-responses">;
 		const body = await drain(model, { forceReasoningOff: true });
 		expect(body.reasoning).toEqual({ effort: "none" });
 	});

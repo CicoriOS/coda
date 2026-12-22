@@ -4,7 +4,7 @@ import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-comple
 import type { Context, Model, ModelSpec, Tool } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const echoTool: Tool = {
 	name: "echo",
@@ -50,7 +50,7 @@ async function capturePayload(
 
 function customDeepseekFlash(legacyThinkingExtraBody = false): Model<"openai-completions"> {
 	return buildModel({
-		...getBundledModel("openai", "gpt-4o-mini"),
+		...getFixtureModel("openai", "gpt-4o-mini"),
 		api: "openai-completions",
 		id: "deepseek-v4-flash",
 		name: "DeepSeek V4 Flash",
@@ -88,7 +88,7 @@ describe("issue #1207 — DeepSeek V4 keeps reasoning with tools", () => {
 	});
 
 	it("disables thinking for bundled and legacy cached model definitions", async () => {
-		const bundled = getBundledModel("deepseek", "deepseek-v4-flash") as Model<"openai-completions">;
+		const bundled = getFixtureModel("deepseek", "deepseek-v4-flash") as Model<"openai-completions">;
 		const legacyCached = customDeepseekFlash(true);
 
 		for (const model of [bundled, legacyCached]) {
@@ -100,7 +100,7 @@ describe("issue #1207 — DeepSeek V4 keeps reasoning with tools", () => {
 	});
 
 	it("does not mix Fireworks DeepSeek effort with the native thinking toggle", async () => {
-		const model = getBundledModel("fireworks", "deepseek-v4-pro") as Model<"openai-completions">;
+		const model = getFixtureModel("fireworks", "deepseek-v4-pro") as Model<"openai-completions">;
 		const compat = model.compat;
 		const body = await capturePayload(model);
 
@@ -113,7 +113,7 @@ describe("issue #1207 — DeepSeek V4 keeps reasoning with tools", () => {
 	});
 
 	it("preserves OpenRouter reasoning when tool_choice auto is present", async () => {
-		const model = getBundledModel("openrouter", "deepseek/deepseek-v4-flash") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "deepseek/deepseek-v4-flash") as Model<"openai-completions">;
 		const compat = model.compat;
 		const body = await capturePayload(model);
 
@@ -125,7 +125,7 @@ describe("issue #1207 — DeepSeek V4 keeps reasoning with tools", () => {
 	});
 
 	it("does not nest anyOf branches in OpenRouter DeepSeek tool schemas", async () => {
-		const model = getBundledModel("openrouter", "deepseek/deepseek-v4-flash") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "deepseek/deepseek-v4-flash") as Model<"openai-completions">;
 		const unionTool: Tool = {
 			name: "union_repro",
 			description: "Union schema repro",

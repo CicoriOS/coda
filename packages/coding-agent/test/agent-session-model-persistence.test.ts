@@ -5,7 +5,7 @@ import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { type Api, type AssistantMessage, type Context, Effort, type ImageContent, type Model } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { formatModelStringWithRouting, parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -63,7 +63,7 @@ describe("AgentSession model persistence", () => {
 	});
 
 	function getAnthropicModelOrThrow(id: string): Model<Api> {
-		const model = getBundledModel("anthropic", id);
+		const model = getFixtureModel("anthropic", id);
 		if (!model) throw new Error(`Expected anthropic model ${id} to exist`);
 		return model;
 	}
@@ -367,7 +367,7 @@ describe("AgentSession model persistence", () => {
 	});
 
 	it("cycles from a pinned free model using its unpinned scope slot", async () => {
-		const paid = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const paid = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!paid) throw new Error("Expected a bundled OpenRouter model");
 		const free = { ...paid, id: `${paid.id}:free` };
 		const selector = `${modelValue(free)}@cerebras`;
@@ -437,7 +437,7 @@ describe("AgentSession model persistence", () => {
 		["test/model-5-1@cerebras", undefined],
 		["test/model-5.1@cerebras", "slow"],
 	] as const)("cycles from a pin beside literal %s with role %s", async (literalId, recordedRole) => {
-		const bundled = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const bundled = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!bundled) throw new Error("Expected bundled OpenRouter model");
 		const base = { ...bundled, id: "test/model-5-1" };
 		const selector = `${modelValue(base)}@cerebras`;
@@ -464,7 +464,7 @@ describe("AgentSession model persistence", () => {
 	});
 
 	it("cycles from an implicit default pinned to a variant using refreshed model metadata", async () => {
-		const base = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const base = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!base || base.contextWindow === null) {
 			throw new Error("Expected a context window for the OpenRouter base model");
 		}
@@ -737,7 +737,7 @@ describe("AgentSession model persistence", () => {
 	});
 
 	it("keeps DEFAULT-role auto thinking on a fresh session when the model declares defaultLevel (#16370)", async () => {
-		const model = getBundledModel("zai", "glm-5.3");
+		const model = getFixtureModel("zai", "glm-5.3");
 		if (!model) throw new Error("Expected zai/glm-5.3 to exist");
 		expect(model.thinking?.defaultLevel).toBe(Effort.Max);
 		// The /model hub stores DEFAULT-role `auto` as a bare role plus `defaultThinkingLevel: auto`.
@@ -997,8 +997,8 @@ describe("AgentSession model persistence", () => {
 	}
 
 	it.each([
-		["setModel", getBundledModel("openrouter", "anthropic/claude-sonnet-4.5")],
-		["setModelTemporary", getBundledModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")],
+		["setModel", getFixtureModel("openrouter", "anthropic/claude-sonnet-4.5")],
+		["setModelTemporary", getFixtureModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")],
 	] as const)(
 		"after %s from the official Anthropic API to a host without a byte budget, the next request carries only the newest archive frame",
 		async (switchPath, target) => {

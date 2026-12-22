@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../../catalog/test/model-fixtures";
 import * as autoThinkingClassifier from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { formatModelStringWithRouting, parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
@@ -26,7 +26,7 @@ import * as modelPickerModule from "../../../src/ui/overlays/pickers/model-picke
 import { Overlays } from "../../../src/ui/shell/overlays";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../../helpers/settings-test-state";
 
-const model = (id: string) => getBundledModel("anthropic", id) as Model;
+const model = (id: string) => getFixtureModel("anthropic", id) as Model;
 
 // Writes made through the model hub and the session-only picker, driven through the controller's real callbacks.
 describe("SelectorController model selector writes", () => {
@@ -303,7 +303,7 @@ describe("SelectorController model selector writes", () => {
 		const initial = model("claude-sonnet-4-5");
 		const { controller, showError } = start(settings, initial);
 		if (scope === "explicit") {
-			const routed = parseModelPattern(allowed, [getBundledModel("openrouter", "z-ai/glm-4.7") as Model]).model;
+			const routed = parseModelPattern(allowed, [getFixtureModel("openrouter", "z-ai/glm-4.7") as Model]).model;
 			if (!routed) throw new Error(`Missing fixture model ${allowed}`);
 			session?.setScopedModels([{ model: routed }]);
 		}
@@ -321,7 +321,7 @@ describe("SelectorController model selector writes", () => {
 		await Bun.write(tempDir.join(".omp", "config.yml"), YAML.stringify({ modelRoles: { default: fallback } }));
 		const settings = await Settings.init({ agentDir: tempDir.join("agent"), cwd: tempDir.path() });
 		const { model: initial } = parseModelPattern(`${base}@cerebras`, [
-			getBundledModel("openrouter", "z-ai/glm-4.7") as Model,
+			getFixtureModel("openrouter", "z-ai/glm-4.7") as Model,
 		]);
 		if (!initial) throw new Error("Missing live route fixture");
 		const { controller, showError } = start(settings, initial);

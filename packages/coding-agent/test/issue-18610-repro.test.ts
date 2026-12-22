@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../src/config/model-registry";
 import { resetSettingsForTest, Settings } from "../src/config/settings";
@@ -24,7 +24,7 @@ test("a dismissed review cannot inject an approved plan after /plan pauses", asy
 	await Settings.init({ inMemory: true, cwd: dir.path() });
 	auth.keys.setRuntime("anthropic", "test-key");
 	const registry = new ModelRegistry(auth);
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected bundled test model");
 	const messageCounts: number[] = [];
 	const agent = new Agent({
@@ -113,7 +113,7 @@ test("pausing plan mode closes an open review so it cannot approve the paused pl
 	await Settings.init({ inMemory: true, cwd: dir.path() });
 	const auth = await AuthStorage.create(path.join(dir.path(), "auth.db"));
 	auth.keys.setRuntime("anthropic", "test-key");
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected bundled test model");
 	const manager = SessionManager.inMemory(dir.path());
 	const session = new AgentSession({

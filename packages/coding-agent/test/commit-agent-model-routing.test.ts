@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { AuthStorage, Effort, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { runAgenticCommit } from "@oh-my-pi/pi-coding-agent/commit/agentic";
 import * as agentModule from "@oh-my-pi/pi-coding-agent/commit/agentic/agent";
 import type { CommitAgentInput } from "@oh-my-pi/pi-coding-agent/commit/agentic/agent";
@@ -23,8 +23,8 @@ afterEach(() => {
 
 describe("agentic commit model routing", () => {
 	it("runs the parent commit agent on the selected commit model", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-opus-4-5");
-		const smolModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-opus-4-5");
+		const smolModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel || !smolModel) throw new Error("Expected bundled commit test models");
 
 		authStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));

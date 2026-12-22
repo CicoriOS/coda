@@ -20,7 +20,7 @@ import { type } from "@oh-my-pi/omptype";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { AssistantMessage, Context, Model, ModelSpec, Tool } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function abortedSignal(): AbortSignal {
 	const controller = new AbortController();
@@ -29,7 +29,7 @@ function abortedSignal(): AbortSignal {
 }
 
 function bedrockModel(): Model<"openai-completions"> {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	return buildModel({
 		...base,
 		api: "openai-completions",

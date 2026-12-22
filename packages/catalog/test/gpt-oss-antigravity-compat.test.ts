@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
 import type { Context, Model, ToolCall, Usage } from "@oh-my-pi/pi-ai/types";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 const ZERO_USAGE: Usage = {
@@ -36,7 +36,7 @@ describe("gpt-oss compat on Cloud Code Assist (Antigravity)", () => {
 	});
 
 	it("populates tool call id in functionCall and functionResponse for Antigravity gpt-oss", () => {
-		const model = getBundledModel<"google-gemini-cli">("google-antigravity", "gpt-oss-120b");
+		const model = getFixtureModel<"google-gemini-cli">("google-antigravity", "gpt-oss-120b");
 		const toolCall: ToolCall = {
 			type: "toolCall",
 			id: "call_12345",

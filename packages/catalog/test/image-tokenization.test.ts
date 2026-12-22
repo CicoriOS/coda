@@ -7,7 +7,7 @@ import {
 	resolveImageMaxEdge,
 	resolveImageTokenization,
 } from "@oh-my-pi/pi-catalog/compat/image-tokenization";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import rules from "../src/compat/rules.json";
 
@@ -76,7 +76,7 @@ describe("resolveImageTokenization", () => {
 			["nanogpt", "anthropic/claude-opus-latest"],
 			["nanogpt", "anthropic/claude-sonnet-latest"],
 		] as const) {
-			const model = getBundledModel(provider, id);
+			const model = getFixtureModel(provider, id);
 			if (!model) throw new Error(`Expected bundled ${provider}/${id}`);
 			expect(resolveImageTokenization(model)).toEqual(HIRES);
 		}
@@ -180,7 +180,7 @@ describe("resolveImageTokenization", () => {
 			expect(imageTokens(rule, { width: 2048, height: 2048 }, "original")).toBe(2442);
 		}
 		// Older Grok lines keep the wire's unverified GPT pricing.
-		expect(resolveImageTokenization(getBundledModel("xai-oauth", "grok-4.5"))).toEqual(GPT_PATCH);
+		expect(resolveImageTokenization(getFixtureModel("xai-oauth", "grok-4.5"))).toEqual(GPT_PATCH);
 	});
 
 	it("sizes each detail level the way the guide lists for that model", () => {
@@ -232,7 +232,7 @@ describe("resolveImageTokenization", () => {
 			expect(resolveImageTokenization({ api, id: "qwen/qwen3-vl" })).toEqual(HIRES_FALLBACK);
 		}
 		// Grok has no lineage rule: xAI's OpenAI-compatible wire prices it as GPT.
-		const grok = getBundledModel("xai", "grok-4");
+		const grok = getFixtureModel("xai", "grok-4");
 		if (!grok) throw new Error("Expected bundled xai/grok-4");
 		expect(resolveImageTokenization(grok)).toEqual(GPT_PATCH);
 		// The lineage rule wins over the wire carrying it.
@@ -253,7 +253,7 @@ describe("resolveImageTokenization", () => {
 
 	it("keeps separator-collapsed GPT revisions off the gpt-5.6+ sizing", () => {
 		for (const id of ["openai-gpt-52-codex", "openai-gpt-53-codex", "openai-gpt-54", "openai-gpt-55"]) {
-			const model = getBundledModel("venice", id);
+			const model = getFixtureModel("venice", id);
 			if (!model) throw new Error(`Expected bundled venice/${id}`);
 			expect(resolveImageTokenization(model)).toEqual(GPT_PATCH);
 		}
@@ -287,13 +287,13 @@ describe("resolveImageTokenization", () => {
 			["fireworks", "deepseek-v4.1-flash"],
 			["together", "deepseek-ai/DeepSeek-V4.1-Flash"],
 		] as const) {
-			expect(resolveImageTokenization(getBundledModel(provider, id))).toEqual(DEEPSEEK_PATCH);
+			expect(resolveImageTokenization(getFixtureModel(provider, id))).toEqual(DEEPSEEK_PATCH);
 		}
 		// Hosts still running the V4.0 vision preview keep their wire fallback.
-		expect(resolveImageTokenization(getBundledModel("openrouter", "deepseek/deepseek-v4-flash-vision-exp"))).toEqual(
+		expect(resolveImageTokenization(getFixtureModel("openrouter", "deepseek/deepseek-v4-flash-vision-exp"))).toEqual(
 			HIRES_FALLBACK,
 		);
-		expect(resolveImageTokenization(getBundledModel("fireworks", "deepseek-v4-flash-vision-exp"))).toEqual(GPT_PATCH);
+		expect(resolveImageTokenization(getFixtureModel("fireworks", "deepseek-v4-flash-vision-exp"))).toEqual(GPT_PATCH);
 		// An unmeasured later Flash release is not priced, let alone verified, by V4.1's rule.
 		expect(
 			resolveImageTokenization({ provider: "fireworks", api: "openai-completions", id: "deepseek-v4.2-flash" }),
@@ -483,7 +483,7 @@ describe("resolveImageMaxEdge", () => {
 			"gpt-5.4-nano",
 			"default",
 		]) {
-			const model = getBundledModel("cursor", id);
+			const model = getFixtureModel("cursor", id);
 			if (!model) throw new Error(`Expected bundled cursor/${id}`);
 			expect(resolveImageMaxEdge(model)).toBe(1024);
 		}
@@ -499,7 +499,7 @@ describe("resolveImageMaxEdge", () => {
 			["anthropic", "claude-opus-5-5"],
 			["openai-codex", "gpt-6.1-sol"],
 		] as const) {
-			const model = getBundledModel(provider, id);
+			const model = getFixtureModel(provider, id);
 			if (!model) throw new Error(`Expected bundled ${provider}/${id}`);
 			expect(resolveImageMaxEdge(model)).toBeUndefined();
 		}

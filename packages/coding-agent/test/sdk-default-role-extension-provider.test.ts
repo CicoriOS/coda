@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession, type ExtensionFactory } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -61,7 +61,7 @@ describe("issue #3569 fresh launch default role from extension provider", () => 
 	};
 
 	test("honors modelRoles.default pointing at an extension model when a bundled provider key is present", async () => {
-		const bundledOpenAiDefault = getBundledModel("openai", "gpt-5.5");
+		const bundledOpenAiDefault = getFixtureModel("openai", "gpt-5.5");
 		if (!bundledOpenAiDefault) {
 			throw new Error("Expected bundled OpenAI GPT-5.5 default");
 		}

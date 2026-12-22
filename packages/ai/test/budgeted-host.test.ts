@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/model-spec";
 import { reachesBudgetedHost, reachesOfficialEndpoint } from "../src/providers/anthropic-state";
 import type { Model, ModelSpec } from "../src/types";
@@ -36,9 +36,9 @@ describe("reachesBudgetedHost", () => {
 	});
 
 	it("follows reachesOfficialEndpoint for every other provider", () => {
-		const opus = getBundledModel("anthropic", "claude-opus-5-5");
+		const opus = getFixtureModel("anthropic", "claude-opus-5-5");
 		const proxied = buildModel({ ...toModelSpec(opus), baseUrl: "https://proxy.example/v1" });
-		const openrouter = getBundledModel("openrouter", "anthropic/claude-opus-5.5");
+		const openrouter = getFixtureModel("openrouter", "anthropic/claude-opus-5.5");
 		for (const model of [opus, proxied, openrouter]) {
 			expect(reachesBudgetedHost(model)).toBe(reachesOfficialEndpoint(model));
 		}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import * as catalogPolicy from "@oh-my-pi/pi-catalog/compat/catalog-policy";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { TempDir } from "@oh-my-pi/pi-utils/temp";
 import type { BunPlugin } from "bun";
 import { perturbContext, perturbPromptText, resetPromptPerturbation } from "../src/prompts/perturbation";
@@ -15,7 +15,7 @@ const pool: { entries: { source: string; variants: string[]; manual?: boolean }[
 const sample = pool.entries.find(entry => !entry.manual && /^[A-Z`]/.test(entry.source));
 if (!sample) throw new Error("pool has no generated sentence");
 
-const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 if (!model) throw new Error("bundled fixture model missing");
 
 const savedPerturbation = process.env.OMP_PROMPT_PERTURBATION;

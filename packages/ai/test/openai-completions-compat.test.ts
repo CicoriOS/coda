@@ -19,7 +19,7 @@ import type {
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { clampThinkingLevelForModel, getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
 
@@ -28,7 +28,7 @@ const gpt4oMiniSpec: ModelSpec<"openai-completions"> = (() => {
 		compat: _resolved,
 		compatConfig,
 		...rest
-	} = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
+	} = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">;
 	return { ...rest, compat: compatConfig };
 })();
 
@@ -96,9 +96,9 @@ function zaiGlm52Model(): Model<"openai-completions"> {
 	} satisfies ModelSpec<"openai-completions">);
 }
 
-const alibabaQwen38Flash = getBundledModel<"openai-completions">("alibaba-token-plan", "qwen3.8-flash");
+const alibabaQwen38Flash = getFixtureModel<"openai-completions">("alibaba-token-plan", "qwen3.8-flash");
 const alibabaTokenPlanApiKey = serializeAlibabaTokenPlanCredential("sk-sp-test", "session_id=test");
-const mistralSmallLatest = getBundledModel<"openai-completions">("mistral", "mistral-small-latest");
+const mistralSmallLatest = getFixtureModel<"openai-completions">("mistral", "mistral-small-latest");
 
 function kimiZaiModel(): Model<"openai-completions"> {
 	return buildModel({
@@ -556,7 +556,7 @@ describe("openai-completions compatibility", () => {
 		// template `internal_server_error`s when more than one leading system
 		// block is present, and Fireworks was previously on the multi-system
 		// allowlist. The bundled entry must auto-detect single-system.
-		const model = getBundledModel<"openai-completions">("fireworks", "qwen3.7-plus");
+		const model = getFixtureModel<"openai-completions">("fireworks", "qwen3.7-plus");
 
 		const messages = convertMessages(
 			model,
@@ -619,7 +619,7 @@ describe("openai-completions compatibility", () => {
 	});
 
 	it("freezes DeepSeek response pricing across a UTC tariff transition", async () => {
-		const model = getBundledModel("deepseek", "deepseek-v4-flash") as Model<"openai-completions">;
+		const model = getFixtureModel("deepseek", "deepseek-v4-flash") as Model<"openai-completions">;
 		const peakStart = Date.parse("2026-09-10T03:59:59Z");
 		const offPeakStart = Date.parse("2026-09-10T04:00:00Z");
 		let now = peakStart;
@@ -2464,7 +2464,7 @@ describe("anthropic cache control for OpenAI-compatible chat completions", () =>
 	});
 
 	it("preserves OpenRouter Anthropic cache_control detection", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const payload = await captureOpenAICompletionsPayload(model, cacheContext());
 		const content = getLastPayloadContent(payload);
 		const textPart = getLastTextPart(content);
@@ -2473,7 +2473,7 @@ describe("anthropic cache control for OpenAI-compatible chat completions", () =>
 	});
 
 	it("anchors Anthropic cache_control on the trailing tool result during a tool loop", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const assistantMessage: AssistantMessage = {
 			role: "assistant",
 			content: [
@@ -2530,7 +2530,7 @@ describe("anthropic cache control for OpenAI-compatible chat completions", () =>
 });
 describe("openrouterVariant request integration", () => {
 	it("appends the configured variant suffix to params.model for OpenRouter requests", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const { promise, resolve } = Promise.withResolvers<unknown>();
 		const fetchMock = createMockFetch(["[DONE]"]);
 		streamOpenAICompletions(model, baseContext(), {
@@ -2545,7 +2545,7 @@ describe("openrouterVariant request integration", () => {
 	});
 
 	it("does not override an explicit variant in the model id", async () => {
-		const base = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const base = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const model: Model<"openai-completions"> = buildModel({
 			...base,
 			id: `${base.id}:online`,
@@ -2910,7 +2910,7 @@ describe("Mistral reasoning_effort ladders (#19265)", () => {
 			["mistral-large-4-0", [Effort.Low, Effort.Medium, Effort.High]],
 		] as const;
 		for (const [id, efforts] of ladders) {
-			const model = getBundledModel<"openai-completions">("mistral", id);
+			const model = getFixtureModel<"openai-completions">("mistral", id);
 			expect(getSupportedEfforts(model)).toEqual([...efforts]);
 			const send = async (requested: Effort) =>
 				toObject(
@@ -2932,12 +2932,12 @@ describe("Mistral reasoning_effort ladders (#19265)", () => {
 describe("Groq Qwen reasoning_effort on the wire", () => {
 	it("sends each Qwen only an effort value Groq accepts", async () => {
 		// Qwen 3.6 takes `default` (thinking) or `none`; Qwen 3.8 takes low/medium/high.
-		const qwen36 = getBundledModel<"openai-completions">("groq", "qwen/qwen3.6-27b");
+		const qwen36 = getFixtureModel<"openai-completions">("groq", "qwen/qwen3.6-27b");
 		const on36 = toObject(await captureOpenAICompletionsPayload(qwen36, undefined, { reasoning: "high" }));
 		expect(on36?.reasoning_effort).toBe("default");
 		expect(on36?.enable_thinking).toBeUndefined();
 
-		const qwen38 = getBundledModel<"openai-completions">("groq", "qwen/qwen3.8-27b");
+		const qwen38 = getFixtureModel<"openai-completions">("groq", "qwen/qwen3.8-27b");
 		const on38 = toObject(await captureOpenAICompletionsPayload(qwen38, undefined, { reasoning: "low" }));
 		expect(on38?.reasoning_effort).toBe("low");
 	});

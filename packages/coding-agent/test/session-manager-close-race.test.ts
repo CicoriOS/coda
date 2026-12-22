@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import {
 	MemorySessionStorage,
@@ -151,7 +151,7 @@ describe("SessionManager close/appendMessage race", () => {
 	it("appendMessage during in-flight close() does not stash a persistError", async () => {
 		const storage = new CloseHoldingStorage();
 		const sm = SessionManager.create("/cwd", "/sessions", storage);
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected built-in anthropic model to exist");
 
 		// Seed an assistant message so persist activates (the `#ensuredOnDisk`

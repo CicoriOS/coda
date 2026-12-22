@@ -21,7 +21,7 @@ import type {
 } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { isJsonSchemaValueValid } from "@oh-my-pi/pi-ai/utils/schema/json-schema-validator";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { AsyncJob } from "@oh-my-pi/pi-coding-agent/async";
 import {
 	builtinCredentialSecretEntries,
@@ -3791,7 +3791,7 @@ describe("assistant replay thought signatures", () => {
 	it("drops the functionCall signature when obfuscation rewrites the tool call arguments", () => {
 		const secret = "REPLAY_SIGNATURE_SECRET_1234";
 		const obfuscator = new SecretObfuscator([{ type: "plain", content: secret }]);
-		const model = getBundledModel<"google-generative-ai">("google", "gemini-3.5-flash");
+		const model = getFixtureModel<"google-generative-ai">("google", "gemini-3.5-flash");
 		const assistantMessage: Message = {
 			role: "assistant",
 			content: [
@@ -4146,7 +4146,7 @@ describe("native replay secret obfuscation", () => {
 			} satisfies ResponseInputItem.AdditionalTools,
 		},
 	])("discovers regex values only in $source ($kind) before encoding earlier history", ({ source, item }) => {
-		const model = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
+		const model = getFixtureModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
 		const obfuscator = new SecretObfuscator([
 			{ type: "plain", content: "OTHERSECRET", friendlyName: "TOKABC123" },
 			{ type: "regex", content: "tok_[a-z0-9]+", mode: "replace", replacement: "[hidden]" },

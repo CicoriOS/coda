@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { Message, Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -72,7 +72,7 @@ describe.each([
 		activeModel: Model;
 		notices: string[];
 	}> {
-		const activeModel = getBundledModel(provider, id);
+		const activeModel = getFixtureModel(provider, id);
 		if (!activeModel) throw new Error(`Expected bundled model ${provider}/${id}`);
 
 		tempDir = TempDir.createSync("@pi-manual-snapcompact-text-only-");

@@ -22,7 +22,7 @@ import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { ToolCall } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { IrcMessage } from "@oh-my-pi/pi-coding-agent/irc/irc-types";
@@ -100,7 +100,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 	 */
 	async function createParkedSession(tailResponses: MockResponse[] = []): Promise<ParkedHarness> {
 		const started = Promise.withResolvers<void>();
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 		const mock = createMockModel({
 			responses: [
 				() => {
@@ -194,7 +194,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 		} = {},
 	): Promise<CompletedAdvisorHarness> {
 		const { severity = "nit", continueSeverity, extensionRunner } = opts;
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 		const mock = createMockModel({
 			responses: [
 				{ content: ["EXACT VERDICT"], stopReason: "stop" },
@@ -283,7 +283,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 	}
 
 	it("preserves a final-yield blocker without starting a hidden post-yield turn", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 		const mock = createMockModel({
 			responses: [
 				createYieldMockResponse({ data: "FINAL RESULT" }),
@@ -669,7 +669,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 		// stay authoritative at the boundary flush afterwards: the blocker the
 		// review already delivered is preserved as a visible card, never steered
 		// into a continuation of the run the user just stopped.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 		const mock = createMockModel({
 			responses: [
 				{ content: ["FINAL ANSWER"], stopReason: "stop" },
@@ -777,7 +777,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 	});
 
 	it("stops an idle IRC wake after a terminal yield", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		let providerCalls = 0;
 		const mock = createMockModel({
@@ -908,7 +908,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 		// Reported bug: one Esc on an idle session killed every later background wake for
 		// the rest of that session's life. An interrupt with nothing streaming and nothing
 		// queued stops nothing, so it has no run to protect from a background completion.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 		const mock = createMockModel({ responses: [{ content: ["reading the background result"] }] });
 		const agent = new Agent({
 			getApiKey: () => "test-key",
@@ -991,7 +991,7 @@ describe("AgentSession advisor auto-resume suppression", () => {
 				return undefined;
 			},
 		};
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 		const mock = createMockModel({
 			responses: [{ content: ["done"] }, { content: ["reading the background result"] }],
 		});

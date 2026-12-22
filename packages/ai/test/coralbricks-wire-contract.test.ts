@@ -10,12 +10,12 @@
 import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModels } from "../../catalog/test/model-fixtures";
 
 const CORALBRICKS_BASE_URL = "https://inference.coralbricks.ai/v1";
 
 function requireBundled(id: string): Model<"openai-completions"> {
-	const models = getBundledModels("coralbricks") as readonly Model<"openai-completions">[];
+	const models = getFixtureModels("coralbricks") as readonly Model<"openai-completions">[];
 	const model = models.find(candidate => candidate.id === id);
 	if (!model) throw new Error(`bundled coralbricks model ${id} is missing`);
 	return model;

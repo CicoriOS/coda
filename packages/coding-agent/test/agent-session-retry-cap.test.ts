@@ -21,7 +21,7 @@ import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream"
 import { SqliteAuthCredentialStore } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import type { AuthStorageOptions } from "@oh-my-pi/pi-ai/auth-storage";
 import type { CredentialRankingStrategy, UsageProvider } from "@oh-my-pi/pi-ai/usage";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -123,7 +123,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("bails immediately when retry-after exceeds retry.maxDelayMs", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -205,8 +205,8 @@ describe("AgentSession retry delay cap", () => {
 			outcome: "fallback",
 		},
 	])("Antigravity $name", async ({ maxDelayMs, outcome }) => {
-		const model = getBundledModel("google-antigravity", "gemini-3.7-flash");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("google-antigravity", "gemini-3.7-flash");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model || !fallbackModel) {
 			throw new Error("Expected bundled Antigravity and OpenAI fallback test models to exist");
 		}
@@ -303,7 +303,7 @@ describe("AgentSession retry delay cap", () => {
 		// sleeps until the reset instead of failing fast. Uses Z.AI's English
 		// code-1308 shape: a timezone-naive Beijing reset timestamp plus a
 		// shorter retry-after-ms, with one credential so rotation cannot save it.
-		const model = getBundledModel("zai", "glm-5.3");
+		const model = getFixtureModel("zai", "glm-5.3");
 		if (!model) {
 			throw new Error("Expected bundled Z.AI test model to exist");
 		}
@@ -372,7 +372,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("uses the Coding Plan endpoint reset time for a custom provider's automatic retry", async () => {
-		const bundled = getBundledModel("zhipu-coding-plan", "glm-5.3-flashx");
+		const bundled = getFixtureModel("zhipu-coding-plan", "glm-5.3-flashx");
 		if (!bundled) throw new Error("Expected bundled Zhipu Coding Plan model");
 		const model = { ...bundled, provider: "cc-switch-zhipu-glm" };
 		authStorage.keys.setRuntime(model.provider, "zhipu-test-key");
@@ -421,7 +421,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("uses the Coding Plan endpoint reset time for a custom provider with a trailing-slash base URL", async () => {
-		const bundled = getBundledModel("zhipu-coding-plan", "glm-5.3-flashx");
+		const bundled = getFixtureModel("zhipu-coding-plan", "glm-5.3-flashx");
 		if (!bundled?.baseUrl) throw new Error("Expected bundled Zhipu Coding Plan model with a base URL");
 		const model = { ...bundled, provider: "cc-switch-zhipu-glm", baseUrl: `${bundled.baseUrl}/` };
 		authStorage.keys.setRuntime(model.provider, "zhipu-test-key");
@@ -473,7 +473,7 @@ describe("AgentSession retry delay cap", () => {
 		// Contract: a naive `reset at` wall stamp conflicting with the relative
 		// hint sleeps the relative signal only; the retry after that wait is
 		// the disambiguating probe — success proves the stamp was zone skew.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -541,7 +541,7 @@ describe("AgentSession retry delay cap", () => {
 	it("still fails fast on a long usage-limit reset when retry.waitForUsageReset is off", async () => {
 		// Contract: the default is unchanged — a multi-hour usage-limit wait
 		// without the opt-in (or a sibling/fallback) MUST fail fast.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -610,7 +610,7 @@ describe("AgentSession retry delay cap", () => {
 		// only — a long transient retry-after (server overload, no quota
 		// exhaustion) MUST still fail fast so the hung-subagent guard keeps
 		// working for non-quota errors.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -675,7 +675,7 @@ describe("AgentSession retry delay cap", () => {
 		// 30-minute QUOTA_EXHAUSTED heuristic, which must NOT bypass the cap —
 		// otherwise a permanent error holds the session through repeated
 		// heuristic sleeps instead of surfacing.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -748,7 +748,7 @@ describe("AgentSession retry delay cap", () => {
 		// the 30-minute QUOTA_EXHAUSTED heuristic, which (lacking parsed
 		// provider timing) cannot authorize the opt-in and would trip
 		// retry.maxDelayMs, surfacing the error instead of retrying as asked.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -816,7 +816,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("continues a quota-blocked turn after sleep passes the wall deadline but not the uptime deadline", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model");
 		const delayMs = 220 * 60_000;
 		const mock = createMockModel({
@@ -873,7 +873,7 @@ describe("AgentSession retry delay cap", () => {
 		// a shorter appended `retry-after-ms` (header timing folded into the
 		// message) must sleep until the account reset — waking on the short
 		// hint would retry a still-blocked credential and burn the budget.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -989,7 +989,7 @@ describe("AgentSession retry delay cap", () => {
 		// is spent for ~2h), the wait honors the credential's actual unblock
 		// deadline — waking on the shorter hint would retry a still-blocked
 		// credential and burn the budget.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1072,7 +1072,7 @@ describe("AgentSession retry delay cap", () => {
 		// parsed-hint requirement must not reject report-derived deadlines.
 		// (A hintless error with no report extension still fails fast, as
 		// the heuristic-only test above proves.)
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1153,7 +1153,7 @@ describe("AgentSession retry delay cap", () => {
 		// Contract: report authoritativeness does not depend on outlasting
 		// the heuristic — a complete report window resetting sooner than the
 		// 30-minute QUOTA_EXHAUSTED fallback still authorizes the opt-in wait.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1237,8 +1237,8 @@ describe("AgentSession retry delay cap", () => {
 		// reset ~2h out cools the primary down until that reset. Returning on
 		// the 30-minute heuristic sends a request to a still-exhausted primary
 		// and switches models twice for nothing.
-		const primaryModel = getBundledModel("opencode-go", "deepseek-v4-flash");
-		const fallbackModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
+		const fallbackModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled OpenCode Go and Anthropic test models to exist");
 		}
@@ -1317,7 +1317,7 @@ describe("AgentSession retry delay cap", () => {
 		// merged deadline: the report window replaces only this call's
 		// 30-minute heuristic, and waking at the report reset would retry a
 		// credential whose actual unblock time is still hours away.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1413,7 +1413,7 @@ describe("AgentSession retry delay cap", () => {
 		// response's provider-stated window and must survive — a hintless
 		// error with a ~5-minute report must not undercut a sibling session's
 		// 20-minute block to retry before that provider window clears.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1506,7 +1506,7 @@ describe("AgentSession retry delay cap", () => {
 		// provider authority. A complete ~5-minute report on the current call
 		// must replace it — sleeping the guess would hold the session ~25
 		// minutes past the known reset.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1596,7 +1596,7 @@ describe("AgentSession retry delay cap", () => {
 		// 30-minute heuristic guess persisted before a restart must not read
 		// as provider timing afterwards — a fresh complete ~5-minute report
 		// wins, instead of sleeping ~25 minutes past the known reset.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1697,7 +1697,7 @@ describe("AgentSession retry delay cap", () => {
 		// ~2h but the weekly window is spent with a stale timestamp
 		// (permanent-cap shape), so the opt-in must fail fast instead of
 		// parking until a reset that cannot clear the account.
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!exhaustedModel) {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
@@ -1770,10 +1770,10 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("switches a long OpenCode Go usage limit to an earlier cross-provider fallback", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const alternateOpenCodeModel = getBundledModel("opencode-go", "deepseek-v4-pro");
-		const exhaustedModel = getBundledModel("opencode-go", "deepseek-v4-flash");
-		const fallbackModel = getBundledModel("openai", "gpt-5.5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const alternateOpenCodeModel = getFixtureModel("opencode-go", "deepseek-v4-pro");
+		const exhaustedModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
+		const fallbackModel = getFixtureModel("openai", "gpt-5.5");
 		if (!primaryModel || !alternateOpenCodeModel || !exhaustedModel || !fallbackModel) {
 			throw new Error("Expected bundled primary, OpenCode Go, and cross-provider fallback test models to exist");
 		}
@@ -1869,7 +1869,7 @@ describe("AgentSession retry delay cap", () => {
 		});
 	});
 	it("honors the reason backoff for a transient rate-limit 429 without a provider hint", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -1923,7 +1923,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("honors the 45-75s model-capacity backoff for a hintless Google MODEL_CAPACITY_EXHAUSTED 429", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -1992,7 +1992,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("auto-retries OpenAI Responses stream_read_error instead of stopping the conversation", async () => {
-		const model = getBundledModel("openai", "gpt-5");
+		const model = getFixtureModel("openai", "gpt-5");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -2052,7 +2052,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("auto-retries Unable to connect transport failures instead of stopping the conversation", async () => {
-		const model = getBundledModel("openai", "gpt-5");
+		const model = getFixtureModel("openai", "gpt-5");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -2112,7 +2112,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("marks extension agent_end willContinue when auto-retry schedules a continue", async () => {
-		const model = getBundledModel("openai", "gpt-5");
+		const model = getFixtureModel("openai", "gpt-5");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}
@@ -2181,8 +2181,8 @@ describe("AgentSession retry delay cap", () => {
 		"does not retry a model denial on another login (model fallback: %s)",
 		async modelFallback => {
 			const maxRetries = 2;
-			const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-			const fallbackModel = getBundledModel("openai", "gpt-5.5");
+			const primaryModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+			const fallbackModel = getFixtureModel("openai", "gpt-5.5");
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled primary and fallback test models to exist");
 			}
@@ -2267,9 +2267,9 @@ describe("AgentSession retry delay cap", () => {
 	);
 
 	it("uses advisor model fallback directly on a policy denial", async () => {
-		const mainModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const advisorModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-		const fallbackModel = getBundledModel("openai", "gpt-5.5");
+		const mainModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const advisorModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+		const fallbackModel = getFixtureModel("openai", "gpt-5.5");
 		if (!mainModel || !advisorModel || !fallbackModel) {
 			throw new Error("Expected bundled main, advisor, and fallback test models to exist");
 		}
@@ -2357,7 +2357,7 @@ describe("AgentSession retry delay cap", () => {
 	it("still retries normally when the delay is under retry.maxDelayMs", async () => {
 		// Sanity check: a small retry-after MUST still go through the retry
 		// loop so we don't regress the existing transient-error recovery.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -2420,7 +2420,7 @@ describe("AgentSession retry delay cap", () => {
 		["a Codex body-read error with toolcall_end after partial args", CODEX_BODY_READ_ERROR, ["partial-ended"]],
 		["a Codex body-read error with a complete+partial batch", CODEX_BODY_READ_ERROR, ["complete", "partial"]],
 	] as const)("auto-retries %s", async (_scenario, errorMessage, callStates) => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -2723,7 +2723,7 @@ describe("AgentSession retry delay cap", () => {
 		["gateway 500", "auth-gateway 500: <none>"],
 		["gateway 524", "auth-gateway 524: <none>"],
 	])("retries a transient %s after partial text and thinking", async (_label, errorMessage) => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -2852,7 +2852,7 @@ describe("AgentSession retry delay cap", () => {
 			// because the text is already rendered, so it continues from the
 			// partial answer instead — the same recovery a stall, an HTTP/2 reset
 			// or a gateway's in-band `error` frame gets, and no auto-retry.
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!model) {
 				throw new Error("Expected bundled Anthropic test model to exist");
 			}
@@ -2979,7 +2979,7 @@ describe("AgentSession retry delay cap", () => {
 			},
 		],
 	] satisfies [string, MockResponse][])("retries on %s stream interruption errors", async (_label, failure) => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3030,7 +3030,7 @@ describe("AgentSession retry delay cap", () => {
 		expect(last.stopReason).toBe("stop");
 	});
 	it("retries generic upstream_error gateway failures", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3087,7 +3087,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("retries empty reasonless aborted turns", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3148,7 +3148,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("stops same-model retries after three consecutive generic aborts", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3212,7 +3212,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("does not retry reasonless aborted turns that have partial content", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3262,7 +3262,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("records visible-text usage limits without replaying the failed turn", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3313,7 +3313,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("does not auto-retry empty reasonless aborts once the session is disposing", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -3479,7 +3479,7 @@ describe("AgentSession retry delay cap", () => {
 	}
 
 	it("caps repeated OpenRouter stream closes after streamed thinking at one retry", async () => {
-		const model = getBundledModel("openrouter", "~google/gemini-flash-latest");
+		const model = getFixtureModel("openrouter", "~google/gemini-flash-latest");
 		if (!model) {
 			throw new Error("Expected bundled OpenRouter Gemini test model to exist");
 		}
@@ -3491,7 +3491,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("caps repeated Copilot Grok Responses closes after streamed thinking at one retry", async () => {
-		const model = getBundledModel("github-copilot", "grok-4.6");
+		const model = getFixtureModel("github-copilot", "grok-4.6");
 		if (!model) {
 			throw new Error("Expected bundled Copilot Grok 4.6 test model to exist");
 		}
@@ -3503,7 +3503,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("defaults 502 auto-retry to ten capped backoff attempts", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}

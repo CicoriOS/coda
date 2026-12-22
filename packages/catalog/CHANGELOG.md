@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the bundled model list from the package. Coda uses models registered from the Chorus manifest.
 - Removed bundled gateway model inference and metrics. Endpoint checks use explicit HTTPS host allowlists instead of model-table origins.
 - Removed provider managers, model discovery, the models.dev fallback, on-disk catalog caches and upstream catalog generation.
 - Removed the persistent endpoint cache for thinking probes.

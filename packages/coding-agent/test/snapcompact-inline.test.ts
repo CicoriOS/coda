@@ -11,7 +11,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import toolResultNote from "../src/prompts/system/snapcompact-toolresult-note.md" with { type: "text" };
 import {
 	estimateInlineSavings,
@@ -119,7 +119,7 @@ describe("SnapcompactInlineTransformer", () => {
 	it("is a no-op for models whose wire strips image input", async () => {
 		// Declares image input, but the Chat Completions guard replaces every
 		// image with a placeholder, so imaged tool results would reach it empty.
-		const model = getBundledModel("fireworks", "deepseek-v4-flash");
+		const model = getFixtureModel("fireworks", "deepseek-v4-flash");
 		const options = withTestShape({ renderSystemPrompt: "all", renderToolResults: true });
 		const context = makeContext();
 		expect(await new SnapcompactInlineTransformer(options).transform(context, model)).toBe(context);

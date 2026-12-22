@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel, type MockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -61,7 +61,7 @@ describe("RPC attach to an interactive session", () => {
 			agent: new Agent({
 				getApiKey: () => "test-key",
 				initialState: {
-					model: getBundledModel("anthropic", "claude-sonnet-4-5")!,
+					model: getFixtureModel("anthropic", "claude-sonnet-4-5")!,
 					systemPrompt: ["Test"],
 					tools: [],
 				},

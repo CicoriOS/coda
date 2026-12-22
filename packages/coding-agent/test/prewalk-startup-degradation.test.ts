@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "bun:
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -54,7 +54,7 @@ describe("prewalk startup degradation", () => {
 	});
 
 	test("arms prewalk when the target resolves and has configured auth", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("expected claude-sonnet-4-5 to be bundled");
 		const settings = Settings.isolated();
 		cfgPrewalkEnabled.set(settings, true);
@@ -68,8 +68,8 @@ describe("prewalk startup degradation", () => {
 	});
 
 	test("arms the configured prewalk.into target instead of @smol", async () => {
-		const smol = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const into = getBundledModel("openai", "gpt-4o");
+		const smol = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const into = getFixtureModel("openai", "gpt-4o");
 		if (!smol || !into) throw new Error("expected claude-sonnet-4-5 and gpt-4o to be bundled");
 		const settings = Settings.isolated();
 		cfgPrewalkEnabled.set(settings, true);
@@ -85,8 +85,8 @@ describe("prewalk startup degradation", () => {
 	});
 
 	test("skips a disabled provider and arms the next enabled prewalk candidate", async () => {
-		const disabled = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const enabled = getBundledModel("openai", "gpt-4o");
+		const disabled = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const enabled = getFixtureModel("openai", "gpt-4o");
 		if (!disabled || !enabled) throw new Error("expected claude-sonnet-4-5 and gpt-4o to be bundled");
 		const settings = Settings.isolated({ disabledProviders: [disabled.provider] });
 		authStorage.keys.setRuntime(disabled.provider, "test-key");
@@ -105,8 +105,8 @@ describe("prewalk startup degradation", () => {
 	});
 
 	test("arms a later candidate of the configured prewalk.into role when the first is unavailable", async () => {
-		const disabled = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const enabled = getBundledModel("openai", "gpt-4o");
+		const disabled = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const enabled = getFixtureModel("openai", "gpt-4o");
 		if (!disabled || !enabled) throw new Error("expected claude-sonnet-4-5 and gpt-4o to be bundled");
 		const settings = Settings.isolated({ disabledProviders: [disabled.provider] });
 		cfgPrewalkEnabled.set(settings, true);
@@ -121,7 +121,7 @@ describe("prewalk startup degradation", () => {
 	});
 
 	test("does not implicitly re-arm configured prewalk while restoring a session", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("expected claude-sonnet-4-5 to be bundled");
 		const settings = Settings.isolated();
 		cfgPrewalkEnabled.set(settings, true);
@@ -135,7 +135,7 @@ describe("prewalk startup degradation", () => {
 	});
 
 	test("honors an explicit prewalk flag while restoring a session", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("expected claude-sonnet-4-5 to be bundled");
 		const settings = Settings.isolated();
 		settings.setModelRole("smol", `${model.provider}/${model.id}`);

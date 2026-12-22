@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Context, Model } from "@oh-my-pi/pi-ai/types";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const context: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: 0 }],
@@ -23,7 +23,7 @@ async function countPosts(respond: () => Response): Promise<number> {
 		},
 	});
 	const model: Model<"openai-completions"> = {
-		...getBundledModel("deepseek", "deepseek-v4-flash"),
+		...getFixtureModel("deepseek", "deepseek-v4-flash"),
 		baseUrl: `http://127.0.0.1:${server.port}/v1`,
 	};
 	const result = await streamSimple(model, context, {

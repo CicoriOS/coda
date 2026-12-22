@@ -16,7 +16,7 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Context, Message, Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -31,8 +31,8 @@ const REASONING = "PRIVATE-REASONING";
 const PLAIN_LEGEND = "`¶user:`, `¶ai:`, `¶call:`: user, assistant reply, tool call.";
 const FRAME_LEGEND = "Some middle sections: images, not text.";
 
-function bundled(provider: GeneratedProvider, modelId: string): Model {
-	const model = getBundledModel(provider, modelId);
+function bundled(provider: string, modelId: string): Model {
+	const model = getFixtureModel(provider, modelId);
 	if (!model) throw new Error(`Expected bundled ${provider}/${modelId}`);
 	return model;
 }

@@ -4,7 +4,7 @@ import { Agent, CompactionCancelledError, type AgentTool } from "@oh-my-pi/pi-ag
 import type { AssistantMessage, UserMessage } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -364,7 +364,7 @@ describe("experimental context management", () => {
 	});
 
 	it("keeps exact earlier requirements and the latest notebook through three real rollover boundaries", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const manager = SessionManager.inMemory();
 		const first = [
@@ -444,7 +444,7 @@ describe("experimental context management", () => {
 	});
 
 	it("consumes a new context request only after every tool result in its batch is journaled", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const manager = SessionManager.inMemory();
 		const seed = [
@@ -537,7 +537,7 @@ describe("experimental context management", () => {
 	});
 
 	async function createExplicitRolloverSession(settingsOverrides: Record<string, unknown>, withRolloverCall: boolean) {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const manager = SessionManager.inMemory();
 		const history = [
@@ -643,7 +643,7 @@ describe("experimental context management", () => {
 	}
 
 	it("retains a user-invoked skill prompt across rollover instead of an older ordinary request", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const manager = SessionManager.inMemory();
 		const seed = [
@@ -689,7 +689,7 @@ describe("experimental context management", () => {
 	});
 
 	it("counts the injected notebook and retained request in the persisted rollover tokensAfter", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const manager = SessionManager.inMemory();
 		const seed = [
@@ -732,7 +732,7 @@ describe("experimental context management", () => {
 	it("skips built-in remote memory recall during local rollover while preserving the boundary", async () => {
 		const recallSpy = vi.spyOn(mnemopiBackend, "preCompactionContext").mockResolvedValue("recalled context");
 		try {
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled model");
 			const manager = SessionManager.inMemory();
 			const seed = [
@@ -768,7 +768,7 @@ describe("experimental context management", () => {
 	it("commits no boundary when the run aborts mid-rollover while the compaction hook is parked", async () => {
 		const tempDir = TempDir.createSync("@pi-experimental-abort-");
 		try {
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled model");
 			const manager = SessionManager.inMemory(tempDir.path());
 			const seed = [

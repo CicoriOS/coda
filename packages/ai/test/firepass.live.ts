@@ -12,7 +12,7 @@
 
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const apiKey = process.env.FIREPASS_API_KEY;
 if (!apiKey) {
@@ -20,8 +20,8 @@ if (!apiKey) {
 	process.exit(2);
 }
 
-const glmModel = getBundledModel<"openai-completions">("firepass", "glm-5.2-fast");
-const kimiModel = getBundledModel<"openai-completions">("firepass", "kimi-k3-fast");
+const glmModel = getFixtureModel<"openai-completions">("firepass", "glm-5.2-fast");
+const kimiModel = getFixtureModel<"openai-completions">("firepass", "kimi-k3-fast");
 
 console.log(`GLM Model: ${glmModel.provider}/${glmModel.id} -> ${glmModel.baseUrl}`);
 console.log(`Kimi Model: ${kimiModel.provider}/${kimiModel.id} -> ${kimiModel.baseUrl}`);

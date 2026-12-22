@@ -15,7 +15,7 @@
 import { describe, expect, it } from "bun:test";
 import { complete } from "@oh-my-pi/pi-ai/stream";
 import type { Api, Context, Model, OptionsForApi, Usage } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { e2eApiKey, resolveApiKey } from "./oauth";
 
 // Resolve OAuth tokens at module level (async, runs before tests)
@@ -102,7 +102,7 @@ describe("totalTokens field", () => {
 		it(
 			"claude-haiku-4-5 - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("anthropic", "claude-haiku-4-5-20251001");
+				const llm = getFixtureModel("anthropic", "claude-haiku-4-5-20251001");
 
 				console.log(`\nAnthropic / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.ANTHROPIC_API_KEY });
@@ -125,7 +125,7 @@ describe("totalTokens field", () => {
 		it.skipIf(!anthropicOAuthToken)(
 			"claude-sonnet-4-5 - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("anthropic", "claude-sonnet-4-5-20250929");
+				const llm = getFixtureModel("anthropic", "claude-sonnet-4-5-20250929");
 
 				console.log(`\nAnthropic OAuth / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: anthropicOAuthToken });
@@ -153,7 +153,7 @@ describe("totalTokens field", () => {
 			"gpt-4o-mini - should return totalTokens equal to sum of components",
 			async () => {
 				const llm: Model<"openai-completions"> = {
-					...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">)!,
+					...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">)!,
 					api: "openai-completions",
 				};
 
@@ -174,7 +174,7 @@ describe("totalTokens field", () => {
 		it(
 			"gpt-4o - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openai", "gpt-4o");
+				const llm = getFixtureModel("openai", "gpt-4o");
 
 				console.log(`\nOpenAI Responses / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm);
@@ -197,7 +197,7 @@ describe("totalTokens field", () => {
 		it(
 			"gemini-2.0-flash - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("google", "gemini-2.0-flash");
+				const llm = getFixtureModel("google", "gemini-2.0-flash");
 
 				console.log(`\nGoogle / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm);
@@ -220,7 +220,7 @@ describe("totalTokens field", () => {
 		it(
 			"grok-3-fast - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("xai", "grok-3-fast");
+				const llm = getFixtureModel("xai", "grok-3-fast");
 
 				console.log(`\nxAI / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.XAI_API_KEY });
@@ -243,7 +243,7 @@ describe("totalTokens field", () => {
 		it(
 			"openai/gpt-oss-120b - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("groq", "openai/gpt-oss-120b");
+				const llm = getFixtureModel("groq", "openai/gpt-oss-120b");
 
 				console.log(`\nGroq / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.GROQ_API_KEY });
@@ -266,7 +266,7 @@ describe("totalTokens field", () => {
 		it(
 			"gpt-oss-120b - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("cerebras", "gpt-oss-120b");
+				const llm = getFixtureModel("cerebras", "gpt-oss-120b");
 
 				console.log(`\nCerebras / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.CEREBRAS_API_KEY });
@@ -289,7 +289,7 @@ describe("totalTokens field", () => {
 		it(
 			"glm-4.5-flash - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("zai", "glm-4.5-flash");
+				const llm = getFixtureModel("zai", "glm-4.5-flash");
 
 				console.log(`\nz.ai / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.ZAI_API_KEY });
@@ -312,7 +312,7 @@ describe("totalTokens field", () => {
 		it(
 			"devstral-medium-latest - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("mistral", "devstral-medium-latest");
+				const llm = getFixtureModel("mistral", "devstral-medium-latest");
 
 				console.log(`\nMistral / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.MISTRAL_API_KEY });
@@ -335,7 +335,7 @@ describe("totalTokens field", () => {
 		it(
 			"anthropic/claude-sonnet-4.6 - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6");
+				const llm = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6");
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.OPENROUTER_API_KEY });
@@ -352,7 +352,7 @@ describe("totalTokens field", () => {
 		it(
 			"deepseek/deepseek-chat - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openrouter", "deepseek/deepseek-chat");
+				const llm = getFixtureModel("openrouter", "deepseek/deepseek-chat");
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.OPENROUTER_API_KEY });
@@ -369,7 +369,7 @@ describe("totalTokens field", () => {
 		it(
 			"mistralai/mistral-small-3.1-24b-instruct - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openrouter", "mistralai/mistral-small-3.1-24b-instruct");
+				const llm = getFixtureModel("openrouter", "mistralai/mistral-small-3.1-24b-instruct");
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.OPENROUTER_API_KEY });
@@ -386,7 +386,7 @@ describe("totalTokens field", () => {
 		it(
 			"google/gemini-2.5-flash - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openrouter", "google/gemini-2.5-flash");
+				const llm = getFixtureModel("openrouter", "google/gemini-2.5-flash");
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.OPENROUTER_API_KEY });
@@ -403,7 +403,7 @@ describe("totalTokens field", () => {
 		it(
 			"meta-llama/llama-4-maverick - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openrouter", "meta-llama/llama-4-maverick");
+				const llm = getFixtureModel("openrouter", "meta-llama/llama-4-maverick");
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: Bun.env.OPENROUTER_API_KEY });
@@ -426,7 +426,7 @@ describe("totalTokens field", () => {
 		it.skipIf(!githubCopilotToken)(
 			"gpt-4o - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("github-copilot", "gpt-4o");
+				const llm = getFixtureModel("github-copilot", "gpt-4o");
 
 				console.log(`\nGitHub Copilot / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: githubCopilotToken });
@@ -443,7 +443,7 @@ describe("totalTokens field", () => {
 		it.skipIf(!githubCopilotToken)(
 			"claude-sonnet-4 - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("github-copilot", "claude-sonnet-4");
+				const llm = getFixtureModel("github-copilot", "claude-sonnet-4");
 
 				console.log(`\nGitHub Copilot / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: githubCopilotToken });
@@ -466,7 +466,7 @@ describe("totalTokens field", () => {
 		it.skipIf(!antigravityToken)(
 			"gemini-3.8-flash - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("google-antigravity", "gemini-3.8-flash");
+				const llm = getFixtureModel("google-antigravity", "gemini-3.8-flash");
 
 				console.log(`\nGoogle Antigravity / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: antigravityToken });
@@ -483,7 +483,7 @@ describe("totalTokens field", () => {
 		it.skipIf(!antigravityToken)(
 			"claude-sonnet-4-5 - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("google-antigravity", "claude-sonnet-4-5");
+				const llm = getFixtureModel("google-antigravity", "claude-sonnet-4-5");
 
 				console.log(`\nGoogle Antigravity / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: antigravityToken });
@@ -498,9 +498,9 @@ describe("totalTokens field", () => {
 		);
 
 		it.skipIf(!antigravityToken)(
-			"gpt-oss-120b-medium - should return totalTokens equal to sum of components",
+			"gpt-oss-120b - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("google-antigravity", "gpt-oss-120b-medium");
+				const llm = getFixtureModel("google-antigravity", "gpt-oss-120b");
 
 				console.log(`\nGoogle Antigravity / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: antigravityToken });
@@ -521,9 +521,9 @@ describe("totalTokens field", () => {
 
 	describe("OpenAI Codex (OAuth)", () => {
 		it.skipIf(!openaiCodexToken)(
-			"gpt-5.2-codex - should return totalTokens equal to sum of components",
+			"gpt-5.6-sol - should return totalTokens equal to sum of components",
 			async () => {
-				const llm = getBundledModel("openai-codex", "gpt-5.2-codex");
+				const llm = getFixtureModel("openai-codex", "gpt-5.6-sol");
 
 				console.log(`\nOpenAI Codex / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: openaiCodexToken });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { bypassCascadeMemoForTesting } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { hasModelScopedEffortLadder, resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModels } from "./model-fixtures";
 import type { Api, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 /** Everything policy resolution yields for one spec, or the error it throws. */
@@ -20,7 +20,7 @@ function resolvePolicyOutputs(spec: ModelSpec<Api>) {
 
 describe("model policy resolution memo", () => {
 	it("resolves 2,000 models of one provider identically with and without the rule-ranking memo", () => {
-		const bundled = getBundledModels("openrouter");
+		const bundled = getFixtureModels("openrouter");
 		expect(bundled.length).toBeGreaterThan(0);
 		// Bundled ids hit exact model selectors; suffixed copies share their
 		// identity but fall through to glob and identity-scoped rules.

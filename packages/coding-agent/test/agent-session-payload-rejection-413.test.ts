@@ -6,7 +6,7 @@ import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -75,7 +75,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 			emitBeforeAgentStart: async () => undefined,
 		};
 
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) {
 			throw new Error("Expected built-in anthropic model to exist");
 		}
@@ -1105,7 +1105,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 	}
 
 	it("consults a configured fallback chain in goal mode before any maintenance outcome stands", async () => {
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled openai fallback model to exist");
 		}
@@ -1152,7 +1152,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 
 	for (const goalMode of [false, true]) {
 		it(`walks the configured chain for overflow wording on a context that fits (goal mode: ${goalMode})`, async () => {
-			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+			const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 			if (!fallbackModel) {
 				throw new Error("Expected bundled openai fallback model to exist");
 			}
@@ -1198,7 +1198,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 	}
 
 	it("consults a configured fallback chain for dual-flag bare-413 rejections", async () => {
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled openai fallback model to exist");
 		}
@@ -1244,7 +1244,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 	});
 
 	it("routes goal-mode transient failures exactly like the non-goal ladder", async () => {
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled openai fallback model to exist");
 		}
@@ -1281,7 +1281,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 	});
 
 	it("keeps usage-backed payload overflows off the configured chain", async () => {
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled openai fallback model to exist");
 		}
@@ -1443,7 +1443,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 		expect(startCount()).toBe(0);
 	});
 	it("consults the chain before overflow maintenance absorbs a high-occupancy payload rejection", async () => {
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
+		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled openai fallback model to exist");
 		}

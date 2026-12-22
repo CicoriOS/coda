@@ -13,7 +13,7 @@ import { Agent } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -27,8 +27,8 @@ const FACT = "COMPACTED-FACT";
 const PLACEHOLDER = "Remote compaction preserved provider-native history for this session.";
 const NATIVE_STATE = "opaque-native-state";
 
-function bundled(provider: GeneratedProvider, modelId: string): Model {
-	const model = getBundledModel(provider, modelId);
+function bundled(provider: string, modelId: string): Model {
+	const model = getFixtureModel(provider, modelId);
 	if (!model) throw new Error(`Expected bundled ${provider}/${modelId}`);
 	return model;
 }

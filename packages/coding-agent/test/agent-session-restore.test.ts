@@ -4,7 +4,7 @@ import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Message, Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockHandler, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EVAL_STATE_CONTEXT_TYPE } from "@oh-my-pi/pi-coding-agent/eval/state";
@@ -167,7 +167,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	}
 
 	it("goes on with a turn a crash cut off mid tool call, running the cut-off call again", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const executed: string[] = [];
 		// The process died while `probe` ran: no tool result, no session_exit record.
@@ -194,7 +194,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("reports an unfinished background bash job with unknown outcome to wait and proc without preempting tool replay", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const { manager, toolSession, waitTool, replayedText } = createWaitHarness("main");
 		const { session, mock } = reopen(
@@ -249,7 +249,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("replays a cut-off tool batch before delivering an orphaned bash job's async-result", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const executed: string[] = [];
 		const { toolSession } = createWaitHarness("main");
@@ -295,7 +295,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("bounds restored bash job labels for large heredoc commands across wait, proc, and batched async-result", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const largeHeredoc = `cat <<'EOF'\n${"echo payload-line\n".repeat(1_200)}EOF_SENTINEL\nEOF`;
 
@@ -403,7 +403,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("does not publish lost bash jobs when restoreInterruptedTurn declines without a model", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const { manager, toolSession, waitTool } = createWaitHarness("main");
 		const { session } = reopen(
@@ -439,7 +439,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("does not turn an already delivered bash result into a process-exit failure", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const sessionManager = SessionManager.inMemory();
 		sessionManager.appendMessage({ role: "user", content: "run a command and wait", timestamp: Date.now() });
@@ -494,7 +494,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("goes on with a turn exit recovery closed when the eval state snapshot follows it (#16195)", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const executed: string[] = [];
 		const evalToolSession: ToolSession = {
@@ -549,7 +549,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("goes on with a request its owner's shutdown cut off, not with one a normal quit stopped", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const stops: Array<{ label: string; stop: (session: AgentSession) => Promise<void>; restored: boolean }> = [
 			// Lifecycle teardown of a running revived agent: the dispose itself cuts the request off.
@@ -606,7 +606,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("goes on again with a restored turn a second shutdown cut off", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		let started = Promise.withResolvers<void>();
 		const hang: AgentTool<typeof probeSchema> = {
@@ -657,7 +657,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("leaves a turn the user interrupted, and one that finished, as they are", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const interrupted: Message[] = [
 			{ role: "user", content: "run the probe", timestamp: Date.now() },
@@ -689,7 +689,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("leaves a finished turn as it is when an idle compaction's eval snapshot or an older release's abort follows it", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const signalExit = { reason: "sighup", kind: "signal", recordedAt: new Date().toISOString() };
 		// What a session daemon restart finds after an idle compaction: the rebuild
@@ -726,7 +726,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("still goes on with a genuine shutdown abort that follows an eval snapshot, a request, or an extension prompt", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const signalExit = { reason: "sighup", kind: "signal", recordedAt: new Date().toISOString() };
 		const abort = () => assistant(model, { stopReason: "aborted", errorMessage: INTERRUPTED_TURN_ERROR });
@@ -833,7 +833,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("leaves an older release's abort after an eval snapshot stored as a custom message entry", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const signalExit = { reason: "sighup", kind: "signal", recordedAt: new Date().toISOString() };
 		const sessionManager = SessionManager.inMemory();
@@ -850,7 +850,7 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 	});
 
 	it("leaves an idle snapshot followed only by a display-only custom message", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const sessionManager = SessionManager.inMemory();
 		sessionManager.appendMessage({ role: "user", content: "say hi", timestamp: Date.now() });

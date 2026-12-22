@@ -15,7 +15,7 @@ import {
 } from "@oh-my-pi/pi-ai/providers/github-copilot-headers";
 import { COPILOT_CHAT_INTEGRATION_ID } from "@oh-my-pi/pi-catalog/wire/github-copilot";
 import type { Message } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 describe("inferCopilotInitiator", () => {
 	it("returns 'user' when there are no messages", () => {
@@ -242,7 +242,7 @@ describe("buildCopilotDynamicHeaders", () => {
 	});
 
 	it("infers agent initiation when bundled model headers are present", () => {
-		const model = getBundledModel("github-copilot", "gpt-4o");
+		const model = getFixtureModel("github-copilot", "gpt-4o");
 		const { headers, premiumRequests } = buildCopilotDynamicHeaders({
 			messages: [{ role: "tool", tool_call_id: "call_abc123", content: "done" }],
 			hasImages: false,

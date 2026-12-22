@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { type AgentMessage, filterProviderReplayMessages } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@oh-my-pi/pi-wire";
 import {
 	buildReplanTitleContext,
@@ -32,7 +32,7 @@ function customMessage(customType: string, attribution: "agent" | "user"): Custo
 }
 
 const COLLAB_IMAGE: ImageContent = { type: "image", data: "aGVsbG8=", mimeType: "image/png" };
-const QUOTED_THINKING_READER = getBundledModel("openai", "gpt-5.2");
+const QUOTED_THINKING_READER = getFixtureModel("openai", "gpt-5.2");
 
 /** A writable-collab peer's prompt (the web Inbox's first instruction) as `CollabHost` submits it. */
 function collabPrompt(content: CustomMessage["content"], attribution: "agent" | "user" = "user"): CustomMessage {

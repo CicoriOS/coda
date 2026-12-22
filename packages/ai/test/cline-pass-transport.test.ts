@@ -3,7 +3,7 @@ import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-comple
 import type { Context, FetchImpl, Model, Tool, Usage } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { ThinkingConfig } from "@oh-my-pi/pi-catalog/types";
 
 /**
@@ -156,7 +156,7 @@ async function capturePayload(options: {
 }): Promise<{ payload: Record<string, unknown>; headers: Record<string, string>; usage: Usage }> {
 	const model =
 		options.model ??
-		(getBundledModel<"openai-completions">(
+		(getFixtureModel<"openai-completions">(
 			"cline-pass",
 			options.modelId ?? "kimi-k3",
 		) as Model<"openai-completions">);

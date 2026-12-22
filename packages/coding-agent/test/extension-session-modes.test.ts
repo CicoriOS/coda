@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type {
@@ -66,7 +66,7 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 			cwd: dir.path(),
 			agentDir: dir.path(),
 			modelRegistry: registry,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			sessionManager: SessionManager.create(dir.path(), dir.path()),
 			settings: Settings.isolated({
 			"tools.approvalMode": "yolo",

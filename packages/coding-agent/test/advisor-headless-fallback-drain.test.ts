@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -49,9 +49,9 @@ describe("headless advisor drain with a fallback reviewer", () => {
 	});
 
 	async function startSessionWithFailingAdvisor(backupDelayMs = 0) {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled anthropic/claude-sonnet-4-5");
-		if (!getBundledModel("anthropic", BACKUP_ADVISOR))
+		if (!getFixtureModel("anthropic", BACKUP_ADVISOR))
 			throw new Error(`Expected bundled anthropic/${BACKUP_ADVISOR}`);
 
 		const primary = createMockModel({ responses: [{ content: ["primary answer"], stopReason: "stop" }] });

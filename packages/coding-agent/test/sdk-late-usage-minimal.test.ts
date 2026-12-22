@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -37,8 +37,8 @@ describe("SDK delayed quota error after a provider switch", () => {
 				"todo.enabled": false,
 			});
 			const registry = new ModelRegistry(auth, { settings });
-			const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
-			const anthropic = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const codex = getFixtureModel("openai-codex", "gpt-6.1-sol");
+			const anthropic = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!codex || !anthropic) throw new Error("Expected bundled Codex and Anthropic models");
 			const started = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();

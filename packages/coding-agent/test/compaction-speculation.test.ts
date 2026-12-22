@@ -4,7 +4,7 @@ import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Context, Model, ToolResultMessage, UserMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
@@ -185,7 +185,7 @@ describe("async speculative compaction", () => {
 		authStorage = await AuthStorage.create(":memory:");
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected built-in model");
 		defaultModel = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		model = defaultModel;
@@ -264,7 +264,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("does not recall unused memory while arming native Codex compaction", async () => {
-		const bundled = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const bundled = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!bundled) throw new Error("Expected built-in Codex model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		authStorage.keys.setRuntime("openai-codex", "test-key");
@@ -304,7 +304,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("applies an Anthropic snapshot after append-only growth without dropping its tail or new turns", async () => {
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!bundled) throw new Error("Expected compaction-capable Anthropic model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		maintenance = createMaintenance({ methodOrder: ["remote"] });
@@ -363,7 +363,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("invalidates an Anthropic snapshot when its prefix is rewound", async () => {
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!bundled) throw new Error("Expected compaction-capable Anthropic model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		maintenance = createMaintenance({ methodOrder: ["remote"] });
@@ -395,7 +395,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("preserves an in-flight native interval through the next compaction", async () => {
-		const bundled = getBundledModel("openai", "gpt-5");
+		const bundled = getFixtureModel("openai", "gpt-5");
 		if (!bundled) throw new Error("Expected built-in OpenAI model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		authStorage.keys.setRuntime("openai", "test-key");
@@ -507,7 +507,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("routes speculative compaction through the session secret boundary", async () => {
-		const bundled = getBundledModel("openai", "gpt-5");
+		const bundled = getFixtureModel("openai", "gpt-5");
 		if (!bundled) throw new Error("Expected built-in OpenAI model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		authStorage.keys.setRuntime("openai", "test-key");
@@ -539,7 +539,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("discards stale remote speculation when visible native replacement history exceeds recovery headroom", async () => {
-		const bundled = getBundledModel("openai", "gpt-5");
+		const bundled = getFixtureModel("openai", "gpt-5");
 		if (!bundled) throw new Error("Expected built-in OpenAI model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		authStorage.keys.setRuntime("openai", "test-key");
@@ -582,7 +582,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("keeps a shrinking native compaction even when its opaque ciphertext is large", async () => {
-		const bundled = getBundledModel("openai", "gpt-5");
+		const bundled = getFixtureModel("openai", "gpt-5");
 		if (!bundled) throw new Error("Expected built-in OpenAI model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		authStorage.keys.setRuntime("openai", "test-key");
@@ -928,7 +928,7 @@ describe("async speculative compaction", () => {
 	});
 
 	function useNativeCompactionModel(): void {
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!bundled) throw new Error("Expected compaction-capable Anthropic model");
 		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
 		maintenance = createMaintenance({ methodOrder: ["remote", "snapcompact"] });
@@ -1257,7 +1257,7 @@ describe("resolveSpeculationMethod", () => {
 	it("speculates past snapcompact when the model's wire strips image input", () => {
 		const settings = cfgCompaction.get(Settings.isolated({ "compaction.methodOrder": ["snapcompact", "soft"] }));
 		// Same declared input; only the second drops images on the wire.
-		expect(resolveSpeculationMethod(getBundledModel("anthropic", "claude-sonnet-4-5"), settings)).toBeUndefined();
-		expect(resolveSpeculationMethod(getBundledModel("fireworks", "deepseek-v4-flash"), settings)).toBe("soft");
+		expect(resolveSpeculationMethod(getFixtureModel("anthropic", "claude-sonnet-4-5"), settings)).toBeUndefined();
+		expect(resolveSpeculationMethod(getFixtureModel("fireworks", "deepseek-v4-flash"), settings)).toBe("soft");
 	});
 });

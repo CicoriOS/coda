@@ -3,7 +3,7 @@ import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import type { Model, ModelKind } from "@oh-my-pi/pi-catalog/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import {
 	expandDefaultRetryFallbackChains,
 	findRetryFallbackCandidates,
@@ -20,11 +20,11 @@ function createContext(
 	roles: Record<string, string> = {},
 ): RetryFallbackResolutionContext {
 	const models = [
-		getBundledModel("google", "gemini-3.5-flash"),
-		getBundledModel("google-vertex", "gemini-3.5-flash"),
-		getBundledModel("openrouter", "google/gemini-3.5-flash"),
-		getBundledModel("openai", "gpt-4o-mini"),
-		getBundledModel("xai-oauth", "grok-4.7"),
+		getFixtureModel("google", "gemini-3.5-flash"),
+		getFixtureModel("google-vertex", "gemini-3.5-flash"),
+		getFixtureModel("openrouter", "google/gemini-3.5-flash"),
+		getFixtureModel("openai", "gpt-4o-mini"),
+		getFixtureModel("xai-oauth", "grok-4.7"),
 	].filter(model => model !== undefined);
 	return {
 		chains,
@@ -73,8 +73,8 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("matches keys and entries by catalog identity across dotted and dashed spellings", () => {
-		const sonnet = getBundledModel("anthropic", "claude-sonnet-5-5");
-		const models = [sonnet, getBundledModel("openai", "gpt-4o-mini")].filter(model => model !== undefined);
+		const sonnet = getFixtureModel("anthropic", "claude-sonnet-5-5");
+		const models = [sonnet, getFixtureModel("openai", "gpt-4o-mini")].filter(model => model !== undefined);
 		expect(models).toHaveLength(2);
 		const lookup = {
 			find: (provider: string, id: string) => resolveProviderModelReference(provider, id, models),
@@ -233,7 +233,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("matches an auto-keyed primary at any effort without demoting it behind a fixed effort", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model claude-sonnet-4-5");
 		const auto = "anthropic/claude-sonnet-4-5:auto";
 		const low = "anthropic/claude-sonnet-4-5:low";
@@ -260,7 +260,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("prefers an exact model+effort key over a different-effort key regardless of object order", () => {
-		const model = getBundledModel("google", "gemini-3.5-flash");
+		const model = getFixtureModel("google", "gemini-3.5-flash");
 		const low = "google/gemini-3.5-flash:low";
 		const max = "google/gemini-3.5-flash:max";
 
@@ -275,7 +275,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("lets a suffixless key match any effort but an exact effort key still wins", () => {
-		const model = getBundledModel("google", "gemini-3.5-flash");
+		const model = getFixtureModel("google", "gemini-3.5-flash");
 		const low = "google/gemini-3.5-flash:low";
 		const suffixless = "google/gemini-3.5-flash";
 
@@ -290,7 +290,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("never escalates to a different-effort chain when no matching effort is configured", () => {
-		const model = getBundledModel("google", "gemini-3.5-flash");
+		const model = getFixtureModel("google", "gemini-3.5-flash");
 		const low = "google/gemini-3.5-flash:low";
 		const max = "google/gemini-3.5-flash:max";
 
@@ -305,7 +305,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("treats effort aliases as equivalent to their canonical form when matching keys", () => {
-		const model = getBundledModel("google", "gemini-3.5-flash");
+		const model = getFixtureModel("google", "gemini-3.5-flash");
 		const canonicalHigh = "google/gemini-3.5-flash:high";
 		const aliasKey = "google/gemini-3.5-flash:hi";
 
@@ -317,7 +317,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("matches a requested effort key to the active model's clamped effort", () => {
-		const model = getBundledModel("google", "gemini-3.5-flash");
+		const model = getFixtureModel("google", "gemini-3.5-flash");
 		const high = "google/gemini-3.5-flash:high";
 		const max = "google/gemini-3.5-flash:max";
 
@@ -352,7 +352,7 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("keeps a role's chain when the live effort differs from the role's explicit effort (#13789)", () => {
-		const model = getBundledModel("xai-oauth", "grok-4.7");
+		const model = getFixtureModel("xai-oauth", "grok-4.7");
 		const high = "xai-oauth/grok-4.7:high";
 		const xhigh = "xai-oauth/grok-4.7:xhigh";
 
@@ -376,9 +376,8 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("does not adopt a model-kind role's chain for a chat session on the same model", () => {
-		const model = getBundledModel("google-antigravity", "gemini-3.8-flash");
-		const webModel = getBundledModel("web", "parallel");
-		if (!model || !webModel) throw new Error("Expected bundled Gemini and web-search test models");
+		const model = getFixtureModel("google-antigravity", "gemini-3.8-flash");
+		const webModel: Model = { ...model, provider: "web", id: "parallel", kind: "search" };
 		const live = "google-antigravity/gemini-3.8-flash:medium";
 		const models = [model, webModel];
 		const roleModels: Record<string, string> = {
@@ -411,7 +410,7 @@ describe("retry fallback selector resolution", () => {
 
 describe("retry fallback route validation", () => {
 	it("accepts upstream-pinned keys and entries without credentials or the full catalog but warns for unknown models", () => {
-		const model = getBundledModel("openrouter", "qwen/qwen3-coder");
+		const model = getFixtureModel("openrouter", "qwen/qwen3-coder");
 		if (!model) throw new Error("Expected bundled OpenRouter test model");
 		const models = [model];
 		const registry = {
@@ -443,7 +442,7 @@ describe("retry fallback route validation", () => {
 });
 
 describe("retry fallback kind-role validation", () => {
-	const chatModel = getBundledModel("openai", "gpt-4o-mini");
+	const chatModel = getFixtureModel("openai", "gpt-4o-mini");
 	if (!chatModel) throw new Error("Expected bundled OpenAI test model");
 	const judgeModel: Model = { ...chatModel, id: "test-judge", name: "Test Judge" };
 	const imageModel: Model = { ...chatModel, id: "test-image", name: "Test Image", kind: "image" };

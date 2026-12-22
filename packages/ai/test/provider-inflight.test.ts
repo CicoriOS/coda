@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { clearCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 import {
@@ -117,7 +117,7 @@ describe("provider in-flight request limits", () => {
 	test("holds a completions permit until a trailing [DONE] reaches the gateway", async () => {
 		configureProviderMaxInFlightRequests({ tests: 1 });
 		const model: Model<"openai-completions"> = {
-			...getBundledModel<"openai-completions">("openai", "gpt-4o-mini"),
+			...getFixtureModel<"openai-completions">("openai", "gpt-4o-mini"),
 			provider: "tests",
 			api: "openai-completions",
 			baseUrl: "https://example.test/v1",

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { runCommitAgentSession } from "@oh-my-pi/pi-coding-agent/commit/agentic/agent";
 import * as toolsModule from "@oh-my-pi/pi-coding-agent/commit/agentic/tools";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -25,7 +25,7 @@ describe("commit agent prompt attribution", () => {
 		vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue({ session } as unknown as CreateAgentSessionResult);
 		vi.spyOn(toolsModule, "createCommitTools").mockReturnValue([]);
 
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected claude-sonnet-4-5 model to exist");
 		}
@@ -72,7 +72,7 @@ describe("commit agent prompt attribution", () => {
 			return [];
 		});
 
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected claude-sonnet-4-5 model to exist");
 		}

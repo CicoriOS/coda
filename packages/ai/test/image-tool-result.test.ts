@@ -5,7 +5,7 @@ import { type } from "@oh-my-pi/omptype";
 import type { Api, Context, Model, Tool, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { complete } from "@oh-my-pi/pi-ai";
 import type { OptionsForApi } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { e2eApiKey, resolveApiKey } from "./oauth";
 
 // Resolve OAuth tokens at module level (async, runs before tests)
@@ -202,7 +202,7 @@ async function handleToolWithTextAndImageResult<TApi extends Api>(model: Model<T
 
 describe("Tool Results with Images", () => {
 	describe.skipIf(!e2eApiKey("GEMINI_API_KEY"))("Google Provider (gemini-2.5-flash)", () => {
-		const llm = getBundledModel("google", "gemini-2.5-flash");
+		const llm = getFixtureModel("google", "gemini-2.5-flash");
 
 		it(
 			"should handle tool result with only image",
@@ -223,7 +223,7 @@ describe("Tool Results with Images", () => {
 
 	describe.skipIf(!e2eApiKey("OPENAI_API_KEY"))("OpenAI Completions Provider (gpt-4o-mini)", () => {
 		const llm: Model<"openai-completions"> = {
-			...getBundledModel("openai", "gpt-4o-mini"),
+			...getFixtureModel("openai", "gpt-4o-mini"),
 			api: "openai-completions",
 		};
 
@@ -245,7 +245,7 @@ describe("Tool Results with Images", () => {
 	});
 
 	describe.skipIf(!e2eApiKey("OPENAI_API_KEY"))("OpenAI Responses Provider (gpt-5-mini)", () => {
-		const llm = getBundledModel("openai", "gpt-5-mini");
+		const llm = getFixtureModel("openai", "gpt-5-mini");
 
 		it(
 			"should handle tool result with only image",
@@ -265,7 +265,7 @@ describe("Tool Results with Images", () => {
 	});
 
 	describe.skipIf(!e2eApiKey("ANTHROPIC_API_KEY"))("Anthropic Provider (claude-haiku-4-5)", () => {
-		const model = getBundledModel("anthropic", "claude-haiku-4-5");
+		const model = getFixtureModel("anthropic", "claude-haiku-4-5");
 
 		it(
 			"should handle tool result with only image",
@@ -285,7 +285,7 @@ describe("Tool Results with Images", () => {
 	});
 
 	describe.skipIf(!e2eApiKey("OPENROUTER_API_KEY"))("OpenRouter Provider (glm-4.5v)", () => {
-		const llm = getBundledModel("openrouter", "z-ai/glm-4.5v");
+		const llm = getFixtureModel("openrouter", "z-ai/glm-4.5v");
 
 		it(
 			"should handle tool result with only image",
@@ -305,7 +305,7 @@ describe("Tool Results with Images", () => {
 	});
 
 	describe.skipIf(!e2eApiKey("MISTRAL_API_KEY"))("Mistral Provider (pixtral-12b)", () => {
-		const llm = getBundledModel("mistral", "pixtral-12b");
+		const llm = getFixtureModel("mistral", "pixtral-12b");
 
 		it(
 			"should handle tool result with only image",
@@ -325,7 +325,7 @@ describe("Tool Results with Images", () => {
 	});
 
 	describe("Anthropic OAuth Provider (claude-sonnet-4-5)", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 
 		it.skipIf(!anthropicOAuthToken)(
 			"should handle tool result with only image",
@@ -348,7 +348,7 @@ describe("Tool Results with Images", () => {
 		it.skipIf(!githubCopilotToken)(
 			"gpt-4o - should handle tool result with only image",
 			async () => {
-				const llm = getBundledModel("github-copilot", "gpt-4o");
+				const llm = getFixtureModel("github-copilot", "gpt-4o");
 				await handleToolWithImageResult(llm, { apiKey: githubCopilotToken });
 			},
 			{ retry: 3, timeout: 30000 },
@@ -357,7 +357,7 @@ describe("Tool Results with Images", () => {
 		it.skipIf(!githubCopilotToken)(
 			"gpt-4o - should handle tool result with text and image",
 			async () => {
-				const llm = getBundledModel("github-copilot", "gpt-4o");
+				const llm = getFixtureModel("github-copilot", "gpt-4o");
 				await handleToolWithTextAndImageResult(llm, { apiKey: githubCopilotToken });
 			},
 			{ retry: 3, timeout: 30000 },
@@ -366,7 +366,7 @@ describe("Tool Results with Images", () => {
 		it.skipIf(!githubCopilotToken)(
 			"claude-sonnet-4 - should handle tool result with only image",
 			async () => {
-				const llm = getBundledModel("github-copilot", "claude-sonnet-4");
+				const llm = getFixtureModel("github-copilot", "claude-sonnet-4");
 				await handleToolWithImageResult(llm, { apiKey: githubCopilotToken });
 			},
 			{ retry: 3, timeout: 30000 },
@@ -375,7 +375,7 @@ describe("Tool Results with Images", () => {
 		it.skipIf(!githubCopilotToken)(
 			"claude-sonnet-4 - should handle tool result with text and image",
 			async () => {
-				const llm = getBundledModel("github-copilot", "claude-sonnet-4");
+				const llm = getFixtureModel("github-copilot", "claude-sonnet-4");
 				await handleToolWithTextAndImageResult(llm, { apiKey: githubCopilotToken });
 			},
 			{ retry: 3, timeout: 30000 },
@@ -386,7 +386,7 @@ describe("Tool Results with Images", () => {
 		it.skipIf(!antigravityToken)(
 			"gemini-3.8-flash - should handle tool result with only image",
 			async () => {
-				const llm = getBundledModel("google-antigravity", "gemini-3.8-flash");
+				const llm = getFixtureModel("google-antigravity", "gemini-3.8-flash");
 				await handleToolWithImageResult(llm, { apiKey: antigravityToken });
 			},
 			{ retry: 3, timeout: 30000 },
@@ -395,29 +395,29 @@ describe("Tool Results with Images", () => {
 		it.skipIf(!antigravityToken)(
 			"gemini-3.8-flash - should handle tool result with text and image",
 			async () => {
-				const llm = getBundledModel("google-antigravity", "gemini-3.8-flash");
+				const llm = getFixtureModel("google-antigravity", "gemini-3.8-flash");
 				await handleToolWithTextAndImageResult(llm, { apiKey: antigravityToken });
 			},
 			{ retry: 3, timeout: 30000 },
 		);
 
-		// Note: gpt-oss-120b-medium does not support images, so not tested here
+		// Note: gpt-oss-120b does not support images, so not tested here
 	});
 
 	describe("OpenAI Codex Provider", () => {
 		it.skipIf(!openaiCodexToken)(
-			"gpt-5.5 - should handle tool result with only image",
+			"gpt-5.6-sol - should handle tool result with only image",
 			async () => {
-				const llm = getBundledModel("openai-codex", "gpt-5.5");
+				const llm = getFixtureModel("openai-codex", "gpt-5.6-sol");
 				await handleToolWithImageResult(llm, { apiKey: openaiCodexToken });
 			},
 			{ retry: 3, timeout: 30000 },
 		);
 
 		it.skipIf(!openaiCodexToken)(
-			"gpt-5.5 - should handle tool result with text and image",
+			"gpt-5.6-sol - should handle tool result with text and image",
 			async () => {
-				const llm = getBundledModel("openai-codex", "gpt-5.5");
+				const llm = getFixtureModel("openai-codex", "gpt-5.6-sol");
 				await handleToolWithTextAndImageResult(llm, { apiKey: openaiCodexToken });
 			},
 			{ retry: 3, timeout: 30000 },

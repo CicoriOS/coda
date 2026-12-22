@@ -7,7 +7,7 @@ import * as ai from "@oh-my-pi/pi-ai";
 import type { Api, AssistantMessage, Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { hindsightBackend, rebindMemoryBackendForCwd } from "@oh-my-pi/pi-coding-agent/hindsight/backend";
@@ -162,7 +162,7 @@ describe("AgentSession memory backend lifecycle", () => {
 	}
 
 	it("journals one remote memory completion with its reported usage on the active branch", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6")!;
 		const response = memoryReply(model);
 		spyOn(ai, "completeSimple").mockImplementation(async (_model, _context, options) => {
 			options?.onAttempt?.(response);
@@ -192,7 +192,7 @@ describe("AgentSession memory backend lifecycle", () => {
 	});
 
 	it("journals both the billed memory failure and its successful remote fallback", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6")!;
 		const backup = { ...model, id: "memory-backup" };
 		const failed = memoryReply(model, "error");
 		const succeeded = memoryReply(backup);
@@ -231,7 +231,7 @@ describe("AgentSession memory backend lifecycle", () => {
 		{ name: ":off as disabled reasoning", suffix: "off", reasoning: undefined, disableReasoning: true },
 		{ name: "neither option without a suffix", suffix: undefined, reasoning: undefined, disableReasoning: undefined },
 	])("sends the memory role's $name", async ({ suffix, reasoning, disableReasoning }) => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6")!;
 		const sent: Array<{ reasoning: unknown; disableReasoning: unknown }> = [];
 		spyOn(ai, "completeSimple").mockImplementation(async (_model, _context, options) => {
 			sent.push({ reasoning: options?.reasoning, disableReasoning: options?.disableReasoning });
@@ -244,7 +244,7 @@ describe("AgentSession memory backend lifecycle", () => {
 	});
 
 	it("sends each memory fallback candidate its own thinking suffix", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6")!;
 		const backup = { ...model, id: "memory-backup" };
 		const sent: Array<{ model: string; reasoning: unknown; disableReasoning: unknown }> = [];
 		spyOn(ai, "completeSimple").mockImplementation(async (candidate, _context, options) => {
@@ -261,7 +261,7 @@ describe("AgentSession memory backend lifecycle", () => {
 	});
 
 	it("drops a late memory usage entry after the session changes", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6")!;
 		const started = Promise.withResolvers<void>();
 		const response = Promise.withResolvers<AssistantMessage>();
 		spyOn(ai, "completeSimple").mockImplementation(async (_model, _context, options) => {
@@ -281,7 +281,7 @@ describe("AgentSession memory backend lifecycle", () => {
 	});
 
 	it("journals a successful memory completion on the session that started after a switch", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6")!;
 		const response = memoryReply(model);
 		spyOn(ai, "completeSimple").mockImplementation(async (_model, _context, options) => {
 			options?.onAttempt?.(response);

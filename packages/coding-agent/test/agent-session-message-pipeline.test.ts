@@ -22,7 +22,7 @@ import {
 } from "@oh-my-pi/pi-ai";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -116,7 +116,7 @@ describe("AgentSession message pipeline", () => {
 	function sideSession(chunks: string[], finalFlush = false): AgentSession {
 		const session = new AgentSession({
 			agent: new Agent({
-				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+				initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -223,7 +223,7 @@ describe("AgentSession message pipeline", () => {
 		let delivered = 0;
 		const session = new AgentSession({
 			agent: new Agent({
-				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+				initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -258,7 +258,7 @@ describe("AgentSession message pipeline", () => {
 		const controller = new AbortController();
 		controller.abort();
 		const agent = new Agent({
-			initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+			initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 		});
 		const contextSpy = vi.spyOn(agent, "buildSideRequestContext");
 		let calls = 0;
@@ -284,7 +284,7 @@ describe("AgentSession message pipeline", () => {
 		const entered = Promise.withResolvers<void>();
 		const session = new AgentSession({
 			agent: new Agent({
-				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+				initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -332,7 +332,7 @@ describe("AgentSession message pipeline", () => {
 	});
 
 	it("rejects a side turn when its model instance changes during context preparation", async () => {
-		const initialModel = getBundledModel("openai", "gpt-4o-mini");
+		const initialModel = getFixtureModel("openai", "gpt-4o-mini");
 		const agent = new Agent({ initialState: { model: initialModel, systemPrompt: [], tools: [] } });
 		const entered = Promise.withResolvers<void>();
 		const resume = Promise.withResolvers<void>();
@@ -365,7 +365,7 @@ describe("AgentSession message pipeline", () => {
 	});
 
 	it("rejects a side turn when its session changes during context preparation", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		const agent = new Agent({ initialState: { model, systemPrompt: [], tools: [] } });
 		const entered = Promise.withResolvers<void>();
 		const resume = Promise.withResolvers<void>();
@@ -434,7 +434,7 @@ describe("AgentSession message pipeline", () => {
 			const runner = new ExtensionRunner([extension], runtime, manager.getCwd(), manager, registry);
 			const session = new AgentSession({
 				agent: new Agent({
-					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+					initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 				}),
 				sessionManager: manager,
 				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -513,7 +513,7 @@ describe("AgentSession message pipeline", () => {
 			const runner = new ExtensionRunner([extension], runtime, manager.getCwd(), manager, registry);
 			const session = new AgentSession({
 				agent: new Agent({
-					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+					initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 				}),
 				sessionManager: manager,
 				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -600,7 +600,7 @@ describe("AgentSession message pipeline", () => {
 			});
 			const session = new AgentSession({
 				agent: new Agent({
-					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+					initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 				}),
 				sessionManager: manager,
 				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -645,7 +645,7 @@ describe("AgentSession message pipeline", () => {
 		let inferences = 0;
 		const session = new AgentSession({
 			agent: new Agent({
-				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
+				initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), systemPrompt: [], tools: [] },
 			}),
 			sessionManager: manager,
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -699,7 +699,7 @@ describe("AgentSession message pipeline", () => {
 			timestamp: 1,
 		};
 		const session = new AgentSession({
-			agent: new Agent({ initialState: { model: getBundledModel("openai", "gpt-4o-mini") } }),
+			agent: new Agent({ initialState: { model: getFixtureModel("openai", "gpt-4o-mini") } }),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
 			modelRegistry: new ModelRegistry(authStorage),
@@ -708,7 +708,7 @@ describe("AgentSession message pipeline", () => {
 		});
 		try {
 			const history: AgentMessage[] = [{ role: "user", content: "continue", timestamp: 0 }];
-			const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const claude = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			const restricted = await session.convertMessagesToLlm(history, undefined, claude);
 			expect(restricted.map(getConvertedUserText)).toEqual(["continue"]);
 			expect(await session.convertMessagesToLlm(history)).toContainEqual(
@@ -1238,7 +1238,7 @@ describe("AgentSession message pipeline", () => {
 			queueMicrotask(() => stream.push({ type: "done", reason: "stop", message: createAssistantMessage("Red") }));
 			return stream;
 		};
-		const vision = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const vision = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		const modelRegistry = {
 			...createModelRegistryStub(),
 			getAvailable: () => [vision],
@@ -1351,7 +1351,7 @@ describe("AgentSession message pipeline", () => {
 	);
 
 	it("caches the persisted reply rather than the prediction-only prompt on Anthropic side turns", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		const { session, bodies } = capturingAnthropicSideSession(model);
 		await expect(session.runEphemeralTurn({ promptText: "Predict the next user message." })).rejects.toThrow();
 		expect(bodies).toHaveLength(1);
@@ -1363,7 +1363,7 @@ describe("AgentSession message pipeline", () => {
 	});
 
 	it("caches reusable /btw topic history through its latest side question", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		const { session, bodies } = capturingAnthropicSideSession(model);
 		await expect(
 			session.runEphemeralTurn({ promptText: "First question", conversationKey: "btw:topic" }),
@@ -1393,18 +1393,18 @@ describe("AgentSession message pipeline", () => {
 	});
 
 	it.each([
-		["Antigravity fixed-profile transport", getBundledModel("google-antigravity", "claude-sonnet-4-6")],
+		["Antigravity fixed-profile transport", getFixtureModel("google-antigravity", "claude-sonnet-4-6")],
 		...(["cursor-agent", "gitlab-duo-agent"] as const).map(
 			api =>
 				[
 					api,
-					buildModel({ ...getBundledModel("openai", "gpt-4o"), api, provider: "custom", compat: undefined }),
+					buildModel({ ...getFixtureModel("openai", "gpt-4o"), api, provider: "custom", compat: undefined }),
 				] as const,
 		),
 		[
 			"Ollama Cloud",
 			buildModel({
-				...getBundledModel("openai", "gpt-4o"),
+				...getFixtureModel("openai", "gpt-4o"),
 				api: "ollama-chat",
 				provider: "ollama-cloud",
 				omitMaxOutputTokens: true,
@@ -1413,7 +1413,7 @@ describe("AgentSession message pipeline", () => {
 		[
 			"Completions proxy",
 			buildModel({
-				...getBundledModel("openai", "gpt-4o"),
+				...getFixtureModel("openai", "gpt-4o"),
 				api: "openai-completions",
 				provider: "custom",
 				omitMaxOutputTokens: true,
@@ -1459,7 +1459,7 @@ describe("AgentSession message pipeline", () => {
 		[
 			"Bedrock",
 			buildModel({
-				...getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1"),
+				...getFixtureModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1"),
 				thinking: { mode: "budget", efforts: [Effort.Medium] },
 			}),
 			true,
@@ -1467,7 +1467,7 @@ describe("AgentSession message pipeline", () => {
 		[
 			"Antigravity",
 			buildModel({
-				...getBundledModel("google-antigravity", "gemini-2.5-pro"),
+				...getFixtureModel("google-antigravity", "gemini-2.5-pro"),
 				thinking: { mode: "budget", efforts: [Effort.Medium] },
 			}),
 			false,
@@ -1475,7 +1475,7 @@ describe("AgentSession message pipeline", () => {
 		[
 			"Anthropic",
 			buildModel({
-				...getBundledModel("anthropic", "claude-haiku-4-5-20251001"),
+				...getFixtureModel("anthropic", "claude-haiku-4-5-20251001"),
 				thinking: { mode: "budget", efforts: [Effort.Medium] },
 			}),
 			true,
@@ -1518,7 +1518,7 @@ describe("AgentSession message pipeline", () => {
 		async (_label, mode, level, preserves) => {
 			const captured: (SimpleStreamOptions | undefined)[] = [];
 			const model = buildModel({
-				...getBundledModel("anthropic", "claude-haiku-4-5-20251001"),
+				...getFixtureModel("anthropic", "claude-haiku-4-5-20251001"),
 				thinking: { mode, efforts: [Effort.Medium] },
 			});
 			const session = new AgentSession({
@@ -1556,7 +1556,7 @@ describe("AgentSession message pipeline", () => {
 	] as const)(
 		"minimizes side-turn effort on %s only where the cached prefix and top-level reasoning stay put",
 		async (_label, id, recorded, controlEffort) => {
-			const model = getBundledModel("anthropic", id);
+			const model = getFixtureModel("anthropic", id);
 			const reply = {
 				...createAssistantMessage("Fixed."),
 				api: model.api,
@@ -1614,7 +1614,7 @@ describe("AgentSession message pipeline", () => {
 	it("rejects a tool-free Bedrock side turn with historical tool blocks before inference", async () => {
 		const agent = new Agent({
 			initialState: {
-				model: getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1"),
+				model: getFixtureModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1"),
 				systemPrompt: ["system prompt"],
 				messages: [],
 				tools: [],
@@ -1666,7 +1666,7 @@ describe("AgentSession message pipeline", () => {
 		const outbound = obfuscateProviderContext(obfuscator, context);
 		const plainBytes = Buffer.byteLength(JSON.stringify(context), "utf8");
 		const outboundBytes = Buffer.byteLength(JSON.stringify(outbound), "utf8");
-		const agent = new Agent({ initialState: { model: getBundledModel("openai", "gpt-4o-mini") } });
+		const agent = new Agent({ initialState: { model: getFixtureModel("openai", "gpt-4o-mini") } });
 		vi.spyOn(agent, "buildSideRequestContext").mockResolvedValue(context);
 		let capturedContext: Context | undefined;
 		const session = new AgentSession({
@@ -1710,7 +1710,7 @@ describe("AgentSession message pipeline", () => {
 			let calls = 0;
 			const session = new AgentSession({
 				agent: new Agent({
-					initialState: { model: getBundledModel("openai", "gpt-4o-mini"), messages: [], tools: [] },
+					initialState: { model: getFixtureModel("openai", "gpt-4o-mini"), messages: [], tools: [] },
 				}),
 				sessionManager: SessionManager.inMemory(),
 				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.enabled": false }),
@@ -1739,7 +1739,7 @@ describe("AgentSession message pipeline", () => {
 		const session = new AgentSession({
 			agent: new Agent({
 				initialState: {
-					model: getBundledModel("openai", "gpt-4o-mini"),
+					model: getFixtureModel("openai", "gpt-4o-mini"),
 					systemPrompt: ["system prompt"],
 					messages: [],
 					tools: [],
@@ -3238,7 +3238,7 @@ describe("AgentSession message pipeline", () => {
 			agent: new Agent({
 				initialState: {
 					model: buildModel({
-						...getBundledModel("openai", "gpt-4o"),
+						...getFixtureModel("openai", "gpt-4o"),
 						api: "cursor-agent",
 						provider: "custom",
 						id: "opaque-model",

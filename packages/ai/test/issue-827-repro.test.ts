@@ -12,7 +12,7 @@ import { type } from "@oh-my-pi/omptype";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, Model, ModelSpec, Tool } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const echoTool: Tool = {
 	name: "echo",
@@ -32,7 +32,7 @@ function abortedSignal(): AbortSignal {
 }
 
 function kimiOpencodeGoModel(): Model<"openai-completions"> {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	return buildModel({
 		...base,
 		api: "openai-completions",
@@ -46,7 +46,7 @@ function kimiOpencodeGoModel(): Model<"openai-completions"> {
 }
 
 function kimiOpenRouterModel(): Model<"openai-completions"> {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	return buildModel({
 		...base,
 		api: "openai-completions",
@@ -115,7 +115,7 @@ describe("issue #827 — kimi reasoning models drop reasoning under forced tool_
 		expect(body.reasoning_effort).toBeUndefined();
 	});
 	it("sends explicit thinking disabled for Moonshot Kimi K2.6 when a named tool is forced", async () => {
-		const base = getBundledModel("openai", "gpt-4o-mini");
+		const base = getFixtureModel("openai", "gpt-4o-mini");
 		const model: Model<"openai-completions"> = buildModel({
 			...base,
 			api: "openai-completions",
@@ -140,7 +140,7 @@ describe("issue #827 — kimi reasoning models drop reasoning under forced tool_
 		// LiteLLM / Vertex proxies often expose Claude through chat-completions; Anthropic
 		// itself rejects reasoning + forced tool_choice (see anthropic.ts:disableThinkingIfToolChoiceForced),
 		// so the same constraint must follow the model when it's reached through the OpenAI shape.
-		const base = getBundledModel("openai", "gpt-4o-mini");
+		const base = getFixtureModel("openai", "gpt-4o-mini");
 		const model: Model<"openai-completions"> = buildModel({
 			...base,
 			api: "openai-completions",
@@ -162,7 +162,7 @@ describe("issue #827 — kimi reasoning models drop reasoning under forced tool_
 	});
 	it("does not strip reasoning on non-Kimi models even with forced tool_choice", async () => {
 		// Non-kimi reasoning model — OpenAI itself accepts forced tool_choice with reasoning.
-		const base = getBundledModel("openai", "gpt-4o-mini");
+		const base = getFixtureModel("openai", "gpt-4o-mini");
 		const model: Model<"openai-completions"> = buildModel({
 			...base,
 			api: "openai-completions",

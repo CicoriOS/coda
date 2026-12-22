@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Effort } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import {
@@ -283,7 +283,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("prefers an earlier extension role target to a later bundled fallback", async () => {
-		const fallback = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const fallback = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!fallback) throw new Error("expected claude-sonnet-4-5 to be bundled");
 		const session = await startPrewalkSession("@default", {
 			defaultRole: `runtime-provider/runtime-fallback-model:low,${fallback.provider}/${fallback.id}`,
@@ -299,8 +299,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("keeps a bundled fallback when the earlier extension target is absent", async () => {
-		const startup = getBundledModel("anthropic", "claude-opus-4-5");
-		const fallback = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const startup = getFixtureModel("anthropic", "claude-opus-4-5");
+		const fallback = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!startup || !fallback) throw new Error("expected bundled models");
 		const session = await startPrewalkSession("@default", {
 			model: `${startup.provider}/${startup.id}`,
@@ -443,7 +443,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("uses auth fallback when deferred subagent modelPattern resolves without working credentials", async () => {
-		const parentModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const parentModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!parentModel) {
 			throw new Error("Expected bundled anthropic parent model");
 		}
@@ -580,7 +580,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("defers bare role chains when an earlier candidate may be registered by extensions", async () => {
-		const fallbackModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!fallbackModel) {
 			throw new Error("Expected bundled anthropic fallback model");
 		}
@@ -1170,7 +1170,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("selects the settings default model without validating auth", async () => {
-		const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const defaultModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!defaultModel) {
 			throw new Error("Expected bundled anthropic default model");
 		}
@@ -1309,7 +1309,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		// ~10s refresh timeout — the "Still starting … restoreSessionModel" hang.
 		// Selection now uses the synchronous, side-effect-free `hasConfiguredAuth`
 		// probe; the real key is resolved lazily per request via the resolver.
-		const savedModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const savedModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!savedModel) {
 			throw new Error("Expected bundled anthropic default model");
 		}
@@ -1701,7 +1701,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		// the settings default thinking level (`high`) unresolved, so a reasoning
 		// model without an effort ladder failed its first turn with
 		// "Thinking effort high is not supported by devin/swe-1-6".
-		const fallbackModel = getBundledModel("devin", "swe-1-6");
+		const fallbackModel = getFixtureModel("devin", "swe-1-6");
 		if (!fallbackModel?.reasoning || fallbackModel.thinking) {
 			throw new Error("Expected bundled devin/swe-1-6 as a reasoning model without an effort ladder");
 		}
@@ -1882,7 +1882,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("restores role model max selector from extension provider after startup resume", async () => {
-		const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const defaultModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!defaultModel) {
 			throw new Error("Expected bundled anthropic default model");
 		}
@@ -1952,7 +1952,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("restores extension role model when saved default cannot be restored before extensions load", async () => {
-		const settingsDefaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const settingsDefaultModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!settingsDefaultModel) {
 			throw new Error("Expected bundled anthropic default model");
 		}
@@ -2027,7 +2027,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("resolves the default role to an extension model in enabledModels instead of silently substituting an in-scope provider (issue #6694)", async () => {
-		const configuredModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const configuredModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!configuredModel) {
 			throw new Error("Expected bundled anthropic configured model");
 		}
@@ -2105,7 +2105,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("adds extension models named by enabledModels to the session scope (issue #6694)", async () => {
-		const configuredModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const configuredModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!configuredModel) {
 			throw new Error("Expected bundled anthropic configured model");
 		}
@@ -2173,8 +2173,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("pins the first CLI --models scoped model even when the saved default role is out of scope", async () => {
-		const scopedTarget = getBundledModel("openai", "gpt-4o-mini");
-		const savedDefault = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const scopedTarget = getFixtureModel("openai", "gpt-4o-mini");
+		const savedDefault = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!scopedTarget || !savedDefault) {
 			throw new Error("Expected bundled openai and anthropic models");
 		}

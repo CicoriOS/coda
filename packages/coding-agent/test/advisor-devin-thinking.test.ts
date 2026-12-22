@@ -2,7 +2,7 @@ import { registerTestModels } from "./helpers/model-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -34,7 +34,7 @@ describe("AgentSession advisor descriptor thinking level", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 		registerTestModels(modelRegistry, "anthropic");
-		const anthropic = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const anthropic = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!anthropic) throw new Error("Expected bundled anthropic/claude-sonnet-4-5 to exist");
 		anthropicModel = anthropic;
 

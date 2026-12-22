@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -16,8 +16,8 @@ import { removeWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 // provider schemas) only for Gemini. Switching away mid-session must restore
 // schema descriptions, or upstreams that require them reject the request (#14200).
 describe("inline tool descriptors across model switches", () => {
-	const gemini = getBundledModel("google", "gemini-3-pro-preview");
-	const glm = getBundledModel("opencode-go", "glm-5.3-flash");
+	const gemini = getFixtureModel("google", "gemini-3-pro-preview");
+	const glm = getFixtureModel("opencode-go", "glm-5.3-flash");
 	let dir: string;
 	let authStorage: AuthStorage;
 	let modelRegistry: ModelRegistry;

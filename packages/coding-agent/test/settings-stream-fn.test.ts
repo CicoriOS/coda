@@ -11,7 +11,7 @@ import { describe, expect, it } from "bun:test";
 import type { StreamFn } from "@oh-my-pi/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -235,7 +235,7 @@ describe("createSettingsAwareStreamFn", () => {
 		// The reported DeepSeek /btw 400: a 666k-token prompt plus the model's
 		// 384k default output cap exceeded the window. Test-env counts are bytes/4.
 		const deepseek: Model = {
-			...getBundledModel("deepseek", "deepseek-v4-pro"),
+			...getFixtureModel("deepseek", "deepseek-v4-pro"),
 			contextWindow: 1_000_000,
 			maxTokens: 384_000,
 		};
@@ -258,8 +258,8 @@ describe("createSettingsAwareStreamFn", () => {
 
 	it("fits the output cap at the called model's prices, not an earlier model's", () => {
 		// Gemini bills any image a flat 1,120 tokens; GPT-6.1 bills this one 4,763.
-		const gemini = getBundledModel("google", "gemini-3-pro-preview") as Model;
-		const codex: Model = { ...getBundledModel("openai-codex", "gpt-6.1-sol"), contextWindow: 10_000 };
+		const gemini = getFixtureModel("google", "gemini-3-pro-preview") as Model;
+		const codex: Model = { ...getFixtureModel("openai-codex", "gpt-6.1-sol"), contextWindow: 10_000 };
 		const image = { type: "image", data: pngWithSize(2000, 2000), mimeType: "image/png", detail: "original" };
 		const context = { messages: [{ role: "user", content: [image], timestamp: 0 }] } as unknown as Context;
 		const { fn: base, calls } = captureBase();
@@ -278,8 +278,8 @@ describe("createSettingsAwareStreamFn", () => {
 	it("recounts replayed reasoning for a model it does not replay to", () => {
 		// Same encoding, different Responses reader: only the producing model
 		// replays the turn's 5,000 reasoning tokens.
-		const sol: Model = { ...getBundledModel("openai-codex", "gpt-6.1-sol"), contextWindow: 10_000, maxTokens: 9_000 };
-		const other: Model = { ...getBundledModel("openai-codex", "gpt-6-sol"), contextWindow: 10_000, maxTokens: 9_000 };
+		const sol: Model = { ...getFixtureModel("openai-codex", "gpt-6.1-sol"), contextWindow: 10_000, maxTokens: 9_000 };
+		const other: Model = { ...getFixtureModel("openai-codex", "gpt-6-sol"), contextWindow: 10_000, maxTokens: 9_000 };
 		const context = replayedReasoningContext(sol);
 		const { fn: base, calls } = captureBase();
 		const wrapped = createSettingsAwareStreamFn(Settings.isolated({}), base);
@@ -394,7 +394,7 @@ describe("createSettingsAwareStreamFn", () => {
 	describe("providers.openai-codex.daybreak", () => {
 		// Unique: rejection drops are process-wide per (account, model), and other suites reject theirs.
 		const accountId = "acct-daybreak-settings-stream-fn";
-		const bundled = getBundledModel("openai-codex", "gpt-6-sol");
+		const bundled = getFixtureModel("openai-codex", "gpt-6-sol");
 		if (!bundled) throw new Error("Expected bundled openai-codex model");
 		const codexModel = {
 			...bundled,

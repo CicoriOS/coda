@@ -7,7 +7,7 @@ import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { registerOAuthProvider, unregisterOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
 import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { cfgCycleOrder, cfgModelPresets } from "@oh-my-pi/pi-coding-agent/config/model-settings";
@@ -383,7 +383,7 @@ describe("ModelHub", () => {
 		});
 
 		test("tags the selected model's roles in the detail line, including custom roles", () => {
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled model anthropic/claude-sonnet-4-5");
 			const settings = Settings.isolated({
 				cycleOrder: ["smol", "custom-fast", "default"],
@@ -423,7 +423,7 @@ describe("ModelHub", () => {
 		});
 
 		test("roles view reflects auto thinking from defaultThinkingLevel and :auto suffixes", () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const settings = Settings.isolated({
 				defaultThinkingLevel: AUTO_THINKING,
@@ -444,8 +444,8 @@ describe("ModelHub", () => {
 		});
 		test("thinking-only edits preserve the model and scope from the persisted role layer", () => {
 			// Reasoning models: `t` only opens a strip where a level can apply.
-			const storedModel = getBundledModel("openai", "gpt-5.5");
-			const effectiveModel = getBundledModel("openai", "gpt-5.6");
+			const storedModel = getFixtureModel("openai", "gpt-5.5");
+			const effectiveModel = getFixtureModel("openai", "gpt-5.6");
 			if (!storedModel || !effectiveModel) throw new Error("Expected bundled OpenAI models");
 			const settings = Settings.isolated({ modelRoleStorage: "project" });
 			settings.setModelRole("default", `${storedModel.provider}/${storedModel.id}`);
@@ -813,7 +813,7 @@ describe("ModelHub", () => {
 
 	describe("assignment strips", () => {
 		test("Enter opens the role strip; assigning fires onAssign and opens the thinking strip", () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const { hub, onAssign } = createHub({ models: [model], scoped: true });
 
@@ -883,7 +883,7 @@ describe("ModelHub", () => {
 		test("a reasoner without an effort ladder keeps the always-on levels", () => {
 			// `thinking: undefined` means "no dial", not "no thinking": off and
 			// auto still change what the model does, so the strip must open.
-			const model = getBundledModel("xai", "grok-code-fast-1");
+			const model = getFixtureModel("xai", "grok-code-fast-1");
 			if (!model) throw new Error("Expected bundled model xai/grok-code-fast-1");
 			const { hub } = createHub({ models: [model], scoped: true });
 
@@ -897,7 +897,7 @@ describe("ModelHub", () => {
 			expect(thinking).not.toContain("high");
 		});
 		test("awaits an async default assignment and does not recommit its preselected thinking", async () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const assignment = Promise.withResolvers<boolean>();
 			const onAssign = vi.fn(() => assignment.promise);
@@ -925,7 +925,7 @@ describe("ModelHub", () => {
 			expect(onAssign).toHaveBeenCalledTimes(1);
 		});
 		test("does not open thinking controls when an async assignment is rejected", async () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const assignment = Promise.withResolvers<boolean>();
 			const onAssign = vi.fn(() => assignment.promise);
@@ -946,7 +946,7 @@ describe("ModelHub", () => {
 			expect(footerLine(hub.render(220))).not.toContain("inherit");
 		});
 		test("hides thinking chips while a changed level is being applied", async () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const thinking = Promise.withResolvers<boolean>();
 			let assignments = 0;
@@ -1124,8 +1124,8 @@ describe("ModelHub", () => {
 		});
 
 		test("global assignments preserve thinking from the global role instead of the project override", () => {
-			const configuredModel = getBundledModel("openai", "gpt-5.5");
-			const targetModel = getBundledModel("openai", "gpt-5.6");
+			const configuredModel = getFixtureModel("openai", "gpt-5.5");
+			const targetModel = getFixtureModel("openai", "gpt-5.6");
 			if (!configuredModel || !targetModel) {
 				throw new Error("Expected bundled OpenAI models for scoped thinking test");
 			}
@@ -1153,8 +1153,8 @@ describe("ModelHub", () => {
 			expect(onAssign).toHaveBeenCalledTimes(1);
 		});
 		test("project-scope alias falls back to the global role when the project role is absent", () => {
-			const configuredModel = getBundledModel("openai", "gpt-5.5");
-			const targetModel = getBundledModel("openai", "gpt-5.6");
+			const configuredModel = getFixtureModel("openai", "gpt-5.5");
+			const targetModel = getFixtureModel("openai", "gpt-5.6");
 			if (!configuredModel || !targetModel) {
 				throw new Error("Expected bundled OpenAI models for project alias fallback test");
 			}
@@ -1202,7 +1202,7 @@ describe("ModelHub", () => {
 		});
 
 		test("renders max as a real final tier on max-capable models (gpt-5.6)", () => {
-			const model = getBundledModel("openai", "gpt-5.6");
+			const model = getFixtureModel("openai", "gpt-5.6");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.6");
 			const { hub } = createHub({ models: [model], scoped: true });
 
@@ -1571,7 +1571,7 @@ describe("ModelHub", () => {
 		});
 
 		test("t on a fallback entry sets an explicit effort suffix", () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const selector = `${model.provider}/${model.id}`;
 			const settings = Settings.isolated({
@@ -1600,7 +1600,7 @@ describe("ModelHub", () => {
 		});
 
 		test("t on a suffixed fallback entry clears back to inherit", () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const selector = `${model.provider}/${model.id}`;
 			const settings = Settings.isolated({
@@ -1738,7 +1738,7 @@ describe("ModelHub", () => {
 		});
 
 		test("t on a case-variant entry resolves through the registry and saves canonically", () => {
-			const model = getBundledModel("openai", "gpt-5.5");
+			const model = getFixtureModel("openai", "gpt-5.5");
 			if (!model) throw new Error("Expected bundled model openai/gpt-5.5");
 			const selector = `${model.provider}/${model.id}`;
 			const settings = Settings.isolated({

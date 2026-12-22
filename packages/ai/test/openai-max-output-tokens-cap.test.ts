@@ -3,7 +3,7 @@ import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { type Context, type Model, type ModelSpec, OPENAI_MAX_OUTPUT_TOKENS } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 // Output-token wire policy for OpenAI-family providers:
 //   - Non-aggregator completions + non-OpenRouter responses: clamp to
@@ -231,7 +231,7 @@ function localResponsesModel(provider: string, baseUrl: string, maxTokens: numbe
 
 describe("OpenAI-family output-token cap", () => {
 	it("clamps openai-responses max_output_tokens to the 64k ceiling", async () => {
-		const base = getBundledModel("openai", "gpt-4o-mini") as Model<"openai-responses">;
+		const base = getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-responses">;
 		const model: Model<"openai-responses"> = buildModel({
 			...base,
 			reasoning: false,
@@ -246,7 +246,7 @@ describe("OpenAI-family output-token cap", () => {
 		["Meta Model API", "meta"],
 		["Muse Code", "muse-code"],
 	] as const)("lets %s Responses requests use the advertised model cap", async (_label, provider) => {
-		const model = getBundledModel(provider, "muse-spark-1.1") as Model<"openai-responses">;
+		const model = getFixtureModel(provider, "muse-spark-1.1") as Model<"openai-responses">;
 		const body = await drainResponses(model);
 		expect(body.max_output_tokens).toBe(131_072);
 	});

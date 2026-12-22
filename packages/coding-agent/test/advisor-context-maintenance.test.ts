@@ -8,7 +8,7 @@ import type { AssistantMessage, Model, OpenAIResponsesHistoryPayload } from "@oh
 import { convertAnthropicMessages } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { createMockModel, type MockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { estimateToolSchemaTokens } from "@oh-my-pi/pi-coding-agent/session/context-usage";
@@ -175,7 +175,7 @@ describe("AgentSession advisor context maintenance", () => {
 			responses: [{ content: ["advisor reviewed current update"] }],
 		});
 		const native = (id: string): Model => ({
-			...getBundledModel("openai-codex", id),
+			...getFixtureModel("openai-codex", id),
 			contextWindow: CONTEXT_WINDOW,
 			baseUrl: "https://compact.example",
 			remoteCompaction: { enabled: true, endpoint: "https://compact.example/codex/responses/compact", v2StreamingEnabled: false },
@@ -186,7 +186,7 @@ describe("AgentSession advisor context maintenance", () => {
 			sameProviderBase && options?.sameProviderNativeEnabled === false
 				? { ...sameProviderBase, remoteCompaction: { ...sameProviderBase.remoteCompaction, enabled: false } }
 				: sameProviderBase;
-		const crossProviderModel = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+		const crossProviderModel = getFixtureModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
 		if (!nativeModel || !sameProviderModel || !crossProviderModel) {
 			throw new Error("Expected bundled compaction models");
 		}
@@ -584,7 +584,7 @@ describe("AgentSession advisor context maintenance", () => {
 			});
 			Object.assign(summarizer, { remoteCompaction: { enabled: true, v2StreamingEnabled: false } });
 			const active: Model<"anthropic-messages"> = {
-				...getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5"),
+				...getFixtureModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5"),
 				provider,
 				contextWindow: CONTEXT_WINDOW,
 				compactionModel: `${summarizer.provider}/${summarizer.id}`,
@@ -802,7 +802,7 @@ describe("AgentSession advisor context maintenance", () => {
 		const wire = JSON.stringify(
 			convertAnthropicMessages(
 				advisorMock.calls[0].context.messages,
-				getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5"),
+				getFixtureModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5"),
 				false,
 			),
 		);
@@ -986,7 +986,7 @@ describe("AgentSession advisor context maintenance", () => {
 	});
 
 	it("preserves native compaction state across advisor compactions", async () => {
-		const opus46 = getBundledModel("anthropic", "claude-opus-4-6");
+		const opus46 = getFixtureModel("anthropic", "claude-opus-4-6");
 		if (!opus46) throw new Error("Expected bundled opus model");
 		const primaryMock = createMockModel({
 			provider: "anthropic",

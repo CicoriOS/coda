@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 /**
@@ -30,7 +30,7 @@ function discovered(id: string, reasoning: boolean): ModelSpec<"openai-completio
 describe("Groq wire compat", () => {
 	it("never replays reasoning_content on Kimi tool-call turns", () => {
 		for (const id of ["moonshotai/kimi-k2-instruct", "moonshotai/kimi-k2-instruct-0905"]) {
-			expect(getBundledModel("groq", id).compat).toMatchObject({ requiresReasoningContentForToolCalls: false });
+			expect(getFixtureModel("groq", id).compat).toMatchObject({ requiresReasoningContentForToolCalls: false });
 		}
 		// A Kimi id discovered at runtime resolves the same way.
 		const policy = resolveModelPolicy(discovered("moonshotai/kimi-k2-instruct-1205", false));
@@ -38,7 +38,7 @@ describe("Groq wire compat", () => {
 	});
 
 	it("drives Qwen through reasoning_effort, with none as its off value", () => {
-		const qwen = getBundledModel("groq", "qwen/qwen3.8-27b");
+		const qwen = getFixtureModel("groq", "qwen/qwen3.8-27b");
 		expect(qwen.compat).toMatchObject({ thinkingFormat: "openai", reasoningDisableMode: "none-effort" });
 		expect(qwen.thinking?.efforts).toEqual([Effort.Low, Effort.Medium, Effort.High]);
 		expect(resolveModelPolicy(discovered("qwen/qwen3.9-32b", true)).compat).toMatchObject({
@@ -55,13 +55,13 @@ describe("Groq wire compat", () => {
 			Effort.High,
 		]);
 		// Qwen 3.6 takes only `default` (thinking on) or `none`.
-		const qwen36 = getBundledModel("groq", "qwen/qwen3.6-27b");
+		const qwen36 = getFixtureModel("groq", "qwen/qwen3.6-27b");
 		expect(qwen36.thinking?.efforts).toEqual([Effort.High]);
 		expect(qwen36.thinking?.effortMap).toEqual({ high: "default" });
 	});
 
 	it("keeps Kimi's reasoning_content replay on other hosts", () => {
-		expect(getBundledModel("moonshot", "kimi-k2-0905-preview").compat).toMatchObject({
+		expect(getFixtureModel("moonshot", "kimi-k2-0905-preview").compat).toMatchObject({
 			requiresReasoningContentForToolCalls: true,
 		});
 	});

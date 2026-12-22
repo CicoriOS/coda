@@ -3,11 +3,11 @@ import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@oh-my-p
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { AssistantMessage, Context, FetchImpl, Model, SimpleStreamOptions, Usage } from "@oh-my-pi/pi-ai/types";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const context: Context = { messages: [{ role: "user", content: "hello", timestamp: 0 }] };
 
-const openAI56ResponsesModel = getBundledModel<"openai-responses">("openai", "gpt-5.6");
+const openAI56ResponsesModel = getFixtureModel<"openai-responses">("openai", "gpt-5.6");
 if (!openAI56ResponsesModel) throw new Error("Expected bundled OpenAI GPT-5.6 model");
 if (openAI56ResponsesModel.api !== "openai-responses") {
 	throw new Error(`Expected OpenAI Responses model, received ${openAI56ResponsesModel.api}`);

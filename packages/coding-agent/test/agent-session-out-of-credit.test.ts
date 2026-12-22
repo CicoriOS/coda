@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -67,7 +67,7 @@ describe("AgentSession out-of-credit handling", () => {
 		calls: () => number;
 		retryEndEvents: RetryEndEvent[];
 	}> {
-		const model = getBundledModel(provider, modelId);
+		const model = getFixtureModel(provider, modelId);
 		if (!model) throw new Error(`Expected bundled test model ${provider}/${modelId} to exist`);
 		const apiKey = `${provider}-test-key`;
 		authStorage.keys.setRuntime(provider, apiKey);

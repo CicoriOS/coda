@@ -14,7 +14,7 @@ import { getStreamMarkupHealingPattern, StreamMarkupHealing } from "@oh-my-pi/pi
 import { stripDsmlToolMarkup } from "@oh-my-pi/pi-ai/utils/dsml-leak";
 import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 
 interface SseToolCallDelta {
@@ -66,7 +66,7 @@ function baseContext(): Context {
 function kimiModel(): Model<"openai-completions"> {
 	// OpenRouter-hosted Kimi K2 — the model-id gate engages without pulling
 	// in the kimi-code OAuth/device-id paths.
-	return getBundledModel("openrouter", "moonshotai/kimi-k2");
+	return getFixtureModel("openrouter", "moonshotai/kimi-k2");
 }
 
 function chunk(model: string, delta: SseChoiceDelta, finish: SseChunk["choices"][0]["finish_reason"] = null): SseChunk {
@@ -288,7 +288,7 @@ describe("official OpenAI leaked thinking healing exemption", () => {
 	// wrapLeakedThinkingStream wrap runs — a ` ```thinking ` block the model chose
 	// to write must stay verbatim visible text. Routed through stream() (not the
 	// provider directly) so both gates are exercised.
-	const officialOpenAI = getBundledModel("openai", "gpt-5.5");
+	const officialOpenAI = getFixtureModel("openai", "gpt-5.5");
 	const completionsModel = buildModel({
 		...officialOpenAI,
 		api: "openai-completions",
@@ -1366,7 +1366,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 	});
 
 	it("heals NanoGPT-hosted DeepSeek V4 Pro DSML leaks (issue #1488)", async () => {
-		const model = getBundledModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
+		const model = getFixtureModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
 
 		let payload: Record<string, unknown> | undefined;
 		const fetchMock = mockFetch([
@@ -1413,7 +1413,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 	});
 
 	it("dispatches a Fireworks DeepSeek V4.1 Flash call written in re-spelled template tokens", async () => {
-		const model = getBundledModel<"openai-completions">("fireworks", "deepseek-v4.1-flash");
+		const model = getFixtureModel<"openai-completions">("fireworks", "deepseek-v4.1-flash");
 		const leak = RESPELLED_TEMPLATE_LEAKS["dropped bar, doubled section close"];
 		const fetchMock = mockFetch([
 			chunk(model.id, { content: leak.slice(0, 40) }),
@@ -1438,7 +1438,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 	});
 
 	it("keeps indexed parallel NanoGPT read deltas attached to their own tool calls", async () => {
-		const model = getBundledModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
+		const model = getFixtureModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
 		const fetchMock = mockFetch([
 			chunk(model.id, {
 				tool_calls: [
@@ -1471,7 +1471,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 	});
 
 	it("keeps parallel tool calls isolated when separate chunks reuse index 0 with distinct IDs", async () => {
-		const model = getBundledModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
+		const model = getFixtureModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
 		const fetchMock = mockFetch([
 			chunk(model.id, {
 				tool_calls: [
@@ -1505,7 +1505,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 	});
 
 	it("keeps one tool call whole when a gateway mints a new id for each argument fragment at index 0", async () => {
-		const model = getBundledModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
+		const model = getFixtureModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
 		const fetchMock = mockFetch([
 			chunk(model.id, {
 				tool_calls: [
@@ -1530,7 +1530,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 	});
 
 	it("routes id-less continuations at a reused index to the call that resumed by id", async () => {
-		const model = getBundledModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
+		const model = getFixtureModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
 		const fetchMock = mockFetch([
 			chunk(model.id, {
 				tool_calls: [

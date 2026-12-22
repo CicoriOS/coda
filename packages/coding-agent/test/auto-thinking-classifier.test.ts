@@ -3,7 +3,7 @@ import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import * as ai from "@oh-my-pi/pi-ai";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { classifyDifficulty } from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -40,7 +40,7 @@ describe("auto thinking classifier helpers", () => {
 	});
 
 	it("uses a reasoning-safe online classifier budget when the catalog disables reasoning", async () => {
-		const baseModel = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const baseModel = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!baseModel) throw new Error("Expected bundled Claude Sonnet 4.6 model");
 		const classifierModel = { ...baseModel, reasoning: false };
 		const settings = Settings.isolated({
@@ -75,7 +75,7 @@ describe("auto thinking classifier helpers", () => {
 	});
 
 	function createOnlineFixture(targetModel: Model, answer: string, maxEffort: "xhigh" | "max" = "xhigh") {
-		const classifierModel = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const classifierModel = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!classifierModel) throw new Error("Expected bundled Claude Sonnet 4.6 model");
 		const settings = Settings.isolated({
 			modelRoles: { judge: `${classifierModel.provider}/${classifierModel.id}` },
@@ -286,7 +286,7 @@ describe("auto thinking classifier helpers", () => {
 	});
 
 	it("clamps auto effort to model support while never resolving below low", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!model) throw new Error("Expected bundled Claude Sonnet 4.6 model");
 
 		expect(clampAutoThinkingEffort(model, Effort.XHigh)).toBe(Effort.High);
@@ -362,7 +362,7 @@ describe("auto thinking classifier helpers", () => {
 		expect(resolveTaskEffortLevel(xhighCeilingModel, "lo")).toBe(Effort.Low);
 		expect(resolveTaskEffortLevel(xhighCeilingModel, "med")).toBe(Effort.Medium);
 
-		const sonnet = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const sonnet = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!sonnet) throw new Error("Expected bundled Claude Sonnet 4.6 model");
 		const sonnetEfforts = sonnet.thinking?.efforts ?? [];
 		expect(resolveTaskEffortLevel(sonnet, "hi")).toBe(sonnetEfforts[sonnetEfforts.length - 1]);

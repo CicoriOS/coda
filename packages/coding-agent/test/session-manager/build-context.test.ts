@@ -1,7 +1,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { defaultConvertToLlm } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { buildSessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
 import type {
 	BranchSummaryEntry,
@@ -307,8 +307,8 @@ describe("buildSessionContext", () => {
 		});
 
 		it("stands on the previous readable boundary for a model that cannot replay the remote payload", () => {
-			const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const openai = getBundledModel("openai", "gpt-5.4");
+			const claude = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const openai = getFixtureModel("openai", "gpt-5.4");
 			if (!claude || !openai) throw new Error("Expected bundled models");
 			const remotePayload = {
 				openaiRemoteCompaction: {

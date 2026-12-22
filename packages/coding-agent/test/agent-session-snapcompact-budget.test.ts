@@ -24,7 +24,7 @@ import { effectiveReserveTokens, prepareCompaction, resolveThresholdTokens } fro
 import { base64ImageSize } from "@oh-my-pi/pi-agent-core/image-tokens";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { registerTestModels } from "./helpers/model-fixtures";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/model-spec";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -53,7 +53,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 	beforeEach(() => {
 		sessionManager = SessionManager.inMemory();
 
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected bundled claude-sonnet-4-5 model");
 		// Pin the window and output reservation: this contract defends the
 		// sub-1M/200k Sonnet failure mode, so catalog regeneration must not change
@@ -400,7 +400,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 	it("sizes a forced 2576px shape on OpenAI by the price the tokenizer will charge each frame", async () => {
 		// `5x8-bw` forces 2576px frames; OpenAI bills them 81² × 1.2 = 7,874 each,
 		// above the 5,024 ceiling the cap otherwise divides by.
-		const bundled = getBundledModel("openai-codex", "gpt-6.1-sol");
+		const bundled = getFixtureModel("openai-codex", "gpt-6.1-sol");
 		if (!bundled) throw new Error("Expected bundled openai-codex/gpt-6.1-sol");
 		const model = { ...bundled, contextWindow: 400_000, maxTokens: 32_000 };
 		session.agent.setModel(model);
@@ -581,7 +581,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 	] as const)(
 		"persists the trigger's post-commit count as tokensAfter for a real $name archive",
 		async ({ provider, id, frameSize, frameTokens }) => {
-			const bundled = getBundledModel(provider, id);
+			const bundled = getFixtureModel(provider, id);
 			if (!bundled) throw new Error(`Expected bundled ${provider}/${id}`);
 			const model = { ...bundled, contextWindow: 400_000, maxTokens: 32_000 };
 			expect(snapcompact.resolveShape(model).frameSize).toBe(frameSize);

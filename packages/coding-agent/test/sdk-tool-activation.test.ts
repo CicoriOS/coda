@@ -6,7 +6,7 @@ import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult, StreamFn } from "@oh-my-pi/pi-agent-core";
 import type { Model, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
@@ -137,7 +137,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		modelRegistry,
 		sessionManager: SessionManager.inMemory(),
 		settings: Settings.isolated({ "tools.approvalMode": "yolo" }),
-		model: getBundledModel("openai", "gpt-4o-mini"),
+		model: getFixtureModel("openai", "gpt-4o-mini"),
 		disableExtensionDiscovery: true,
 		skills: [],
 		contextFiles: [],
@@ -150,7 +150,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	const requireBundledModel = (provider: "anthropic" | "google" | "openai" | "xai", id: string): Model => {
-		const bundled = getBundledModel(provider, id);
+		const bundled = getFixtureModel(provider, id);
 		if (!bundled) throw new Error(`Expected ${provider}/${id} model to exist`);
 		return bundled;
 	};

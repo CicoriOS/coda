@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "bun:
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -39,7 +39,7 @@ describe("--model role override thinking suffix", () => {
 	});
 
 	async function overriddenDefaultRole(cliArgs: string[]): Promise<string | undefined> {
-		const model = getBundledModel("anthropic", "claude-opus-4-5");
+		const model = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!model) throw new Error("expected claude-opus-4-5 to be bundled");
 		authStorage.keys.setRuntime(model.provider, "test-key");
 		const settings = Settings.isolated();
@@ -78,8 +78,8 @@ describe("--model role override thinking suffix", () => {
 	});
 
 	test("prewalk @default resolves the configured default before --model overrides the session role", async () => {
-		const startupModel = getBundledModel("anthropic", "claude-opus-4-5");
-		const configuredDefault = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const startupModel = getFixtureModel("anthropic", "claude-opus-4-5");
+		const configuredDefault = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!startupModel || !configuredDefault) throw new Error("expected bundled models");
 
 		authStorage.keys.setRuntime("anthropic", "test-key");
@@ -100,8 +100,8 @@ describe("--model role override thinking suffix", () => {
 	});
 
 	test("prewalk bare default resolves the configured default before --model overrides the session role", async () => {
-		const startupModel = getBundledModel("anthropic", "claude-opus-4-5");
-		const configuredDefault = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const startupModel = getFixtureModel("anthropic", "claude-opus-4-5");
+		const configuredDefault = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!startupModel || !configuredDefault) throw new Error("expected bundled models");
 
 		authStorage.keys.setRuntime("anthropic", "test-key");
@@ -199,7 +199,7 @@ describe("--model role override thinking suffix", () => {
 			sessionManager.appendModelChange(lead);
 			sessionManager.appendModelChange(lead, "lead");
 			expect(
-				await retryChainOf({ model: getBundledModel("anthropic", "claude-opus-4-5"), sessionManager, settings }),
+				await retryChainOf({ model: getFixtureModel("anthropic", "claude-opus-4-5"), sessionManager, settings }),
 			).toEqual([leadFallback]);
 		});
 	});

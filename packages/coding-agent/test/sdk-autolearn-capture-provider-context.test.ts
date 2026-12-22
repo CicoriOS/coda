@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "bun:test";
 import type { Context } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -13,7 +13,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it("runs the primary's snapcompact transform on the auto-learn capture request", async () => {
 	using tempDir = TempDir.createSync("@pi-autolearn-capture-context-");
-	const model = getBundledModel("venice", "deepseek-v4-1-flash");
+	const model = getFixtureModel("venice", "deepseek-v4-1-flash");
 	const chunk = {
 		choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
 		usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },

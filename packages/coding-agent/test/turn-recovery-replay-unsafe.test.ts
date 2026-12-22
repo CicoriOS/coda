@@ -3,7 +3,7 @@ import type { AgentMessage, SyntheticToolResultDetails } from "@oh-my-pi/pi-agen
 import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { Model, Usage } from "@oh-my-pi/pi-catalog/types";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -116,7 +116,7 @@ function createHost(
 }
 
 describe("TurnRecovery replay-unsafe output classification", () => {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected bundled model claude-sonnet-4-5");
 
 	let tempDir: TempDir;
@@ -181,7 +181,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("rolls back a usage fallback cancelled during model reconciliation", async () => {
-		const fallback = getBundledModel("openai", "gpt-4o-mini");
+		const fallback = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallback) throw new Error("Expected bundled fallback model");
 		let activeModel = model;
 		const fallbackApplied = Promise.withResolvers<void>();
@@ -230,7 +230,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("does not commit a fallback superseded during model reconciliation", async () => {
-		const fallback = getBundledModel("openai", "gpt-4o-mini");
+		const fallback = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallback) throw new Error("Expected bundled fallback race model");
 		const selectedModel = { ...fallback, baseUrl: "https://user-selected-route.example" };
 		let activeModel = model;
@@ -281,7 +281,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(emittedEvents).toEqual([]);
 	});
 	it("keeps a committed fallback when cancellation arrives during applied-event delivery", async () => {
-		const fallback = getBundledModel("openai", "gpt-4o-mini");
+		const fallback = getFixtureModel("openai", "gpt-4o-mini");
 		if (!fallback) throw new Error("Expected bundled fallback model");
 		let activeModel = model;
 		const eventStarted = Promise.withResolvers<void>();
@@ -411,7 +411,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("does not replay a long OpenCode Go usage limit after committed text", () => {
-		const openCodeModel = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const openCodeModel = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!openCodeModel) throw new Error("Expected bundled OpenCode Go model");
 		const recovery = new TurnRecovery(
 			createHost(openCodeModel, modelRegistry, {
@@ -428,7 +428,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("does not block or cool down the healthy provider for a delayed old-provider quota error", async () => {
-		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
+		const codex = getFixtureModel("openai-codex", "gpt-6.1-sol");
 		if (!codex) throw new Error("Expected bundled openai-codex model");
 		const host = createHost(model, modelRegistry, {
 			fallbackChains: { [`${model.provider}/${model.id}`]: ["openai/gpt-4o-mini"] },
@@ -463,7 +463,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("does not spend a stale quota hint on the fallback even when no block was recorded", async () => {
-		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
+		const codex = getFixtureModel("openai-codex", "gpt-6.1-sol");
 		if (!codex) throw new Error("Expected bundled openai-codex model");
 		const host = createHost(model, modelRegistry, {
 			fallbackChains: { [`${model.provider}/${model.id}`]: ["openai/gpt-4o-mini"] },
@@ -513,7 +513,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("ignores old-provider quota policy when the model changes during marking", async () => {
-		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
+		const codex = getFixtureModel("openai-codex", "gpt-6.1-sol");
 		if (!codex) throw new Error("Expected bundled openai-codex model");
 		const host = createHost(codex, modelRegistry, {
 			fallbackChains: { [`${model.provider}/${model.id}`]: ["openai/gpt-4o-mini"] },
@@ -557,7 +557,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("does not replay visible output or block the healthy provider for an old quota error", async () => {
-		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
+		const codex = getFixtureModel("openai-codex", "gpt-6.1-sol");
 		if (!codex) throw new Error("Expected bundled openai-codex model");
 		const recovery = new TurnRecovery(createHost(model, modelRegistry));
 		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({});
@@ -600,7 +600,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("excludes a Fireworks Fast failed turn with partial visible text from Fast→base fallback", () => {
-		const fastModel = getBundledModel("fireworks", "kimi-k3-fast");
+		const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
 		if (!fastModel) throw new Error("Expected bundled model kimi-k3-fast");
 		const recovery = new TurnRecovery(createHost(fastModel, modelRegistry));
 		const message = makeMessage([{ type: "text", text: "partial visible output" }], fastModel);
@@ -608,7 +608,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("keeps a Fireworks Fast empty/whitespace failed turn eligible for Fast→base fallback", () => {
-		const fastModel = getBundledModel("fireworks", "kimi-k3-fast");
+		const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
 		if (!fastModel) throw new Error("Expected bundled model kimi-k3-fast");
 		const recovery = new TurnRecovery(createHost(fastModel, modelRegistry));
 		expect(recovery.isFireworksFastFallbackEligible(makeMessage([], fastModel))).toBe(true);
@@ -1263,7 +1263,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("maps an ephemeral fallback hop to the default chain instead of a shared later-listed role", () => {
-		const vision = getBundledModel("openai", "gpt-4o-mini");
+		const vision = getFixtureModel("openai", "gpt-4o-mini");
 		if (!vision) throw new Error("Expected bundled model gpt-4o-mini");
 		const selector = `${model.provider}/${model.id}`;
 		const recovery = new TurnRecovery(
@@ -1283,7 +1283,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("uses the live vision role when that role shares a model with default", () => {
-		const visionFallback = getBundledModel("openai", "gpt-4o-mini");
+		const visionFallback = getFixtureModel("openai", "gpt-4o-mini");
 		if (!visionFallback) throw new Error("Expected bundled model gpt-4o-mini");
 		const selector = `${model.provider}/${model.id}`;
 		const recovery = new TurnRecovery(
@@ -1303,7 +1303,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("ignores a recorded role whose assignment no longer matches the active model", () => {
-		const vision = getBundledModel("openai", "gpt-4o-mini");
+		const vision = getFixtureModel("openai", "gpt-4o-mini");
 		if (!vision) throw new Error("Expected bundled model gpt-4o-mini");
 		const selector = `${model.provider}/${model.id}`;
 		const recovery = new TurnRecovery(
@@ -1323,7 +1323,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	it("attaches the default chain to an ephemeral-hopped model that is not default's primary (#12421)", () => {
-		const other = getBundledModel("openai", "gpt-4o-mini");
+		const other = getFixtureModel("openai", "gpt-4o-mini");
 		if (!other) throw new Error("Expected bundled model gpt-4o-mini");
 		const recovery = new TurnRecovery(
 			createHost(other, modelRegistry, {
@@ -1507,7 +1507,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			// The steer rejection drops the response mid-stream like a transport
 			// failure; committed text vetoes the replay retry, so without a
 			// continuation the session stopped on a pinned "Request failed".
-			const codex = getBundledModel("openai-codex", "gpt-6-astra");
+			const codex = getFixtureModel("openai-codex", "gpt-6-astra");
 			if (!codex) throw new Error("Expected bundled Codex model");
 			const message = makeMessage(
 				[{ type: "text", text: "RoboOMP's attribution is already in. I'll squash" }],

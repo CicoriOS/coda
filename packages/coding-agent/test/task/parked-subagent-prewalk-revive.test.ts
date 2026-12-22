@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -83,7 +83,7 @@ it.each([false, true])(
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("mock", "test-key");
 		const modelRegistry = new ModelRegistry(authStorage);
-		const row = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const row = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		if (!row) throw new Error("Expected bundled OpenRouter model");
 		const sourceSelector = routeOnly ? "openrouter/z-ai/glm-4.7@cerebras" : `mock/${PLANNER}`;
 		const targetSelector = routeOnly ? "openrouter/z-ai/glm-4.7@sambanova" : `mock/${TARGET}`;

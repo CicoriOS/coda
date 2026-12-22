@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { calculateCost, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { calculateCost } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { Usage } from "@oh-my-pi/pi-catalog/types";
 
 function usage(fields: Pick<Usage, "input" | "output" | "cacheRead" | "cacheWrite">): Usage {
@@ -17,7 +18,7 @@ describe("long-context pricing tier", () => {
 	// the bundled model so upstream price changes cannot mask a tier-selection
 	// regression; the contract under test is which rate set applies on each
 	// side of the boundary.
-	const sol = getBundledModel("openai", "gpt-5.6-sol");
+	const sol = getFixtureModel("openai", "gpt-5.6-sol");
 	const standard = sol.cost;
 	const tier = sol.cost.longContext;
 	if (!tier) throw new Error("gpt-5.6-sol lost its long-context tier");
@@ -45,7 +46,7 @@ describe("long-context pricing tier", () => {
 	});
 
 	it("prices subscription Codex SKUs with the same tier for cost attribution", () => {
-		const codexSol = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const codexSol = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		const codexTier = codexSol.cost.longContext;
 		if (!codexTier) throw new Error("openai-codex gpt-5.6-sol lost its long-context tier");
 		const overThreshold = usage({

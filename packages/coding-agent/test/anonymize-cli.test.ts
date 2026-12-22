@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { convertAnthropicMessages } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { runAnonymizeCommand } from "../src/cli/anonymize-cli";
 import { CliUsageError } from "../src/cli/usage-error";
@@ -84,7 +84,7 @@ describe("omp anonymize output", () => {
 			expect(collectPendingToolCalls(resumed.getBranch())).toContainEqual(
 				expect.objectContaining({ toolName: "edit", toolCallId: "toolu_02editabcdef" }),
 			);
-			const model = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Expected bundled model");
 			const wire = convertAnthropicMessages(convertToLlm(resumed.buildSessionContext().messages), model, false);
 			const result = wire

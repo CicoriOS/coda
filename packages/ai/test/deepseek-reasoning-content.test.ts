@@ -5,7 +5,7 @@ import type { AssistantMessage, FetchImpl, Model, ModelSpec, ThinkingContent, To
 import { removeDsmlToolMarkupLeak } from "@oh-my-pi/pi-ai/utils/dsml-leak";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 interface OpenAICompletionAssistantWireMessage {
 	role: "assistant";
@@ -26,7 +26,7 @@ function findOpenAICompletionAssistantWireMessage(
 }
 
 function deepseekModel(overrides: Partial<ModelSpec<"openai-completions">>): Model<"openai-completions"> {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	return buildModel({
 		...base,
 		api: "openai-completions",
@@ -126,7 +126,7 @@ describe("DeepSeek reasoning_content tool-call replay", () => {
 		});
 
 		it("is true for non-DeepSeek reasoning models on OpenRouter", () => {
-			const base = getBundledModel("openai", "gpt-4o-mini");
+			const base = getFixtureModel("openai", "gpt-4o-mini");
 			const compat = buildModel({
 				...base,
 				api: "openai-completions",
@@ -255,7 +255,7 @@ describe("DeepSeek reasoning_content tool-call replay", () => {
 		});
 
 		it("replays sanitized OpenRouter fallback reasoning on DeepSeek tool-call turns", () => {
-			const model = getBundledModel("openrouter", "deepseek/deepseek-v4-pro") as Model<"openai-completions">;
+			const model = getFixtureModel("openrouter", "deepseek/deepseek-v4-pro") as Model<"openai-completions">;
 			const compat = model.compat;
 			expect(compat.requiresReasoningContentForToolCalls).toBe(true);
 			expect(compat.allowsSyntheticReasoningContentForToolCalls).toBe(false);
@@ -437,7 +437,7 @@ describe("DeepSeek reasoning_content tool-call replay", () => {
 		});
 
 		it("sets reasoning_content to empty string for OpenCode Zen big-pickle tool-call turns", () => {
-			const model = getBundledModel("opencode-zen", "big-pickle") as Model<"openai-completions">;
+			const model = getFixtureModel("opencode-zen", "big-pickle") as Model<"openai-completions">;
 			const compat = model.compat;
 			expect(compat.requiresReasoningContentForToolCalls).toBe(true);
 			expect(compat.allowsSyntheticReasoningContentForToolCalls).toBe(false);
@@ -538,7 +538,7 @@ describe("DeepSeek reasoning_content tool-call replay", () => {
 		});
 
 		it("does NOT inject reasoning_content on non-tool-call turn for non-DeepSeek providers", () => {
-			const base = getBundledModel("openai", "gpt-4o-mini");
+			const base = getFixtureModel("openai", "gpt-4o-mini");
 			const model: Model<"openai-completions"> = buildModel({
 				...base,
 				api: "openai-completions",
@@ -579,7 +579,7 @@ describe("DeepSeek reasoning_content tool-call replay", () => {
 	// ----------------------------------------------------------------
 	describe("synthetic placeholder for non-DeepSeek providers (Tier 3)", () => {
 		it('still uses "." placeholder for Kimi models that accept it', () => {
-			const base = getBundledModel("openai", "gpt-4o-mini");
+			const base = getFixtureModel("openai", "gpt-4o-mini");
 			const model: Model<"openai-completions"> = buildModel({
 				...base,
 				api: "openai-completions",

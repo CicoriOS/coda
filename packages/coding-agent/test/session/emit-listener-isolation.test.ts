@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Agent, type AgentEvent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -71,7 +71,7 @@ describe("#emit listener isolation", () => {
 		beforeEach(async () => {
 			tempDir = path.join(os.tmpdir(), `pi-emit-iso-${Snowflake.next()}`);
 			fs.mkdirSync(tempDir, { recursive: true });
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 			if (!model) throw new Error("Test model not found");
 			authStorage = await AuthStorage.create(path.join(tempDir, "auth.db"));
 			authStorage.keys.setRuntime("anthropic", "test-key");

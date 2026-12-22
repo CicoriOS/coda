@@ -10,7 +10,7 @@
 
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const apiKey = process.env.WAFER_SERVERLESS_API_KEY;
 if (!apiKey) {
@@ -18,7 +18,7 @@ if (!apiKey) {
 	process.exit(2);
 }
 
-const model = getBundledModel<"openai-completions">("wafer-serverless", "GLM-5.1");
+const model = getFixtureModel<"openai-completions">("wafer-serverless", "GLM-5.1");
 console.log(`Model: ${model.provider}/${model.id} -> ${model.baseUrl}`);
 console.log(`compat.thinkingFormat: ${model.compat?.thinkingFormat ?? "(none)"}`);
 

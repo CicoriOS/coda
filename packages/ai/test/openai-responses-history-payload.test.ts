@@ -11,7 +11,7 @@ import {
 	sanitizeOpenAIResponsesHistoryItemsForReplay,
 } from "@oh-my-pi/pi-ai/utils";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import * as piUtils from "@oh-my-pi/pi-utils";
 import { createCodexModel } from "./helpers";
 
@@ -25,8 +25,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function getOpenAIReasoningModel(provider: GeneratedProvider, id: string): Model<"openai-responses"> {
-	const model = getBundledModel<"openai-responses">(provider, id);
+function getOpenAIReasoningModel(provider: string, id: string): Model<"openai-responses"> {
+	const model = getFixtureModel<"openai-responses">(provider, id);
 	return model;
 }
 
@@ -506,7 +506,7 @@ describe("OpenAI responses history payload", () => {
 				{ role: "user", content: followUp, timestamp: Date.now() },
 			],
 		};
-		const model = getBundledModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
+		const model = getFixtureModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
 		const input = encodeHistory(model, context);
 		const webSearchItem = findResponsesInputItem(input, "web_search_call");
 

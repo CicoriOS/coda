@@ -7,7 +7,7 @@ import { convertMessages as convertGoogleMessages } from "@oh-my-pi/pi-ai/provid
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { convertResponsesInputContent } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import type { Context, FetchImpl, Message, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const PNG_B64 = Buffer.from("not-actually-a-png, but bytes are opaque here").toString("base64");
 const BLOB_URL = "https://blobs.example.com/0123456789abcdef0123456789abcdef.png";
@@ -23,7 +23,7 @@ const userMessage: Message = {
 
 describe("image url parts", () => {
 	it("anthropic sends a url source for decorated blocks and base64 for the rest", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5") as Model<"anthropic-messages">;
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5") as Model<"anthropic-messages">;
 		const params = convertAnthropicMessages([userMessage], model, false);
 
 		expect(params).toHaveLength(1);
@@ -48,7 +48,7 @@ describe("image url parts", () => {
 	});
 
 	it("google emits fileData for decorated blocks in user turns and tool results", () => {
-		const model = getBundledModel("google", "gemini-2.5-flash") as Model<"google-generative-ai">;
+		const model = getFixtureModel("google", "gemini-2.5-flash") as Model<"google-generative-ai">;
 		const toolCallMessage: Message = {
 			role: "assistant",
 			content: [{ type: "toolCall", id: "call_1", name: "screenshot", arguments: {} }],
@@ -90,7 +90,7 @@ describe("image url parts", () => {
 
 	it("completions sends the url in image_url content parts", async () => {
 		const model = {
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 		} satisfies Model<"openai-completions">;
 		let captured: { messages?: Array<{ content: unknown }> } | undefined;

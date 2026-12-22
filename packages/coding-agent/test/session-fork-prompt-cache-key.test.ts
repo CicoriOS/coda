@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { type Args, parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import type { ScopedModel } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
@@ -15,7 +15,7 @@ import { CURRENT_SESSION_VERSION, type SessionHeader } from "@oh-my-pi/pi-coding
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
-const OPENAI_TEST_MODEL = getBundledModel("openai", "gpt-4o-mini");
+const OPENAI_TEST_MODEL = getFixtureModel("openai", "gpt-4o-mini");
 
 interface ArgsWithPromptCacheKey extends Args {
 	providerPromptCacheKey?: string;

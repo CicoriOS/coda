@@ -20,7 +20,7 @@ import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context } from "@oh-my-pi/pi-ai/types";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 function sseDoneResponse(): Response {
@@ -67,7 +67,7 @@ describe("issue #2299 — NVIDIA NIM qwen thinking format", () => {
 	});
 
 	it("emits chat_template_kwargs.enable_thinking — never top-level enable_thinking — on the wire", async () => {
-		const model = getBundledModel<"openai-completions">("nvidia", "qwen/qwen3.5-397b-a17b");
+		const model = getFixtureModel<"openai-completions">("nvidia", "qwen/qwen3.5-397b-a17b");
 		expect(model.provider).toBe("nvidia");
 		expect(model.baseUrl).toBe("https://integrate.api.nvidia.com/v1");
 		expect(model.reasoning).toBe(true);
@@ -108,7 +108,7 @@ describe("issue #2299-adj — Fireworks Qwen thinking format", () => {
 		// strict request schema rejects the top-level `enable_thinking` boolean
 		// that Alibaba DashScope speaks. Pin the real bundled id/metadata that
 		// produced the failing request, not a synthetic spec.
-		const model = getBundledModel<"openai-completions">("fireworks", "qwen3.7-plus");
+		const model = getFixtureModel<"openai-completions">("fireworks", "qwen3.7-plus");
 		expect(model.provider).toBe("fireworks");
 		expect(model.baseUrl).toContain("fireworks.ai");
 		expect(model.compat.thinkingFormat).toBe("openai");

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -84,7 +84,7 @@ describe("auto-learn skill notice", () => {
 	});
 
 	async function startSession(sessionManager: SessionManager, toolNames?: string[]): Promise<AgentSession> {
-		const model = getBundledModel("venice", "deepseek-v4-1-flash");
+		const model = getFixtureModel("venice", "deepseek-v4-1-flash");
 		const authStorage = await AuthStorage.create(path.join(tempHome, "auth.db"));
 		authStorage.keys.setRuntime(model.provider, "test-key");
 		const { session } = await createAgentSession({

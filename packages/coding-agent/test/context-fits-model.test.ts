@@ -10,15 +10,15 @@ import { describe, expect, it } from "bun:test";
 import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
 import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { SessionMaintenance, type SessionMaintenanceHost } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 
-const active = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
+const active = getFixtureModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
 // Same encoding, another model: it gets the turns re-encoded without their reasoning.
 const candidate: Model<"openai-codex-responses"> = {
-	...getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6-sol"),
+	...getFixtureModel<"openai-codex-responses">("openai-codex", "gpt-6-sol"),
 	contextWindow: 2_000,
 };
 const reasoningItem = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "e".repeat(16_000) };
@@ -130,7 +130,7 @@ describe("SessionMaintenance.contextFitsModel", () => {
 	});
 
 	it("does not charge a candidate whose cold session rebuilds its own reasoning out of the request", () => {
-		const copilot = { ...getBundledModel<"openai-responses">("github-copilot", "gpt-5.4"), contextWindow: 2_000 };
+		const copilot = { ...getFixtureModel<"openai-responses">("github-copilot", "gpt-5.4"), contextWindow: 2_000 };
 		const turn = responsesTurn(copilot, "Important conclusion.", 1);
 		// A connection-bound host starts cold until its first response.
 		expect(maintenance([turn], { providerSessionState: new Map() }).contextFitsModel(copilot)).toBe(true);
@@ -158,7 +158,7 @@ describe("SessionMaintenance.contextFitsModel", () => {
 		});
 		sessionManager.appendMessage({ role: "user", content: "After compaction.", timestamp: 2 });
 		const live = sessionManager.buildSessionContext({ model: active }).messages;
-		const claude = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), contextWindow: 2_000 };
+		const claude = { ...getFixtureModel("anthropic", "claude-sonnet-4-5"), contextWindow: 2_000 };
 
 		// The codex candidate replays the payload: the small live context fits.
 		expect(maintenance(live, { sessionManager }).contextFitsModel(candidate)).toBe(true);
@@ -182,7 +182,7 @@ describe("SessionMaintenance.contextFitsModel", () => {
 		sessionManager.appendMessage(failed);
 		// The failed turn is live in the agent; the rebuilt context leaves a trailing error turn out.
 		const live = [...sessionManager.buildSessionContext({ model: active }).messages, failed];
-		const claude = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), contextWindow: 2_000 };
+		const claude = { ...getFixtureModel("anthropic", "claude-sonnet-4-5"), contextWindow: 2_000 };
 
 		expect(maintenance(live, { sessionManager }).contextFitsModel(claude)).toBe(false);
 		// Leaving the failed turn out still counts the earlier reply Claude would be sent.

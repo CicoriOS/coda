@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { Agent, RESCUE_SHAKE_CONFIG } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -126,7 +126,7 @@ describe("AgentSession snapcompact frame dead-end rescue", () => {
 			);
 		}
 
-		const bundled = options.model ?? getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = options.model ?? getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) {
 			throw new Error("Expected built-in anthropic model to exist");
 		}
@@ -365,8 +365,8 @@ describe("AgentSession snapcompact frame dead-end rescue", () => {
 
 	it("rebuilds at a billing-verified reader's own frame price", async () => {
 		// gpt-5.5's rule is billing-verified, gpt-5.4's is not; both bill a 1568px frame alike.
-		const verified = getBundledModel("openai", "gpt-5.5");
-		const unverified = getBundledModel("openai", "gpt-5.4");
+		const verified = getFixtureModel("openai", "gpt-5.5");
+		const unverified = getFixtureModel("openai", "gpt-5.4");
 		if (!verified || !unverified) throw new Error("Expected bundled openai/gpt-5.5 and gpt-5.4");
 		const price = snapcompact.resolveShape(verified).frameTokenEstimate;
 		expect(snapcompact.resolveShape(unverified).frameTokenEstimate).toBe(price);
@@ -685,7 +685,7 @@ describe("AgentSession snapcompact frame dead-end rescue", () => {
 
 	it("skips the frame rescue when the active model's wire strips image input", async () => {
 		// Declares image input, so only the wire predicate tells it apart from a vision model.
-		await createSession({ frameCount: SEEDED_FRAME_COUNT, model: getBundledModel("fireworks", "deepseek-v4-flash") });
+		await createSession({ frameCount: SEEDED_FRAME_COUNT, model: getFixtureModel("fireworks", "deepseek-v4-flash") });
 		vi.spyOn(session.agent, "prompt").mockResolvedValue();
 		vi.spyOn(session.agent, "continue").mockResolvedValue();
 		vi.spyOn(session, "getContextUsage").mockReturnValue({ tokens: 190000, contextWindow: 200000, percent: 95 });

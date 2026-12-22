@@ -4,7 +4,7 @@ import { Agent } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -40,8 +40,8 @@ describe("compaction prefers the current session model over modelRoles.default",
 	});
 
 	it("uses the active Anthropic chat model when modelRoles.default points at an OpenAI model", async () => {
-		const currentModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const defaultRoleModel = getBundledModel("openai", "gpt-5");
+		const currentModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const defaultRoleModel = getFixtureModel("openai", "gpt-5");
 		if (!currentModel || !defaultRoleModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -104,8 +104,8 @@ describe("compaction prefers the current session model over modelRoles.default",
 	});
 
 	it("falls back when the authenticated Bedrock candidate cannot resolve AWS credentials", async () => {
-		const currentModel = getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const fallbackModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const currentModel = getFixtureModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
+		const fallbackModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!currentModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -174,9 +174,9 @@ describe("compaction prefers the current session model over modelRoles.default",
 	});
 
 	it("keeps offline compaction fallbacks on the active provider", async () => {
-		const baseModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const sameProvider = getBundledModel("anthropic", "claude-opus-4-6");
-		const otherProvider = getBundledModel("openai", "gpt-5");
+		const baseModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const sameProvider = getFixtureModel("anthropic", "claude-opus-4-6");
+		const otherProvider = getFixtureModel("openai", "gpt-5");
 		if (!baseModel || !sameProvider || !otherProvider) throw new Error("Expected bundled test models");
 		const currentModel = buildModel({
 			...baseModel,
@@ -233,8 +233,8 @@ describe("compaction prefers the current session model over modelRoles.default",
 	});
 
 	it("uses compactionModel only for the summary call and leaves the active model unchanged", async () => {
-		const baseCurrentModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const compactionModel = getBundledModel("openai", "gpt-5");
+		const baseCurrentModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const compactionModel = getFixtureModel("openai", "gpt-5");
 		if (!baseCurrentModel || !compactionModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -304,8 +304,8 @@ describe("compaction prefers the current session model over modelRoles.default",
 		// silent-fallback the reviewer flagged for `/compact remote`. The fix
 		// filters non-remote candidates in this mode, so the spy must observe
 		// the OpenAI model as the first invocation.
-		const baseCurrentModel = getBundledModel("openai", "gpt-5");
-		const nonRemoteCompactionModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const baseCurrentModel = getFixtureModel("openai", "gpt-5");
+		const nonRemoteCompactionModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!baseCurrentModel || !nonRemoteCompactionModel) {
 			throw new Error("Expected bundled test models to exist");
 		}

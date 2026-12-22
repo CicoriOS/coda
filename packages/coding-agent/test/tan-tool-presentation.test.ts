@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { type CustomTool, createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -33,7 +33,7 @@ describe("/tan prompt-cache tool presentation", () => {
 			const base = {
 				cwd,
 				agentDir: cwd,
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getFixtureModel("openai", "gpt-4o-mini"),
 				modelRegistry: new ModelRegistry(auth),
 				skills: [],
 				contextFiles: [],

@@ -23,7 +23,7 @@ import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-comple
 import type { Context } from "@oh-my-pi/pi-ai/types";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { FetchImpl, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { isRecord } from "@oh-my-pi/pi-utils";
 
@@ -55,7 +55,7 @@ interface VeniceReasoningOptions {
 }
 
 async function captureVeniceQwenBody(options: VeniceReasoningOptions) {
-	const bundled = getBundledModel<"openai-completions">("venice", "qwen3-6-35b-a3b");
+	const bundled = getFixtureModel<"openai-completions">("venice", "qwen3-6-35b-a3b");
 	const model = {
 		...bundled,
 		compat: {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { classifyModel, compareRevision, parseRevision } from "@oh-my-pi/pi-catalog/identity";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 function bedrockSpec(
@@ -239,7 +239,7 @@ describe("Bedrock prompt-cache compat", () => {
 			"us.amazon.nova-premier-v1:0",
 			"global.amazon.nova-2-lite-v1:0",
 		] as const) {
-			const model = getBundledModel<"bedrock-converse-stream">("amazon-bedrock", id);
+			const model = getFixtureModel<"bedrock-converse-stream">("amazon-bedrock", id);
 			expect(model?.compat).toMatchObject(expected);
 		}
 
@@ -307,12 +307,5 @@ describe("Bedrock prompt-cache compat", () => {
 		);
 		expect(configured.compat).toEqual({ ...unknown.compat, ...sparse });
 		expect(configured.compatConfig).toBe(sparse);
-	});
-
-	test("keeps bundled models memoized while materializing resolved compat", () => {
-		const first = getBundledModel<"bedrock-converse-stream">("amazon-bedrock", "anthropic.claude-opus-4-6-v1");
-		const second = getBundledModel<"bedrock-converse-stream">("amazon-bedrock", "anthropic.claude-opus-4-6-v1");
-		expect(first).toBe(second);
-		expect(first?.compat.promptCacheMode).toBe("explicit");
 	});
 });

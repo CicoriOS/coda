@@ -5,7 +5,7 @@ import { Effort } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import * as autoThinkingClassifier from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -58,7 +58,7 @@ describe("AgentSession role model thinking behavior", () => {
 	});
 
 	function getAnthropicModelOrThrow(id: string) {
-		const model = getBundledModel("anthropic", id);
+		const model = getFixtureModel("anthropic", id);
 		if (!model) throw new Error(`Expected anthropic model ${id} to exist`);
 		return model;
 	}
@@ -853,7 +853,7 @@ describe("AgentSession role model thinking behavior", () => {
 	});
 
 	it("keeps auto effectively off for non-reasoning models", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
+		const model = getFixtureModel("openai", "gpt-4o-mini");
 		if (!model) throw new Error("Expected bundled gpt-4o-mini model");
 		const agent = new Agent({
 			initialState: {

@@ -19,7 +19,7 @@ import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function createSseResponse(events: unknown[]): Response {
 	const payload = `${events
@@ -46,7 +46,7 @@ function baseContext(): Context {
 
 /** A custom openai-completions provider model (e.g. yunwu/glm-5.2) with reasoning enabled. */
 function customReasoningModel(id = "glm-5.2"): Model<"openai-completions"> {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	return buildModel({
 		...base,
 		api: "openai-completions",

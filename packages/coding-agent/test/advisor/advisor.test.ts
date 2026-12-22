@@ -18,7 +18,7 @@ import type {
 } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import {
 	AdviseTool,
 	type AdvisorAgent,
@@ -1479,7 +1479,7 @@ describe("advisor", () => {
 		}
 
 		it("hands an advisor that cannot see images their descriptions instead of `[image]`", async () => {
-			const vision = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+			const vision = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 			const textOnly = { ...vision, input: ["text" as const] };
 			const artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), "advisor-image-"));
 			const reply = (text: string): AssistantMessage => ({
@@ -3196,7 +3196,7 @@ describe("advisor", () => {
 					{ type: "plain", content: "OTHERSECRET", friendlyName: "TOKABC123" },
 					{ type: "regex", content: "tok_[a-z0-9]+", mode: "replace" },
 				]);
-				const model = getBundledModel("openai", "gpt-5.4");
+				const model = getFixtureModel("openai", "gpt-5.4");
 				if (!model) throw new Error("Expected bundled OpenAI replay model");
 				const replayModel =
 					version === "codex"
@@ -3353,7 +3353,7 @@ describe("advisor", () => {
 					{ type: "plain", content: "OTHERSECRET", friendlyName: "TOKABC123" },
 					{ type: "regex", content: "tok_[a-z0-9]+", mode: "replace", replacement: "[hidden]" },
 				]);
-				const model = getBundledModel("openai", "gpt-5.4");
+				const model = getFixtureModel("openai", "gpt-5.4");
 				if (!model) throw new Error("Expected bundled OpenAI replay model");
 				const stalePrompt = obfuscator.obfuscate("remember OTHERSECRET");
 				expect(stalePrompt).toContain("TOKABC123_");
@@ -3478,7 +3478,7 @@ describe("advisor", () => {
 				{ type: "plain", content: "OTHERSECRET", friendlyName: "TOKABC123" },
 				{ type: "regex", content: "tok_[a-z0-9]+", mode: "replace" },
 			]);
-			const model = getBundledModel("openai", "gpt-5.4");
+			const model = getFixtureModel("openai", "gpt-5.4");
 			if (!model) throw new Error("Expected bundled OpenAI replay model");
 			const promptInputs: Array<string | AgentMessage[]> = [];
 			const encodedPrompts: ResponseInput[] = [];

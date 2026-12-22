@@ -14,7 +14,7 @@ import type {
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { registerTestModels } from "./helpers/model-fixtures";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -65,7 +65,7 @@ describe("AgentSession shake", () => {
 		sessionManager = SessionManager.create(tempDir.path(), tempDir.path());
 		events = [];
 
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected built-in anthropic model to exist");
 		apiInfo = { api: model.api, provider: model.provider, model: model.id };
 
@@ -732,7 +732,7 @@ describe("AgentSession shake", () => {
 		});
 
 		it("does not credit thinking that the Responses request replays from native history", async () => {
-			const model = getBundledModel("openrouter", "z-ai/glm-5.3-flash");
+			const model = getFixtureModel("openrouter", "z-ai/glm-5.3-flash");
 			if (!model) throw new Error("Expected bundled OpenRouter model");
 			session.agent.setModel(model);
 			const prior: AssistantMessage = {
@@ -837,7 +837,7 @@ describe("AgentSession shake", () => {
 		}
 
 		function bundled(provider: string, id: string): Model {
-			const model = getBundledModel(provider, id);
+			const model = getFixtureModel(provider, id);
 			if (!model) throw new Error(`Expected bundled ${provider} test model to exist`);
 			return model;
 		}

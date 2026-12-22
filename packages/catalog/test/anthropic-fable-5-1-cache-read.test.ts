@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 // Anthropic priced Fable 5.1 cache reads at $0.25/MTok, 0.025x its $10 input,
@@ -56,20 +55,5 @@ describe("anthropic Fable cache-read rules", () => {
 
 	test("other Claude families stay on their own patches", () => {
 		expect(buildModel(spec("claude-opus-4-5")).cost?.cacheRead).toBe(0.5);
-	});
-});
-
-describe("anthropic Fable 5.1 bundled row", () => {
-	// `getProviderModels` consumes models.json verbatim and never reruns
-	// `buildModel`, so an offline/static startup reports whatever the committed
-	// row says. The rule fix only reaches users once the row is regenerated.
-	test("ships the corrected cache-read rate", () => {
-		const bundled = getBundledModels("anthropic").find(model => model.id === "claude-fable-5-1");
-		expect(bundled?.cost?.cacheRead).toBe(0.25);
-	});
-
-	test("still ships Fable 5 at the uncut rate", () => {
-		const bundled = getBundledModels("anthropic").find(model => model.id === "claude-fable-5");
-		expect(bundled?.cost?.cacheRead).toBe(1);
 	});
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Api, Message, Model } from "@oh-my-pi/pi-ai";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModels } from "../../catalog/test/model-fixtures";
 import type { CustomMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionProviderBoundary } from "@oh-my-pi/pi-coding-agent/session/session-provider-boundary";
 import {
@@ -102,7 +102,7 @@ describe("normalizeModelContextImages model-aware WebP exclusion", () => {
 	});
 
 	test("re-encodes a WebP image out of WebP for an Ollama-family model", async () => {
-		const [ollama] = getBundledModels("ollama-cloud");
+		const [ollama] = getFixtureModels("ollama-cloud");
 		expect(ollama).toBeDefined();
 		const webp = { type: "image" as const, data: await makeRedWebP(200, 200), mimeType: "image/webp" };
 
@@ -114,7 +114,7 @@ describe("normalizeModelContextImages model-aware WebP exclusion", () => {
 	});
 
 	test("keeps WebP for a WebP-capable model when OMP_NO_WEBP is unset", async () => {
-		const [anthropic] = getBundledModels("anthropic");
+		const [anthropic] = getFixtureModels("anthropic");
 		expect(anthropic).toBeDefined();
 		const webp = { type: "image" as const, data: await makeRedWebP(200, 200), mimeType: "image/webp" };
 

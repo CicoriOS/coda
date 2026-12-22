@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolveOpenAIRequestSetup } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
 
 describe("Xiaomi Token Plan request-time host", () => {
@@ -60,7 +60,7 @@ describe("Xiaomi Token Plan request-time host", () => {
 			"https://proxy.example.com/xiaomimimo.com/v1",
 		],
 	])("routes the actual streaming consumer for %s %s", async (provider, apiKey, baseUrl, expected) => {
-		const bundled = getBundledModel<"openai-completions">("xiaomi", "mimo-v2.6-pro");
+		const bundled = getFixtureModel<"openai-completions">("xiaomi", "mimo-v2.6-pro");
 		if (!bundled) throw new Error("Expected bundled Xiaomi model");
 		const urls: string[] = [];
 		const request: FetchImpl = Object.assign(

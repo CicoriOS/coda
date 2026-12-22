@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Agent, AgentBusyError } from "@oh-my-pi/pi-agent-core";
 import type { ApiKey, AssistantMessage, AssistantRetryRecovery, Model, Usage } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { resolveAssistantErrorPresentation } from "@oh-my-pi/pi-coding-agent/session/transcript/transcript-render-helpers";
@@ -160,7 +160,7 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	async function runTimedRecovery(): Promise<RecoveryRun> {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -220,7 +220,7 @@ describe("AgentSession retry recovery", () => {
 	}
 
 	it("waitForIdle waits for retry recovery event delivery", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const mock = createMockModel({
@@ -347,7 +347,7 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	it("waits through a local busy overlap before continuing an automatic retry", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -415,7 +415,7 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	it("does not issue another provider request when a retry races session abort", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const mock = createMockModel({
@@ -464,7 +464,7 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	it("collapses exhausted retries into one terminal error naming the spent budget", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
@@ -553,8 +553,8 @@ describe("AgentSession retry recovery", () => {
 		responses: MockResponse[],
 		maxRetries = 2,
 		models: { primary: Model; fallback: Model } = {
-			primary: getBundledModel("anthropic", "claude-sonnet-4-5"),
-			fallback: getBundledModel("openai", "gpt-5.5"),
+			primary: getFixtureModel("anthropic", "claude-sonnet-4-5"),
+			fallback: getFixtureModel("openai", "gpt-5.5"),
 		},
 	): Promise<{
 		primary: string;
@@ -673,8 +673,8 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	const codexModels = {
-		primary: getBundledModel("openai-codex", "gpt-6-astra"),
-		fallback: getBundledModel("openai-codex", "gpt-6.1-sol"),
+		primary: getFixtureModel("openai-codex", "gpt-6-astra"),
+		fallback: getFixtureModel("openai-codex", "gpt-6.1-sol"),
 	};
 	const steerRejectedAfterThinking: MockResponse = {
 		content: [{ type: "thinking", thinking: "planning the next tool call" }],

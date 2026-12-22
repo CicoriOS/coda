@@ -11,7 +11,7 @@ import type {
 	Tool,
 } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const testTool: Tool = {
 	name: "echo",
@@ -105,7 +105,7 @@ function captureCompletionsPayload(
 describe("OpenAI tool strict mode", () => {
 	it("sends strict=true for openai-completions tool schemas", async () => {
 		const model: Model<"openai-completions"> = {
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 		};
 
@@ -117,7 +117,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("omits strict for openai-completions when compatibility disables strict mode", async () => {
 		const model: Model<"openai-completions"> = buildModel({
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 			compat: { supportsStrictMode: false } satisfies OpenAICompat,
 		} as ModelSpec<"openai-completions">);
@@ -130,7 +130,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("preserves explicit strict:false on the wire for openai-completions", async () => {
 		const model: Model<"openai-completions"> = {
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 		};
 		const payload = (await captureCompletionsPayload(model, {
@@ -149,7 +149,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("omits explicit strict:false for openai-completions when compat disables the strict field", async () => {
 		const model: Model<"openai-completions"> = buildModel({
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 			compat: { supportsStrictMode: false } satisfies OpenAICompat,
 		} as ModelSpec<"openai-completions">);
@@ -166,7 +166,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("sends strict=true for openai-completions tool schemas on GitHub Copilot", async () => {
-		const model = getBundledModel("github-copilot", "gpt-4o") as Model<"openai-completions">;
+		const model = getFixtureModel("github-copilot", "gpt-4o") as Model<"openai-completions">;
 
 		const payload = (await captureCompletionsPayload(model)) as {
 			tools?: Array<{ function?: { strict?: boolean } }>;
@@ -175,7 +175,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("sends strict=true for openai-completions tool schemas on OpenRouter", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 
 		const payload = (await captureCompletionsPayload(model)) as {
 			tools?: Array<{ function?: { strict?: boolean } }>;
@@ -184,7 +184,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("omits stream_options usage requests for Cerebras chat completions", async () => {
-		const model = getBundledModel("cerebras", "gpt-oss-120b") as Model<"openai-completions">;
+		const model = getFixtureModel("cerebras", "gpt-oss-120b") as Model<"openai-completions">;
 
 		const payload = (await captureCompletionsPayload(model)) as {
 			stream_options?: { include_usage?: boolean };
@@ -194,7 +194,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("uses uniformly non-strict tool schemas when provider requires all-or-none strictness", async () => {
 		const model: Model<"openai-completions"> = buildModel({
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 			compat: { toolStrictMode: "all_strict" } satisfies OpenAICompat,
 		} as ModelSpec<"openai-completions">);
@@ -221,7 +221,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("keeps strict uniformly absent when all_strict collapses on an explicit strict:false tool", async () => {
 		const model: Model<"openai-completions"> = buildModel({
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 			compat: { toolStrictMode: "all_strict" } satisfies OpenAICompat,
 		} as ModelSpec<"openai-completions">);
@@ -241,7 +241,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("surfaces captured JSON error bodies when the SDK reports no body", async () => {
 		const model: Model<"openai-completions"> = {
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 		};
 		const fetchMock: FetchImpl = Object.assign(
@@ -273,7 +273,7 @@ describe("OpenAI tool strict mode", () => {
 
 	it("retries with non-strict tool schemas after strict-mode request errors", async () => {
 		const model: Model<"openai-completions"> = buildModel({
-			...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+			...(getFixtureModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
 			api: "openai-completions",
 			compat: { toolStrictMode: "all_strict" } satisfies OpenAICompat,
 		} as ModelSpec<"openai-completions">);
@@ -330,7 +330,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("keeps OpenRouter Anthropic tools non-strict after compiled grammar errors", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const providerSessionState = new Map<string, ProviderSessionState>();
 		const strictFlags: boolean[][] = [];
 		let attempt = 0;
@@ -406,7 +406,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("retries non-strict when a gateway rejects structured outputs for the model", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const providerSessionState = new Map<string, ProviderSessionState>();
 		const strictFlags: boolean[][] = [];
 		let attempt = 0;
@@ -458,7 +458,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("does not disable OpenRouter Anthropic strict tools for unrelated invalid requests", async () => {
-		const model = getBundledModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "anthropic/claude-sonnet-4.6") as Model<"openai-completions">;
 		const providerSessionState = new Map<string, ProviderSessionState>();
 		const strictFlags: boolean[][] = [];
 		const fetchMock: FetchImpl = Object.assign(
@@ -498,7 +498,7 @@ describe("OpenAI tool strict mode", () => {
 		["a descriptive schema error", "Invalid tool parameters schema : field `anyOf`: missing field `type`"],
 		["an opaque provider error", "Provider returned error"],
 	])("falls back to non-strict tools after %s, and remembers it", async (_case, rejectionMessage) => {
-		const model = getBundledModel("openrouter", "deepseek/deepseek-v4-flash-0731") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "deepseek/deepseek-v4-flash-0731") as Model<"openai-completions">;
 		const providerSessionState = new Map<string, ProviderSessionState>();
 		const strictFlags: boolean[][] = [];
 		let attempt = 0;
@@ -568,7 +568,7 @@ describe("OpenAI tool strict mode", () => {
 	});
 
 	it("preserves strict OpenRouter tools when an opaque envelope includes an unrelated upstream error", async () => {
-		const model = getBundledModel("openrouter", "deepseek/deepseek-v4-flash-0731") as Model<"openai-completions">;
+		const model = getFixtureModel("openrouter", "deepseek/deepseek-v4-flash-0731") as Model<"openai-completions">;
 		const providerSessionState = new Map<string, ProviderSessionState>();
 		const strictFlags: boolean[][] = [];
 		const fetchMock: FetchImpl = Object.assign(

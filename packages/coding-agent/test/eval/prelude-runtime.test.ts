@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { ImageContent, Message } from "@oh-my-pi/pi-ai";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModels } from "../../../catalog/test/model-fixtures";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { EvalPreludeDefinition } from "@oh-my-pi/pi-coding-agent/eval/preludes";
 import { executeJs } from "@oh-my-pi/pi-coding-agent/eval/js/executor";
@@ -100,7 +100,7 @@ describe("eval prelude runtime", () => {
 			expect(calls).toHaveLength(1);
 			// The cell's timeout reaches the prelude, which sizes calls that set no timeout from it.
 			expect(calls[0]).toMatchObject({ cellTimeoutMs: 45_000 });
-			const model = getBundledModels("openai")[0];
+			const model = getFixtureModels("openai")[0];
 			if (!model) throw new Error("Missing bundled OpenAI model");
 			const messages: Message[] = [
 				{

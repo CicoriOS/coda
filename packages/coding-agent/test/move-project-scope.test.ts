@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { closeExtensionParseCacheForTests } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
@@ -156,7 +156,7 @@ describe("/move re-scopes project-discovered capabilities", () => {
 				authStorage,
 				modelRegistry: new ModelRegistry(authStorage),
 				settings,
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getFixtureModel("openai", "gpt-4o-mini"),
 				toolNames: ["read", "task"],
 				skills: [],
 				contextFiles: [],

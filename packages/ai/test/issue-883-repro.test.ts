@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { AssistantMessage, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 interface OpenAICompletionAssistantWireMessage {
 	role: "assistant";
@@ -22,7 +22,7 @@ function findOpenAICompletionAssistantWireMessage(
 }
 
 function deepseekModel(overrides: Partial<ModelSpec<"openai-completions">>): Model<"openai-completions"> {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	return buildModel({
 		...base,
 		api: "openai-completions",

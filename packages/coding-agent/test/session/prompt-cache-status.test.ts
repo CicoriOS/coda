@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Model, StopReason, Usage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets";
@@ -116,7 +116,7 @@ describe("AgentSession prompt-cache status", () => {
 	beforeEach(async () => {
 		vi.useFakeTimers();
 		tempDir = TempDir.createSync("@pi-prompt-cache-status-");
-		model = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), promptCache: { short: 300 } } as Model;
+		model = { ...getFixtureModel("anthropic", "claude-sonnet-4-5"), promptCache: { short: 300 } } as Model;
 		refreshUsage = usage({ cacheRead: 100_000 });
 		refreshStopReason = "stop";
 		refreshGate = undefined;
@@ -154,10 +154,10 @@ describe("AgentSession prompt-cache status", () => {
 		it.each([
 			{
 				name: "another model",
-				after: () => session.agent.setModel(getBundledModel("anthropic", "claude-opus-4-5") as Model),
+				after: () => session.agent.setModel(getFixtureModel("anthropic", "claude-opus-4-5") as Model),
 				expected: () => ({
 					state: "cold",
-					reason: { kind: "model", from: model.name, to: getBundledModel("anthropic", "claude-opus-4-5").name },
+					reason: { kind: "model", from: model.name, to: getFixtureModel("anthropic", "claude-opus-4-5").name },
 				}),
 			},
 			{
@@ -331,7 +331,7 @@ describe("AgentSession prompt-cache status", () => {
 		});
 
 		it("keeps a logged-in Codex entry warm across any gap", async () => {
-			model = getBundledModel("openai-codex", "gpt-5.6-sol") as Model;
+			model = getFixtureModel("openai-codex", "gpt-5.6-sol") as Model;
 			await createSession(model);
 			session.setCacheWarmingMode("off");
 			const sentAt = send();
@@ -366,7 +366,7 @@ describe("AgentSession prompt-cache status", () => {
 
 		// The bundled model declares both tiers.
 		beforeEach(async () => {
-			model = getBundledModel("anthropic", "claude-sonnet-4-5") as Model;
+			model = getFixtureModel("anthropic", "claude-sonnet-4-5") as Model;
 			await createSession(model);
 		});
 

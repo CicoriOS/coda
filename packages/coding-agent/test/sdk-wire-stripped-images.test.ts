@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -35,7 +35,7 @@ describe("session image replacement on a wire that strips images", () => {
 	it("replaces history images with text before the provider transforms run", async () => {
 		using tempDir = TempDir.createSync("@pi-wire-stripped-images-");
 		// Declares image input; `compat.stripImageInput` drops images on the wire.
-		const model = getBundledModel("fireworks", "deepseek-v4-flash");
+		const model = getFixtureModel("fireworks", "deepseek-v4-flash");
 		const bodies: string[] = [];
 		const fetchStub = Object.assign(
 			async (_input: string | URL | Request, init?: RequestInit | BunFetchRequestInit) => {

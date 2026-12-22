@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:te
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { Message } from "@oh-my-pi/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -10,6 +10,7 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import type { CompactionMethod } from "@oh-my-pi/pi-coding-agent/session/compaction-methods";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 
 const UNRENDERABLE_SNAPCOMPACT_TEXT = "\uE000\uE001\uE002\uE003\uE004\uE005\uE006\uE007\uE008\uE009";
@@ -24,7 +25,7 @@ interface Harness {
 }
 
 interface HarnessOptions {
-	activeModel: { provider: GeneratedProvider; id: string };
+	activeModel: { provider: string; id: string };
 	seedMessages?: Message[];
 	/** Null leaves compaction.methodOrder at its schema default. */
 	methodOrder?: readonly CompactionMethod[] | null;
@@ -33,8 +34,7 @@ interface HarnessOptions {
 }
 
 async function createHarness(modelRegistry: ModelRegistry, options: HarnessOptions): Promise<Harness> {
-	const activeModel = getBundledModel(options.activeModel.provider, options.activeModel.id);
-	if (!activeModel) throw new Error(`Missing bundled model ${options.activeModel.provider}/${options.activeModel.id}`);
+	const activeModel = getFixtureModel(options.activeModel.provider, options.activeModel.id);
 	const agent = new Agent({
 		initialState: { model: activeModel, systemPrompt: ["Test"], tools: [], messages: [] },
 	});
@@ -131,9 +131,10 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 		authStorage = await AuthStorage.create(":memory:");
 		authStorage.keys.setRuntime("aimlapi", "test-key");
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		authStorage.keys.setRuntime("openai", "test-key");
+		authStorage.keys.setRuntime("openai-codex", "test-key");
 		authStorage.keys.setRuntime("fireworks", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "aimlapi", "anthropic", "openai-codex", "fireworks");
 	});
 
 	afterEach(async () => {
@@ -197,7 +198,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 
 	it("uses OpenAI server compaction before local fallback methods by default", async () => {
 		const harness = await createHarness(modelRegistry, {
-			activeModel: { provider: "openai", id: "gpt-5" },
+			activeModel: { provider: "openai-codex", id: "gpt-6.1-sol" },
 			methodOrder: null,
 		});
 		session = harness.session;
@@ -211,7 +212,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 
 	it("falls through from a failed OpenAI server compaction to snapcompact", async () => {
 		const harness = await createHarness(modelRegistry, {
-			activeModel: { provider: "openai", id: "gpt-5" },
+			activeModel: { provider: "openai-codex", id: "gpt-6.1-sol" },
 			methodOrder: null,
 		});
 		session = harness.session;

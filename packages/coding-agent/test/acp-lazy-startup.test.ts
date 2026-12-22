@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:te
 import * as path from "node:path";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { formatModelString } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgEnabledModels } from "@oh-my-pi/pi-coding-agent/config/model-settings";
@@ -600,7 +600,7 @@ describe("ACP lazy startup", () => {
 		using launch = TempDir.createSync("@omp-acp-key-default-launch-");
 		using plain = TempDir.createSync("@omp-acp-key-default-plain-");
 		const selector = "openrouter/z-ai/glm-4.7";
-		const openrouterModel = getBundledModel("openrouter", "z-ai/glm-4.7");
+		const openrouterModel = getFixtureModel("openrouter", "z-ai/glm-4.7");
 		await Bun.write(launch.join(".omp/config.yml"), `enabledModels:\n  - ${selector}\n`);
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();

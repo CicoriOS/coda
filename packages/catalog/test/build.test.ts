@@ -3,7 +3,7 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { isOfficialAnthropicApiUrl } from "@oh-my-pi/pi-catalog/compat/anthropic";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "./model-fixtures";
 import type { Api, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 function completionsSpec(overrides: Partial<ModelSpec<"openai-completions">> = {}): ModelSpec<"openai-completions"> {
@@ -160,11 +160,11 @@ describe("buildModel", () => {
 				maxTokens: 8_192,
 			}).requiresGlyphTokenization,
 		).toBe(false);
-		expect(getBundledModel("anthropic", "claude-opus-4-8").requiresGlyphTokenization).toBe(true);
+		expect(getFixtureModel("anthropic", "claude-opus-4-8").requiresGlyphTokenization).toBe(true);
 	});
 
-	it("loads bundled OpenRouter models with resolved compat", () => {
-		const model = getBundledModel<"openrouter">("openrouter", "anthropic/claude-sonnet-4.6");
+	it("builds OpenRouter models with resolved compat", () => {
+		const model = getFixtureModel<"openrouter">("openrouter", "anthropic/claude-sonnet-4.6");
 
 		expect(model.compat).toBeDefined();
 		expect(model.compat?.isOpenRouterHost).toBe(true);

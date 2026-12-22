@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { compileCascade } from "../scripts/compat-compiler/compile-cascade";
 import { resolveCatalogPolicy } from "../src/compat/catalog-policy";
 import { resolveCascadeRules } from "../src/compat/cascade";
-import { getBundledModel, getBundledModels } from "../src/models";
+import { getFixtureModel, getFixtureModels } from "./model-fixtures";
 import type { Model } from "../src/types";
 
 describe("task sibling prompt-cache opt-in", () => {
-	const muse = getBundledModel("muse-code", "muse-spark-1.3-contributor");
+	const muse = getFixtureModel("muse-code", "muse-spark-1.3-contributor");
 
 	test("enables the six exact Spark and Wonder models only on the Muse Code Responses route", () => {
 		const ids = [
@@ -31,8 +31,8 @@ describe("task sibling prompt-cache opt-in", () => {
 			{ ...muse, provider: "meta", providerType: undefined },
 			{ ...muse, provider: "custom-host", providerType: undefined },
 			{ ...muse, api: "openai-completions" },
-			getBundledModel("openai-codex", "gpt-6-luna"),
-			getBundledModel("google-antigravity", "gemini-3.8-flash"),
+			getFixtureModel("openai-codex", "gpt-6-luna"),
+			getFixtureModel("google-antigravity", "gemini-3.8-flash"),
 		];
 		for (const model of unsupported) {
 			expect(resolveCatalogPolicy(model).sharedPromptCache, `${model.provider}/${model.id}/${model.api}`).not.toBe(
@@ -42,7 +42,7 @@ describe("task sibling prompt-cache opt-in", () => {
 	});
 
 	test("enables the probe-verified Go Responses and Completions lanes and no other Go or Zen route", () => {
-		const go = (id: string) => getBundledModel("opencode-go", id);
+		const go = (id: string) => getFixtureModel("opencode-go", id);
 		const responses = [
 			"gpt-5.6-luna",
 			"gpt-6-luna",
@@ -98,9 +98,9 @@ describe("task sibling prompt-cache opt-in", () => {
 			{ ...go("muse-spark-1.3-contributor"), id: "muse-spark-1.3" },
 			{ ...go("muse-spark-1.2-contributor"), id: "muse-spark-1.2" },
 			// Zen shares the gateway family but is not opted in.
-			getBundledModel("opencode-zen", "claude-haiku-5-5"),
-			getBundledModel("opencode-zen", "kimi-k2.7-code"),
-			getBundledModel("opencode-zen", "muse-spark-1.3-contributor-free"),
+			getFixtureModel("opencode-zen", "claude-haiku-5-5"),
+			getFixtureModel("opencode-zen", "kimi-k2.7-code"),
+			getFixtureModel("opencode-zen", "muse-spark-1.3-contributor-free"),
 			// Native Muse keeps only its six opted-in Spark and Wonder lanes.
 			{ ...muse, id: "muse-spark-1.2-contributor" },
 		];
@@ -113,7 +113,7 @@ describe("task sibling prompt-cache opt-in", () => {
 		// unproven routes and every other bundled Go route keep per-child
 		// routing — nothing outside the opted-in set may resolve the flag.
 		const optedIds = new Set(optedIn.map(model => model.id));
-		for (const model of getBundledModels("opencode-go")) {
+		for (const model of getFixtureModels("opencode-go")) {
 			expect(
 				resolveCatalogPolicy(model).sharedPromptCache === true,
 				`${model.provider}/${model.id}/${model.api}`,
@@ -156,7 +156,7 @@ describe("task sibling prompt-cache opt-in", () => {
 });
 
 describe("catalog policy memo key", () => {
-	const go = (id: string) => getBundledModel("opencode-go", id);
+	const go = (id: string) => getFixtureModel("opencode-go", id);
 	/** Custom Go Task alias shape: unknown logical id resolved under its wire id. */
 	const alias = (id: string, requestModelId: string | undefined): Model => ({
 		...go("gpt-6-luna"),

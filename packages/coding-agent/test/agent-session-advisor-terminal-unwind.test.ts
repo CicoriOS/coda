@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -102,7 +102,7 @@ it.each([
 		const temp = TempDir.createSync("@pi-advisor-terminal-unwind-");
 		const auth = await AuthStorage.create(":memory:");
 		auth.keys.setRuntime("anthropic", "test-key");
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled model");
 		const nextUserMarker = "NEXT_USER_CONTEXT_MARKER";
 		const terminalTurnEnd = Promise.withResolvers<void>();
@@ -300,7 +300,7 @@ it("continues once on a late nit at advisor.continueSeverity=nit without re-revi
 	const temp = TempDir.createSync("@pi-advisor-terminal-unwind-");
 	const auth = await AuthStorage.create(":memory:");
 	auth.keys.setRuntime("anthropic", "test-key");
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected bundled model");
 	const lateNote = "LATE_NIT_MARKER";
 	const primaryContexts: string[] = [];

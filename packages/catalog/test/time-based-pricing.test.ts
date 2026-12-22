@@ -4,12 +4,11 @@ import {
 	calculateCost,
 	calculateUncachedInputCost,
 	calculateUsageCost,
-	getBundledModel,
 	getEffectiveTokenCost,
-	getBundledModels,
 	getNextTimeBasedPricingTransition,
 	getTimeBasedPricingPeriod,
 } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel, getFixtureModels } from "./model-fixtures";
 import type { ModelCost, ModelSpec, Usage } from "@oh-my-pi/pi-catalog/types";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { isTimeBasedCost, materializeTimeBasedCost } from "../src/pricing";
@@ -98,7 +97,7 @@ describe("time-based token pricing", () => {
 		const nextPeak = Date.parse("2026-09-14T06:00:00Z");
 		const proCard = { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0 };
 		const flashCard = { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 };
-		for (const pro of [buildModel(spec("deepseek-v4-pro")), getBundledModel("deepseek", "deepseek-v4-pro")]) {
+		for (const pro of [buildModel(spec("deepseek-v4-pro")), getFixtureModel("deepseek", "deepseek-v4-pro")]) {
 			expect(getEffectiveTokenCost(pro.cost, cutoff)).toMatchObject(proCard);
 			expect(getEffectiveTokenCost(pro.cost, nextPeak)).toMatchObject(proCard);
 			expect(calculateCost(pro, usage(), cutoff - 1).total).toBeCloseTo(5.324, 12);
@@ -121,7 +120,7 @@ describe("time-based token pricing", () => {
 			expect(calculateCost(model, usage(), offPeak).total).toBeCloseTo(30, 12);
 		}
 		// Bundled rows must carry the same materialized pricing as discovery-built rows.
-		expect(calculateCost(getBundledModel("deepseek", "deepseek-v4-flash"), usage(), offPeak).total).toBeCloseTo(
+		expect(calculateCost(getFixtureModel("deepseek", "deepseek-v4-flash"), usage(), offPeak).total).toBeCloseTo(
 			0.753,
 			12,
 		);
@@ -371,7 +370,7 @@ describe("financial schedule validation", () => {
 
 describe("deepseek provider metadata corrections", () => {
 	it("resolves the V4.1 thinking ladder for the bare Flash alias", () => {
-		const bundled = getBundledModels("deepseek").find(model => model.id === "deepseek-flash");
+		const bundled = getFixtureModels("deepseek").find(model => model.id === "deepseek-flash");
 		if (!bundled) throw new Error("Expected a bundled deepseek-flash row");
 		const resolved = buildModel(bundled as ModelSpec<"openai-completions">);
 		expect(resolved.reasoning).toBe(true);
@@ -383,7 +382,7 @@ describe("deepseek provider metadata corrections", () => {
 		expect(resolved.thinking?.efforts).toEqual([Effort.Low, Effort.High, Effort.Max]);
 	});
 	it("resolves the V4.1 tool-call replay contract for the bare Flash alias", () => {
-		const bundled = getBundledModels("deepseek").find(model => model.id === "deepseek-flash");
+		const bundled = getFixtureModels("deepseek").find(model => model.id === "deepseek-flash");
 		if (!bundled) throw new Error("Expected a bundled deepseek-flash row");
 		const resolved = buildModel(bundled as ModelSpec<"openai-completions">);
 		expect(resolved.compat.supportsToolChoice).toBe(false);

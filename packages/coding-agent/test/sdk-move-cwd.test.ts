@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { rebindMemoryBackendForCwd } from "@oh-my-pi/pi-coding-agent/hindsight/backend";
@@ -99,7 +99,7 @@ describe("createAgentSession cwd after /move", () => {
 					authStorage,
 					modelRegistry: new ModelRegistry(authStorage),
 					settings,
-					model: getBundledModel("openai", "gpt-4o-mini"),
+					model: getFixtureModel("openai", "gpt-4o-mini"),
 					toolNames: ["read"],
 					disableExtensionDiscovery: true,
 					skills: [],
@@ -165,7 +165,7 @@ describe("createAgentSession cwd after /move", () => {
 			authStorage,
 			modelRegistry,
 			settings: Settings.isolated({ "async.enabled": false }),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -225,7 +225,7 @@ describe("createAgentSession cwd after /move", () => {
 			authStorage,
 			modelRegistry: new ModelRegistry(authStorage),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			restrictToolNames: true,
 			toolNames: ["read"],
 			disableExtensionDiscovery: true,

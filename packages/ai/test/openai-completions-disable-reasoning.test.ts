@@ -3,7 +3,7 @@ import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-comple
 import type { Context, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const testContext: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: 0 }],
@@ -279,7 +279,7 @@ describe("OpenAI completions disableReasoning and thinking dialects", () => {
 		// turn wrote top-level `enable_thinking: false`, which Fireworks' strict
 		// schema rejects. Build from the real bundled entry so the dialect
 		// classification — not a hardcoded compat override — is what's exercised.
-		const model = getBundledModel<"openai-completions">("fireworks", "qwen3.7-plus");
+		const model = getFixtureModel<"openai-completions">("fireworks", "qwen3.7-plus");
 
 		const { promise, resolve } = Promise.withResolvers<unknown>();
 		streamOpenAICompletions(model, testContext, {

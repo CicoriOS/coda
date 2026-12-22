@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Api, Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -41,7 +41,7 @@ describe("/fast targets the current model's service-tier family", () => {
 	});
 
 	async function createSession(provider: "anthropic" | "openai", modelId: string): Promise<AgentSession> {
-		const model = getBundledModel(provider, modelId);
+		const model = getFixtureModel(provider, modelId);
 		if (!model) {
 			throw new Error(`Expected bundled test model ${provider}/${modelId} to exist`);
 		}
@@ -71,7 +71,7 @@ describe("/fast targets the current model's service-tier family", () => {
 	});
 
 	it("keeps Anthropic priority enabled while an exact-model provider fallback makes it inactive", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled test model anthropic/claude-sonnet-4-5 to exist");
 		const session = await createSessionForModel(model);
 		session.setFastMode(true);

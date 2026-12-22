@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { __resetProxyCache } from "@oh-my-pi/pi-ai/utils/proxy";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -124,7 +124,7 @@ describe("AgentSession Anthropic native compaction", () => {
 
 	/** A real session whose Messages API requests are recorded and answered by `respond`. */
 	async function openSession(tempDir: TempDir, respond: (request: number) => Response) {
-		const model = getBundledModel("anthropic", "claude-opus-5-5");
+		const model = getFixtureModel("anthropic", "claude-opus-5-5");
 		if (!model) throw new Error("Expected bundled claude-opus-5-5");
 		const requests: MessagesRequest[] = [];
 		vi.spyOn(globalThis, "fetch").mockImplementation(

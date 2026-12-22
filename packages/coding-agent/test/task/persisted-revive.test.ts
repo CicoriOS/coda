@@ -37,7 +37,7 @@ import {
 	type RetryFallbackRole,
 	resolveRetryFallbackChainKey,
 } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
@@ -615,7 +615,7 @@ describe("persisted subagent revival", () => {
 		}) as unknown as ModelRegistry;
 
 	it("re-checks a revived per-call worker against current grants and keeps it off fallbacks", async () => {
-		const own = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const own = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!own) throw new Error("Expected bundled anthropic/claude-sonnet-4-5");
 		const reviewer: AgentDefinition = {
 			name: "reviewer",
@@ -1420,7 +1420,7 @@ describe("persisted subagent revival", () => {
 
 		const revivedSettings = capturedOptions?.settings;
 		if (!revivedSettings) throw new Error("Expected revived child settings");
-		const grok = getBundledModel("xai-oauth", "grok-4.7");
+		const grok = getFixtureModel("xai-oauth", "grok-4.7");
 		const context: RetryFallbackResolutionContext = {
 			chains: getRetryFallbackChains(revivedSettings),
 			getModelRole: role => revivedSettings.getModelRole(role),

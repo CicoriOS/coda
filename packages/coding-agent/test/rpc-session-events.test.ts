@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, AssistantMessageEvent, Context, Model } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { MAX_RPC_FRAME_BYTES, RpcFrameEncoder } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
@@ -354,7 +354,7 @@ describe("delta message updates over a real session run", () => {
 	])(
 		"every streamed message rebuilds from delta frames alone and matches the full-mode message (%s)",
 		async (_name, paced) => {
-			const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5")!;
 			let turn = 0;
 			// Mutates one partial message in place and yields between events, like a provider reading a socket.
 			const streamFn = (streamModel: Model, _context: Context) => {

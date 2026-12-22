@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { Api, Model } from "@oh-my-pi/pi-ai";
 import * as ai from "@oh-my-pi/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { formatModelStringWithRouting, resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { DEFAULT_TITLE_SPINNER_INTERVAL_MS } from "@oh-my-pi/pi-coding-agent/config/spinner-interval";
@@ -21,13 +21,13 @@ import { isWsl, logger, setTerminalHeadless } from "@oh-my-pi/pi-utils";
 import { mockWindowsConsoleTitle, type WindowsConsoleTitleMock } from "./terminal-title-test-utils";
 
 function getModelOrThrow(id: string): Model<Api> {
-	const model = getBundledModel("anthropic", id);
+	const model = getFixtureModel("anthropic", id);
 	if (!model) throw new Error(`Expected model ${id}`);
 	return model;
 }
 
-function getModelFor(provider: GeneratedProvider, id: string): Model<Api> {
-	const model = getBundledModel(provider, id);
+function getModelFor(provider: string, id: string): Model<Api> {
+	const model = getFixtureModel(provider, id);
 	if (!model) throw new Error(`Expected model ${provider}/${id}`);
 	return model;
 }

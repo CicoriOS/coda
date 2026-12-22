@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { Agent, type StreamFn } from "@oh-my-pi/pi-agent-core";
 import type { Context, FetchImpl, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { streamSimple } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { registerTestModels } from "./helpers/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -53,7 +53,7 @@ describe("AgentSession advisor provider-options parity", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 		registerTestModels(modelRegistry, "anthropic", "openai-codex");
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected built-in anthropic model to exist");
 		model = bundled;
 	});
@@ -190,7 +190,7 @@ describe("AgentSession advisor provider-options parity", () => {
 	});
 	it.each([true, false])("uses the model's WS veto %s on a real advisor request", async preferWebsockets => {
 		const fixture = responsesEndpoint();
-		const advisorModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const advisorModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		modelRegistry.registerProvider("cgs-codex", {
 			api: "openai-codex-responses",
 			apiKey: "test-key",

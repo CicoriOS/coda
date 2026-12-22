@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createCgsAgentToolsHost } from "@oh-my-pi/pi-coding-agent/extensibility/cgs-agent-tools-host";
@@ -40,7 +40,7 @@ function makeChatModel(
 	id: string,
 	options: { instant?: boolean; reasoning?: boolean } = {},
 ): Model {
-	const base = getBundledModel("openai", "gpt-4o-mini");
+	const base = getFixtureModel("openai", "gpt-4o-mini");
 	if (!base) throw new Error("Missing bundled gpt-4o-mini fixture");
 	const reasoning = options.reasoning ?? !options.instant;
 	return {

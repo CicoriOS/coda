@@ -11,12 +11,9 @@
  *      budget, and leave K2.7-Code and every other model alone.
  *   2. Fireworks rows that report no output budget take the rule-owned
  *      fallback (32,768 for K2.x, 65,536 for K2.7-Code).
- *   3. The bundled catalog ships the capped value for the regenerated
- *      `fireworks/kimi-k2.5` / `fireworks/kimi-k2.6` entries.
  */
 import { describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
 const FIREWORKS_KIMI_K2_MAX_TOKENS = 32_768;
 
@@ -78,17 +75,5 @@ describe("Fireworks Kimi K2 maxTokens cap (#1849)", () => {
 		expect(builtMaxTokens("fireworks", "kimi-k2.6", null)).toBe(FIREWORKS_KIMI_K2_MAX_TOKENS);
 		expect(builtMaxTokens("fireworks", "kimi-k2.7-code", null)).toBe(65_536);
 		expect(builtMaxTokens("fireworks", "glm-5.1", null)).toBeNull();
-	});
-
-	it("ships the capped maxTokens in the bundled Fireworks catalog", () => {
-		const entries: Array<["fireworks", string]> = [
-			["fireworks", "kimi-k2.5"],
-			["fireworks", "kimi-k2.6"],
-		];
-		for (const [provider, id] of entries) {
-			const model = getBundledModel(provider, id);
-			expect(model).toBeDefined();
-			expect(model.maxTokens).toBe(FIREWORKS_KIMI_K2_MAX_TOKENS);
-		}
 	});
 });

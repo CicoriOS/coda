@@ -11,7 +11,7 @@ import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { resolveThresholdTokens, shouldCompact } from "@oh-my-pi/pi-agent-core/compaction";
 import type { Model, ServiceTierByFamily } from "@oh-my-pi/pi-ai";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import type { Rule } from "@oh-my-pi/pi-coding-agent/capability/rule";
 import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -432,7 +432,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 	});
 
 	it("caps caller-requested effort at task.maxEffort", async () => {
-		const model = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const model = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!model) throw new Error("Expected gpt-5.6-sol model to exist");
 		const settings = Settings.isolated({ "task.maxEffort": "low" });
 		settings.setModelRole("task", `${model.provider}/${model.id}`);
@@ -456,7 +456,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 	});
 
 	it("rejects a spawn when task.maxEffort is below the model floor", async () => {
-		const baseModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const baseModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!baseModel) throw new Error("Expected gpt-5.6-sol model to exist");
 		const model = {
 			...baseModel,
@@ -485,7 +485,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 	});
 
 	it("preserves the model's full effort range by default", async () => {
-		const model = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const model = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!model) throw new Error("Expected gpt-5.6-sol model to exist");
 		const settings = Settings.isolated();
 		settings.setModelRole("task", `${model.provider}/${model.id}`);
@@ -506,7 +506,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 	});
 
 	it("resolves an explicit task-role effort suffix over the agent-definition default", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const settings = Settings.isolated();
 		settings.setModelRole("task", `${model.provider}/${model.id}:high`);
@@ -530,7 +530,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 	});
 
 	it("falls back to the agent-definition thinking level without an explicit suffix", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const settings = Settings.isolated();
 		settings.setModelRole("task", `${model.provider}/${model.id}`);
@@ -551,7 +551,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 		expect(forwarded?.thinkingLevel).toBe(ThinkingLevel.Low);
 	});
 	it("persists an explicit role from a caller model override", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const settings = Settings.isolated({
 			modelRoles: { reviewer: `${model.provider}/${model.id}` },
@@ -631,8 +631,8 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	}
 
 	it("applies the dispatch-resolved override to the effective model selected by task policy", async () => {
-		const effectiveModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-		const definitionModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const effectiveModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+		const definitionModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!effectiveModel || !definitionModel) throw new Error("Expected bundled service-tier models to exist");
 		const session = yieldEmittingSession();
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
@@ -652,7 +652,7 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	});
 
 	it("keeps tier.subagent when dispatch resolved no override for the agent", async () => {
-		const model = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const model = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!model) throw new Error("Expected gpt-5.6-sol model to exist");
 		const session = yieldEmittingSession();
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
@@ -676,7 +676,7 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	});
 
 	it("drops inherited live tiers a family can't realize instead of failing the spawn", async () => {
-		const model = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const model = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!model) throw new Error("Expected gpt-5.6-sol model to exist");
 		const session = yieldEmittingSession();
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
@@ -702,7 +702,7 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	});
 
 	it("lets an unsupported concrete override beat the global tier without crossing families", async () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const session = yieldEmittingSession();
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
@@ -721,8 +721,8 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	});
 
 	it("resolves the override against the auth-fallback model rather than the requested one", async () => {
-		const requested = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const parentModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const requested = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const parentModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!requested || !parentModel) throw new Error("Expected bundled service-tier models to exist");
 		const session = yieldEmittingSession();
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
@@ -748,8 +748,8 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	});
 
 	it("scopes a concrete override to the model the session resolves instead of broadcasting it", async () => {
-		const openAIModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-		const anthropicModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const openAIModel = getFixtureModel("openai-codex", "gpt-5.6-sol");
+		const anthropicModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!openAIModel || !anthropicModel) throw new Error("Expected bundled service-tier models to exist");
 		const session = yieldEmittingSession();
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));

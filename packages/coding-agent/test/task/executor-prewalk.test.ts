@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
@@ -95,7 +95,7 @@ function createSessionResult(session: AgentSession): CreateAgentSessionResult {
 }
 
 function modelOrThrow(id: string): Model {
-	const model = getBundledModel("anthropic", id);
+	const model = getFixtureModel("anthropic", id);
 	if (!model) throw new Error(`Expected bundled model ${id}`);
 	return model;
 }

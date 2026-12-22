@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage, type Context } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
@@ -52,7 +52,7 @@ describe("AgentSession eval preludes", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -117,7 +117,7 @@ describe("AgentSession eval preludes", () => {
 			),
 		).toHaveLength(notices.length);
 
-		const gemini = getBundledModel("google", "gemini-2.5-flash");
+		const gemini = getFixtureModel("google", "gemini-2.5-flash");
 		if (!gemini) throw new Error("Expected bundled Google Gemini model to exist");
 		await session.setModel(gemini);
 		expect(session.model).toBe(gemini);
@@ -139,7 +139,7 @@ describe("AgentSession eval preludes", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -209,7 +209,7 @@ describe("AgentSession eval preludes", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -240,7 +240,7 @@ describe("AgentSession eval preludes", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -282,7 +282,7 @@ describe("AgentSession eval preludes", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getFixtureModel("openai", "gpt-4o-mini"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],

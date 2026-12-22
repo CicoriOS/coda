@@ -4,7 +4,7 @@ import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const testContext: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: 0 }],
@@ -63,7 +63,7 @@ async function capturePayload(
 
 describe("issue #2315 — MiniMax M2 / GPT-OSS catalog excludes unsupported reasoning_effort tiers", () => {
 	it("declares only low/medium/high for fireworks/minimax-m2.7 and disables reasoning with low", async () => {
-		const model = getBundledModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
+		const model = getFixtureModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
 		expect(getSupportedEfforts(model)).toEqual([Effort.Low, Effort.Medium, Effort.High]);
 		const body = await capturePayload(model, { disableReasoning: true });
 		// Pre-fix the catalog included `minimal`, so the Fireworks compat map turned
@@ -72,14 +72,14 @@ describe("issue #2315 — MiniMax M2 / GPT-OSS catalog excludes unsupported reas
 	});
 
 	it("declares only low/medium/high for fireworks/gpt-oss-120b and disables reasoning with low", async () => {
-		const model = getBundledModel("fireworks", "gpt-oss-120b") as Model<"openai-completions">;
+		const model = getFixtureModel("fireworks", "gpt-oss-120b") as Model<"openai-completions">;
 		expect(getSupportedEfforts(model)).toEqual([Effort.Low, Effort.Medium, Effort.High]);
 		const body = await capturePayload(model, { disableReasoning: true });
 		expect(body.reasoning_effort).toBe("low");
 	});
 
 	it("resolves MiniMax M2 thinking metadata through the catalog engine before sending a request", async () => {
-		const base = getBundledModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
+		const base = getFixtureModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
 		const model = buildModel({
 			id: base.id,
 			name: base.name,
@@ -100,7 +100,7 @@ describe("issue #2315 — MiniMax M2 / GPT-OSS catalog excludes unsupported reas
 	});
 
 	it("preserves a custom compat.whenThinking reasoningEffortMap override at request time", async () => {
-		const base = getBundledModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
+		const base = getFixtureModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
 		// Custom proxy: minimal stays clamped to low, xhigh is force-mapped to high
 		// via a whenThinking variant — the swap was getting lost when this PR
 		// moved effort maps onto `model.thinking.effortMap`.
@@ -124,7 +124,7 @@ describe("issue #2315 — MiniMax M2 / GPT-OSS catalog excludes unsupported reas
 	});
 
 	it("preserves low/medium/high passthrough on fireworks/minimax-m2.7", async () => {
-		const model = getBundledModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
+		const model = getFixtureModel("fireworks", "minimax-m2.7") as Model<"openai-completions">;
 		const lowBody = await capturePayload(model, { reasoning: Effort.Low });
 		expect(lowBody.reasoning_effort).toBe("low");
 		const medBody = await capturePayload(model, { reasoning: Effort.Medium });
@@ -134,7 +134,7 @@ describe("issue #2315 — MiniMax M2 / GPT-OSS catalog excludes unsupported reas
 	});
 
 	it("keeps the Fireworks-wide minimal→none mapping for non-restricted models (glm-5.1)", async () => {
-		const model = getBundledModel("fireworks", "glm-5.1") as Model<"openai-completions">;
+		const model = getFixtureModel("fireworks", "glm-5.1") as Model<"openai-completions">;
 		const body = await capturePayload(model, { disableReasoning: true });
 		expect(body.reasoning_effort).toBe("none");
 	});

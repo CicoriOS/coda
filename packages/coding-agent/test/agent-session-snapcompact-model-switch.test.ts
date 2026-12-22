@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Message, Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -36,7 +36,7 @@ describe("AgentSession snapcompact model switch during preflight", () => {
 	});
 
 	function bundled(provider: string, id: string): Model {
-		const model = getBundledModel(provider, id);
+		const model = getFixtureModel(provider, id);
 		if (!model) throw new Error(`Expected bundled model ${provider}/${id}`);
 		return model;
 	}

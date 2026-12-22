@@ -3,7 +3,7 @@ import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { buildResponsesInput, getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
@@ -91,7 +91,7 @@ it.each([
 			cwd: dir.path(),
 			agentDir: dir.path(),
 			authStorage: auth,
-			model: getBundledModel("muse-code", "muse-spark-1.3-contributor"),
+			model: getFixtureModel("muse-code", "muse-spark-1.3-contributor"),
 			providerSessionId: "child-provider-session",
 			providerPromptCacheKey: explicit ? "configured-cache" : undefined,
 			taskPromptCacheKey: "parent:task",
@@ -115,7 +115,7 @@ it.each([
 		try {
 			await session.prompt("Review the cache-key change.");
 			expect(requests[0]?.key).toBe(explicit ? "configured-cache" : "parent:task");
-			if (switchToLuna) session.agent.setModel(getBundledModel("openai-codex", "gpt-6-luna"));
+			if (switchToLuna) session.agent.setModel(getFixtureModel("openai-codex", "gpt-6-luna"));
 			if (explicit) session.agent.promptCacheKey = "live-explicit-cache";
 			stage = "primary";
 			await session.prompt("Check the next part.");

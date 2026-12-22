@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
@@ -41,7 +41,7 @@ describe("AgentSession session_stop willContinue", () => {
 	});
 
 	it("marks extension agent_end willContinue when session_stop schedules a hidden turn", async () => {
-		const model = getBundledModel("openai", "gpt-5");
+		const model = getFixtureModel("openai", "gpt-5");
 		if (!model) {
 			throw new Error("Expected bundled OpenAI test model to exist");
 		}

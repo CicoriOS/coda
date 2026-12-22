@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -30,13 +30,13 @@ describe("issue #775: per-model defaultLevel", () => {
 	});
 
 	function getOpus() {
-		const model = getBundledModel("anthropic", "claude-opus-4-5");
+		const model = getFixtureModel("anthropic", "claude-opus-4-5");
 		if (!model) throw new Error("expected claude-opus-4-5");
 		return model;
 	}
 
 	function getSonnet() {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("expected claude-sonnet-4-5");
 		return model;
 	}
@@ -76,7 +76,7 @@ describe("issue #775: per-model defaultLevel", () => {
 	}
 
 	it("setModel carries the current level over the target's defaultLevel, clamped to its ladder", async () => {
-		const opus47 = getBundledModel("anthropic", "claude-opus-4-7");
+		const opus47 = getFixtureModel("anthropic", "claude-opus-4-7");
 		if (!opus47) throw new Error("expected claude-opus-4-7");
 		await createSession(opus47, Settings.isolated({ defaultThinkingLevel: Effort.Medium }));
 		session.setThinkingLevel(Effort.Max);

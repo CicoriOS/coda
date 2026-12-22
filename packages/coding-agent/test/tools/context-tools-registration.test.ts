@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "bun:test";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { createAgentSession } from "../../src/sdk";
@@ -71,7 +71,7 @@ describe("experimental context tool registration", () => {
 				sessionManager,
 				settings: Settings.isolated({ "tools.approvalMode": "yolo", "compaction.experimentalContextManagement": true }),
 				modelRegistry: new ModelRegistry(authStorage),
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getFixtureModel("openai", "gpt-4o-mini"),
 				toolNames: ["read", "grep"],
 				disableExtensionDiscovery: true,
 				skills: [],

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
 import type { Context, Model, ToolCall, Usage } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 // Regression for #9638 and #10602. A Gemini 3 parallel turn carries a thought
 // signature only on the first call, while cross-model replay can make the first
@@ -100,7 +100,7 @@ describe("Gemini 3 unsigned tool-call signatures (#9638, #10602)", () => {
 	it("carries the first-call bypass policy on the bundled CCA catalog entry", () => {
 		// The runtime consumes models.json rows verbatim, so the baked compat — not
 		// the KDL — is what actually reaches convertMessages for a selected model.
-		const model = getBundledModel<"google-gemini-cli">("google-antigravity", "gemini-3.7-flash");
+		const model = getFixtureModel<"google-gemini-cli">("google-antigravity", "gemini-3.7-flash");
 		expect(model.compat.requiresSkipThoughtSignatureOnFirstFunctionCall).toBe(true);
 
 		const unsigned = unsignedFirstCall("google-gemini-cli", "google-antigravity", "gemini-3.7-flash");

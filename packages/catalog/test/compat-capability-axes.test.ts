@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { supportsOutputTokenLimit } from "@oh-my-pi/pi-catalog/compat/output-limits";
 import { requiresNativeTools, requiresToolFreeHistoryForToolOptOut } from "@oh-my-pi/pi-catalog/compat/tools";
-import { getBundledModel, getBundledModels, type GeneratedProvider } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel, getFixtureModels } from "./model-fixtures";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
 
-function fixture(provider: GeneratedProvider, predicate?: (candidate: Model) => boolean): Model {
-	const models = getBundledModels(provider);
+function fixture(provider: string, predicate?: (candidate: Model) => boolean): Model {
+	const models = getFixtureModels(provider);
 	const found = predicate ? models.find(predicate) : models[0];
 	if (!found) throw new Error(`missing bundled fixture for ${provider}`);
 	return found;
@@ -23,7 +23,7 @@ test("transports that cannot encode output limits are omitted", () => {
 	expect(supportsOutputTokenLimit(fixture("ollama-cloud"))).toBe(false);
 	// Providers riding encoding-capable apis are unaffected.
 	expect(supportsOutputTokenLimit(fixture("gitlab-duo", m => m.api === "anthropic-messages"))).toBe(true);
-	expect(supportsOutputTokenLimit(getBundledModel("anthropic", "claude-sonnet-4-6")!)).toBe(true);
+	expect(supportsOutputTokenLimit(getFixtureModel("anthropic", "claude-sonnet-4-6")!)).toBe(true);
 });
 
 test("requiresNativeTools marks only cursor-agent transports", () => {
@@ -33,5 +33,5 @@ test("requiresNativeTools marks only cursor-agent transports", () => {
 
 test("requiresToolFreeHistoryForToolOptOut marks only bedrock-converse-stream", () => {
 	expect(requiresToolFreeHistoryForToolOptOut(fixture("amazon-bedrock", m => m.reasoning))).toBe(true);
-	expect(requiresToolFreeHistoryForToolOptOut(getBundledModel("anthropic", "claude-sonnet-4-6")!)).toBe(false);
+	expect(requiresToolFreeHistoryForToolOptOut(getFixtureModel("anthropic", "claude-sonnet-4-6")!)).toBe(false);
 });

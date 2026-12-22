@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
 import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
@@ -280,7 +280,7 @@ body { margin: 0; }
 	test("sizes a viewport screenshot for the session's model, so the model's own resize never moves it", async () => {
 		// Claude's standard tier takes at most 1,568 patches of 28px: the API would shrink a 1440x900 image to
 		// 1389x868 after the tool had reported it, moving every position read off it by 3.5%.
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-6");
 		if (!model) throw new Error("Expected bundled anthropic/claude-sonnet-4-6");
 		await withoutBackendOverrides(async () => {
 			const invoke = createHost(model);

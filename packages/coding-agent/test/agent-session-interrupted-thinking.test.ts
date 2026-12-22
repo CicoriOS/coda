@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Agent, agentLoop } from "@oh-my-pi/pi-agent-core";
 import type { Api, AssistantMessage, Model, ThinkingContent } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -147,13 +147,13 @@ describe("AgentSession interrupted thinking persistence", () => {
 	// refuses quoted reasoning, so it skips the hidden continuity quote entirely.
 	function createSession(
 		extensionRunner?: ExtensionRunner,
-		providerModel: [GeneratedProvider, string] = ["openai", "gpt-5.2"],
+		providerModel: [string, string] = ["openai", "gpt-5.2"],
 	): {
 		model: Model<Api>;
 		sessionManager: SessionManager;
 		session: AgentSession;
 	} {
-		const model = getBundledModel(providerModel[0], providerModel[1]);
+		const model = getFixtureModel(providerModel[0], providerModel[1]);
 		const agent = new Agent({
 			getApiKey: () => "anthropic-test-key",
 			initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
@@ -248,7 +248,7 @@ describe("AgentSession interrupted thinking persistence", () => {
 			entry => entry.type === "custom_message" && entry.customType === INTERRUPTED_THINKING_MESSAGE_TYPE,
 		);
 		const messages = session.agent.state.messages;
-		const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const claude = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		const mock = createMockModel({ handler: { content: ["done"] } });
 		for (const reader of [model, claude, model]) {
 			const expected = reader === model;

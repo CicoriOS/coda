@@ -12,7 +12,7 @@ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -70,7 +70,7 @@ describe("agent_end with a stalled usage report", () => {
 		await storage.credentials.reload();
 		await storage.credentials.set("opencode-go", { type: "api_key", key: "opencode-go-stalled-key" });
 
-		const model = getBundledModel("opencode-go", "deepseek-v4-flash");
+		const model = getFixtureModel("opencode-go", "deepseek-v4-flash");
 		if (!model) throw new Error("Expected bundled OpenCode Go test model to exist");
 
 		const registry = new ModelRegistry(storage);
