@@ -14,10 +14,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { Agent, type StreamFn } from "@oh-my-pi/pi-agent-core";
 import type { Context, FetchImpl, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { streamSimple } from "@oh-my-pi/pi-ai";
-import { resolveApiKeyOnce } from "@oh-my-pi/pi-ai/auth-retry";
 import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { SessionAccountPoolScope } from "@oh-my-pi/pi-coding-agent/config/account-pools";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -26,11 +24,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
-
-import {
-	cfgProvidersOpenaiResponsesWebsockets,
-	cfgProvidersOpenaiWebsockets,
-} from "@oh-my-pi/pi-coding-agent/session/settings";
+import { cfgProvidersOpenaiWebsockets } from "@oh-my-pi/pi-coding-agent/session/settings";
 
 /** Provider-facing advisor session ids must be UUIDv7 (issue #5040): Codex writes
  *  them verbatim onto the `session-id` header, so `-advisor`
@@ -203,10 +197,9 @@ describe("AgentSession advisor provider-options parity", () => {
 	});
 	it.each([true, false])("uses the model's WS veto %s on a real advisor request", async preferWebsockets => {
 		const fixture = responsesEndpoint();
-		const advisorModel = getBundledModel("openai", "gpt-5.4");
-		authStorage.keys.setRuntime("openai", "test-key");
-		modelRegistry.registerProvider("openai", {
-			api: "openai-responses",
+		const advisorModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+		modelRegistry.registerProvider("cgs-codex", {
+			api: "openai-codex-responses",
 			apiKey: "test-key",
 			baseUrl: `${fixture.server.url.origin}/v1`,
 			models: [
@@ -226,16 +219,16 @@ describe("AgentSession advisor provider-options parity", () => {
 				settings: settings(),
 				modelRegistry,
 			});
-			cfgProvidersOpenaiResponsesWebsockets.set(session.settings, true);
-			session.settings.setModelRole("advisor", `openai/${advisorModel.id}`);
+			cfgProvidersOpenaiWebsockets.set(session.settings, "on");
+			session.settings.setModelRole("advisor", `cgs-codex/${advisorModel.id}`);
 			expect(session.setAdvisorEnabled(true)).toBe(true);
 			const advisor = session.getAdvisorAgent();
-			if (!advisor) throw new Error("Expected standard Responses advisor");
+			if (!advisor) throw new Error("Expected Codex advisor");
 			await advisor.prompt("ping");
 			expect(fixture.requests).toHaveLength(preferWebsockets ? 1 : 0);
 			expect(fixture.httpRequests).toHaveLength(preferWebsockets ? 0 : 1);
 		} finally {
-			modelRegistry.unregisterProvider("openai");
+			modelRegistry.unregisterProvider("cgs-codex");
 			await fixture.server.stop(true);
 		}
 	});
@@ -432,64 +425,5 @@ describe("AgentSession advisor provider-options parity", () => {
 
 		expect(metadataSessionId(capturedStreamOptions[0])).toBe(advisor.sessionId);
 		expect(metadataSessionId(capturedStreamOptions[0])).not.toBe(previousAdvisorSessionId);
-	});
-
-	it("keeps the advisor inside the primary session's OAuth account pool until dispose", async () => {
-		const pooledStorage = createInMemoryAuthStorage();
-		try {
-			await pooledStorage.credentials.set(
-				"anthropic",
-				["a", "b", "c"].map(suffix => ({
-					type: "oauth" as const,
-					access: `access-${suffix}`,
-					refresh: `refresh-${suffix}`,
-					expires: Date.now() + 60 * 60_000,
-					accountId: `account-${suffix}`,
-					email: `${suffix}@example.com`,
-					orgId: `org-${suffix}`,
-				})),
-			);
-			pooledStorage.keys.setRuntime("anthropic", "runtime-key");
-			const mainAgent = new Agent({
-				initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
-			});
-			const accountPoolScope = new SessionAccountPoolScope(
-				pooledStorage,
-				{ anthropic: ["email:c@example.com|org:org-c"] },
-				sessionManager.getSessionId(),
-			);
-			session = new AgentSession({
-				agent: mainAgent,
-				sessionManager,
-				settings: settings(),
-				modelRegistry: accountPoolScope.registry(
-					new ModelRegistry(pooledStorage, tempDir.join("models.yml"), {
-						cacheDbPath: tempDir.join("models.db"),
-					}),
-				),
-				accountPoolScope,
-			});
-			session.settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
-			expect(session.setAdvisorEnabled(true)).toBe(true);
-
-			const advisor = session.getAdvisorAgent();
-			const getApiKey = advisor?.getApiKey;
-			const advisorProviderSessionId = advisor?.sessionId;
-			const mainProviderSessionId = mainAgent.sessionId;
-			if (!getApiKey || !advisorProviderSessionId || !mainProviderSessionId) {
-				throw new Error("Expected advisor resolver and provider session ids");
-			}
-			expect(await resolveApiKeyOnce(await getApiKey(model))).toBe("access-c");
-			expect(await pooledStorage.keys.get("anthropic", advisorProviderSessionId)).toBe("access-c");
-			expect(await pooledStorage.keys.get("anthropic", mainProviderSessionId)).toBe("access-c");
-
-			// Dispose lifts the pool from every provider session id the session restricted.
-			await session.dispose();
-			expect(await pooledStorage.keys.get("anthropic", advisorProviderSessionId)).toBe("runtime-key");
-			expect(await pooledStorage.keys.get("anthropic", mainProviderSessionId)).toBe("runtime-key");
-		} finally {
-			await session.dispose();
-			pooledStorage.close();
-		}
 	});
 });

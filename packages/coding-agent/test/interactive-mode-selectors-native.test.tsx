@@ -193,35 +193,6 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(has(ui, "editor")).toBe(true);
 	});
 
-	it("/session pin picks an account of the model's provider from a hoisted picker", async () => {
-		await authStorage.credentials.set(
-			"anthropic",
-			["org-a", "org-b"].map(orgId => ({
-				type: "oauth" as const,
-				access: `token-${orgId}`,
-				refresh: `refresh-${orgId}`,
-				expires: Date.now() + 3_600_000,
-				accountId: `account-${orgId}`,
-				email: `${orgId}@example.test`,
-				orgId,
-			})),
-		);
-		await using ui = await nativeShell(mode.shell);
-		await mode.showSessionPinSelector();
-		const picker = sheet(ui);
-		expect(picker.items).toHaveLength(2);
-		expect(picker.selected).toBe(picker.items![0]!.id);
-
-		ui.type(DOWN);
-		expect(ui.node("picker").p.selected).toBe(picker.items![1]!.id);
-		ui.type(ENTER);
-		expect(has(ui, "picker")).toBe(false);
-		expect(has(ui, "editor")).toBe(true);
-		expect(authStorage.oauth.accounts("anthropic", session.sessionId).find(account => account.active)?.orgId).toBe(
-			"org-b",
-		);
-	});
-
 	it("/effort is a hoisted picker whose row click highlights and whose confirm applies the level", async () => {
 		await using ui = await nativeShell(mode.shell);
 		mode.showThinkingSelector();

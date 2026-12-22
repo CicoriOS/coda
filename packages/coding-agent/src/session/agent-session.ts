@@ -130,7 +130,6 @@ import { planParallel } from "../auto-parallel/planner";
 import { classifyAutoPrewalk } from "../auto-prewalk/classifier";
 import { reset as resetCapabilities } from "../capability";
 import type { EffectiveExtensionRoots } from "../capability/types";
-import type { SessionAccountPoolScope } from "../config/account-pools";
 import { shouldEnableAppendOnlyContext } from "../config/append-only-context-mode";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
@@ -367,7 +366,6 @@ import type {
 	RoleModelCycle,
 	RoleModelCycleResult,
 	SendUserMessageOptions,
-	SessionOAuthAccountList,
 	SessionStats,
 	SteerOptions,
 	UsageFallbackConfirmer,
@@ -395,7 +393,6 @@ import {
 } from "./checkpoint-entries";
 import type { ClientBridge } from "./client-bridge";
 import { COST_GATE_NOTICE_SOURCE, type CostCapRefusal, CostGate, type CostGateApi } from "./cost-gate";
-import { recordCredentialPin, seedCredentialPins } from "./credential-pin";
 import { isDateCwdReminderControl } from "./date-cwd-reminder";
 import { EvalRunner, type EvalRunnerHost, type PythonExecuteOptions } from "./eval-runner";
 import {
@@ -1309,8 +1306,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#scoutAllowedBySpawnPolicy = true;
 	#providerSessionId: string | undefined;
 	#freshProviderSessionId: string | undefined;
-	/** OAuth account pools enforced on this session's key lookups; lifted on dispose. */
-	#accountPoolScope: SessionAccountPoolScope | undefined;
 	#inheritedProviderPromptCacheKey: string | undefined;
 	#autolearnCaptureAbortController: AbortController | undefined;
 	#autolearnCaptureTask: Promise<void> | undefined;
@@ -2924,7 +2919,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#scoutAllowedBySpawnPolicy = config.scoutAllowedBySpawnPolicy ?? true;
 		this.#ircAwaitingAssignment = config.awaitingAssignment === true;
 		this.#providerSessionId = config.providerSessionId;
-		this.#accountPoolScope = config.accountPoolScope;
 		this.#inheritedProviderPromptCacheKey =
 			config.providerPromptCacheKeySource === "fork" ? this.agent.promptCacheKey : undefined;
 		// Owner-routed async delivery: completions for jobs this agent owns are
@@ -3072,7 +3066,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#recovery.noteRetryFallbackCooldown(selector, retryAfterMs, errorMessage),
 			createCodexCompactionContext: createMaintenanceCodexCompactionContext,
 			sessionId: () => this.sessionId,
-			restrictOAuthAccounts: providerSessionId => this.#accountPoolScope?.restrict(providerSessionId),
 			agentKind: () => this.#agentKind,
 		};
 		const sharedTransformProviderContext = config.transformProviderContext;
@@ -5263,15 +5256,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					},
 					costUsd: assistantMsg.usage.cost.total,
 				});
-				// Persist which account served this turn so a resumed process can
-				// re-pin it and keep the provider's account-scoped prompt cache
-				// warm (broker-mode sticky routing is process-local).
-				recordCredentialPin(
-					this.#modelRegistry.authStorage,
-					this.sessionManager,
-					this.sessionId,
-					assistantMsg.provider,
-				);
 			}
 			if (event.message.role === "toolResult") {
 				const { toolName, toolCallId, isError, content } = event.message;
@@ -7016,17 +7000,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.agent.setMetadataResolver((provider: string) =>
 			buildSessionMetadata(sid, provider, this.#modelRegistry.authStorage),
 		);
-		// A fresh or reset id becomes the pool scope's primary id, restricted
-		// before restored pins are seeded so they cannot leave the pool.
-		this.#accountPoolScope?.adopt(sid);
-		// Restore the session's recorded provider accounts before the first
-		// request routes: sticky rows are process-local under a remote auth
-		// broker, and losing them re-ranks onto a different account, cold-missing
-		// the account-scoped prompt cache. Skipped for fresh provider sessions —
-		// those explicitly want new routing identity.
-		if (!this.#freshProviderSessionId) {
-			seedCredentialPins(this.#modelRegistry.authStorage, this.sessionManager, sid);
-		}
 		// Keep every live advisor's provider identity in lockstep with the primary's
 		// across every session-boundary transition — including branch paths that
 		// skip conversation restore — so advisors never emit the previous
@@ -7444,28 +7417,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// graph shed its heavy payloads even while the lifecycle adoption record's
 		// reviver closure still references the session object. Fixes #8003.
 		this.#releaseRetainedSessionMemory();
-		// A run past the deadline may still resolve keys, so the account pools
-		// are lifted only once the run has settled: here when it drained,
-		// otherwise in the deferred pass below. Each lease lifts only the
-		// restriction it installed, never one a revival has installed on the
-		// same provider session id since.
-		if (drained) this.#accountPoolScope?.release();
 
 		// The deadline does not cancel the drain: a handler parked in a slow
 		// extension hook resumes afterwards and would repopulate exactly the
 		// state released above. Its disk writes are already dead — the release
 		// SEALED the session manager (a revival may reopen the same JSONL
 		// through a new manager the moment dispose returns, and this manager
-		// must never race that writer) — so re-run only the in-memory reset,
-		// and lift the account pools, once the pipeline genuinely settles. The
-		// extension runner bounds hook runtime, so this deferred pass is not
-		// unbounded.
+		// must never race that writer) — so re-run only the in-memory reset
+		// once the pipeline settles. The extension runner bounds hook runtime.
 		if (!drained) {
 			void (async () => {
 				await this.agent.waitForIdle();
 				await this.#drainInFlightEventHandlers();
 				this.#releaseRetainedSessionMemory();
-				this.#accountPoolScope?.release();
 			})().catch(error => logger.warn("Deferred dispose finalization failed", { error: String(error) }));
 		}
 	}
@@ -16433,28 +16397,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (const modelId of modelIds) selectors.add(`${provider}/${modelId}`);
 		}
 		return [...selectors].sort((left, right) => left.localeCompare(right));
-	}
-
-	/** List stored OAuth accounts for the current model provider and mark this session's active account. */
-	async listCurrentProviderOAuthAccounts(): Promise<SessionOAuthAccountList | undefined> {
-		const provider = this.model?.provider;
-		if (!provider) return undefined;
-		const authStorage = this.#modelRegistry.authStorage;
-		await authStorage.credentials.reload();
-		return {
-			provider,
-			accounts: authStorage.oauth.accounts(provider, this.sessionId),
-		};
-	}
-
-	/**
-	 * Pin a stored OAuth account to the current model provider for this session.
-	 * Returns false while streaming or when the credential is no longer available.
-	 */
-	pinCurrentProviderOAuthAccount(credentialId: number): boolean {
-		const provider = this.model?.provider;
-		if (!provider || this.isStreaming) return false;
-		return this.#modelRegistry.authStorage.sessions.pin(provider, this.sessionId, credentialId);
 	}
 
 	/**

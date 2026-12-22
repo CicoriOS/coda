@@ -48,7 +48,6 @@ import type {
 	ResumeSessionOptions,
 	SubmittedUserInput,
 } from "../../modes/types";
-import type { SessionOAuthAccountList } from "../../session/agent-session-types";
 import { credentialStoreLabel } from "../../session/auth-broker-config";
 import {
 	createForeignSessionStore,
@@ -68,7 +67,6 @@ import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pi
 import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import type { LogoutAccount } from "../view-model/overlays/logout-account-selector";
-import { toSessionPinAccounts } from "../../slash-commands/helpers/session-pin";
 import {
 	accountIdentityLabel,
 	collectStoredAccounts,
@@ -128,7 +126,6 @@ import type { ModelHubState } from "../../ui/overlays/pickers/model-hub-state";
 import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui/overlays/pickers/model-picker";
 import { type OAuthAuthState, OAuthSelector } from "../../ui/overlays/pickers/oauth-selector";
 import { RewindSelector, rewindTargets } from "../../ui/overlays/pickers/rewind-selector";
-import { SessionAccountSelector } from "../../ui/overlays/pickers/session-account-selector";
 import { SessionSelector, type SessionSelectorProps } from "../../ui/overlays/pickers/session-selector";
 import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
 import { TreeSelector } from "../../ui/overlays/pickers/tree-selector";
@@ -2426,57 +2423,6 @@ export class SelectorController {
 				onCancel: close,
 			});
 		});
-	}
-
-	async showSessionPinSelector(): Promise<void> {
-		const session = this.ctx.session;
-		if (session.isStreaming) {
-			this.ctx.showStatus("Cannot pin an account while the session is streaming.");
-			return;
-		}
-		this.ctx.showStatus("Loading provider accounts…", { dim: true });
-		let accountList: SessionOAuthAccountList | undefined;
-		try {
-			accountList = await session.listCurrentProviderOAuthAccounts();
-		} catch (error) {
-			this.ctx.showError(
-				`Could not load provider accounts: ${error instanceof Error ? error.message : String(error)}`,
-			);
-			return;
-		}
-		if (!accountList) {
-			this.ctx.showStatus("Select a model before pinning a provider account.");
-			return;
-		}
-		const provider = getOAuthProviders().find(candidate => candidate.id === accountList.provider);
-		const providerName = provider?.name ?? accountList.provider;
-		const accounts = toSessionPinAccounts(accountList.accounts);
-		if (accounts.length === 0) {
-			const source = session.modelRegistry.authStorage.keys.describe(accountList.provider, session.sessionId);
-			this.ctx.showStatus(
-				source
-					? `No stored OAuth accounts for ${providerName}. Current auth comes from ${source}.`
-					: `No stored OAuth accounts for ${providerName}. Use /login to add one.`,
-			);
-			return;
-		}
-
-		this.#showInEditorArea(done =>
-			SessionAccountSelector({
-				provider: providerName,
-				accounts,
-				onSelect: account => {
-					done();
-					if (!session.pinCurrentProviderOAuthAccount(account.credentialId)) {
-						this.ctx.showWarning(`${account.label} is no longer available to pin.`);
-						return;
-					}
-					this.ctx.showStatus(`Pinned ${account.label} to this session for ${providerName}.`);
-					this.ctx.statusLine.refresh();
-				},
-				onCancel: done,
-			}),
-		);
 	}
 
 	async showDebugSelector(): Promise<void> {

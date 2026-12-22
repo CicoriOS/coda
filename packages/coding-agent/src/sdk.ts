@@ -66,7 +66,6 @@ import {
 } from "./capability/rule";
 import { bucketRules } from "./capability/rule-buckets";
 import type { EffectiveExtensionRoots } from "./capability/types";
-import { type OAuthAccountPools, SessionAccountPoolScope } from "./config/account-pools";
 import { shouldEnableAppendOnlyContext } from "./config/append-only-context-mode";
 import { shouldInlineToolDescriptors } from "./config/inline-tool-descriptors-mode";
 import { isAuthenticated, kNoAuth, ModelRegistry } from "./config/model-registry";
@@ -647,31 +646,8 @@ export interface CreateAgentSessionOptions {
 	authStorage?: AuthStorage;
 	/** Model registry. Default: constructed from <agentDir>/models.yml */
 	modelRegistry?: ModelRegistry;
-	/**
-	 * Request credential resolver. Defaults to the model registry's normal
-	 * session-affine resolver. Security scans use this narrow seam to keep one
-	 * durable OAuth row pinned for the operation without changing ordinary
-	 * provider routing.
-	 */
+	/** Request credential resolver. Defaults to the model registry. */
 	getApiKey?: AgentOptions["getApiKey"];
-	/**
-	 * Session whose stored credential affinities are copied into this session
-	 * before any child credential operation: explicit pins always, automatic
-	 * affinity only for providers this session's own transcript has not pinned.
-	 * @internal
-	 */
-	credentialSourceSessionId?: string;
-	/**
-	 * OAuth account pools for this session: provider id → identity keys (see
-	 * `AuthStorage.sessions.restrict`). A listed provider authenticates only with
-	 * those accounts, never another account or an API key, and requests fail
-	 * when none of them can serve. Applied after {@link credentialSourceSessionId}
-	 * affinity is copied, and enforced on every key lookup through the session's
-	 * model registry, whatever provider session id it carries (title generation,
-	 * advisors, subagents this session spawns). A custom {@link getApiKey}
-	 * bypasses it.
-	 */
-	oauthAccountPools?: OAuthAccountPools;
 
 	/** Model to use. Default: from settings, else first available */
 	model?: Model;
@@ -2057,7 +2033,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// Pin authStorage to modelRegistry.authStorage: ModelRegistry.getApiKey() routes refresh
 	// failures through that instance, so any divergent storage handed to the bridge / mcpManager
 	// / session would silently miss credential_disabled events.
-	let modelRegistry =
+	const modelRegistry =
 		options.modelRegistry ??
 		new ModelRegistry(
 			options.authStorage ?? (await logger.time("discoverModels", discoverAuthStorage, agentDir, { settings, cwd })),
@@ -2256,28 +2232,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	const providerSessionId = options.providerSessionId ?? sessionManager.getSessionId();
 	const taskPromptCacheKey = options.taskPromptCacheKey ?? sessionManager.getHeader()?.taskPromptCacheKey;
 	if (taskPromptCacheKey !== undefined) await sessionManager.setTaskPromptCacheKey(taskPromptCacheKey);
-	if (options.credentialSourceSessionId) {
-		// A revived or resumed child already pins, in its own transcript, the accounts that
-		// hold its conversation cache. Inheriting the parent's automatic sticky for those
-		// providers would make seedCredentialPins defer to it (a live sticky for another
-		// account wins) and cold-miss the child's whole prefix. An explicit parent pin is
-		// the user's choice and still reaches the child.
-		const ownPins = sessionManager.getCredentialPins();
-		modelRegistry.authStorage.sessions.inherit(
-			options.credentialSourceSessionId,
-			providerSessionId,
-			(provider, explicit) => explicit || !ownPins.has(provider),
-		);
-	}
-	// From here on the session resolves every key through its pools; see
-	// SessionAccountPoolScope. A startup failure leaves no session to lift them.
-	const accountPoolScope = options.oauthAccountPools
-		? new SessionAccountPoolScope(modelRegistry.authStorage, options.oauthAccountPools, providerSessionId)
-		: undefined;
-	if (accountPoolScope) {
-		modelRegistry = accountPoolScope.registry(modelRegistry);
-		startupCleanup.defer(() => accountPoolScope.release());
-	}
 	const forkCacheShapeChanged =
 		options.model !== undefined ||
 		options.modelPattern !== undefined ||
@@ -2708,10 +2662,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			advertiseHeadlessAsk: options.advertiseHeadlessAsk,
 			settingsApproval: options.settingsApproval === true && !isSubagentSession,
 			tuiTranscript,
-			// Explicit resolvers retain their existing pass-through contract. Ordinary
-			// sessions inherit stored affinity into the child's own provider session.
 			getApiKey: options.getApiKey,
-			getCredentialSourceSessionId: options.getApiKey ? undefined : () => agent.sessionId,
 			get additionalDirectories() {
 				return sessionManager.getAdditionalDirectories();
 			},
@@ -5686,7 +5637,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			agentKind,
 			agentRegistry,
 			providerSessionId: options.providerSessionId,
-			accountPoolScope,
 			providerPromptCacheKeySource,
 			advisorTools,
 			// The advisor's bridge tools are wrapped for approval, but the wrapper

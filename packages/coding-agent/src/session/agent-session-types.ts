@@ -15,7 +15,6 @@ import type {
 	Message,
 	MessageAttribution,
 	Model,
-	OAuthAccountSummary,
 	ServiceTierByFamily,
 	SimpleStreamOptions,
 	ToolChoice,
@@ -26,7 +25,6 @@ import type { AsyncJob, AsyncJobDeliveryState, AsyncJobManager, AsyncJobManagerA
 import type { EffectiveExtensionRoots } from "../capability/types";
 import type { AgentDefinition } from "../task/types";
 import type { AgentRegistryApi } from "../registry/agent-registry";
-import type { SessionAccountPoolScope } from "../config/account-pools";
 import type { ModelRegistry } from "../config/model-registry";
 import type { PromptTemplate } from "../config/prompt-templates";
 import type { Settings } from "../config/settings";
@@ -409,8 +407,6 @@ export interface AgentSessionConfig {
 	agentRegistry?: AgentRegistryApi;
 	/** Provider-facing session ID override. */
 	providerSessionId?: string;
-	/** OAuth account pools enforced on the session's key lookups; the session lifts them on dispose. */
-	accountPoolScope?: SessionAccountPoolScope;
 	/** Whether the provider prompt-cache key was explicit or fork-inherited. */
 	providerPromptCacheKeySource?: "explicit" | "fork";
 	/** Builds each advisor's own tool slate against a tool session no other advisor shares. */
@@ -640,12 +636,6 @@ export interface SessionStats {
 	/** Failed edits by the engine's `errorKind`. */
 	editRejections?: Record<string, number>;
 	contextUsage?: ContextUsage;
-}
-
-/** Stored OAuth accounts available to the current model provider. */
-export interface SessionOAuthAccountList {
-	provider: string;
-	accounts: OAuthAccountSummary[];
 }
 
 /** IDs for a newly created session and the session it replaced. */

@@ -57,7 +57,6 @@ import {
 	type ServiceTierInheritSettingValue,
 } from "../config/service-tier";
 import type { CompactionThresholdPair } from "../config/compaction-threshold";
-import { type OAuthAccountPools, validateAgentAccountPools } from "../config/account-pools";
 import { type OverlayLayers, Settings } from "../config/settings";
 
 import type { ToolPathWithSource } from "../extensibility/custom-tools";
@@ -174,7 +173,6 @@ import {
 	cfgTaskMaxRuntimeMs,
 	cfgTaskMaxRecursionDepth,
 	cfgTaskAgentAdvisor,
-	cfgTaskAgentAccountPools,
 	cfgTaskEnableLsp,
 } from "./settings";
 import {
@@ -465,8 +463,6 @@ export interface ExecutorOptions {
 	getApiKey?: CreateAgentSessionOptions["getApiKey"];
 	/** Parent session's manager; the child and its revived turns use this exact delivery scope. */
 	asyncJobManager?: AsyncJobManagerApi;
-	/** Parent session whose stored credential affinities seed the child session. */
-	credentialSourceSessionId?: string;
 	worktree?: string;
 	agent: AgentDefinition;
 	task: string;
@@ -637,8 +633,6 @@ export interface ExecutorOptions {
 	serviceTierOverride?: ServiceTierInheritSettingValue;
 	/** Exact-name `task.agentCompactionThresholdOverrides` pair selected by dispatch. */
 	compactionThresholdOverride?: CompactionThresholdPair;
-	/** Exact-name `task.agentAccountPools` entry selected by dispatch; see `CreateAgentSessionOptions.oauthAccountPools`. */
-	oauthAccountPools?: OAuthAccountPools;
 	/** Override local:// protocol options so subagent shares parent's local:// root */
 	localProtocolOptions?: LocalProtocolOptions;
 	/**
@@ -4537,8 +4531,6 @@ interface WarmReviveCapture {
 	/** Todos are parent-owned and stripped from subagents, except under prewalk (its todo gate needs them). */
 	keepTodo: boolean;
 	wake: IrcWakeTurnMonitorOptions;
-	/** Exact agent name the live `task.agentAccountPools` entry is looked up by on revive. */
-	agentName: string;
 	/**
 	 * Pending, never-promoted family candidate. The stash lives only on the live manager, so park
 	 * re-reads it (when the header still carries no task key) and the revive restores it onto the
@@ -4614,9 +4606,6 @@ function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 			? followMCPTools(mcpManager, { scope: reopened.getSessionId() }, explicitSubagentToolNames(capture.spec))
 			: undefined;
 		let revived: AgentSession;
-		// Account pools are owner policy: take the live exact-name entry, as
-		// dispatch and persisted revival do, never the spawn-time copy.
-		const agentAccountPools = validateAgentAccountPools(cfgTaskAgentAccountPools.get(capture.settings.parent));
 		capture.spec.prompt.reviving = true;
 		// A session-local switch since spawn (a prewalk handoff) owns the model and effort: the
 		// transcript restores the effort, and the spawn selection only backs the model up when it is
@@ -4650,9 +4639,6 @@ function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 								thinkingLevel: undefined,
 							}
 						: undefined),
-					oauthAccountPools: Object.hasOwn(agentAccountPools, capture.agentName)
-						? agentAccountPools[capture.agentName]
-						: undefined,
 				}));
 			} catch (error) {
 				mcpFollower?.dispose();
@@ -5312,8 +5298,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					authStorage,
 					modelRegistry,
 					getApiKey: options.getApiKey,
-					credentialSourceSessionId: options.credentialSourceSessionId,
-					oauthAccountPools: options.oauthAccountPools,
 					inheritedSessionAgents: options.inheritedSessionAgents,
 					model,
 					modelPattern: model || modelOverride === undefined ? undefined : modelPatterns,
@@ -5536,7 +5520,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					parentArtifactManager: options.parentArtifactManager,
 					keepTodo: prewalk !== undefined,
 					wake: wakeOptions,
-					agentName: agent.name,
 					pendingCacheCandidate: undefined,
 				};
 				trackSubagentSettings(session, reviveCapture);

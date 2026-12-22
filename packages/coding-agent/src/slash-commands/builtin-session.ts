@@ -2,7 +2,6 @@ import { clearSubmittedText } from "./helpers/draft";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import { journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
 import type { AgentSession } from "../session/agent-session";
-import type { SessionOAuthAccountList } from "../session/agent-session-types";
 import {
 	getChangelogPath,
 	parseChangelog,
@@ -11,7 +10,7 @@ import {
 	selectChangelogEntries,
 } from "../utils/changelog";
 import { jobDisplayLabel } from "../async/job-label";
-import { formatTokenCount, refreshStatusLine } from "./builtin-modes";
+import { formatTokenCount } from "./builtin-modes";
 import { buildContextReportText } from "./helpers/context-report";
 import { formatCoarseDuration } from "../modes/view-model/chrome/format";
 import { shortenEmbeddedPaths } from "../utils/render-utils";
@@ -22,7 +21,6 @@ import { handleMcpAcp } from "./helpers/mcp";
 import { markdownFenceFor } from "../utils/markdown-fence";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
-import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
 import {
 	launchStatsDashboard,
 	parseStatsDashboardArgs,
@@ -78,71 +76,6 @@ async function handleJobsKillCommand(
 			? `Cancelled background job ${safeTarget}.`
 			: `Could not cancel background job ${safeTarget}.`,
 	);
-}
-
-async function handleSessionPinCommand(
-	arg: string,
-	session: AgentSession,
-	output: SlashCommandRuntime["output"],
-): Promise<void> {
-	if (session.isStreaming) {
-		await output("Cannot pin an account while the session is streaming.");
-		return;
-	}
-	let accountList: SessionOAuthAccountList | undefined;
-	try {
-		accountList = await session.listCurrentProviderOAuthAccounts();
-	} catch (error) {
-		await output(`Could not load provider accounts: ${errorMessage(error)}`);
-		return;
-	}
-	if (!accountList) {
-		await output("Select a model before pinning a provider account.");
-		return;
-	}
-	const provider = getOAuthProviders().find(candidate => candidate.id === accountList.provider);
-	const providerName = provider?.name ?? accountList.provider;
-	const accounts = toSessionPinAccounts(accountList.accounts);
-	if (accounts.length === 0) {
-		const source = session.modelRegistry.authStorage.keys.describe(accountList.provider, session.sessionId);
-		await output(
-			source
-				? `No stored OAuth accounts for ${providerName}. Current auth comes from ${source}.`
-				: `No stored OAuth accounts for ${providerName}. Use /login to add one.`,
-		);
-		return;
-	}
-
-	const selector = arg.trim();
-	if (!selector) {
-		const lines = [`OAuth accounts for ${providerName}:`];
-		for (const account of accounts) {
-			lines.push(`${account.position + 1}. ${account.label}${account.active ? " (active)" : ""}`);
-		}
-		lines.push("", "Pin one with `/session pin <number|email|account id>`.");
-		await output(lines.join("\n"));
-		return;
-	}
-
-	const matches = matchSessionPinAccounts(accounts, selector);
-	if (matches.length === 0) {
-		await output(`No ${providerName} account matches "${selector}".`);
-		return;
-	}
-	if (matches.length > 1) {
-		await output(
-			`"${selector}" matches multiple ${providerName} accounts: ${matches
-				.map(account => `${account.position + 1}. ${account.label}`)
-				.join(", ")}. Use the account number.`,
-		);
-		return;
-	}
-	const account = matches[0];
-	if (!account || !session.pinCurrentProviderOAuthAccount(account.credentialId)) {
-		await output(`${account?.label ?? selector} is no longer available to pin.`);
-		return;
-	}
-	await output(`Pinned ${account.label} to this session for ${providerName}.`);
 }
 
 /**
@@ -211,15 +144,10 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "session",
 		description: "Session management commands",
 		acpDescription: "Show or configure the current session",
-		acpInputHint: "[info|delete|pin [account]]",
+		acpInputHint: "[info|delete]",
 		subcommands: [
 			{ name: "info", description: "Show session info and stats" },
 			{ name: "delete", description: "Delete current session and return to selector" },
-			{
-				name: "pin",
-				description: "Pin a stored OAuth account to the current provider for this session",
-				usage: "[account]",
-			},
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -262,11 +190,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				);
 				return commandConsumed();
 			}
-			if (verb === "pin") {
-				await handleSessionPinCommand(rest, runtime.session, runtime.output);
-				return commandConsumed();
-			}
-			return usage("Usage: /session [info|delete|pin [account]]", runtime);
+			return usage("Usage: /session [info|delete]", runtime);
 		},
 		handleTui: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
@@ -275,20 +199,10 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				await runtime.ctx.handleSessionDeleteCommand();
 				return;
 			}
-			if (verb === "pin") {
-				if (rest) {
-					await handleSessionPinCommand(rest, runtime.ctx.session, text => runtime.ctx.showStatus(text));
-					refreshStatusLine(runtime.ctx);
-				} else {
-					await runtime.ctx.showSessionPinSelector();
-				}
-				clearSubmittedText(runtime);
-				return;
-			}
 			if (!verb || (verb === "info" && !rest)) {
 				await runtime.ctx.handleSessionCommand();
 			} else {
-				runtime.ctx.showStatus("Usage: /session [info|delete|pin [account]]");
+				runtime.ctx.showStatus("Usage: /session [info|delete]");
 			}
 			clearSubmittedText(runtime);
 		},

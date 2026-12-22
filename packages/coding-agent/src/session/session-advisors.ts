@@ -574,8 +574,6 @@ export interface SessionAdvisorsHost {
 		phase: CodexCompactionContext["phase"];
 	}): CodexCompactionContext;
 	sessionId(): string;
-	/** Put an advisor's provider session under the primary session's account pools. */
-	restrictOAuthAccounts(providerSessionId: string): void;
 	/** Whether the owning session is the top-level main session or a spawned subagent (`"main"` when omitted). */
 	agentKind?(): "main" | "sub";
 }
@@ -1056,18 +1054,8 @@ export class SessionAdvisors {
 		this.#advisorInterruptImmuneTurnStart = this.#advisorPrimaryTurnsCompleted + 1;
 	}
 
-	/**
-	 * One advisor's provider session id under the active primary conversation.
-	 * The primary's account pools follow it: an advisor is part of that session.
-	 */
 	#advisorProviderSessionId(slug: string): string | undefined {
-		const providerSessionId = getOrCreateAdvisorProviderSessionId(
-			this.#advisorProviderSessionIds,
-			this.#host.sessionId(),
-			slug,
-		);
-		if (providerSessionId) this.#host.restrictOAuthAccounts(providerSessionId);
-		return providerSessionId;
+		return getOrCreateAdvisorProviderSessionId(this.#advisorProviderSessionIds, this.#host.sessionId(), slug);
 	}
 
 	/** Rebind one advisor to the active primary conversation's provider identity. */

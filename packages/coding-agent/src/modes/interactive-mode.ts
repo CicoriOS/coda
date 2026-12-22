@@ -8243,10 +8243,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#selectorController.showOAuthSelector(mode, providerId);
 	}
 
-	showSessionPinSelector(): Promise<void> {
-		return this.#selectorController.showSessionPinSelector();
-	}
-
 	async showProviderSetup(): Promise<void> {
 		const { runProviderSetupWizard } = await import("./setup");
 		await runProviderSetupWizard(this);
