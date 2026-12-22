@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed local model metadata probes during startup, model switches and response handling.
 - Removed `models refresh` and online discovery from model listings. `models` and `models find` use registered models.
 - Removed the direct Codex realtime voice connection, `/live`, and its extension and RPC interfaces.
 - Removed speech and dictation roles. Legacy provider settings no longer add local models or direct providers to fallback chains.

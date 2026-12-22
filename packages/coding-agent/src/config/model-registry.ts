@@ -102,8 +102,6 @@ import {
 	DISCOVERY_DEFAULT_MAX_TOKENS,
 	type DiscoveryContext,
 	type DiscoveryProviderConfig,
-	discoverLlamaCppModelRuntimeMetadata,
-	discoverLmStudioModelRuntimeMetadata,
 	discoverModelsByProviderType,
 	ensureLlamaCppV1BaseUrl,
 	getImplicitOllamaBaseUrl,
@@ -119,7 +117,6 @@ import {
 	applyModelOverride,
 	applyModelPatch,
 	dropProviderModels,
-	type ModelPatch,
 	mergeByModelKey,
 	mergeCompat,
 	mergeDiscoveredModel,
@@ -1373,122 +1370,6 @@ export class ModelRegistry {
 			});
 		this.#discoveryRetry = retry;
 		return retry;
-	}
-
-	/**
-	 * True when the provider's models expose context metadata that only appears
-	 * after a lazy load — llama.cpp's `meta.n_ctx` once a cold instance spins up
-	 * (#3310/#3311), LM Studio's `loaded_context_length` once it JIT-loads the
-	 * model on the first inference (#9001). Callers use this to decide whether a
-	 * post-first-response refresh is worth a native probe.
-	 */
-	hasLazyRuntimeMetadata(provider: string): boolean {
-		return this.#findLazyRuntimeDiscovery(provider) !== undefined;
-	}
-
-	#findLazyRuntimeDiscovery(provider: string): DiscoveryProviderConfig | undefined {
-		return this.#discoverableProviders.find(
-			providerConfig =>
-				providerConfig.provider === provider &&
-				(providerConfig.discovery.type === "llama.cpp" || providerConfig.discovery.type === "lm-studio"),
-		);
-	}
-
-	/**
-	 * Refresh dynamic metadata that can appear only after a local model loads.
-	 *
-	 * llama.cpp exposes `meta.n_ctx` once a lazy-loaded instance is up
-	 * (#3310/#3311); LM Studio exposes `loaded_context_length` once it JIT-loads
-	 * the model on first inference (#9001). Both are captured only as a snapshot
-	 * at discovery time, so re-probe the selected model's native runtime metadata
-	 * and patch its context window to what the backend actually serves.
-	 */
-	async refreshSelectedModelMetadata(model: Model<Api>): Promise<Model<Api>> {
-		const discoveryConfig = this.#findLazyRuntimeDiscovery(model.provider);
-		if (!discoveryConfig) {
-			return model;
-		}
-		this.#ensureFullSnapshot();
-		const headers = await this.resolveModelHeaders(model);
-		const { resolveHeaders: _resolveHeaders, ...plainModel } = model;
-		const requestModel = { ...plainModel, headers };
-		const runtimeMetadata =
-			discoveryConfig.discovery.type === "lm-studio"
-				? await discoverLmStudioModelRuntimeMetadata(
-						requestModel,
-						this.#nonResolvingDiscoveryContext(),
-						discoveryConfig.discovery.timeoutMs,
-					)
-				: await discoverLlamaCppModelRuntimeMetadata(
-						requestModel,
-						this.#nonResolvingDiscoveryContext(),
-						discoveryConfig.discovery.timeoutMs,
-					);
-		if (runtimeMetadata === undefined) {
-			return this.find(model.provider, model.id) ?? model;
-		}
-		const { contextWindow, maxTokens, input } = runtimeMetadata;
-		const current = this.find(model.provider, model.id) ?? model;
-		const override = this.#resolveLiveModelOverride(current);
-		const customModel = this.#resolveLiveCustomModelOverlay(current);
-		const patch: ModelPatch = {};
-		if (
-			contextWindow !== undefined &&
-			override?.contextWindow === undefined &&
-			customModel?.contextWindow === undefined &&
-			current.contextWindow !== contextWindow
-		) {
-			patch.contextWindow = contextWindow;
-		}
-		const effectiveContextWindow =
-			override?.contextWindow ??
-			customModel?.contextWindow ??
-			patch.contextWindow ??
-			current.contextWindow ??
-			contextWindow;
-		if (maxTokens !== undefined && effectiveContextWindow !== undefined) {
-			const effectiveMaxTokens = Math.min(maxTokens, effectiveContextWindow);
-			if (
-				override?.maxTokens === undefined &&
-				customModel?.maxTokens === undefined &&
-				current.maxTokens !== effectiveMaxTokens
-			) {
-				patch.maxTokens = effectiveMaxTokens;
-			}
-		}
-		if (
-			input !== undefined &&
-			override?.input === undefined &&
-			customModel?.input === undefined &&
-			(current.input.length !== input.length || current.input.some((value, index) => value !== input[index]))
-		) {
-			patch.input = input;
-		}
-		if (patch.contextWindow === undefined && patch.maxTokens === undefined && patch.input === undefined) {
-			return current;
-		}
-		const unprojected = resolveProviderModelReference(current.provider, current.id, this.#unprojectedModels);
-		if (unprojected) {
-			const patchedBase = applyModelPatch(unprojected, patch, "merge");
-			this.#unprojectedModels = this.#unprojectedModels.map(candidate =>
-				candidate.provider === unprojected.provider && candidate.id === unprojected.id ? patchedBase : candidate,
-			);
-			// Later refreshes rebuild from the base snapshot; carry the patch there too.
-			const base = resolveProviderModelReference(current.provider, current.id, this.#baseModels);
-			if (base) {
-				const patchedResolved = applyModelPatch(base, patch, "merge");
-				this.#baseModels = this.#baseModels.map(candidate =>
-					candidate.provider === base.provider && candidate.id === base.id ? patchedResolved : candidate,
-				);
-			}
-			this.#models = this.#finalizeModels(this.#applyRuntimeModelModifiers(this.#unprojectedModels));
-			return resolveProviderModelReference(current.provider, current.id, this.#models) ?? patchedBase;
-		}
-		const patched = applyModelPatch(current, patch, "merge");
-		this.#models = this.#models.map(candidate =>
-			candidate.provider === current.provider && candidate.id === current.id ? patched : candidate,
-		);
-		return patched;
 	}
 
 	/**
@@ -3269,13 +3150,6 @@ export class ModelRegistry {
 		};
 	}
 
-	#nonResolvingDiscoveryContext(): DiscoveryContext {
-		return {
-			fetch: this.#fetch,
-			getBearerApiKeyResolver: async () => undefined,
-		};
-	}
-
 	#warnProviderDiscoveryFailure(providerConfig: DiscoveryProviderConfig, error: string): void {
 		const previous = this.#lastDiscoveryWarnings.get(providerConfig.provider);
 		if (previous === error) {
@@ -3645,22 +3519,6 @@ export class ModelRegistry {
 			if (!override) return model;
 			return this.#applyProviderTransportOverrideToModel(model, override);
 		});
-	}
-	#resolveLiveModelOverride(model: Model<Api>): ModelOverride | undefined {
-		const providerOverrides = this.#modelOverrides.get(model.provider);
-		if (!providerOverrides) return undefined;
-		return resolveModelOverrideWithAliases(
-			providerOverrides,
-			model,
-			(provider, id) => this.find(provider, id) !== undefined,
-		);
-	}
-
-	#resolveLiveCustomModelOverlay(model: Model<Api>): CustomModelOverlay | undefined {
-		return (
-			this.#customModelOverlays.find(overlay => overlay.provider === model.provider && overlay.id === model.id) ??
-			this.#runtimeModelOverlays.find(overlay => overlay.provider === model.provider && overlay.id === model.id)
-		);
 	}
 
 	#applyModelOverrides(models: Model<Api>[], overrides: Map<string, Map<string, ModelOverride>>): Model<Api>[] {

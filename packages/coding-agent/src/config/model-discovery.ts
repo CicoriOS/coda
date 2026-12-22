@@ -233,12 +233,6 @@ type LlamaCppDiscoveredServerMetadata = {
 	maxTokens?: "contextWindow";
 };
 
-type DiscoveredModelRuntimeMetadata = {
-	contextWindow?: number;
-	maxTokens?: number;
-	input?: ("text" | "image")[];
-};
-
 type LlamaCppModelListEntry = {
 	id: string;
 	input?: ("text" | "image")[];
@@ -774,122 +768,6 @@ async function discoverLlamaCppModelsAt(
 		);
 	}
 	return discovered;
-}
-
-export async function discoverLlamaCppModelRuntimeMetadata(
-	model: Pick<Model<Api>, "provider" | "id" | "baseUrl" | "headers">,
-	ctx: DiscoveryContext,
-	customTimeoutMs?: number,
-): Promise<DiscoveredModelRuntimeMetadata | undefined> {
-	const baseUrl = normalizeLlamaCppBaseUrl(model.baseUrl);
-	// Probe the native `/models` endpoint (not the OpenAI-compatible `/v1/models`)
-	// so the runtime `meta`, `status.args`, and `architecture.input_modalities`
-	// fields survive; a Qwen model routed to chat-completions carries a `/v1`
-	// base URL, which would otherwise send this to `/v1/models`.
-	const nativeBaseUrl = toLlamaCppNativeBaseUrl(baseUrl);
-	const modelsUrl = `${nativeBaseUrl}/models`;
-	const baseHeaders: Record<string, string> = { ...model.headers };
-	const attempt = async (headers: Record<string, string>) => {
-		const [entries, serverMetadata] = await Promise.all([
-			withTimeoutSignal(discoveryProbeTimeoutMs(nativeBaseUrl, 250, customTimeoutMs), async signal => {
-				const response = await ctx.fetch(modelsUrl, {
-					headers,
-					signal,
-				});
-				if (!response.ok) {
-					return undefined;
-				}
-				return parseLlamaCppModelList(await response.json());
-			}),
-			discoverLlamaCppServerMetadata(ctx, nativeBaseUrl, headers, customTimeoutMs),
-		]);
-		if (!entries) {
-			return undefined;
-		}
-		const entry = entries.find(entry => entry.id === model.id);
-		if (!entry) {
-			return undefined;
-		}
-		const contextWindow =
-			entry.runtimeContextWindow ??
-			entry.configuredContextWindow ??
-			serverMetadata?.contextWindow ??
-			entry.trainingContextWindow;
-		const input = entry.input ?? serverMetadata?.input;
-		if (contextWindow === undefined) {
-			return input === undefined ? undefined : { input };
-		}
-		return {
-			contextWindow,
-			maxTokens: resolveLlamaCppMaxTokens(contextWindow, serverMetadata?.maxTokens),
-			...(input !== undefined ? { input } : {}),
-		};
-	};
-	try {
-		const apiKey = await ctx.getBearerApiKeyResolver(model.provider);
-		return apiKey
-			? await withAuth(apiKey, key => attempt({ ...baseHeaders, Authorization: `Bearer ${key}` }))
-			: await attempt(baseHeaders);
-	} catch {
-		return undefined;
-	}
-}
-
-/**
- * Re-probe LM Studio's native `/api/v0/models` for a single selected model so
- * its context window tracks the runtime lifecycle rather than the snapshot
- * captured at discovery time.
- *
- * A model discovered while unloaded is registered with `max_context_length`
- * (the architectural ceiling). When LM Studio JIT-loads it on first inference,
- * the running instance may serve a smaller `loaded_context_length` (user load
- * settings or context auto-fit). `getLmStudioNativeContextWindow` — invoked
- * inside `fetchLmStudioNativeModelMetadata` — prefers `loaded_context_length`
- * once `state === "loaded"`, so refreshing after selection swaps the stale
- * ceiling for the window the backend actually accepts (issue #9001). A later
- * unload re-probes back to `max_context_length`. This mirrors the llama.cpp
- * lazy-load refresh from #3310/#3311.
- *
- * `maxTokens` is carried through so the caller can re-cap output at the new
- * (possibly smaller) window; LM Studio native metadata reports no output cap
- * of its own.
- */
-export async function discoverLmStudioModelRuntimeMetadata(
-	model: Pick<Model<Api>, "provider" | "id" | "baseUrl" | "headers" | "maxTokens">,
-	ctx: DiscoveryContext,
-	customTimeoutMs?: number,
-): Promise<DiscoveredModelRuntimeMetadata | undefined> {
-	const baseUrl = normalizeOpenAIModelsListBaseUrl(model.baseUrl);
-	// Same loopback budget as the list probe and the llama.cpp sibling: a dead
-	// desktop server must not stall model selection for the remote timeout.
-	const timeoutMs = discoveryProbeTimeoutMs(baseUrl, 250, customTimeoutMs);
-	const baseHeaders: Record<string, string> = { ...model.headers };
-	const attempt = async (headers: Record<string, string>) => {
-		const metadata = await withTimeoutSignal(timeoutMs, signal =>
-			fetchLmStudioNativeModelMetadata(baseUrl, ctx.fetch, { headers, signal }),
-		);
-		const entry = metadata?.get(model.id);
-		if (!entry) {
-			return undefined;
-		}
-		const contextWindow = entry.contextWindow;
-		if (contextWindow === undefined) {
-			return entry.input === undefined ? undefined : { input: entry.input };
-		}
-		return {
-			contextWindow,
-			...(typeof model.maxTokens === "number" ? { maxTokens: model.maxTokens } : {}),
-			...(entry.input !== undefined ? { input: entry.input } : {}),
-		};
-	};
-	try {
-		const apiKey = await ctx.getBearerApiKeyResolver(model.provider);
-		return apiKey
-			? await withAuth(apiKey, key => attempt({ ...baseHeaders, Authorization: `Bearer ${key}` }))
-			: await attempt(baseHeaders);
-	} catch {
-		return undefined;
-	}
 }
 
 /** Lowercased modality names collected from every shape an OpenAI-compatible row may use. */

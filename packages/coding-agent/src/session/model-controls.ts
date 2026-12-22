@@ -319,13 +319,10 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
-		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
-		if (this.#host.isSubagent) assertSubagentModel(targetModel);
-
-		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
+		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(model));
 		this.#host.clearActiveRetryFallback();
-		await this.#host.setModelWithProviderSessionReset(targetModel);
-		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(targetModel), role);
+		await this.#host.setModelWithProviderSessionReset(model);
+		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(model), role);
 		if (options?.persist) {
 			this.#host.settings.setModelRole(
 				role,
@@ -333,16 +330,16 @@ export class ModelControls {
 					this.#host.settings,
 					this.#host.modelRegistry,
 					role,
-					targetModel,
+					model,
 					options.selector,
 					options.thinkingLevel,
 				),
 			);
 		}
-		this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
+		this.#host.settings.getStorage()?.recordModelUsage(`${model.provider}/${model.id}`);
 
 		this.#host.onManualModelSelected?.();
-		this.#reapplyThinkingLevel(targetModel.thinking?.defaultLevel);
+		this.#reapplyThinkingLevel(model.thinking?.defaultLevel);
 		await this.#host.syncAfterModelChange(previousEditMode);
 		return { switched: true };
 	}
@@ -367,26 +364,24 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
-		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
 		if (isCurrent?.() === false) return false;
-		if (this.#host.isSubagent) assertSubagentModel(targetModel);
 
-		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
+		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(model));
 		this.#host.clearActiveRetryFallback();
-		await this.#host.setModelWithProviderSessionReset(targetModel, selection);
+		await this.#host.setModelWithProviderSessionReset(model, selection);
 		// Identity, not object equality: the agent's resolver and metadata rebinds swap in refitted rows of the
 		// same model. Only a different model means another selection replaced this one during reconciliation.
-		const landed = routedModelsAreEqual(this.#model, targetModel);
+		const landed = routedModelsAreEqual(this.#model, model);
 		if (landed) {
 			this.#host.sessionManager.appendModelChange(
-				formatModelStringWithRouting(targetModel),
+				formatModelStringWithRouting(model),
 				options?.prewalk
 					? PREWALK_MODEL_CHANGE_ROLE
 					: options?.ephemeral
 						? EPHEMERAL_MODEL_CHANGE_ROLE
 						: TEMPORARY_MODEL_CHANGE_ROLE,
 			);
-			this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
+			this.#host.settings.getStorage()?.recordModelUsage(`${model.provider}/${model.id}`);
 		}
 
 		// A user selection during the switch owns effort, even on the same model.
@@ -395,7 +390,7 @@ export class ModelControls {
 		} else if (thinkingLevel !== undefined) {
 			this.setThinkingLevel(thinkingLevel);
 		} else {
-			this.#reapplyThinkingLevel(targetModel.thinking?.defaultLevel);
+			this.#reapplyThinkingLevel(model.thinking?.defaultLevel);
 		}
 		await this.#host.syncAfterModelChange(previousEditMode);
 		return isCurrent?.() !== false && landed;
