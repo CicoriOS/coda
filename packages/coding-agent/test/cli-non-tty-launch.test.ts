@@ -26,8 +26,18 @@ async function launchWithoutTerminal(
 ): Promise<LaunchRun> {
 	const home = tempDir.join("home");
 	fs.mkdirSync(home, { recursive: true });
-	// An isolated home, minimal environment, and explicit authenticated model
-	// keep prompts off ambient cloud credentials and keyless on-device models.
+	// Give print and RPC sessions a known model with no usable credential.
+	const modelArgs = [...MODEL_ARGS];
+	if (!args.includes("acp")) {
+		const extension = tempDir.join("provider.ts");
+		await Bun.write(extension, `export default pi => pi.registerProvider("anthropic", {
+			baseUrl: "https://fixture.invalid/v1", api: "anthropic-messages", apiKey: "!exit 1",
+			models: [{ id: "claude-sonnet-4-5", name: "Test", reasoning: false, input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 131072, maxTokens: 1024 }],
+		});`);
+		modelArgs.push("-e", extension);
+	}
 	const env: Record<string, string | undefined> = {
 		PATH: process.env.PATH,
 		TMPDIR: process.env.TMPDIR,
@@ -42,7 +52,7 @@ async function launchWithoutTerminal(
 		AWS_EC2_METADATA_DISABLED: "true",
 	};
 	const discoveryArgs = extensionDiscovery ? [] : ["--no-extensions"];
-	const proc = Bun.spawn([process.execPath, cliEntry, "--no-session", ...discoveryArgs, ...MODEL_ARGS, ...args], {
+	const proc = Bun.spawn([process.execPath, cliEntry, "--no-session", ...discoveryArgs, ...modelArgs, ...args], {
 		cwd: tempDir.path(),
 		env,
 		stdin: "ignore",
@@ -227,16 +237,5 @@ describe("ACP launch flag validation", () => {
 
 		expect(run.stderr).not.toContain("Invalid --thinking value");
 		expect(run.exitCode, run.stderr).toBe(0);
-	}, 30_000);
-});
-
-describe("--export flag validation", () => {
-	it("reports an invalid enum value instead of exporting", async () => {
-		using tempDir = TempDir.createSync("@omp-export-bad-thinking-");
-		const run = await launchWithoutTerminal(tempDir, ["--export", "missing.jsonl", "--thinking", "bogus"]);
-
-		expect(run.exitCode, run.stderr).toBe(2);
-		expect(run.stderr).toContain('Error: Invalid --thinking value: "bogus"');
-		expect(run.stdout).not.toContain("Exported to:");
 	}, 30_000);
 });

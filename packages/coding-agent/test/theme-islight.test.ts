@@ -1,12 +1,6 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import * as fs from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
-import { generateThemeVars } from "@oh-my-pi/pi-coding-agent/export/html";
+import { describe, expect, it } from "bun:test";
 import { sessionAccentHex } from "@oh-my-pi/pi-coding-agent/ui/status/accent";
 import { getResolvedThemeColors, getThemeByName, isLightTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
-import { builtinThemes } from "@oh-my-pi/pi-tui/theme/loader";
-import { getAgentDir, getCustomThemesDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 
 describe("theme lightness", () => {
 	it("classifies built-in themes by their status-line surface", async () => {
@@ -44,7 +38,7 @@ describe("isLightTheme (standalone)", () => {
 	});
 });
 
-describe("getResolvedThemeColors HTML export defaults", () => {
+describe("getResolvedThemeColors text defaults", () => {
 	// Regression for #2516: empty color tokens fell back to #e5e5e7 (the
 	// dark-theme grey) for every theme not literally named "light", making the
 	// session transcript text illegible on every custom light theme.
@@ -60,40 +54,5 @@ describe("getResolvedThemeColors HTML export defaults", () => {
 		const colors = await getResolvedThemeColors("dark");
 		expect(colors.text).toBe("#e5e5e7");
 		expect(colors.userMessageText).toBe("#e5e5e7");
-	});
-	let tempAgentDir: string | undefined;
-	let originalAgentDir = "";
-	let originalAgentDirEnv: string | undefined;
-
-	afterEach(async () => {
-		if (tempAgentDir === undefined) return;
-		setAgentDir(originalAgentDir);
-		if (originalAgentDirEnv === undefined) {
-			delete process.env.PI_CODING_AGENT_DIR;
-		} else {
-			process.env.PI_CODING_AGENT_DIR = originalAgentDirEnv;
-		}
-		await removeWithRetries(tempAgentDir);
-		tempAgentDir = undefined;
-	});
-
-	it("uses light text when a light-status custom theme derives dark export surfaces from userMessageBg", async () => {
-		originalAgentDir = getAgentDir();
-		originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
-		tempAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-theme-export-"));
-		setAgentDir(tempAgentDir);
-
-		const { export: _ignoredExport, ...themeWithoutExport } = builtinThemes().porcelain;
-		const customThemeName = "light-status-dark-export-derived";
-		await Bun.write(
-			path.join(getCustomThemesDir(), `${customThemeName}.json`),
-			JSON.stringify({ ...themeWithoutExport, name: customThemeName }),
-		);
-
-		const vars = await generateThemeVars(customThemeName);
-		expect(vars).toContain("--body-bg: rgb(56, 78, 112);");
-		expect(vars).toContain("--container-bg: rgb(68, 95, 136);");
-		expect(vars).toContain("--text: #e5e5e7;");
-		expect(vars).toContain("--userMessageText: #e5e5e7;");
 	});
 });

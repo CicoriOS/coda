@@ -907,7 +907,6 @@ export interface InteractiveModeContext {
 	toggleTodoExpansion(): void;
 	setTodoExpanded(expanded: boolean): void;
 	// Command handling
-	handleExportCommand(text: string): Promise<void>;
 	handleTraceCommand(): Promise<void>;
 	handleTodoCommand(args: string): Promise<void>;
 	handleSessionCommand(): Promise<void>;

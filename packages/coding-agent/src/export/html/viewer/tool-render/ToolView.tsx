@@ -1,7 +1,3 @@
-/**
- * Tool card chrome + per-tool dispatch. Works in the collab-web app and inside
- * the `<omp-tool-view>` web component embedded in HTML session exports.
- */
 import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import type { ReactNode } from "react";
 import { useState } from "react";

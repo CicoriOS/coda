@@ -1906,26 +1906,6 @@ export async function runRootCommand(
 			process.exit(0);
 		}
 
-		if (parsedArgs.export) {
-			// Export loads no extensions, so none can own a value the bootstrap parse
-			// rejected: report it as the usage error it is instead of exporting.
-			if (reportInvalidFlagValues(parsedArgs)) {
-				process.exit(2);
-			}
-			let result: string;
-			try {
-				const outputPath = parsedArgs.messages.length > 0 ? parsedArgs.messages[0] : undefined;
-				const { exportFromFile } = await import("./export/html");
-				result = await exportFromFile(parsedArgs.export, outputPath);
-			} catch (error: unknown) {
-				const message = error instanceof Error ? error.message : "Failed to export session";
-				process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-				process.exit(1);
-			}
-			writeStartupNotice(parsedArgs, `Exported to: ${result}\n`);
-			process.exit(0);
-		}
-
 		if ((parsedArgs.mode === "rpc" || parsedArgs.mode === "rpc-ui") && parsedArgs.fileArgs.length > 0) {
 			process.stderr.write(`${chalk.red("Error: @file arguments are not supported in RPC mode")}\n`);
 			process.exit(1);

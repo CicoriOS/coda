@@ -29,9 +29,6 @@
 	},
 	"files": [
 		"src",
-		"!src/export/html/shell.html",
-		"!src/export/html/template.css",
-		"!src/export/html/template.js",
 		"dist/cli.js",
 		"dist/docs-index.generated.txt",
 		"dist/CHANGELOG-*.md",
@@ -207,14 +204,6 @@
 		"./export/*": {
 			"types": "./src/export/*.ts",
 			"import": "./src/export/*.ts"
-		},
-		"./export/html": {
-			"types": "./src/export/html/index.ts",
-			"import": "./src/export/html/index.ts"
-		},
-		"./export/html/*": {
-			"types": "./src/export/html/*.ts",
-			"import": "./src/export/html/*.ts"
 		},
 		"./extensibility/*": {
 			"types": "./src/extensibility/*.ts",
@@ -532,10 +521,9 @@
 		"fix": "oxlint --fix --fix-suggestions . && bun run fmt",
 		"fmt": "oxfmt --no-error-on-unmatched-pattern 'src/**/*.{ts,tsx}' '{test,bench,examples,scripts}/**/*.ts' '*.ts' && bun run format-prompts",
 		"format-prompts": "bun scripts/format-prompts.ts",
-		"gen:export-viewer": "bun scripts/build-export-viewer.ts",
 		"gen:bundle": "bun scripts/bundle-dist.ts",
 		"gen:rpc": "bun scripts/gen-rpc/index.ts",
-		"prepack": "bun run gen:export-viewer && bun run gen:bundle",
+		"prepack": "bun run gen:bundle",
 		"bench:guard": "bun scripts/bench-guard.ts"
 	},
 	"dependencies": {

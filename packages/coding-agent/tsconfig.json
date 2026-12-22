@@ -5,7 +5,6 @@
 		"examples/extensions/with-deps",
 		"src/export/html/viewer",
 		"test/markdown.test.tsx",
-		"test/tool-view.test.tsx",
-		"test/export-viewer-build.test.ts"
+		"test/tool-view.test.tsx"
 	]
 }

@@ -635,7 +635,32 @@ export async function collectReport(options: CollectReportOptions): Promise<Repo
 			2,
 		)}\n`,
 	});
-	return buildReportManifest(sources);
+	const entries = buildReportManifest(sources);
+	const session = entries.find(entry => entry.name === "session.jsonl");
+	if (session) {
+		// Render only the already-redacted, complete records included in this archive.
+		const html = [
+			`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
+			"<title>Session</title><style>pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>",
+		];
+		for (const line of session.bytes.toString("utf8").split("\n")) {
+			if (!line) continue;
+			const record = JSON.parse(line);
+			const label = record?.message?.role ?? record?.type;
+			const content = record?.message?.content;
+			html.push("<article><b>", Bun.escapeHTML(typeof label === "string" ? label : ""), "</b><pre>");
+			if (Array.isArray(content)) {
+				for (const block of content) {
+					html.push(Bun.escapeHTML(typeof block?.text === "string" ? block.text : JSON.stringify(block)), "\n");
+				}
+			} else {
+				html.push(Bun.escapeHTML(typeof content === "string" ? content : line));
+			}
+			html.push("</pre></article>");
+		}
+		entries.push({ name: "session.html", bytes: Buffer.from(html.join("")) });
+	}
+	return entries;
 }
 
 export interface ReportChallenge {

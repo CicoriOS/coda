@@ -91,7 +91,6 @@ export interface Args {
 	pluginDirs?: string[];
 	print?: boolean;
 	printThoughts?: boolean;
-	export?: string;
 	noSkills?: boolean;
 	skills?: string[];
 	noRules?: boolean;

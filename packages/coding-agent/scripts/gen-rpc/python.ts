@@ -35,8 +35,6 @@ interface PythonBinding {
 	handwrittenCommands: string[];
 	/** `command.key` string params that accept `pathlib.Path`. */
 	pathParams: string[];
-	/** Commands whose unwrapped string result is returned as `pathlib.Path`. */
-	pathResults: string[];
 	/** Frame `type` → listener method name, where `on_<type>` would break the public API. */
 	listenerNames: Record<string, string>;
 	/** Definitions emitted although no command or frame reaches them. */
@@ -66,8 +64,7 @@ const PYTHON_BINDING: PythonBinding = {
 		"set_host_uri_schemes",
 		"get_messages",
 	],
-	pathParams: ["open_session.sessionDir", "switch_session.sessionPath", "export_html.outputPath"],
-	pathResults: ["export_html"],
+	pathParams: ["open_session.sessionDir", "switch_session.sessionPath"],
 	listenerNames: { extension_ui_request: "on_ui_request" },
 	extraDefs: ["AskAnswer"],
 };
@@ -588,10 +585,6 @@ class PythonEmitter {
 			this.#runtime.add("expect_object");
 			const decoder = this.#decoder(field.type, `${command.result}.${field.key}`);
 			const value = `required(expect_object(${call}, ${pyString(command.name)}), ${pyString(field.key)}, ${decoder}, ${pyString(command.name)})`;
-			if (this.#binding.pathResults.includes(command.name)) {
-				this.#usesPath = true;
-				return { returns: "Path", statement: `return Path(${value})` };
-			}
 			return { returns: this.#annotation(field.type, "record"), statement: `return ${value}` };
 		}
 		const decoder = this.#decoder({ kind: "ref", name: command.result }, command.name);

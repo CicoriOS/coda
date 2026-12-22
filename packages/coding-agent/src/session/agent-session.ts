@@ -580,8 +580,6 @@ import {
 	cfgImagesAutoResize,
 	cfgMagicKeyword,
 	cfgMagicKeywordsEnabled,
-	cfgThemeDark,
-	cfgThemeLight,
 } from "../modes/settings";
 import type { PerCallModelAdvertisement } from "../task/model-approval";
 import { cfgTaskBatch, cfgTaskDisabledAgents, perCallModelEnabled } from "../task/settings";
@@ -16095,27 +16093,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (const modelId of modelIds) selectors.add(`${provider}/${modelId}`);
 		}
 		return [...selectors].sort((left, right) => left.localeCompare(right));
-	}
-
-	/**
-	 * Export session to HTML.
-	 * @param outputPath Optional output path
-	 * @param useUserThemes Bundle the dark and light TUI themes selected in settings
-	 */
-	async exportToHtml(outputPath?: string, useUserThemes = false): Promise<string> {
-		// Lazy import: the export module embeds the HTML template and pre-built
-		// tool renderers as text; only `/export` should pay that load.
-		const { exportSessionToHtml } = await import("../export/html");
-		return exportSessionToHtml(this.sessionManager, this.state, {
-			outputPath,
-			palette: useUserThemes ? "theme" : "web",
-			themeNames: useUserThemes
-				? {
-						dark: cfgThemeDark.get(this.settings),
-						light: cfgThemeLight.get(this.settings),
-					}
-				: undefined,
-		});
 	}
 
 	// =========================================================================

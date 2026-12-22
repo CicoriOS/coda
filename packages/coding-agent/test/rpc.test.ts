@@ -285,19 +285,6 @@ describe.skipIf(!e2eApiKey("ANTHROPIC_API_KEY"))("RPC mode", () => {
 		expect(state.messageCount).toBe(0);
 	}, 90000);
 
-	test("should export to HTML", async () => {
-		await client.start();
-
-		// Send a prompt first
-		await client.promptAndWait("Hello");
-
-		// Export
-		const result = await client.exportHtml();
-		expect(result.path).toBeDefined();
-		expect(result.path.endsWith(".html")).toBe(true);
-		expect(fs.existsSync(result.path)).toBe(true);
-	}, 90000);
-
 	test("should get last assistant text", async () => {
 		await client.start();
 
@@ -321,8 +308,13 @@ describe("RPC fast mode with unsupported Fireworks model and priority tier", () 
 	beforeEach(async () => {
 		sessionDir = path.join(os.tmpdir(), `omp-rpc-fast-mode-test-${Snowflake.next()}`);
 		await Bun.write(path.join(sessionDir, "config.yml"), ["providers:", "  fireworksTier: priority", ""].join("\n"));
-		// Startup discovery stays inside the temp dir: the developer's home and this repo's
-		// context, plugins, and model caches are not part of the contract and slow the cold start.
+		const extension = path.join(sessionDir, "provider.ts");
+		await Bun.write(extension, `export default pi => pi.registerProvider("fireworks", {
+			baseUrl: "https://fixture.invalid/v1", api: "openai-completions", apiKey: "test-fireworks-key",
+			models: [{ id: "deepseek-v4-flash", name: "Test", reasoning: false, input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 131072, maxTokens: 1024 }],
+		});`);
 		client = new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "..", "src", "cli.ts")],
 			cwd: sessionDir,
@@ -332,8 +324,8 @@ describe("RPC fast mode with unsupported Fireworks model and priority tier", () 
 				XDG_DATA_HOME: path.join(sessionDir, "data"),
 				XDG_CACHE_HOME: path.join(sessionDir, "cache"),
 				PI_CODING_AGENT_DIR: sessionDir,
-				FIREWORKS_API_KEY: "test-fireworks-key",
 			},
+			args: ["-e", extension],
 			provider: "fireworks",
 			model: "deepseek-v4-flash",
 		});

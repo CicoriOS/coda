@@ -63,9 +63,6 @@ async function main(): Promise<void> {
 	// placeholders (stats client archive, docs index) even on failure.
 	try {
 		await runCommand(["bun", "--cwd=../stats", "run", "gen:stats"]);
-		// Embed metadata for the same content-addressed viewer used by source exports.
-		// Generate here too for clean checkouts that skipped install hooks.
-		await runCommand(["bun", "run", "gen:export-viewer"]);
 		await compileCodingAgent({
 			repoRoot,
 			entrypoint: path.join(packageDir, "src", "cli.ts"),

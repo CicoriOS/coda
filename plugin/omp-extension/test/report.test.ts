@@ -57,8 +57,14 @@ describe("diagnostic report", () => {
 		await fs.mkdir(agentDir, { recursive: true });
 		await fs.mkdir(home, { recursive: true });
 		const sessionFile = path.join(root, "session.jsonl");
-		await Bun.write(sessionFile, '{"type":"session","version":3,"id":"main-session","cwd":"/"}\n');
 		const credential = `sk-ant-ort01-${crypto.randomUUID()}`;
+		const message = { role: "user", content: [{ type: "text", text: "</pre><script>unsafe()</script>" }], token: credential };
+		await Bun.write(
+			sessionFile,
+			'{"type":"session","version":3,"id":"main-session","cwd":"/"}\n' +
+				JSON.stringify({ type: "message", message }) +
+				'\n{"token":"truncated-secret',
+		);
 		await Bun.write(path.join(root, "session", "artifact.txt"), `artifact ${credential}`);
 		await Bun.write(path.join(agentDir, "config.yml"), `api_key: ${credential}\n`);
 		const heap = jsc.heapStats();
@@ -88,6 +94,7 @@ describe("diagnostic report", () => {
 		expect(names).toEqual(
 			expect.arrayContaining([
 				"session.jsonl",
+				"session.html",
 				"artifacts/artifact.txt",
 				"config.json",
 				"raw-sse.txt",
@@ -103,6 +110,10 @@ describe("diagnostic report", () => {
 			]),
 		);
 		expect(names).not.toContain("heap.heapsnapshot");
+		const html = entry(entries, "session.html")!.bytes.toString("utf8");
+		expect(html).toContain("&lt;script&gt;unsafe()&lt;/script&gt;");
+		expect(html).not.toContain("<script");
+		expect(html).not.toContain("truncated-secret");
 		for (const candidate of entries) {
 			expect(candidate.bytes.toString("utf8")).not.toContain(credential);
 		}

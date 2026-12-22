@@ -1,21 +1,19 @@
 /**
  * Focused subagent views are chat-only, except for viewer-scoped commands: `/btw`
  * asks a side question about the focused transcript, `/copy` picks from it,
- * `/export` writes the focused agent's own transcript (with its nested subagents),
  * `/jobs` lists the focused agent's background jobs, `/usage` reports account-wide
  * limits, and the model and thinking controls (`/model`, `/switch`, `/effort`, their
  * keys) act on the focused agent's session. Everything else, and mutating forms such
  * as `/jobs kill`, still requires returning to main.
  *
  * Failure mode if this regresses: these commands silently do nothing (or steer the
- * agent) in a focused view, `/copy` or `/export` reads the main session instead of
+ * agent) in a focused view, `/copy` reads the main session instead of
  * the viewed one, or a model/thinking change lands on the main session instead of
  * the agent.
  */
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { CommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
 import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { Composer } from "../src/ui/composer/composer";
@@ -49,7 +47,6 @@ function createFocusedContext() {
 		showError: vi.fn(),
 		updatePendingMessagesDisplay: vi.fn(),
 		handleUsageCommand: vi.fn(async () => {}),
-		handleExportCommand: vi.fn(async () => {}),
 		handleBtwCommand: vi.fn(async () => {}),
 		handleJobsCommand: vi.fn(async () => {}),
 		withLocalSubmission: vi.fn(async <T>(_text: string, fn: () => Promise<T>) => fn()),
@@ -99,12 +96,6 @@ describe("focused subagent view slash commands", () => {
 			expect(raw.handleJobsCommand).toHaveBeenCalledWith({ full });
 			expect(prompt).not.toHaveBeenCalled();
 		}
-	});
-
-	it("runs /export with its arguments from the focused view", async () => {
-		const { raw, prompt } = await submit("/export out.html");
-		expect(raw.handleExportCommand).toHaveBeenCalledWith("/export out.html");
-		expect(prompt).not.toHaveBeenCalled();
 	});
 
 	it("runs /btw with its question from the focused view instead of steering the agent", async () => {
@@ -258,27 +249,5 @@ describe("focused subagent view slash commands", () => {
 			expect(raw.showStatus).toHaveBeenCalled();
 			expect(editor.text()).toBe(text);
 		}
-	});
-
-	it("exports the viewed (focused) session rather than the main session", async () => {
-		const mainExport = vi.fn(async () => "main.html");
-		const viewExport = vi.fn(async () => "worker.html");
-		const showStatus = vi.fn();
-		const ctx = {
-			standby: { active: false },
-			session: { exportToHtml: mainExport },
-			viewSession: { exportToHtml: viewExport },
-			showStatus,
-			showError: vi.fn(),
-			showWarning: vi.fn(),
-		} as unknown as InteractiveModeContext;
-		const controller = new CommandController(ctx);
-		vi.spyOn(controller, "openInBrowser").mockImplementation(() => {});
-
-		await controller.handleExportCommand("/export");
-
-		expect(viewExport).toHaveBeenCalledTimes(1);
-		expect(mainExport).not.toHaveBeenCalled();
-		expect(showStatus).toHaveBeenCalledWith("Session exported to: worker.html");
 	});
 });

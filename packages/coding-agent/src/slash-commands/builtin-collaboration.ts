@@ -4,7 +4,6 @@ import { formatKeyHint } from "../ui/keys/hints";
 import { shortenPath } from "../utils/render-utils";
 import { clearSubmittedText } from "./helpers/draft";
 import { settings } from "../config/settings";
-import { parseExportArgs } from "../export/html/args";
 import type { InteractiveModeContext } from "../modes/types";
 import { extractLastCodeBlock, extractLastCommand, extractLastLink } from "../modes/view-model/overlays/copy-targets";
 import { applyBrowserModeChange } from "../tools/browser";
@@ -132,30 +131,6 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 				return;
 			}
 			runtime.ctx.showStatus("Usage: /advisor [on|off|status|dump [raw]|configure]");
-			clearSubmittedText(runtime);
-		},
-	},
-	{
-		name: "export",
-		icon: "export",
-		description: "Export session to HTML file",
-		inlineHint: "[--themes] [path]",
-		allowArgs: true,
-		handle: async (command, runtime) => {
-			try {
-				const { outputPath, useUserThemes } = parseExportArgs(command.args);
-				if (outputPath === "--copy" || outputPath === "clipboard" || outputPath === "copy") {
-					return usage("Use /dump to copy the session to clipboard.", runtime);
-				}
-				const filePath = await runtime.session.exportToHtml(outputPath, useUserThemes);
-				await runtime.output(`Session exported to: ${filePath}`);
-				return commandConsumed();
-			} catch (err) {
-				return usage(`Failed to export session: ${errorMessage(err)}`, runtime);
-			}
-		},
-		handleTui: async (command, runtime) => {
-			await runtime.ctx.handleExportCommand(command.text);
 			clearSubmittedText(runtime);
 		},
 	},
