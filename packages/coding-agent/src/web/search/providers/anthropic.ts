@@ -8,7 +8,6 @@ import {
 	type AnthropicAuthConfig,
 	type AnthropicSystemBlock,
 	type Api,
-	type AuthStorage,
 	buildAnthropicAuthConfig,
 	buildAnthropicSearchHeaders,
 	buildAnthropicUrl,
@@ -33,7 +32,6 @@ import type { SearchCitation, SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import { parseSearchQuery, type StructuredQuery } from "../query";
 import type { SearchParams } from "./base";
-import { SearchProvider } from "./base";
 import { classifyProviderHttpError, withHardTimeout } from "./utils";
 
 const DEFAULT_MAX_TOKENS = 4096;
@@ -356,7 +354,6 @@ function parseResponse(response: AnthropicApiResponse): SearchResponse {
  */
 export async function searchAnthropic(params: SearchParams): Promise<SearchResponse> {
 	const registryResolver = params.modelRegistry.resolver(params.model, params.sessionId);
-	const accountId = params.authStorage.oauth.identity(params.model.provider)?.accountId;
 	const parsed = params.parsedQuery ?? parseSearchQuery(params.query);
 	const plan = planQuery(params.query, parsed);
 	const response = await withAuth(
@@ -374,7 +371,6 @@ export async function searchAnthropic(params: SearchParams): Promise<SearchRespo
 				params.sessionId,
 				auth.isOAuth,
 				params.sessionId,
-				accountId,
 			);
 			return callSearch(
 				auth,
@@ -406,16 +402,3 @@ export async function searchAnthropic(params: SearchParams): Promise<SearchRespo
 	return result;
 }
 
-/** Search provider for Anthropic Claude web search. */
-export class AnthropicProvider extends SearchProvider {
-	readonly id = "anthropic";
-	readonly label = "Anthropic";
-
-	isAvailable(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> | boolean {
-		return model !== undefined && authStorage.keys.source(model.provider) !== undefined;
-	}
-
-	search(params: SearchParams): Promise<SearchResponse> {
-		return searchAnthropic(params);
-	}
-}

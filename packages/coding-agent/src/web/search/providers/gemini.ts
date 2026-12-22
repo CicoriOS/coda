@@ -2,93 +2,32 @@
  * Google Gemini Web Search Provider
  *
  * Uses Gemini's Google Search grounding via Cloud Code Assist API.
- * Native OAuth is refreshed through AuthStorage; configured credentials use
- * the selected model's registry resolver, just like ordinary inference.
  */
-import {
-	type Api,
-	type AuthStorage,
-	type FetchImpl,
-	type Model,
-	withAuth,
-	withOAuthAccess,
-} from "@oh-my-pi/pi-ai";
+import { type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import { parseGeminiCliCredentials } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import { isAntigravityProvider } from "@oh-my-pi/pi-catalog/compat/cgs-style";
 import { clampThinkingLevelForModel, resolveWireModelId } from "@oh-my-pi/pi-catalog/model-thinking";
-import { parseCloudflareCredential } from "@oh-my-pi/pi-catalog/wire/cloudflare";
 import { getAntigravityHeaders } from "@oh-my-pi/pi-catalog/wire/gemini-headers";
-import { type ConfiguredThinkingLevel } from "../../../utils/render-utils";
 import { concreteThinkingLevel, toReasoningEffort } from "../../../thinking/levels";
 import { fetchWithRetry, USER_AGENT } from "@oh-my-pi/pi-utils";
 
 import type { SearchCitation, SearchResponse, SearchSource, SearchUsage } from "../types";
-import type { ModelRegistry } from "../../../config/model-registry";
 import { SearchProviderError } from "../../../web/search/types";
-import { formatQuery, GOOGLE_QUERY_SYNTAX, parseSearchQuery, type StructuredQuery } from "../query";
+import { formatQuery, GOOGLE_QUERY_SYNTAX, parseSearchQuery } from "../query";
 import type { SearchParams } from "./base";
-import { SearchProvider } from "./base";
 import { classifyProviderHttpError, withHardTimeout } from "./utils";
 
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 1000;
 const RATE_LIMIT_BUDGET_MS = 5 * 60 * 1000;
 
-interface GeminiDeveloperEndpoint {
-	url: string;
-	isCloudflareGateway: boolean;
-}
-
-function resolveGeminiDeveloperEndpoint(baseUrl: string): GeminiDeveloperEndpoint {
-	const url = baseUrl.trim().replace(/\/+$/, "");
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		throw new SearchProviderError("gemini", `Gemini model base URL must be a valid absolute URL: ${baseUrl}`, 400);
+function buildGeminiRequestTools(params: SearchParams): Array<Record<string, Record<string, unknown>>> {
+	const tools: Array<Record<string, Record<string, unknown>>> = [{ googleSearch: params.googleSearch ?? {} }];
+	if (params.codeExecution !== undefined) {
+		tools.push({ codeExecution: params.codeExecution });
 	}
-	if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-		throw new SearchProviderError("gemini", "Gemini model base URL must use HTTP or HTTPS", 400);
-	}
-	return {
-		url,
-		isCloudflareGateway: parsed.hostname === "gateway.ai.cloudflare.com",
-	};
-}
-
-interface GeminiToolParams {
-	google_search?: Record<string, unknown>;
-	code_execution?: Record<string, unknown>;
-	url_context?: Record<string, unknown>;
-}
-
-export interface GeminiSearchParams extends GeminiToolParams {
-	query: string;
-	/** Pre-parsed structured query; falls back to parsing `query` when omitted. */
-	parsedQuery?: StructuredQuery;
-	system_prompt?: string;
-	num_results?: number;
-	/** Maximum output tokens. */
-	max_output_tokens?: number;
-	/** Sampling temperature (0–1). Lower = more focused/factual. */
-	temperature?: number;
-	signal?: AbortSignal;
-	timeoutMs?: number;
-	authStorage: AuthStorage;
-	model: Model<Api>;
-	thinkingLevel?: ConfiguredThinkingLevel;
-	modelRegistry: ModelRegistry;
-	sessionId?: string;
-	fetch?: FetchImpl;
-}
-
-export function buildGeminiRequestTools(params: GeminiToolParams): Array<Record<string, Record<string, unknown>>> {
-	const tools: Array<Record<string, Record<string, unknown>>> = [{ googleSearch: params.google_search ?? {} }];
-	if (params.code_execution !== undefined) {
-		tools.push({ codeExecution: params.code_execution });
-	}
-	if (params.url_context !== undefined) {
-		tools.push({ urlContext: params.url_context });
+	if (params.urlContext !== undefined) {
+		tools.push({ urlContext: params.urlContext });
 	}
 	return tools;
 }
@@ -365,7 +304,7 @@ async function callGeminiSearch(
 	systemPrompt: string | undefined,
 	maxOutputTokens: number | undefined,
 	temperature: number | undefined,
-	toolParams: GeminiToolParams,
+	toolParams: SearchParams,
 	fetchImpl: FetchImpl | undefined,
 	signal: AbortSignal | undefined,
 	timeoutMs: number | undefined,
@@ -451,88 +390,10 @@ async function callGeminiSearch(
 	return finalizeGeminiSearchResult(await parseGeminiSearchStream(response.body, model), fetchImpl, signal);
 }
 
-async function callGeminiDeveloperSearch(
-	apiKey: string,
-	endpoint: GeminiDeveloperEndpoint,
-	configuredHeaders: Record<string, string> | undefined,
-	model: string,
-	query: string,
-	systemPrompt: string | undefined,
-	maxOutputTokens: number | undefined,
-	temperature: number | undefined,
-	toolParams: GeminiToolParams,
-	fetchImpl: FetchImpl | undefined,
-	signal: AbortSignal | undefined,
-	timeoutMs: number | undefined,
-): Promise<GeminiSearchResult> {
-	const normalizedSystemPrompt = systemPrompt?.toWellFormed();
-	const requestBody: Record<string, unknown> = {
-		contents: [
-			{
-				role: "user",
-				parts: [{ text: query }],
-			},
-		],
-		tools: buildGeminiRequestTools(toolParams),
-		...(normalizedSystemPrompt && {
-			systemInstruction: {
-				parts: [{ text: normalizedSystemPrompt }],
-			},
-		}),
-	};
-
-	if (maxOutputTokens !== undefined || temperature !== undefined) {
-		const generationConfig: Record<string, number> = {};
-		if (maxOutputTokens !== undefined) {
-			generationConfig.maxOutputTokens = maxOutputTokens;
-		}
-		if (temperature !== undefined) {
-			generationConfig.temperature = temperature;
-		}
-		requestBody.generationConfig = generationConfig;
-	}
-
-	const response = await fetchWithRetry(() => `${endpoint.url}/models/${model}:streamGenerateContent?alt=sse`, {
-		method: "POST",
-		headers: {
-			...configuredHeaders,
-			...(endpoint.isCloudflareGateway
-				? { "cf-aig-authorization": `Bearer ${apiKey}` }
-				: { "x-goog-api-key": apiKey }),
-			"Content-Type": "application/json",
-			Accept: "text/event-stream",
-		},
-		body: JSON.stringify(requestBody),
-		signal: withHardTimeout(signal, timeoutMs),
-		fetch: fetchImpl,
-		maxAttempts: MAX_RETRIES + 1,
-		defaultDelayMs: attempt => BASE_DELAY_MS * 2 ** attempt,
-		maxDelayMs: RATE_LIMIT_BUDGET_MS,
-	});
-
-	if (!response.ok) {
-		const rawErrorText = await response.text();
-		const errorText = apiKey ? rawErrorText.split(apiKey).join("[redacted]") : rawErrorText;
-		const classified = classifyProviderHttpError("gemini", response.status, errorText);
-		if (classified) throw classified;
-		throw new SearchProviderError(
-			"gemini",
-			`Gemini Developer API error (${response.status}): ${errorText}`,
-			response.status,
-		);
-	}
-
-	if (!response.body) {
-		throw new SearchProviderError("gemini", "Gemini API returned no response body", 500);
-	}
-
-	return finalizeGeminiSearchResult(await parseGeminiSearchStream(response.body, model), fetchImpl, signal);
-}
-
 /**
  * Executes a web search using Google Gemini with Google Search grounding.
  */
-export async function searchGemini(params: GeminiSearchParams): Promise<SearchResponse> {
+export async function searchGemini(params: SearchParams): Promise<SearchResponse> {
 	// Clamp like chat does so an unsupported level (`:xhigh` on a high-capped
 	// family) lands on the nearest routed tier instead of the default wire id.
 	const selectedModel = resolveWireModelId(
@@ -545,86 +406,34 @@ export async function searchGemini(params: GeminiSearchParams): Promise<SearchRe
 	// directive-free queries byte-identical.
 	const parsed = params.parsedQuery ?? parseSearchQuery(params.query);
 	const searchQuery = parsed.hasDirectives ? formatQuery(parsed, GOOGLE_QUERY_SYNTAX) : params.query;
-	let result: GeminiSearchResult;
-
-	if (params.model.api === "google-gemini-cli") {
-		const { authStorage, model, modelRegistry, sessionId, signal } = params;
-		const isAntigravity = isAntigravityProvider(model.provider);
-		const attempt = async ({ accessToken, projectId }: { accessToken: string; projectId?: string }) => {
-			if (!accessToken || !projectId) {
-				throw new SearchProviderError("gemini", "Selected Gemini credential requires a token and project ID.");
-			}
-			const configuredHeaders = await modelRegistry.resolveModelHeaders(model, signal);
-			return callGeminiSearch(
-				{ accessToken, projectId, isAntigravity },
-				selectedModel,
-				model.baseUrl,
-				configuredHeaders,
-				searchQuery,
-				params.system_prompt,
-				params.max_output_tokens,
-				params.temperature,
-				params,
-				params.fetch,
-				signal,
-				params.timeoutMs,
-			);
-		};
-		const source = authStorage.keys.source(model.provider);
-		// A configured proxy credential must win over native OAuth on the same id.
-		result = (source ? source.kind === "oauth" : authStorage.credentials.hasOAuth(model.provider))
-			? await withOAuthAccess(authStorage, model.provider, attempt, { sessionId, signal })
-			: await withAuth(modelRegistry.resolver(model, sessionId), key => attempt(parseGeminiCliCredentials(key)), {
-					signal,
-					missingKeyMessage: `No Gemini credentials found for selected provider "${model.provider}".`,
-				});
-	} else if (params.model.api === "google-generative-ai") {
-		const endpoint = resolveGeminiDeveloperEndpoint(params.model.baseUrl);
-		const keyOrResolver = params.modelRegistry.resolver(params.model, params.sessionId);
-		result = await withAuth(
-			keyOrResolver,
-			async storedApiKey => {
-				const configuredHeaders = await params.modelRegistry.resolveModelHeaders(params.model, params.signal);
-				const apiKey = endpoint.isCloudflareGateway ? parseCloudflareCredential(storedApiKey)?.token : storedApiKey;
-				if (!apiKey) {
-					throw new SearchProviderError("gemini", "Selected Gemini credential is empty", 401);
-				}
-				return callGeminiDeveloperSearch(
-					apiKey,
-					endpoint,
-					configuredHeaders,
-					selectedModel,
-					searchQuery,
-					params.system_prompt,
-					params.max_output_tokens,
-					params.temperature,
-					{
-						google_search: params.google_search,
-						code_execution: params.code_execution,
-						url_context: params.url_context,
-					},
-					params.fetch,
-					params.signal,
-					params.timeoutMs,
-				);
-			},
-			{
-				signal: params.signal,
-				missingKeyMessage: `No Gemini credentials found for selected provider "${params.model.provider}".`,
-			},
+	const { model, modelRegistry, sessionId, signal } = params;
+	const result = await withAuth(modelRegistry.resolver(model, sessionId), async key => {
+		const { accessToken, projectId } = parseGeminiCliCredentials(key);
+		if (!accessToken || !projectId) {
+			throw new SearchProviderError("gemini", "The search channel requires a token and project ID.");
+		}
+		const configuredHeaders = await modelRegistry.resolveModelHeaders(model, signal);
+		return callGeminiSearch(
+			{ accessToken, projectId, isAntigravity: isAntigravityProvider(model.provider) },
+			selectedModel,
+			model.baseUrl,
+			configuredHeaders,
+			searchQuery,
+			params.systemPrompt,
+			params.maxOutputTokens,
+			params.temperature,
+			params,
+			params.fetch,
+			signal,
+			params.timeoutMs,
 		);
-	} else {
-		throw new SearchProviderError(
-			"gemini",
-			`Selected model ${params.model.provider}/${params.model.id} does not use a Gemini grounding transport`,
-			400,
-		);
-	}
+	}, { signal });
 
 	let sources = result.sources;
 
-	if (params.num_results && sources.length > params.num_results) {
-		sources = sources.slice(0, params.num_results);
+	const limit = params.numSearchResults ?? params.limit;
+	if (limit && sources.length > limit) {
+		sources = sources.slice(0, limit);
 	}
 
 	return {
@@ -636,43 +445,4 @@ export async function searchGemini(params: GeminiSearchParams): Promise<SearchRe
 		usage: result.usage,
 		model: result.model,
 	};
-}
-
-/** Search provider for Google Gemini web search. */
-export class GeminiProvider extends SearchProvider {
-	readonly id = "gemini";
-	readonly label = "Gemini";
-
-	isAvailable(authStorage: AuthStorage, model?: Model<Api>, modelRegistry?: ModelRegistry): boolean {
-		if (model) {
-			if (model.api === "google-gemini-cli" && authStorage.credentials.hasOAuth(model.provider)) return true;
-			if (model.api === "google-gemini-cli" || model.api === "google-generative-ai") {
-				return modelRegistry?.hasConfiguredAuth(model) ?? authStorage.keys.source(model.provider) !== undefined;
-			}
-			return false;
-		}
-		return authStorage.credentials.hasOAuth("google-antigravity") || authStorage.keys.source("google") !== undefined;
-	}
-
-	search(params: SearchParams): Promise<SearchResponse> {
-		return searchGemini({
-			query: params.query,
-			parsedQuery: params.parsedQuery,
-			system_prompt: params.systemPrompt,
-			num_results: params.numSearchResults ?? params.limit,
-			max_output_tokens: params.maxOutputTokens,
-			temperature: params.temperature,
-			google_search: params.googleSearch,
-			code_execution: params.codeExecution,
-			url_context: params.urlContext,
-			signal: params.signal,
-			timeoutMs: params.timeoutMs,
-			authStorage: params.authStorage,
-			model: params.model,
-			thinkingLevel: params.thinkingLevel,
-			modelRegistry: params.modelRegistry,
-			sessionId: params.sessionId,
-			fetch: params.fetch,
-		});
-	}
 }

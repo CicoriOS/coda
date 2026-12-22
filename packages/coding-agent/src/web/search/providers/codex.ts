@@ -4,12 +4,10 @@
  * Uses the configured Codex Responses transport for proxy/API-key setups and
  * the official ChatGPT backend for OAuth logins.
  */
-import { type Api, type AuthStorage, type FetchImpl, type Model, withAuth, withOAuthAccess } from "@oh-my-pi/pi-ai";
+import { type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import { resolveCodexResponsesUrl } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import {
 	applyCodexResidencyHeader,
-	CODEX_BASE_URL,
-	getCodexAccountId,
 	OPENAI_HEADER_VALUES,
 	OPENAI_HEADERS,
 } from "@oh-my-pi/pi-catalog/wire/codex";
@@ -19,17 +17,14 @@ import type { SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, GOOGLE_QUERY_SYNTAX, parseSearchQuery } from "../query";
 import type { SearchParams } from "./base";
-import { SearchProvider } from "./base";
 import { classifyProviderHttpError, searchReasoningEffort, withHardTimeout } from "./utils";
 
 const DEFAULT_INSTRUCTIONS =
 	"You are a helpful assistant with web search capabilities. Search the web to answer the user's question accurately and cite your sources.";
 
 interface CodexSearchTransport {
-	baseUrl: string;
 	url: string;
 	headers: Record<string, string>;
-	customEndpoint: boolean;
 }
 
 interface CodexSearchResult {
@@ -278,10 +273,8 @@ async function resolveCodexSearchTransport(params: SearchParams): Promise<CodexS
 	const url = resolveCodexResponsesUrl(baseUrl);
 	const headers = await params.modelRegistry.resolveModelHeaders(params.model, params.signal);
 	return {
-		baseUrl,
 		url,
 		headers: { ...headers },
-		customEndpoint: url !== resolveCodexResponsesUrl(CODEX_BASE_URL),
 	};
 }
 
@@ -290,17 +283,12 @@ async function resolveCodexSearchTransport(params: SearchParams): Promise<CodexS
  */
 function buildCodexHeaders(
 	accessToken: string,
-	accountId: string | undefined,
 	configuredHeaders: Record<string, string>,
 ): Headers {
 	const headers = new Headers(configuredHeaders);
 	headers.delete("x-api-key");
 	headers.set("Authorization", `Bearer ${accessToken}`);
-	if (accountId) {
-		headers.set(OPENAI_HEADERS.ACCOUNT_ID, accountId);
-	} else {
-		headers.delete(OPENAI_HEADERS.ACCOUNT_ID);
-	}
+	headers.delete(OPENAI_HEADERS.ACCOUNT_ID);
 	applyCodexResidencyHeader(headers, accessToken);
 	headers.set(OPENAI_HEADERS.ORIGINATOR, OPENAI_HEADER_VALUES.ORIGINATOR_CODEX);
 	headers.set(OPENAI_HEADERS.VERSION, getCodexClientVersion());
@@ -347,7 +335,7 @@ function classifyCodexSseErrorStatus(code: string, message: string): number {
  * Calls the Codex Responses API with web search enabled for the exact selected model.
  */
 async function callCodexSearch(
-	auth: { accessToken: string; accountId?: string },
+	accessToken: string,
 	query: string,
 	options: {
 		signal?: AbortSignal;
@@ -361,7 +349,7 @@ async function callCodexSearch(
 		transport: CodexSearchTransport;
 	},
 ): Promise<CodexSearchResult> {
-	const headers = buildCodexHeaders(auth.accessToken, auth.accountId, options.transport.headers);
+	const headers = buildCodexHeaders(accessToken, options.transport.headers);
 
 	const requestedModel = options.modelId;
 
@@ -567,11 +555,9 @@ export async function searchCodex(params: SearchParams): Promise<SearchResponse>
 	const parsed = params.parsedQuery ?? parseSearchQuery(params.query);
 	const query = parsed.hasDirectives ? formatQuery(parsed, GOOGLE_QUERY_SYNTAX) : params.query;
 
-	const runSearch = async (auth: { accessToken: string; accountId?: string }): Promise<CodexSearchResult> => {
-		// Re-resolved per attempt so a retried or rotated credential sees the
-		// registry headers current at call time.
-		const requestTransport = await resolveCodexSearchTransport(params);
-		return callCodexSearch(auth, query, {
+	const result = await withAuth(
+		params.modelRegistry.resolver(params.model, params.sessionId),
+		accessToken => callCodexSearch(accessToken, query, {
 			signal: params.signal,
 			timeoutMs: params.timeoutMs,
 			systemPrompt: params.systemPrompt,
@@ -579,67 +565,10 @@ export async function searchCodex(params: SearchParams): Promise<SearchResponse>
 			reasoningEffort: searchReasoningEffort(params.model, params.thinkingLevel),
 			modelId: params.model.id,
 			fetch: params.fetch,
-			transport: requestTransport,
-		});
-	};
-
-	let result: CodexSearchResult;
-	if (transport.customEndpoint) {
-		// The registry resolver and provenance guard must consult the same storage;
-		// params.authStorage may be a divergent caller handle. Command-backed keys
-		// still outrank lower-priority OAuth credentials in the registry storage.
-		const credentialOrigin = params.modelRegistry.authStorage.keys.source(params.model.provider);
-		const hasCommandBackedKey = params.modelRegistry.hasCommandBackedApiKey(params.model.provider);
-		if (!hasCommandBackedKey && (credentialOrigin?.kind === "oauth" || credentialOrigin?.kind === "env")) {
-			throw new SearchProviderError(
-				"codex",
-				`Refusing to send official Codex OAuth credentials to custom endpoint ${transport.baseUrl}. Configure an API key for provider "${params.model.provider}".`,
-			);
-		}
-
-		const keyOrResolver = params.modelRegistry.resolver(params.model, params.sessionId);
-		result = await withAuth(keyOrResolver, async accessToken => runSearch({ accessToken }), {
-			signal: params.signal,
-			missingKeyMessage: `Codex credentials not found for selected provider "${params.model.provider}".`,
-		});
-	} else {
-		// `hasCodexSearch` admits this provider from `keys.source()`, which knows
-		// about env bearers; `oauth.access` below does not — it only reads stored
-		// `type: "oauth"` rows. So an OPENAI_CODEX_OAUTH_TOKEN-only setup passed
-		// the availability check and then failed here with "No Codex OAuth
-		// credentials found". Take the registry resolver when the stored pool is
-		// empty but the origin is an env var, as the xAI search provider does.
-		const seed = await params.authStorage.oauth.access(params.model.provider, params.sessionId, {
-			signal: params.signal,
-		});
-		if (!seed) {
-			const credentialOrigin = params.modelRegistry.authStorage.keys.source(params.model.provider);
-			if (credentialOrigin?.kind !== "env") {
-				throw new Error(`No Codex OAuth credentials found for selected provider "${params.model.provider}".`);
-			}
-			result = await withAuth(
-				params.modelRegistry.resolver(params.model, params.sessionId),
-				async accessToken => runSearch({ accessToken, accountId: getCodexAccountId(accessToken) }),
-				{
-					signal: params.signal,
-					missingKeyMessage: `Codex credentials not found for selected provider "${params.model.provider}".`,
-				},
-			);
-		} else {
-			result = await withOAuthAccess(
-				params.authStorage,
-				params.model.provider,
-				// A refreshed/rotated credential can carry a different bearer and ChatGPT
-				// account id than the seed used to select the first attempt.
-				async access =>
-					runSearch({
-						accessToken: access.accessToken,
-						accountId: access.accountId ?? getCodexAccountId(access.accessToken),
-					}),
-				{ sessionId: params.sessionId, signal: params.signal, seed },
-			);
-		}
-	}
+			transport,
+		}),
+		{ signal: params.signal },
+	);
 
 	let sources = result.sources;
 
@@ -662,25 +591,4 @@ export async function searchCodex(params: SearchParams): Promise<SearchResponse>
 		model: result.model,
 		requestId: result.requestId,
 	};
-}
-
-/**
- * Checks whether Codex web search has an API key or OAuth credential.
- */
-export async function hasCodexSearch(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> {
-	return authStorage.keys.source(model?.provider ?? "openai-codex") !== undefined;
-}
-
-/** Search provider for OpenAI Codex web search. */
-export class CodexProvider extends SearchProvider {
-	readonly id = "codex";
-	readonly label = "OpenAI";
-
-	isAvailable(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> | boolean {
-		return hasCodexSearch(authStorage, model);
-	}
-
-	search(params: SearchParams): Promise<SearchResponse> {
-		return searchCodex(params);
-	}
 }

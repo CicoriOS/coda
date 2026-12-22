@@ -6,10 +6,8 @@ import { concreteThinkingLevel, toReasoningEffort } from "../../../thinking/leve
 import { readBoundedBody } from "@oh-my-pi/pi-utils/bounded-json";
 import type { AgentStorageApi } from "../../../session/agent-storage";
 import { DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS, SearchProviderError } from "../../../web/search/types";
-import { SEARCH_PROVIDER_LABELS, type SearchProviderId, type SearchSource } from "../types";
+import { SEARCH_PROVIDER_LABELS, type SearchProviderId } from "../types";
 import { decodeBody } from "../../response-body";
-import { formatQuery, type QuerySyntax, type StructuredQuery } from "../query";
-import { dateToAgeSeconds } from "../utils";
 
 export function findCredential(
 	storage: AgentStorageApi | null | undefined,
@@ -82,28 +80,6 @@ export function searchReasoningEffort(
 }
 
 /**
- * Map a provider's raw source list to the unified SearchSource shape,
- * clamped to the requested result count and annotated with ageSeconds.
- */
-export function toSearchSources(
-	sources: ReadonlyArray<{
-		title: string;
-		url: string;
-		snippet?: string;
-		publishedDate?: string;
-	}>,
-	numResults: number,
-): SearchSource[] {
-	return sources.slice(0, numResults).map(source => ({
-		title: source.title,
-		url: source.url,
-		snippet: source.snippet,
-		publishedDate: source.publishedDate,
-		ageSeconds: dateToAgeSeconds(source.publishedDate),
-	}));
-}
-
-/**
  * Quota/auth signals across providers. Telemetry on 15.1.7/15.1.8 showed users
  * hitting credit-exhaustion and 401/402/403 responses that were surfaced as
  * raw HTTP error text. Map those into compact, provider-tagged messages so
@@ -136,48 +112,6 @@ export function classifyProviderHttpError(
 }
 
 /**
- * Collapse runs of whitespace in a loosely-typed provider field, returning
- * `undefined` for missing/non-string/blank values. Shared so tab/newline
- * folding cannot drift between providers.
- */
-export function normalizeSearchText(value: unknown): string | undefined {
-	if (typeof value !== "string") return undefined;
-	const text = value.replace(/\s+/g, " ").trim();
-	return text.length > 0 ? text : undefined;
-}
-
-/**
- * Bare, deduplicated hosts from `site:` values (`github.com/anthropics` → `github.com`)
- * for provider domain filters; path parts are enforced by the central lenient post-filter.
- */
-export function siteHosts(sites: readonly string[]): string[] {
-	const hosts = new Set<string>();
-	for (const site of sites) {
-		const host = site.split("/", 1)[0];
-		if (host) hosts.add(host);
-	}
-	return [...hosts];
-}
-
-/**
- * Query text for search APIs that take only plain terms in `syntax`. A query without
- * directives passes through verbatim; otherwise its terms are rendered, and a
- * directives-only query falls back to its constraint values (site hosts, `intitle:`
- * words, …) as keywords, never the operators themselves.
- *
- * @throws {SearchProviderError} 400 when nothing searchable remains (a date-only query).
- */
-export function keywordQuery(provider: SearchProviderId, parsed: StructuredQuery, syntax: QuerySyntax): string {
-	const query = parsed.hasDirectives ? formatQuery({ ...parsed, raw: "" }, syntax) : parsed.raw.trim();
-	if (query) return query;
-	throw new SearchProviderError(
-		provider,
-		`${SEARCH_PROVIDER_LABELS[provider]} needs search terms; date-only queries are not supported`,
-		400,
-	);
-}
-
-/**
  * Read a provider response body up to a byte cap, truncating or throwing when
  * the limit is exceeded. Shared so streaming-cap fixes land in one place.
  */
@@ -193,18 +127,4 @@ export async function readLimitedText(
 		throw new SearchProviderError(provider, `${SEARCH_PROVIDER_LABELS[provider]} API response exceeded 2 MiB`, 500);
 	}
 	return decodeBody(body.bytes, response.headers.get("content-type") ?? "");
-}
-
-/**
- * Parse a provider-supplied result URL, keeping only absolute http(s) URLs.
- * Returns the normalized string, or `undefined` for anything else.
- */
-export function normalizeHttpUrl(value: unknown): string | undefined {
-	if (typeof value !== "string") return undefined;
-	try {
-		const url = new URL(value);
-		return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : undefined;
-	} catch {
-		return undefined;
-	}
 }

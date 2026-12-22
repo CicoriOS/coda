@@ -41,7 +41,6 @@ import { loadCapability } from "../discovery";
 import { AgentStorage, type AgentStorageApi } from "../session/agent-storage";
 import { type CompactionMethod, DEFAULT_COMPACTION_METHOD_ORDER } from "../session/compaction-methods";
 import { writeFileAtomically } from "../utils/atomic-file";
-import { isRegisteredSearchEngine } from "../web/search/provider";
 import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
 import {
 	type AnySetting,
@@ -3708,13 +3707,6 @@ export class Settings {
 				}
 			};
 
-			const legacyWebSearch = legacy(providerSettings, "webSearch", "providers.webSearch");
-			const legacyWebOrder = legacy(providerSettings, "webSearchOrder", "providers.webSearchOrder");
-			const legacyWebExclude = legacy(providerSettings, "webSearchExclude", "providers.webSearchExclude");
-			const legacyGeminiModel = legacy(providerSettings, "webSearchGeminiModel", "providers.webSearchGeminiModel");
-			// Legacy settings named a provider; its swap target is the catalog's
-			// resolved per-model policy (`web-search-model` / `image-model` / tts
-			// seed kind), uniform across that provider's bundled rows.
 			const bundledSelector = (
 				provider: string,
 				pick: (model: Model<Api>) => string | undefined,
@@ -3725,69 +3717,6 @@ export class Settings {
 				}
 				return undefined;
 			};
-			const webSearchSelector = (provider: string): string[] => {
-				const selector = bundledSelector(provider, model => model.webSearchModel);
-				return selector ? [selector] : [];
-			};
-			const geminiSelectors = (model: string): string[] => [`google-antigravity/${model}`, `google/${model}`];
-			const webSelectors = (provider: string, geminiModel: string): string[] => {
-				switch (provider) {
-					case "gemini":
-						return geminiSelectors(geminiModel);
-					case "anthropic":
-						return webSearchSelector("anthropic");
-					case "codex":
-						return webSearchSelector("openai-codex");
-					case "xai":
-						return webSearchSelector("xai");
-					case "auto":
-						return [];
-					default:
-						return isRegisteredSearchEngine(provider) ? [`web/${provider}`] : [];
-				}
-			};
-			const geminiModel =
-				typeof legacyGeminiModel === "string" && legacyGeminiModel.trim()
-					? legacyGeminiModel.trim()
-					: (getBundledModels("google").find(model => model.webSearchModel)?.webSearchModel ?? "");
-			const excludedWebProviders = new Set(
-				Array.isArray(legacyWebExclude)
-					? legacyWebExclude.filter(
-							(value): value is string =>
-								typeof value === "string" && webSelectors(value, geminiModel).length > 0,
-						)
-					: [],
-			);
-			const isWebSelectorExcluded = (selector: string): boolean => {
-				if (excludedWebProviders.has("gemini") && geminiSelectors(geminiModel).includes(selector)) return true;
-				if (excludedWebProviders.has("anthropic") && selector.startsWith("anthropic/")) return true;
-				if (excludedWebProviders.has("codex") && selector.startsWith("openai-codex/")) return true;
-				if (excludedWebProviders.has("xai") && (selector.startsWith("xai/") || selector.startsWith("xai-oauth/"))) {
-					return true;
-				}
-				for (const provider of excludedWebProviders) {
-					if (selector === `web/${provider}`) return true;
-				}
-				return false;
-			};
-			const orderedWebProviders = Array.isArray(legacyWebOrder)
-				? legacyWebOrder
-				: typeof legacyWebSearch === "string" && legacyWebSearch !== "auto"
-					? [legacyWebSearch]
-					: [];
-			const orderedWebSelectors = orderedWebProviders.flatMap(value =>
-				typeof value === "string" ? webSelectors(value, geminiModel) : [],
-			);
-			// The Gemini model only shapes an ordered `gemini` entry; the defaults hold no chat models.
-			if (orderedWebSelectors.length > 0 || excludedWebProviders.size > 0) {
-				setRoleChain(
-					"web",
-					dedupe([...orderedWebSelectors, ...roleDefaultModels().web]).filter(
-						selector => !isWebSelectorExcluded(selector),
-					),
-				);
-			}
-
 			const legacyImage = legacy(providerSettings, "image", "providers.image");
 			const legacyImageOrder = legacy(providerSettings, "imageOrder", "providers.imageOrder");
 			const legacyImageProviders: Record<string, string> = {
@@ -3907,23 +3836,6 @@ export class Settings {
 			if (sttSettings && Object.keys(sttSettings).length === 0) delete raw.stt;
 		}
 		migrateKindRoleSettings();
-
-		// The old web-provider migration persisted this pair of fuzzy defaults.
-		// Qualified selectors are now exact, so replace the pair without changing
-		// independently configured selectors or other role chains.
-		{
-			const retry = isRecord(raw.retry) ? raw.retry : undefined;
-			const chains = retry && isRecord(retry.fallbackChains) ? retry.fallbackChains : undefined;
-			const web = chains?.web;
-			if (chains && Array.isArray(web)) {
-				const index = web.findIndex(
-					(selector, i) => selector === "openai-codex/gpt-5.6" && web[i + 1] === "openai-codex/gpt-5.5",
-				);
-				if (index !== -1) {
-					chains.web = [...web.slice(0, index), "openai-codex/gpt-5.6-sol", ...web.slice(index + 2)];
-				}
-			}
-		}
 
 		// Consolidate the retired Exa suite toggles onto the sole remaining
 		// provider switch. The old runtime required both `enabled` and

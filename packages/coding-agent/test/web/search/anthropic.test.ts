@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import type { FetchImpl } from "@oh-my-pi/pi-ai";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -92,7 +92,6 @@ describe("Anthropic search request body", () => {
 				query: "gateway attribution requirements",
 				systemPrompt: "Use web search.",
 				sessionId: "session-2295",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -107,39 +106,6 @@ describe("Anthropic search request body", () => {
 		}
 	});
 
-	it("builds a Claude-Code-shaped metadata.user_id for OAuth auth", async () => {
-		const accountUuid = "abcd1234-abcd-1234-abcd-1234abcd1234";
-		const fixture = createFixture();
-		fixture.authStorage.keys.setRuntime("anthropic", "sk-ant-oat-fake-oauth-token");
-		vi.spyOn(fixture.authStorage.oauth, "identity").mockReturnValue({ accountId: accountUuid });
-		try {
-			const cap = makeCaptureFetch();
-			await searchAnthropic({
-				query: "oauth attribution",
-				systemPrompt: "Use web search.",
-				sessionId: "session-2295",
-				authStorage: fixture.authStorage,
-				modelRegistry: fixture.modelRegistry,
-				model: fixture.model,
-				fetch: cap.fetch,
-			});
-
-			const metadata = cap.body()?.metadata as { user_id: string } | undefined;
-			expect(metadata).toBeDefined();
-			const userId = JSON.parse(metadata!.user_id) as {
-				session_id: string;
-				account_uuid?: string;
-				device_id?: string;
-			};
-			expect(userId.session_id).toBe("session-2295");
-			expect(userId.account_uuid).toBe(accountUuid);
-			expect(userId.device_id).toMatch(/^[0-9a-f]{64}$/);
-		} finally {
-			vi.restoreAllMocks();
-			fixture.authStorage.close();
-		}
-	});
-
 	it("maps site: to allowed_domains and keeps the query text intact for the model", async () => {
 		const fixture = createFixture();
 		try {
@@ -148,7 +114,6 @@ describe("Anthropic search request body", () => {
 				query: 'site:github.com/asmvik/yabai/blob/master/src/window.c "window_create"',
 				systemPrompt: "Use web search.",
 				sessionId: "session-2295",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -173,7 +138,6 @@ describe("Anthropic search request body", () => {
 				query: "rust async runtime -site:reddit.com",
 				systemPrompt: "Use web search.",
 				sessionId: "session-2295",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -198,7 +162,6 @@ describe("Anthropic search request body", () => {
 				query: "sampling compatibility",
 				systemPrompt: "Use web search.",
 				temperature: 0.1,
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -220,7 +183,6 @@ describe("Anthropic search request body", () => {
 				query: "sampling compatibility",
 				systemPrompt: "Use web search.",
 				temperature: 0,
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -240,7 +202,6 @@ describe("Anthropic search request body", () => {
 				query: "sampling compatibility",
 				systemPrompt: "Use web search.",
 				temperature: 0.1,
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -263,7 +224,6 @@ describe("Anthropic search request body", () => {
 				query: "sampling compatibility",
 				systemPrompt: "Use web search.",
 				temperature: 0.1,
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -286,7 +246,6 @@ describe("Anthropic search request body", () => {
 				query: "custom provider oauth",
 				systemPrompt: "Use web search.",
 				sessionId: "session-custom",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -310,7 +269,6 @@ describe("Anthropic search request body", () => {
 			await searchAnthropic({
 				query: "configured headers",
 				systemPrompt: "Use web search.",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: cap.fetch,
@@ -336,7 +294,6 @@ describe("Anthropic search request body", () => {
 				await searchAnthropic({
 					query: "vizio uart root shell",
 					systemPrompt: "Use web search.",
-					authStorage: fixture.authStorage,
 					modelRegistry: fixture.modelRegistry,
 					model: fixture.model,
 					fetch: cap.fetch,
@@ -381,7 +338,6 @@ describe("Anthropic search answer", () => {
 			const response = await searchAnthropic({
 				query: "pi mcp",
 				systemPrompt: "Use web search.",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch,
@@ -402,7 +358,6 @@ describe("Anthropic search answer", () => {
 			return await searchAnthropic({
 				query: "q",
 				systemPrompt: "Use web search.",
-				authStorage: fixture.authStorage,
 				modelRegistry: fixture.modelRegistry,
 				model: fixture.model,
 				fetch: async () => Response.json({ id: "msg_test", usage: { input_tokens: 1, output_tokens: 2 }, ...body }),

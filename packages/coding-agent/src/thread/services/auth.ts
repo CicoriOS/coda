@@ -284,13 +284,13 @@ function serveModelRegistry(state: PeerAuthState): RpcServe<ModelRegistry, Model
 	return {
 		mirror: (registry, listener) => {
 			const { snapshot, unsubscribe } = registry.subscribeMirror(batch =>
-				settleQuietly(listener(toWireMirrorBatch(batch, registry))),
+				settleQuietly(listener(toWireMirrorBatch(batch))),
 			);
 			trackWorkerSubscription(state.subscriptions, unsubscribe);
 			return {
 				...registry.mirrorInputs(),
 				authStorage: registry.authStorage,
-				snapshot: toWireMirrorBatch(snapshot, registry),
+				snapshot: toWireMirrorBatch(snapshot),
 			};
 		},
 		invalidateCommandConfigs: (registry, provider) => registry.invalidateCommandConfigs(provider),

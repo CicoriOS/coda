@@ -79,8 +79,6 @@ import { generateCodexAttestation } from "../live/attestation";
 import type { AuthStorage } from "../session/auth-storage";
 import { redactUrlForLog } from "../utils/redact-url";
 import { END_SLICE, runSlicedWork } from "../utils/sliced-work";
-import type { SearchParams } from "../web/search/providers/base";
-import type { SearchResponse } from "../web/search/types";
 import { type ApiKeyResolverModel, type ApiKeyResolverOptions, createApiKeyResolver } from "./api-key-resolver";
 import type { ConfigError, ConfigFile, LoadResult } from "./config-file";
 import {
@@ -593,8 +591,6 @@ export class ModelRegistry {
 	// would silently revert the provider to its unprojected catalog.
 	#runtimeModelModifiers: Map<string, ModifyModelsHook> = new Map();
 	#lastModelModifierWarnings: Map<string, string> = new Map();
-	/** Extension web searches by provider ({@link ProviderConfigInput.webSearch}). */
-	#runtimeWebSearches = new Map<string, NonNullable<ProviderConfigInput["webSearch"]>>();
 	#runtimeProvidersBySource: Map<string, Set<string>> = new Map();
 	#runtimeProviderSourceByName: Map<string, string> = new Map();
 	// Runtime model managers registered by extensions via fetchDynamicModels.
@@ -4478,9 +4474,13 @@ export class ModelRegistry {
 		return this.authStorage.keys.peek(provider, { excludeOAuth: true });
 	}
 
-	/** The extension web search registered for `provider`'s models, which the web search tool runs in place of their grounding backend. */
-	getProviderWebSearch(provider: string): ProviderConfigInput["webSearch"] {
-		return this.#runtimeWebSearches.get(provider);
+	/** Resolve a synced selector exactly, only among models registered by the Chorus channels. */
+	findChorusModel(selector: string): Model | undefined {
+		const entry = this.#runtimeModelOverlays.find(({ provider, id }) =>
+			provider.startsWith("cgs-") && (id === selector || `${provider}/${id}` === selector),
+		);
+		if (!entry || !this.#runtimeProviderApiKeys.has(entry.provider)) return undefined;
+		return this.find(entry.provider, entry.id);
 	}
 
 	/** Whether a model uses OAuth credentials. Kept separate from subscription billing for cache-tier decisions. */
@@ -4519,7 +4519,6 @@ export class ModelRegistry {
 		this.#runtimeRegistrations = this.#runtimeRegistrations.filter(change => change.name !== providerName);
 		// Hooks and rules are per-thread module state: a mirror drops its own copies too.
 		setProviderHooks(providerName, undefined);
-		this.#runtimeWebSearches.delete(providerName);
 		setRuntimeProviderRule(providerName, undefined);
 		if (this.#owner) return;
 		this.authStorage.keys.removeConfig(providerName);
@@ -4670,7 +4669,6 @@ export class ModelRegistry {
 			if (config.generateImage) hooks.generateImage = config.generateImage;
 			setProviderHooks(providerName, hooks);
 		}
-		if (config.webSearch) this.#runtimeWebSearches.set(providerName, config.webSearch);
 		// Rules change how every model of the provider builds; the rebuild below re-resolves them.
 		if (config.rules) setRuntimeProviderRule(providerName, config.rules);
 
@@ -5075,8 +5073,6 @@ export interface ProviderConfigInput {
 		request: ImageGenerationRequest,
 		options: ImageGenerationOptions,
 	): Promise<ImageGenerationResult>;
-	/** Runs grounded web searches for this provider's models in place of their grounding backend's request. */
-	webSearch?(params: SearchParams): Promise<SearchResponse>;
 	/** Rule directives for every model of this provider, as a KDL `provider` block sets them (`{ "prompt-perturbation": true }`). */
 	rules?: Readonly<Record<string, unknown>>;
 	oauth?: {
