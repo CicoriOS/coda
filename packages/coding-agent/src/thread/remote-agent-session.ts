@@ -33,7 +33,7 @@
  * with an error naming the worker, and treats `dispose` as already done.
  */
 import { type AgentMessage, type AgentTool, ThinkingLevel, Tokenizer } from "@oh-my-pi/pi-agent-core";
-import type { Effort, ImageContent, Model, ServiceTier, UsageReport } from "@oh-my-pi/pi-ai";
+import { type Effort, type ImageContent, type Model, resolveModelServiceTier, type ServiceTier, type UsageReport } from "@oh-my-pi/pi-ai";
 import { AUTO_THINKING } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { IrcMessage } from "../irc/irc-types";
@@ -90,7 +90,7 @@ import {
 import { BlobStore, type BlobPutOptions, type BlobPutResult, lazyImageDataSync } from "../session/blob-store";
 import type { IdleMaintenanceOptions } from "../session/idle-maintenance";
 import type { CustomMessage } from "../session/messages";
-import { resolveRoleModelCycle, serviceTierForModel } from "../session/model-controls";
+import { resolveRoleModelCycle } from "../session/model-controls";
 import type { ServingModel } from "../session/retry-fallback-chains";
 import {
 	buildSessionContext,
@@ -608,7 +608,7 @@ export class RemoteAgentSession implements AgentViewSession {
 	}
 
 	effectiveServiceTier(model: Model): ServiceTier | undefined {
-		return serviceTierForModel(this.settings, model, this.#view.serviceTierByFamily);
+		return resolveModelServiceTier(this.#view.serviceTierByFamily, model);
 	}
 
 	isFastModeActive(): boolean {

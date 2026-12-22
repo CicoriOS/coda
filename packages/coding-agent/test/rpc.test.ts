@@ -301,16 +301,15 @@ describe.skipIf(!e2eApiKey("ANTHROPIC_API_KEY"))("RPC mode", () => {
 	}, 90000);
 });
 
-describe("RPC fast mode with unsupported Fireworks model and priority tier", () => {
+describe("RPC fast mode without a service-tier family", () => {
 	let client: RpcClient;
 	let sessionDir: string;
 
 	beforeEach(async () => {
 		sessionDir = path.join(os.tmpdir(), `omp-rpc-fast-mode-test-${Snowflake.next()}`);
-		await Bun.write(path.join(sessionDir, "config.yml"), ["providers:", "  fireworksTier: priority", ""].join("\n"));
 		const extension = path.join(sessionDir, "provider.ts");
-		await Bun.write(extension, `export default pi => pi.registerProvider("fireworks", {
-			baseUrl: "https://fixture.invalid/v1", api: "openai-completions", apiKey: "test-fireworks-key",
+		await Bun.write(extension, `export default pi => pi.registerProvider("cgs-openai", {
+			baseUrl: "https://fixture.invalid/v1", api: "openai-completions", apiKey: "fixture",
 			models: [{ id: "deepseek-v4-flash", name: "Test", reasoning: false, input: ["text"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				contextWindow: 131072, maxTokens: 1024 }],
@@ -326,7 +325,7 @@ describe("RPC fast mode with unsupported Fireworks model and priority tier", () 
 				PI_CODING_AGENT_DIR: sessionDir,
 			},
 			args: ["-e", extension],
-			provider: "fireworks",
+			provider: "cgs-openai",
 			model: "deepseek-v4-flash",
 		});
 	});
@@ -338,7 +337,7 @@ describe("RPC fast mode with unsupported Fireworks model and priority tier", () 
 		}
 	});
 
-	test("rejects enable but disable preserves Fireworks priority activity", async () => {
+	test("rejects enable and keeps fast mode inactive on disable", async () => {
 		await client.start();
 
 		expect(await rejectionOf(client.setFastMode(true))).toMatchObject({
@@ -346,10 +345,10 @@ describe("RPC fast mode with unsupported Fireworks model and priority tier", () 
 		});
 
 		const disabled = await client.setFastMode(false);
-		expect(disabled).toEqual({ enabled: false, active: true });
+		expect(disabled).toEqual({ enabled: false, active: false });
 
 		const state = await client.getState();
 		expect(state.fastModeEnabled).toBe(false);
-		expect(state.fastModeActive).toBe(true);
+		expect(state.fastModeActive).toBe(false);
 	}, 30000);
 });

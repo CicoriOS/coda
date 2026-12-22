@@ -120,14 +120,13 @@ describe("/fast targets the current model's service-tier family", () => {
 		expect(session.isFastModeActive()).toBe(true);
 	});
 
-	/** A Fireworks model, whose provider owns a tier control outside the service-tier families. */
-	const fireworksModel = () =>
+	const untieredModel = () =>
 		buildModel({
-			id: "gpt-oss-120b",
-			name: "GPT OSS 120B",
+			id: "qwen3",
+			name: "Qwen",
 			api: "openai-completions",
-			provider: "fireworks",
-			baseUrl: "https://api.fireworks.ai/inference/v1",
+			provider: "cgs-openai",
+			baseUrl: "https://fixture.invalid/v1",
 			reasoning: true,
 			input: ["text"],
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -135,8 +134,8 @@ describe("/fast targets the current model's service-tier family", () => {
 			maxTokens: 64_000,
 		});
 
-	it("leaves Fireworks models on the dedicated Fireworks tier control", async () => {
-		const session = await createSessionForModel(fireworksModel());
+	it("does not enable fast mode for a model without a service-tier family", async () => {
+		const session = await createSessionForModel(untieredModel());
 		expect(session.setFastMode(true)).toBe(false);
 		expect(session.serviceTierByFamily).toEqual({});
 		expect(session.isFastModeEnabled()).toBe(false);
@@ -225,13 +224,13 @@ describe("/fast targets the current model's service-tier family", () => {
 	}
 
 	it("reports /fast off as unavailable for a model with no service-tier control", async () => {
-		const session = await createSessionForModel(fireworksModel());
+		const session = await createSessionForModel(untieredModel());
 		expect(await runFastCommand(session, "off")).toEqual(["Fast mode is unavailable for the current model."]);
 		expect(session.serviceTierByFamily).toEqual({});
 	});
 
 	it("reports bare /fast as unavailable for a model with no service-tier control", async () => {
-		const session = await createSessionForModel(fireworksModel());
+		const session = await createSessionForModel(untieredModel());
 		expect(await runFastCommand(session, "")).toEqual(["Fast mode is unavailable for the current model."]);
 		expect(await runFastCommand(session, "toggle")).toEqual(["Fast mode is unavailable for the current model."]);
 		expect(session.serviceTierByFamily).toEqual({});

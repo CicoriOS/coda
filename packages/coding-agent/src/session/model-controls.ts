@@ -11,7 +11,6 @@ import {
 	clearAnthropicFastModeFallback,
 	isAnthropicFastModeFallbackDisabled,
 } from "@oh-my-pi/pi-ai/providers/anthropic-state";
-import { isFireworksFastModelId } from "@oh-my-pi/pi-catalog/fireworks-model-id";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
@@ -58,7 +57,6 @@ import type { SessionManager } from "./session-manager";
 
 import {
 	cfgDefaultThinkingLevel,
-	cfgProvidersFireworksTier,
 	cfgTierAnthropic,
 	cfgTierGoogle,
 	cfgTierOpenai,
@@ -124,25 +122,6 @@ export function resolveRoleModelCycle(
 	}
 	if (currentIndex === -1) currentIndex = 0;
 	return { models, currentIndex };
-}
-
-/**
- * Effective wire service tier for a request to `model` under the per-family
- * `tiers`. Fireworks models take the Priority serving path only when the
- * Providers › Fireworks Tier setting is `"priority"` (and never for `-fast`
- * variants, whose Fast serving path is mutually exclusive with Priority).
- */
-export function serviceTierForModel(
-	settings: Settings,
-	model: Model,
-	tiers: ServiceTierByFamily,
-): ServiceTier | undefined {
-	if (model.provider === "fireworks") {
-		return cfgProvidersFireworksTier.get(settings) === "priority" && !isFireworksFastModelId(model.id)
-			? "priority"
-			: undefined;
-	}
-	return resolveModelServiceTier(tiers, model);
 }
 
 /** Capabilities borrowed from the owning AgentSession. */
@@ -842,8 +821,7 @@ export class ModelControls {
 	 * True when the currently selected model's family is set to a fast tier —
 	 * `priority`, or `ultrafast` on the OpenAI family — the `/fast` on/off state
 	 * for the active model. Returns false when no model is selected or the
-	 * model exposes no service-tier family (e.g. Fireworks, which has its own
-	 * Providers › Fireworks Tier toggle).
+	 * model exposes no service-tier family.
 	 *
 	 * For "is a fast tier actually applied to the next request?" use
 	 * {@link isFastModeActive} instead.
@@ -866,19 +844,14 @@ export class ModelControls {
 
 	/**
 	 * True when a fast tier is actually realized on the wire for the currently
-	 * selected model: `priority` (OpenAI/Google `service_tier`, direct Anthropic
-	 * fast mode, or Fireworks priority), or `ultrafast` where the model offers
-	 * it. Returns false for tiers the active model can't realize and when no
-	 * model is selected.
+	 * selected model: `priority` or `ultrafast` where supported.
 	 */
 	isFastModeActive(): boolean {
 		const model = this.#model;
 		if (!model || !this.#realizesFastTier(model, this.#serviceTierByFamily)) return false;
 		const family = serviceTierFamily(model);
 		if (family && this.#withheldTierFamilies.has(family)) return false;
-		return (
-			model.provider !== "anthropic" || !isAnthropicFastModeFallbackDisabled(this.#host.providerSessionState, model)
-		);
+		return !isAnthropicFastModeFallbackDisabled(this.#host.providerSessionState, model);
 	}
 
 	/**
@@ -897,19 +870,12 @@ export class ModelControls {
 	}
 
 	#realizesFastTier(model: Model, tiers: ServiceTierByFamily): boolean {
-		const tier = serviceTierForModel(this.#host.settings, model, tiers);
+		const tier = resolveModelServiceTier(tiers, model);
 		return tier === "ultrafast" ? shouldSendServiceTier(tier, model) : realizesPriorityServiceTier(tier, model);
 	}
 
-	/**
-	 * Effective wire service-tier for a request to `model`. Fireworks models take
-	 * the Priority serving path only when the Providers › Fireworks Tier setting
-	 * is `"priority"` (and never for `-fast` variants, whose Fast serving path is
-	 * mutually exclusive with Priority). Every other model resolves the live
-	 * per-family tier map down to the entry for its family.
-	 */
 	effectiveServiceTier(model: Model | undefined = this.#model): ServiceTier | undefined {
-		return model ? serviceTierForModel(this.#host.settings, model, this.#serviceTierByFamily) : undefined;
+		return model ? resolveModelServiceTier(this.#serviceTierByFamily, model) : undefined;
 	}
 
 	/** The live per-family tier map, or `null` when empty (for session persistence). */

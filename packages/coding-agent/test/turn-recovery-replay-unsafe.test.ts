@@ -4,6 +4,7 @@ import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { getFixtureModel } from "../../catalog/test/model-fixtures";
+import { registerTestModels } from "./helpers/model-fixtures";
 import type { Model, Usage } from "@oh-my-pi/pi-catalog/types";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -126,11 +127,9 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	beforeAll(async () => {
 		tempDir = TempDir.createSync("@pi-turn-recovery-replay-");
 		authStorage = await AuthStorage.create(tempDir.join("testauth.db"));
-		// Live-role resolution (#liveRetryRoleHint) filters by provider auth;
-		// pin a runtime key so the test does not depend on host env credentials.
-		authStorage.keys.setRuntime("anthropic", "test-key");
 		const modelRegistrySettings = Settings.isolated();
 		modelRegistry = new ModelRegistry(authStorage, { settings: modelRegistrySettings });
+		registerTestModels(modelRegistry, "anthropic", "openai");
 	});
 
 	afterAll(() => {
@@ -597,24 +596,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		const message = makeMessage([{ type: "text", text: "Buffered partial answer" }], model);
 		expect(recovery.isRetryableError(message)).toBe(true);
 		expect(recovery.isHardErrorFallbackEligible(message)).toBe(true);
-	});
-
-	it("excludes a Fireworks Fast failed turn with partial visible text from Fast→base fallback", () => {
-		const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
-		if (!fastModel) throw new Error("Expected bundled model kimi-k3-fast");
-		const recovery = new TurnRecovery(createHost(fastModel, modelRegistry));
-		const message = makeMessage([{ type: "text", text: "partial visible output" }], fastModel);
-		expect(recovery.isFireworksFastFallbackEligible(message)).toBe(false);
-	});
-
-	it("keeps a Fireworks Fast empty/whitespace failed turn eligible for Fast→base fallback", () => {
-		const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
-		if (!fastModel) throw new Error("Expected bundled model kimi-k3-fast");
-		const recovery = new TurnRecovery(createHost(fastModel, modelRegistry));
-		expect(recovery.isFireworksFastFallbackEligible(makeMessage([], fastModel))).toBe(true);
-		expect(recovery.isFireworksFastFallbackEligible(makeMessage([{ type: "text", text: "   \n" }], fastModel))).toBe(
-			true,
-		);
 	});
 
 	it("bars usage-backed payload-shaped overflows from the hard-error fallback chain", () => {

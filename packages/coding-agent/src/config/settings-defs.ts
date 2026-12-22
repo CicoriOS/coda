@@ -36,8 +36,7 @@ export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
 		"Input",
 		"Approvals",
 		"Notifications",
-		"Speech",
-		"Stream",
+		"Recording",
 		"Magic Keywords",
 		"Startup & Updates",
 		"Power",
@@ -67,7 +66,7 @@ export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
 		"Developer",
 	],
 	tasks: ["Modes", "Subagents", "Isolation", "Commands & Skills"],
-	providers: ["Services", "Fireworks", "Tiny Model", "Protocol", "Timeouts", "Privacy"],
+	providers: ["Services", "Protocol", "Timeouts", "Privacy"],
 };
 
 /** Submenu choice metadata. */

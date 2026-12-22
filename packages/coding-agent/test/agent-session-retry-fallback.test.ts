@@ -332,14 +332,13 @@ describe("AgentSession retry fallback", () => {
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime("anthropic", "anthropic-test-key");
 		authStorage.keys.setRuntime("openai", "openai-test-key");
-		authStorage.keys.setRuntime("fireworks", "fireworks-test-key");
 		authStorage.keys.setRuntime("google", "google-test-key");
 		authStorage.keys.setRuntime("google-vertex", "google-vertex-test-key");
 		authStorage.keys.setRuntime("openrouter", "openrouter-test-key");
 		authStorage.keys.setRuntime("devin", "devin-test-key");
 		authStorage.keys.setRuntime("openai-codex", "openai-codex-test-key");
 		sharedRegistry = new ModelRegistry(authStorage);
-		registerTestModels(sharedRegistry, "anthropic", "openai", "openrouter", "openai-codex", "google", "google-vertex", "fireworks", "devin");
+		registerTestModels(sharedRegistry, "anthropic", "openai", "openrouter", "openai-codex", "google", "google-vertex", "devin");
 	});
 
 	afterAll(() => {
@@ -543,66 +542,6 @@ describe("AgentSession retry fallback", () => {
 			expect(fallbackChange).toMatchObject({
 				model: fallbackSelector,
 				fallback: { from: primarySelector, trigger, reason: failure.errorMessage },
-			});
-		},
-	);
-
-	it.each([
-		{
-			cause: "the Fast tier rejected a request",
-			failure: { errorMessage: "upstream connect error or disconnect/reset before headers" },
-			trigger: "request-error",
-			notice: "Request rejected by the Fast tier. Retrying on the Standard tier.",
-		},
-		{
-			cause: "the agent loop stopped a turn",
-			failure: {
-				errorMessage:
-					"Soft tool requirement 'bash' was not satisfied after 3 forced turns; aborting to avoid an unbounded force loop.",
-				errorFromAgentLoop: true,
-			},
-			trigger: "agent-loop",
-			notice:
-				"Turn stopped: Soft tool requirement 'bash' was not satisfied after 3 forced turns; aborting to avoid an unbounded force loop. Retrying on the Standard tier.",
-		},
-	])(
-		"records why $cause moved a Fireworks Fast session to the Standard tier",
-		async ({ failure, trigger, notice }) => {
-			const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
-			if (!fastModel) throw new Error("Expected the bundled Fireworks Fast model to exist");
-			const fastSelector = `${fastModel.provider}/${fastModel.id}`;
-			const baseSelector = `fireworks/${fastModel.id.replace(/-fast$/, "")}`;
-
-			const mock = createMockModel();
-			const agent = new Agent({
-				getApiKey: model => `${model.provider}-test-key`,
-				initialState: { model: fastModel, systemPrompt: ["Test"], tools: [], messages: [] },
-				streamFn: (model, context, options) => {
-					if (model.id === fastModel.id) return failedTurnStream(model, failure);
-					mock.push({ content: ["the base model did the work"] });
-					return mock.stream(model, context, options);
-				},
-			});
-			const settings = Settings.isolated({ "compaction.enabled": false, "retry.baseDelayMs": 5 });
-			settings.setModelRole("default", fastSelector);
-			const sessionManager = SessionManager.inMemory();
-			session = new AgentSession({ agent, sessionManager, settings, modelRegistry });
-			const notices: Array<string | undefined> = [];
-			session.subscribe(event => {
-				if (event.type === "retry_fallback_applied") notices.push(event.reason);
-			});
-
-			await session.prompt("Degrade off Fast and answer on the Standard tier");
-			await session.waitForIdle();
-
-			expect(`${session.model?.provider}/${session.model?.id}`).toBe(baseSelector);
-			expect(notices).toEqual([notice]);
-			const fallbackChange = sessionManager
-				.getEntries()
-				.find(entry => entry.type === "model_change" && entry.resolvedModelIsFallback === true);
-			expect(fallbackChange).toMatchObject({
-				model: baseSelector,
-				fallback: { from: fastSelector, trigger, reason: failure.errorMessage },
 			});
 		},
 	);
@@ -1728,8 +1667,8 @@ describe("AgentSession retry fallback", () => {
 		await expect(session.prompt("Do not spend reserve")).rejects.toThrow("reserve policy is fail-closed");
 	});
 
-	it("does not degrade Fireworks Fast or retry a chain after queued fail-closed preflight", async () => {
-		const primaryModel = getFixtureModel("fireworks", "kimi-k3-fast");
+	it("does not retry a chain after queued fail-closed preflight", async () => {
+		const primaryModel = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		const fallbackModel = getFixtureModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled queued fail-closed models");
 		const requestedModels: string[] = [];
@@ -6595,66 +6534,6 @@ describe("AgentSession retry fallback", () => {
 		for (const serving of servingDuringSwaps) {
 			expect(serving?.selector).not.toBe(`${primaryModel.provider}/${primaryModel.id}`);
 		}
-	});
-
-	it("reports a Fireworks Fast degrade as fallback-routed even though it arms no chain", async () => {
-		const fastModel = getFixtureModel("fireworks", "kimi-k3-fast");
-		if (!fastModel) throw new Error("Expected the bundled Fireworks Fast model to exist");
-		const baseId = fastModel.id.replace(/-fast$/, "");
-		const baseModel = getFixtureModel("fireworks", baseId);
-		if (!baseModel) throw new Error("Expected the bundled Fireworks base model to exist");
-
-		const requestedModels: string[] = [];
-		const mock = createMockModel();
-		const agent = new Agent({
-			getApiKey: model => `${model.provider}-test-key`,
-			initialState: { model: fastModel, systemPrompt: ["Test"], tools: [], messages: [] },
-			streamFn: (model, context, options) => {
-				requestedModels.push(`${model.provider}/${model.id}`);
-				// Fast rejects the request; the base model answers it.
-				mock.push(
-					model.id === fastModel.id
-						? { throw: "rate limit exceeded retry-after-ms=200" }
-						: { content: ["the base model did the work"] },
-				);
-				return mock.stream(model, context, options);
-			},
-		});
-
-		const settings = Settings.isolated({ "compaction.enabled": false, "retry.baseDelayMs": 5 });
-		settings.setModelRole("default", `${fastModel.provider}/${fastModel.id}`);
-		session = new AgentSession({
-			agent,
-			sessionManager: SessionManager.inMemory(),
-			settings,
-			modelRegistry,
-		});
-
-		await session.prompt("Degrade off Fast and answer on the base model");
-		await session.waitForIdle();
-
-		// The degrade swaps models without arming a retry-fallback chain, but it is
-		// still fallback routing — a bare model badge would hide that.
-		expect(requestedModels).toEqual([`${fastModel.provider}/${fastModel.id}`, `fireworks/${baseId}`]);
-		expect(session.servingModel).toEqual({
-			selector: `fireworks/${baseId}`,
-			modelIdentity: `fireworks/${baseId}`,
-			thinkingLevel: undefined,
-			isFallback: true,
-			contextWindow: baseModel.contextWindow,
-		});
-
-		// How the previous transcript was routed says nothing about a freshly
-		// loaded one: switching sessions in place must not describe the new
-		// session's model as fallback-routed.
-		vi.spyOn(session.sessionManager, "getSessionId").mockReturnValue("some-other-session");
-		expect(session.servingModel).toEqual({
-			selector: `fireworks/${baseId}`,
-			modelIdentity: `fireworks/${baseId}`,
-			thinkingLevel: undefined,
-			isFallback: false,
-			contextWindow: baseModel.contextWindow,
-		});
 	});
 
 	it("re-checks context before a cooldown-expiry revert onto a smaller-window model in the auto-continue path", async () => {

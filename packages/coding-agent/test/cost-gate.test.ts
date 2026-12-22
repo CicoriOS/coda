@@ -30,7 +30,6 @@ import {
 	guardStreamFn,
 } from "@oh-my-pi/pi-coding-agent/session/cost-gate";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { wrapStreamFnWithProviderConcurrency } from "@oh-my-pi/pi-coding-agent/task/provider-concurrency";
 import { cfgSessionMaxCost, cfgSessionWarnCost } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
@@ -47,13 +46,12 @@ const costModelSpec = {
 	maxTokens: 1024,
 };
 
-/** A keyless model on a custom API, so the stubbed provider needs no credentials. */
 function createCostModel(api: string): Model<Api> {
 	return buildModel({
 		...costModelSpec,
 		api,
-		provider: "llama.cpp",
-		baseUrl: "http://127.0.0.1:8080/v1",
+		provider: "test-cost",
+		baseUrl: "https://fixture.invalid/v1",
 	} as ModelSpec<Api>) as Model<Api>;
 }
 
@@ -155,25 +153,6 @@ describe("CostGate", () => {
 		expect(refused).toBeInstanceOf(CostCapError);
 		expect(calls).toBe(1);
 	});
-
-	it("checks a request that waited for a provider slot when it goes out", async () => {
-		const { gate, settings } = gateWith({ "session.maxCost": 1, "providers.ollama-cloud.maxConcurrency": 1 });
-		const first = new AssistantMessageEventStream();
-		let calls = 0;
-		const provider: StreamFn = () => (++calls === 1 ? first : streamOf(response(0.1)));
-		const send = wrapStreamFnWithProviderConcurrency(
-			settings,
-			guardStreamFn(provider, () => gate),
-		);
-		const model = { ...createCostModel("test-cost-gate-slot"), provider: "ollama-cloud" };
-
-		await send(model, { messages: [] });
-		const queued = rejectionOf(Promise.resolve(send(model, { messages: [] })));
-		first.push({ type: "done", reason: "stop", message: response(1.2) });
-
-		expect(await queued).toBeInstanceOf(CostCapError);
-		expect(calls).toBe(1);
-	});
 });
 
 describe("job widget authoring", () => {
@@ -184,7 +163,7 @@ describe("job widget authoring", () => {
 		const billed = response(1.2);
 		const spy = vi.spyOn(ai, "completeSimple").mockResolvedValue(billed);
 		const settings = Settings.isolated({ "session.maxCost": 1 });
-		settings.setModelRole("widget", "llama.cpp/cost-gate-model");
+		settings.setModelRole("widget", "test-cost/cost-gate-model");
 		const modelRegistry = {
 			getAvailable: () => [model],
 			find: () => model,
@@ -313,12 +292,19 @@ describe("cost gate in a running session", () => {
 		tempDirs.push(tempDir);
 		const authStorage = await AuthStorage.create(path.join(tempDir.path(), "auth.db"));
 		authStorages.push(authStorage);
+		const modelRegistry = new ModelRegistry(authStorage);
+		modelRegistry.registerProvider("test-cost", {
+			api,
+			baseUrl: "https://fixture.invalid/v1",
+			apiKey: "test-key",
+			models: [costModelSpec],
+		});
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
 			agentDir: tempDir.path(),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			authStorage,
-			modelRegistry: new ModelRegistry(authStorage),
+			modelRegistry,
 			settings: Settings.isolated({ "compaction.enabled": false, ...values }),
 			model: createCostModel(api),
 			disableExtensionDiscovery: true,
@@ -446,13 +432,7 @@ describe("cost gate in a running session", () => {
 		const provider = scriptedProvider(api, [response(1.2)]);
 		const session = await createSession(api, {
 			"session.maxCost": 1,
-			"modelRoles.tiny": "llama.cpp/cost-gate-model",
-		});
-		session.modelRegistry.registerProvider("llama.cpp", {
-			api,
-			baseUrl: "http://127.0.0.1:8080/v1",
-			apiKey: "test-key",
-			models: [costModelSpec],
+			"modelRoles.tiny": "test-cost/cost-gate-model",
 		});
 
 		await session.prompt("first");
@@ -508,7 +488,7 @@ describe("cost gate in a running session", () => {
 		tempDirs.push(tempDir);
 		const saved = SessionManager.create(tempDir.path(), tempDir.path());
 		saved.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() });
-		saved.appendMessage({ ...response(2), api, provider: "llama.cpp", model: "cost-gate-model" });
+		saved.appendMessage({ ...response(2), api, provider: "test-cost", model: "cost-gate-model" });
 		await saved.flush();
 		const savedFile = saved.getSessionFile();
 		await saved.close();
@@ -517,12 +497,6 @@ describe("cost gate in a running session", () => {
 			{ "session.maxCost": 1 },
 			{ sessionManager: SessionManager.create(tempDir.path(), tempDir.path()) },
 		);
-		session.modelRegistry.registerProvider("llama.cpp", {
-			api,
-			baseUrl: "http://127.0.0.1:8080/v1",
-			apiKey: "test-key",
-			models: [costModelSpec],
-		});
 
 		expect(savedFile && (await session.switchSession(savedFile))).toBe(true);
 		await session.prompt("continue");

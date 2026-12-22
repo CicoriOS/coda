@@ -984,19 +984,6 @@ export const cfgProvidersAnthropicSlowMode = register({
 	default: "off" as const,
 });
 
-// Provider selection
-export const cfgProvidersOllamaCloudMaxConcurrency = register({
-	id: "providers.ollama-cloud.maxConcurrency",
-	type: "number",
-	default: 3,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Ollama Cloud Max Concurrency",
-		description: "Maximum concurrent Ollama Cloud subagent runs per process; 0 disables the provider-specific limit",
-	},
-});
-
 export const cfgProvidersWebSearchTimeoutSeconds = register({
 	id: "providers.webSearchTimeoutSeconds",
 	type: "number",
@@ -1005,35 +992,13 @@ export const cfgProvidersWebSearchTimeoutSeconds = register({
 		tab: "providers",
 		group: "Services",
 		label: "Web Search Timeout",
-		description: `Hard timeout for each provider's search transport before web_search advances to the next fallback, in seconds (maximum ${MAX_WEB_SEARCH_TIMEOUT_SECONDS})`,
+		description: `Hard timeout for a web_search request in seconds (maximum ${MAX_WEB_SEARCH_TIMEOUT_SECONDS})`,
 		options: [
 			{ value: "30", label: "30 seconds" },
 			{ value: "60", label: "1 minute" },
 			{ value: "120", label: "2 minutes" },
 			{ value: "180", label: "3 minutes" },
 			{ value: "300", label: "5 minutes" },
-		],
-	},
-});
-
-export const cfgProvidersFireworksTier = register({
-	id: "providers.fireworksTier",
-	type: "enum",
-	values: ["standard", "priority"] as const,
-	default: "standard",
-	ui: {
-		tab: "providers",
-		group: "Fireworks",
-		label: "Fireworks Tier",
-		description:
-			'Serving path for Fireworks requests. Priority sends `service_tier: "priority"` for higher reliability during peak traffic at a higher price; Standard omits it. Fast (`-fast`) models ignore this — Fast is its own serving path.',
-		options: [
-			{ value: "standard", label: "Standard", description: "Default serving path (no service_tier)" },
-			{
-				value: "priority",
-				label: "Priority",
-				description: "Priority serving path: higher reliability, premium per-token pricing",
-			},
 		],
 	},
 });
