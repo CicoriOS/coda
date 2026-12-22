@@ -106,7 +106,6 @@ import type { CreateAgentSessionOptions, CreateAgentSessionResult, createAgentSe
 import type { AgentSession } from "./session/agent-session";
 import {
 	createAuthStorageSettingsSync,
-	describeAuthBrokerStartupError,
 	discoverSessionAuthStorage as discoverAuthStorage,
 } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
@@ -2095,16 +2094,7 @@ export async function runRootCommand(
 		const authStoragePromise = logger.time("discoverAuthStorage", async () =>
 			(deps.discoverAuthStorage ?? discoverAuthStorage)(undefined, { settings: await settingsPromise }),
 		);
-		authStoragePromise.catch(() => {});
-		let authStorage: AuthStorage;
-		try {
-			authStorage = await authStoragePromise;
-		} catch (error) {
-			const message = await describeAuthBrokerStartupError(error);
-			if (message === null) throw error;
-			process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-			process.exit(1);
-		}
+		const authStorage = await authStoragePromise;
 
 		const settingsInstance = await settingsPromise;
 		if (parsedArgs.approvalMode) {
@@ -2136,7 +2126,7 @@ export async function runRootCommand(
 			"modelRegistry:init",
 			() => new ModelRegistry(authStorage, undefined, { settings: settingsInstance }),
 		);
-		// Process-lifetime: broker/account-policy/paused-provider edits reconfigure the shared credential store.
+		// Process-lifetime settings for the shared credential store.
 		createAuthStorageSettingsSync(settingsInstance, authStorage, modelRegistry);
 		// Credential-scoped catalogs (e.g. GitHub Copilot) load from their cache
 		// rows only after credentials resolve. `--model` and `enabledModels` below

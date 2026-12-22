@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Removed the auth broker, gateway, credential transfer commands and upstream account and reset controls. `coda usage --history` reads local data.
+
 ## [19.2.1] - 2026-11-25
 
 ### Breaking Changes

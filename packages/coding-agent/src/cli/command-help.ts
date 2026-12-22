@@ -11,19 +11,6 @@ export const anonymizeHelp = {
 		"Write a shareable copy of a session and its subagents: turn contents redacted, metadata kept, paths and literals replaced by consistent mock tokens",
 } satisfies CommandMetadata;
 
-export const authHelp = {
-	description: "Export or import stored provider credentials (API keys and OAuth logins) as JSON",
-} satisfies CommandMetadata;
-
-export const authBrokerHelp = {
-	description: "Manage the omp auth-broker (credential vault)",
-} satisfies CommandMetadata;
-
-export const authGatewayHelp = {
-	description:
-		"Run an auth-gateway: an HTTP forward proxy backed by the configured broker, or JSON lines on stdio with your own credentials",
-} satisfies CommandMetadata;
-
 export const benchHelp = {
 	description:
 		"Benchmark models: TTFT/prefill vs decode throughput with p50/p95, across chat, prefill, generation, and prompt-cache workloads, or single-user vs parallel load (--detailed)",
@@ -84,7 +71,7 @@ export const grievancesHelp = {
 } satisfies CommandMetadata;
 
 export const loginHelp = {
-	description: "Log in to a model provider (terminal counterpart of /login)",
+	description: "Log in to Cicori Chorus",
 } satisfies CommandMetadata;
 
 export const imagesHelp = {

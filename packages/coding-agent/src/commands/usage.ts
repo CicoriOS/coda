@@ -12,17 +12,13 @@ export default class Usage extends Command {
 		action: Args.string({
 			description: "Optional subcommand to execute",
 			required: false,
-			options: ["invalidate", "clients", "accounts", "reset"],
-		}),
-		target: Args.string({
-			description: "Saved reset to spend with `reset`: <provider>/<credential id> as `coda usage reset` lists it",
-			required: false,
+			options: ["invalidate"],
 		}),
 	};
 
 	static flags = {
 		json: Flags.boolean({ char: "j", description: "Output usage reports as JSON", default: false }),
-		provider: Flags.string({ char: "p", description: "Only show usage for this provider id (e.g. anthropic)" }),
+		provider: Flags.string({ char: "p", description: "Only show usage for this provider id" }),
 		redact: Flags.boolean({
 			char: "r",
 			description: "Redact account emails/ids (shortest unique prefix) for sharing screenshots",
@@ -32,7 +28,7 @@ export default class Usage extends Command {
 			description: "Show recorded usage-limit history (hourly snapshots) instead of a live snapshot",
 			default: false,
 		}),
-		days: Flags.integer({ char: "d", description: "History window in days (with --history or clients)", default: 7 }),
+		days: Flags.integer({ char: "d", description: "History window in days (with --history)", default: 7 }),
 		extension: Flags.string({
 			char: "e",
 			description: "Load an extension file before fetching usage (repeatable)",
@@ -44,17 +40,10 @@ export default class Usage extends Command {
 	};
 
 	static examples = [
-		"# Detailed per-account usage breakdown across all providers\n  omp usage",
-		"# Only Anthropic accounts\n  omp usage --provider anthropic",
-		"# Redact account identifiers for screenshots\n  omp usage --redact",
-		"# Machine-readable output\n  omp usage --json",
-		"# Usage-limit trend over the last 30 days\n  omp usage --history --days 30",
-		"# Per-client token burn (which machine/app spent what) over the last 30 days\n  omp usage clients --days 30",
-		"# OAuth identity keys for task.agentAccountPools (no tokens)\n  omp usage accounts",
-		"# Saved Codex and Claude rate-limit resets per account, with each account's credential id\n  omp usage reset",
-		"# Spend one saved reset on a listed account\n  omp usage reset codex/3",
-		"# Invalidate cached usage reports for all providers\n  omp usage invalidate",
-		"# Invalidate cached usage reports for a specific provider\n  omp usage invalidate --provider anthropic",
+		"coda usage --redact",
+		"coda usage --json",
+		"coda usage --history --days 30",
+		"coda usage invalidate",
 	];
 
 	async run(): Promise<void> {
@@ -63,7 +52,6 @@ export default class Usage extends Command {
 			action: args.action,
 			json: flags.json,
 			provider: flags.provider,
-			target: args.target,
 			redact: flags.redact,
 			history: flags.history,
 			days: flags.days,

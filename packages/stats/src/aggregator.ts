@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getAgentDbPath, getStatsDbPath, isRecord, workerHostEntry } from "@oh-my-pi/pi-utils";
+import { getStatsDbPath, isRecord, workerHostEntry } from "@oh-my-pi/pi-utils";
 import { withFileLock } from "@oh-my-pi/pi-utils/file-lock";
 import {
 	applySessionParseResults,
@@ -58,7 +58,7 @@ import type {
 	SessionModelUsageEntry,
 	ToolDashboardStats,
 } from "./types";
-import { computeUsageWindowStats, fetchUsageData, type UsageDataSnapshot } from "./usage-windows";
+import { computeUsageWindowStats, readUsageSnapshots } from "./usage-windows";
 
 const STATS_SYNC_LOCK_RETRY_MS = 25;
 const STATS_SYNC_LOCK_WAIT_MS = 60 * 60 * 1000;
@@ -650,37 +650,10 @@ export async function getProviderDashboardStats(range?: string | null): Promise<
 	};
 }
 
-const USAGE_CACHE_TTL_MS = 60_000;
-let usageCache: { key: string; at: number; data: Promise<UsageDataSnapshot> } | null = null;
-
-/**
- * Usage snapshots since `sinceMs`, memoized for a minute per hour-aligned
- * cutoff and source database: the broker fetch takes seconds and the
- * dashboard asks on every range switch and live refresh.
- */
-function cachedUsageData(sinceMs: number): Promise<UsageDataSnapshot> {
-	const sinceHour = Math.floor(sinceMs / HOUR_MS) * HOUR_MS;
-	const key = `${getAgentDbPath()}:${sinceHour}`;
-	const now = Date.now();
-	if (usageCache?.key === key && now - usageCache.at < USAGE_CACHE_TTL_MS) {
-		return usageCache.data;
-	}
-	const data = fetchUsageData(sinceHour);
-	usageCache = { key, at: now, data };
-	data.catch(() => {
-		if (usageCache?.data === data) usageCache = null;
-	});
-	return data;
-}
-
 /**
  * Subscription-window analytics derived from recorded usage-limit snapshots:
  * insights for every provider window, plus utilization series for `provider`
  * only (all series can number in the thousands).
- *
- * Window token estimates use broker-held fleet token burn when a broker is
- * configured — the window fractions cover every install sharing the broker's
- * credentials, so dividing them into local-only tokens would undercount.
  */
 export async function getProviderWindowStats(
 	range?: string | null,
@@ -688,10 +661,9 @@ export async function getProviderWindowStats(
 ): Promise<ProviderWindowStats> {
 	await initDb();
 	const { cutoff } = getTimeRangeConfig(range);
-	const usage = await cachedUsageData(cutoff ?? 0);
-	const tokensByProvider =
-		usage.fleetTokensByProvider ?? new Map(getStatsByProvider(cutoff).map(p => [p.provider, p.totalTokens]));
-	const { usageSeries, windowInsights } = computeUsageWindowStats(usage.rows, tokensByProvider);
+	const rows = readUsageSnapshots(cutoff ?? 0);
+	const tokensByProvider = new Map(getStatsByProvider(cutoff).map(p => [p.provider, p.totalTokens]));
+	const { usageSeries, windowInsights } = computeUsageWindowStats(rows, tokensByProvider);
 	return {
 		windowInsights,
 		usageSeries: provider ? usageSeries.filter(series => series.provider === provider) : [],

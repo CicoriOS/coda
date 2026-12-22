@@ -1024,9 +1024,7 @@ export interface ProviderDashboardStats {
 }
 
 /**
- * Subscription-window payload (`GET /api/stats/provider-windows`). Snapshots
- * may come from the auth broker over the network, so it is fetched separately
- * from {@link ProviderDashboardStats}. `usageSeries` only carries the
+ * Subscription-window payload (`GET /api/stats/provider-windows`). `usageSeries` only carries the
  * requested provider's series (empty without a provider) — all of them can be
  * thousands of series.
  */

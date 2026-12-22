@@ -63,10 +63,11 @@ test("omp usage invalidate accepts a provider with stored credentials", async ()
 
 test.each([
 	// A usage provider can report through env or runtime keys with nothing stored.
-	["a provider with a usage endpoint but no stored credential", "anthropic"],
+	["an extension usage endpoint with no stored credential", "ext-usage"],
 	// Another process stored this credential after the snapshot was loaded.
 	["a credential missing from a stale snapshot", "xai"],
 ])("omp usage invalidate accepts %s", async (_name, provider) => {
+	authStorage.usage.setProvider("ext-usage", { id: "ext-usage", fetchUsage: async () => null });
 	const writer = new AuthStorage(new SqliteAuthCredentialStore(db));
 	await writer.credentials.reload();
 	await writer.credentials.set("xai", { type: "api_key", key: "xai-test" });
