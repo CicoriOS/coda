@@ -14,8 +14,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { Agent, type StreamFn } from "@oh-my-pi/pi-agent-core";
 import type { Context, FetchImpl, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { streamSimple } from "@oh-my-pi/pi-ai";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -47,15 +47,12 @@ describe("AgentSession advisor provider-options parity", () => {
 	let authStorage: AuthStorage;
 	let modelRegistry: ModelRegistry;
 	let model: Model;
-	let cacheDir: TempDir;
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		// An isolated discovery cache keeps the bundled catalog authoritative; the
-		// developer's `~/.omp` models.db can drop models these tests select.
-		cacheDir = TempDir.createSync("@pi-advisor-parity-cache-");
-		modelRegistry = new ModelRegistry(authStorage, { cacheDbPath: cacheDir.join("models.db") });
+		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic", "openai-codex");
 		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected built-in anthropic model to exist");
 		model = bundled;
@@ -63,8 +60,6 @@ describe("AgentSession advisor provider-options parity", () => {
 
 	afterAll(() => {
 		authStorage.close();
-		closeModelCache();
-		cacheDir.removeSync();
 	});
 
 	let tempDir: TempDir;

@@ -4,9 +4,7 @@
  * thread's `RemoteAgentSession` mirror of a real worker-homed `AgentSession`.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as fs from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
+import { registerTestModels } from "../helpers/model-fixtures";
 import { type AgentMessage, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
 import { isRecord } from "@oh-my-pi/pi-utils";
@@ -63,14 +61,12 @@ afterEach(async () => {
 
 /** Main registry the worker sessions are built over (their worker registry mirrors it). */
 async function mainRegistry(): Promise<ModelRegistry> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-focus-view-"));
 	const authStorage = await AuthStorage.create(":memory:");
 	authStorage.keys.setRuntime("anthropic", "test-key");
-	cleanups.push(async () => {
-		authStorage.close();
-		await fs.rm(dir, { recursive: true, force: true });
-	});
-	return new ModelRegistry(authStorage, { cacheDbPath: path.join(dir, "models.db") });
+	cleanups.push(() => authStorage.close());
+	const registry = new ModelRegistry(authStorage);
+	registerTestModels(registry, "anthropic");
+	return registry;
 }
 
 async function startWorker(): Promise<FocusProbe> {

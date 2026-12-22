@@ -38,7 +38,7 @@ import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import { syncOpenAIResponsesHistoryTexts } from "@oh-my-pi/pi-ai/utils";
 import { FALLBACK_DIALECT, preferredDialect } from "@oh-my-pi/pi-catalog/identity";
 import { $env, isInteractiveHost } from "@oh-my-pi/pi-utils/env";
-import { getAgentDir, getModelDbPath, getProjectDir } from "@oh-my-pi/pi-utils/dirs";
+import { getAgentDir, getProjectDir } from "@oh-my-pi/pi-utils/dirs";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import * as prompt from "@oh-my-pi/pi-utils/prompt";
@@ -1958,7 +1958,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// / session would silently miss credential_disabled events.
 	const modelRegistry =
 		options.modelRegistry ??
-		new ModelRegistry(options.authStorage ?? (await logger.time("discoverAuthStorage", discoverAuthStorage, agentDir)), { settings, cacheDbPath: getModelDbPath(agentDir) });
+		new ModelRegistry(options.authStorage ?? (await logger.time("discoverAuthStorage", discoverAuthStorage, agentDir)), { settings });
 	let prewalk = options.prewalk;
 	let deferredPrewalk = options.deferredPrewalk;
 	// Track whether we internally created the authStorage so we can close it
@@ -4720,7 +4720,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						disableReasoning: true,
 						fallbacks: undefined,
 					} : {}),
-					thinkingCapabilityDbPath: modelRegistry.modelsDbPath,
 				}),
 			);
 		};

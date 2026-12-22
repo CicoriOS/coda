@@ -301,7 +301,6 @@ function mirrorModelRegistry(remote: RemoteObject<ModelRegistryProtocol>): Model
 		invalidateRemoteAuthAvailability(registry.authStorage);
 	});
 	const registry = new ModelRegistry(wire.authStorage, {
-		cacheDbPath: wire.cacheDbPath,
 		settings: wire.settings,
 		owner: new RemoteModelRegistryOwner(remote),
 	});

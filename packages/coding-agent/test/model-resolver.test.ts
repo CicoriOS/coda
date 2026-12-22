@@ -1586,7 +1586,7 @@ describe("resolveSessionModelSelector", () => {
 		const auth = await AuthStorage.create(":memory:");
 		try {
 			auth.keys.setRuntime("openrouter", "test-key");
-			const registry = new ModelRegistry(auth, { settings: Settings.isolated(), cacheDbPath: ":memory:" });
+			const registry = new ModelRegistry(auth, { settings: Settings.isolated() });
 			registerTestModels(registry, "openrouter");
 			const selected = parseModelPattern(
 				"openrouter/qwen/qwen3-coder@cerebras:exacto",

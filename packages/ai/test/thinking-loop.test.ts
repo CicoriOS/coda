@@ -1494,7 +1494,7 @@ describe("thinking-loop retry budget (result path)", () => {
 describe("loopGuard on mapped provider options", () => {
 	// A built-in API, so the request goes through mapOptionsForApi before stream() guards it.
 	const model = buildModel({
-		api: "openai-responses",
+		api: "openai-completions",
 		provider: "loop-guard-test",
 		id: "loop-guard-test-model",
 		name: "Loop guard test model",
@@ -1504,40 +1504,15 @@ describe("loopGuard on mapped provider options", () => {
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 200_000,
 		maxTokens: 32_768,
-	} satisfies ModelSpec<"openai-responses">);
+	} satisfies ModelSpec<"openai-completions">);
 	const text = `Healthy lead sentence. ${OBSERVED_KIRO_CYCLE.repeat(6)}`;
 	const fetch = async (): Promise<Response> => {
-		const events: unknown[] = [
-			{
-				type: "response.output_item.added",
-				output_index: 0,
-				item: { type: "message", id: "msg_1", role: "assistant", content: [] },
-			},
-			{ type: "response.content_part.added", part: { type: "output_text", text: "" } },
-		];
+		const events: string[] = [];
 		for (let i = 0; i < text.length; i += 23) {
-			events.push({ type: "response.output_text.delta", delta: text.slice(i, i + 23) });
+			events.push(JSON.stringify({ choices: [{ index: 0, delta: { content: text.slice(i, i + 23) } }] }));
 		}
-		events.push(
-			{
-				type: "response.output_item.done",
-				output_index: 0,
-				item: { type: "message", id: "msg_1", role: "assistant", content: [{ type: "output_text", text }] },
-			},
-			{
-				type: "response.completed",
-				response: {
-					status: "completed",
-					usage: {
-						input_tokens: 1,
-						output_tokens: 1,
-						total_tokens: 2,
-						input_tokens_details: { cached_tokens: 0 },
-					},
-				},
-			},
-		);
-		return new Response(`${events.map(event => `data: ${JSON.stringify(event)}`).join("\n\n")}\n\n`, {
+		events.push(JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }), "[DONE]");
+		return new Response(events.map(event => `data: ${event}\n\n`).join(""), {
 			headers: { "content-type": "text/event-stream" },
 		});
 	};

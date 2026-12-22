@@ -192,11 +192,7 @@ export interface ThinkingConfig {
 	 */
 	requiresEffort?: boolean;
 	/**
-	 * The catalog has no evidence this model reasons (unclassified id, no
-	 * capability metadata). The provisional ladder follows the session/default
-	 * effort until live discovery verifies its controls. A request without an
-	 * effort goes out as non-reasoning (see
-	 * `withoutUnverifiedThinking`).
+	 * No capability metadata was supplied. Without an explicit effort, omit reasoning controls.
 	 */
 	unverified?: boolean;
 }

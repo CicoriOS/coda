@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Chat requests no longer send separate thinking-capability probes.
 - Removed audio transcription and its standalone API client.
 - Removed the speech synthesis API and its dedicated provider clients.
 - Removed direct decision-model clients. Typed judgments now use chat models.

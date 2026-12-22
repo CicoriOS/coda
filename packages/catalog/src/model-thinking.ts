@@ -9,7 +9,7 @@
 import { Effort, THINKING_EFFORTS } from "./effort";
 import type { Api, Model, ModelSpec, ThinkingConfig } from "./types";
 
-/** Default positive Google thinking budgets, shared by request sizing and unknown-model probes. */
+/** Default positive Google thinking budgets for request sizing. */
 export const GOOGLE_THINKING_BUDGETS: Readonly<Record<Effort, number>> = {
 	minimal: 1024,
 	low: 4096,

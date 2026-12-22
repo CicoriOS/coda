@@ -164,7 +164,7 @@ describe("worker model registry mirror", () => {
 		dir = path.join(os.tmpdir(), `omp-registry-mirror-${Snowflake.next()}`);
 		fs.mkdirSync(dir, { recursive: true });
 		authStorage = createInMemoryAuthStorage();
-		registry = new ModelRegistry(authStorage, { cacheDbPath: path.join(dir, "models.db") });
+		registry = new ModelRegistry(authStorage);
 		fixture = await startServiceWorker<MirrorProbe>(
 			new URL("../fixtures/model-registry-mirror-worker.ts", import.meta.url),
 			[authService],

@@ -45,7 +45,7 @@ describe("auth thread service", () => {
 			const credential = credentials[provider];
 			return credential ? { newCredentials: credential, apiKey: credential.access } : null;
 		});
-		registry = new ModelRegistry(storage, { cacheDbPath: path.join(tempDir, "models.db") });
+		registry = new ModelRegistry(storage);
 		registry.registerProvider("unit-mirror", {
 			baseUrl: "https://unit-mirror.example.invalid/v1", api: "openai-completions", apiKey: "mirror-config-key",
 			models: [{ id: "mirror-model", name: "Mirror Model", input: ["text"], contextWindow: 8192, maxTokens: 1024,

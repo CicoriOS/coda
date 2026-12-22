@@ -167,7 +167,6 @@ export class ModelRegistry {
 	#settings: Settings | undefined;
 	/** Registry this one mirrors (on another thread); see the constructor option. */
 	#owner: ModelRegistryOwner | undefined;
-	readonly modelsDbPath?: string;
 	#runtimeRegistrations: ModelRegistryRegisterChange[] = [];
 	#mirrorListeners = new Set<(batch: ModelRegistryMirrorBatch) => void>();
 	#pendingMirrorChanges: ModelRegistryMirrorChange[] = [];
@@ -243,16 +242,15 @@ export class ModelRegistry {
 
 	constructor(
 		readonly authStorage: AuthStorage,
-		options?: { settings?: Settings; cacheDbPath?: string; owner?: ModelRegistryOwner },
+		options?: { settings?: Settings; owner?: ModelRegistryOwner },
 	) {
 		this.#owner = options?.owner;
 		this.#settings = options?.settings;
-		this.modelsDbPath = options?.cacheDbPath;
 		if (!this.#owner) authStorage.keys.setResolver(resolveConfigValue);
 	}
 
 	mirrorInputs(): ModelRegistryMirrorInputs {
-		return { settings: this.#settings, cacheDbPath: this.modelsDbPath };
+		return { settings: this.#settings };
 	}
 
 	/**
@@ -904,7 +902,6 @@ export interface ModelRegistryOwner {
 
 /** What {@link ModelRegistry.mirrorInputs} reports: the construction inputs a mirror reuses. */
 export interface ModelRegistryMirrorInputs {
-	readonly cacheDbPath: string | undefined;
 	/** Explicit settings source, or undefined for the process settings. */
 	readonly settings: Settings | undefined;
 }

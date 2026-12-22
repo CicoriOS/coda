@@ -23,7 +23,6 @@ import {
 	SERVICE_TIER_UNAVAILABLE_FEATURE,
 	withRequestServiceTier,
 } from "./auth-retry";
-import { withProbedThinking } from "./thinking-probe";
 import * as AIError from "./error";
 import { ProviderHttpError } from "./error";
 import { reachesOfficialEndpoint } from "./providers/anthropic-state";
@@ -661,14 +660,6 @@ function streamSimpleRequest<TApi extends Api>(
 		);
 	}
 
-	return withProbedThinking(model, context, requestOptions, streamSimpleDispatch);
-}
-
-function streamSimpleDispatch<TApi extends Api>(
-	model: Model<TApi>,
-	context: Context,
-	requestOptions: SimpleStreamOptions,
-): AssistantMessageEventStream {
 	// A hooked provider keeps its api's option mapping; stream() then hands the request to the hook.
 	if (getProviderHooks(model.provider)?.stream) {
 		return stream(model, context, mapOptionsForApi(model, requestOptions));

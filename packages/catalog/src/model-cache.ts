@@ -358,16 +358,6 @@ function initializeDb(db: Database): void {
 			PRIMARY KEY (provider_id, materialization_policy)
 		)
 	`);
-	db.run(`
-		CREATE TABLE IF NOT EXISTS thinking_capability (
-			provider_id TEXT NOT NULL,
-			api TEXT NOT NULL,
-			endpoint TEXT NOT NULL,
-			wire_model_id TEXT NOT NULL,
-			capability TEXT NOT NULL,
-			PRIMARY KEY (provider_id, api, endpoint, wire_model_id)
-		)
-	`);
 	db.run(`CREATE TABLE IF NOT EXISTS composed_catalog (
 		slot INTEGER PRIMARY KEY CHECK(slot = 1), inputs TEXT NOT NULL, created_at INTEGER NOT NULL,
 		expires_at INTEGER NOT NULL, checksum TEXT NOT NULL, payload BLOB NOT NULL
@@ -595,49 +585,6 @@ export function writeComposedCatalog(
 		);
 	} catch {
 		// A derived catalog may always be rebuilt, including on a read-only or busy database.
-	}
-}
-
-/** Secret-free identity of one probed model endpoint and request API. */
-export interface ThinkingCapabilityCacheKey {
-	provider: string;
-	api: string;
-	endpoint: string;
-	wireModelId: string;
-}
-
-/** Read raw thinking-capability metadata through the shared, corruption-recovering cache connection. */
-export function readCachedThinkingCapability(key: ThinkingCapabilityCacheKey, dbPath?: string): string | undefined {
-	try {
-		return withModelCacheDb(
-			dbPath,
-			db =>
-				db
-					.query<{ capability: string }, [string, string, string, string]>(
-						"SELECT capability FROM thinking_capability WHERE provider_id = ? AND api = ? AND endpoint = ? AND wire_model_id = ?",
-					)
-					.get(key.provider, key.api, key.endpoint, key.wireModelId)?.capability,
-		);
-	} catch {
-		return undefined;
-	}
-}
-
-/** Persist validated thinking-capability JSON; storage failures never interrupt a request. */
-export function writeCachedThinkingCapability(
-	key: ThinkingCapabilityCacheKey,
-	capability: string,
-	dbPath?: string,
-): void {
-	try {
-		withModelCacheDb(dbPath, db => {
-			db.run(
-				"INSERT OR REPLACE INTO thinking_capability (provider_id, api, endpoint, wire_model_id, capability) VALUES (?, ?, ?, ?, ?)",
-				[key.provider, key.api, key.endpoint, key.wireModelId, capability],
-			);
-		});
-	} catch {
-		// Capability persistence is best-effort, like model-cache persistence.
 	}
 }
 
