@@ -23,6 +23,7 @@ import type { Skill } from "../src/extensibility/skills";
 import type { AuthStorage } from "../src/session/auth-storage";
 import { CostCapError, type CostGateApi } from "../src/session/cost-gate";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
+import { registerTestModels } from "./helpers/model-fixtures";
 
 const ENV_KEYS = ["PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME"] as const;
 
@@ -157,6 +158,7 @@ describe("skill description failure caching and shutdown", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const settings = Settings.isolated({ modelRoles: { smol: "anthropic/claude-sonnet-4-5" } });
 		const registry = new ModelRegistry(authStorage, { settings });
+		registerTestModels(registry, "anthropic");
 		vi.spyOn(agentCore, "instrumentedCompleteSimple").mockResolvedValue({
 			...createAssistantMessage(compressed),
 			stopReason,
@@ -549,6 +551,7 @@ describe("skill description compressor model selection", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const settings = Settings.isolated({ modelRoles });
 		const registry = new ModelRegistry(authStorage, { settings });
+		registerTestModels(registry, "anthropic");
 		return { registry, settings, authStorage, compressor: createSkillDescriptionCompressor(registry, settings) };
 	}
 
@@ -650,7 +653,7 @@ describe("skill description compressor model selection", () => {
 	});
 
 	it("keeps offline requests on the session model's provider, and sends none without one", () => {
-		const { registry, settings } = fixture({ smol: "skill-offline/probe" });
+		const { registry, settings } = fixture({ smol: "skill-offline/probe", tiny: "anthropic/claude-haiku-4-5" });
 		registry.registerProvider("skill-offline", {
 			baseUrl: "https://example.invalid/v1",
 			api: "openai-completions",

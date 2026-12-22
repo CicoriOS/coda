@@ -232,103 +232,6 @@ export interface CompiledCascade {
 	rules: CompiledRule[];
 }
 
-/** Exact/prefix/substring/glob matcher token list used by behavior nodes. */
-export interface CompiledMatchList {
-	exact?: string[];
-	prefix?: string[];
-	substring?: string[];
-	glob?: string[];
-	/** Bounded identifier tokens: match when a non-alphanumeric-delimited part equals the token. */
-	token?: string[];
-}
-
-/** Conservative include/exclude prefix heuristic for discovered OpenAI ids. */
-export interface CompiledResponsesHeuristic {
-	includePrefixes: string[];
-	excludePrefixes: string[];
-	excludeSubstrings: string[];
-}
-
-/** Extra declared operations for discovered provider models. */
-export interface CompiledModelOperations {
-	provider: string;
-	models: CompiledMatchList;
-	operations: string[];
-}
-
-/** Cursor effort-suffix sibling vocabulary. */
-export interface CompiledCursorEffort {
-	familyMarker: string;
-	tiers: string[];
-}
-
-/** One fixed Cursor `requestedModel` parameter. */
-export interface CompiledCursorParameter {
-	model: string;
-	id: string;
-	value: string;
-}
-
-/** One provider quota-scope table. */
-export interface CompiledQuotaRule {
-	provider: string;
-	/** Tier used when no exact or fallback membership matches. */
-	defaultTier?: string;
-	tiers: { label: string; models: string[] }[];
-	fallbacks: { label: string; substring: string }[];
-}
-
-/** Provider-default wire model for model-less hosted operations. */
-export interface CompiledHostedDefault {
-	provider: string;
-	model: string;
-}
-
-/** One API-routing alternative within an `api-routes` node. */
-export interface CompiledApiRoute {
-	api: string;
-	match: CompiledMatchList;
-	stripPrefix?: boolean;
-}
-
-/** Provider API-routing table for discovered model ids. */
-export interface CompiledApiRoutes {
-	provider: string;
-	default?: string;
-	routes: CompiledApiRoute[];
-}
-
-/** One provider model-limits pin. */
-export interface CompiledModelLimits {
-	provider: string;
-	limits: { model: string; context?: number; maxTokens?: number }[];
-}
-
-/** Provider roster exclusion list (non-text SKUs, unsupported surfaces). */
-export interface CompiledExcludeModels {
-	provider: string;
-	match: CompiledMatchList;
-}
-
-/** Exact upstream discovery modes excluded from one provider's coding-model roster. */
-export interface CompiledExcludeDiscoveryModes {
-	provider: string;
-	modes: string[];
-}
-
-/** Provider plan-requirement tiers keyed by matcher token lists. */
-export interface CompiledPlanRequirement {
-	provider: string;
-	tiers: { tier: string; match: CompiledMatchList }[];
-}
-
-/** Cross-provider pricing-peer aliases for one provider. */
-export interface CompiledPricingPeer {
-	provider: string;
-	peers: string[];
-	aliases: { model: string; peerId: string }[];
-}
-
 /** Provider timezone assumption for offset-less absolute retry-reset timestamps. */
 export interface CompiledRetryResetTimezone {
 	provider: string;
@@ -339,25 +242,9 @@ export interface CompiledRetryResetTimezone {
 
 /** Compiled runtime behavior vocabulary (`runtime/behavior.kdl`). */
 export interface CompiledBehavior {
-	openaiResponsesHeuristic?: CompiledResponsesHeuristic;
-	modelOperations: CompiledModelOperations[];
-	cursorEffort?: CompiledCursorEffort;
-	cursorParameters: CompiledCursorParameter[];
-	quotaTiers: CompiledQuotaRule[];
-	hostedDefaults: CompiledHostedDefault[];
-	apiRoutes: CompiledApiRoutes[];
-	modelLimits: CompiledModelLimits[];
-	excludeDiscoveryModes: CompiledExcludeDiscoveryModes[];
-	excludeModels: CompiledExcludeModels[];
-	planRequirements: CompiledPlanRequirement[];
-	pricingPeers: CompiledPricingPeer[];
 	retryResetTimezones: CompiledRetryResetTimezone[];
-	retiredProviders: string[];
 	/** Hosts whose prefix caches benefit from a stable append-only conversation. */
 	appendOnlyContextProviders: string[];
-	referenceIsolatedProviders: string[];
-	/** Built-in model selector chains per agent role, keyed by role in declaration order. */
-	roleDefaults: Record<string, string[]>;
 }
 
 /**

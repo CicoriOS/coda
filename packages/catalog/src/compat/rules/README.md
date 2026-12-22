@@ -7,7 +7,7 @@ There are three ownership strata:
 - `taxonomy/*.kdl` defines identity: class membership, product families, revision extraction, reviewed exact corrections, and suffix collapse.
 - `classes/*.kdl` defines model-lineage truths: behavior inherent to a model line, optionally scoped to the providers or request adapters where the census established it.
 - `providers/<id>.kdl` defines deployment and wire behavior, not model lists or credentials.
-- `runtime/behavior.kdl` defines heuristics used before or outside exact model lookup: responses routing, API routes, quota tiers, plan requirements, model limits, roster exclusions, hosted defaults, pricing peers.
+- `runtime/behavior.kdl` declares retry reset timezones and append-only context hosts.
 - `auth/<provider>.kdl` defines the provider's auth contract: display name, env-var fallback, credential storage/format, and the declarative login / refresh flow that `@oh-my-pi/pi-ai`'s registry engines interpret (see [Auth grammar](#auth-grammar)).
 
 Do not move a statistically common provider behavior into a class file, or a lineage truth into a provider file. Absence is not evidence that a capability is stripped. Preserve comments that record census provenance, reviewed exceptions, and why a `models` residue remains.
@@ -325,46 +325,14 @@ Wire axes are considered for every matching target. Thinking axes require `reaso
 
 ```kdl
 behavior {
-    openai-responses-heuristic {
-        include-prefix "gpt-" "o1"
-        exclude-prefix "whisper-"
-        exclude-substring "embedding"
-    }
-    model-operations provider="openai" { exact "o3"; prefix "gpt-"; operation "generate_image" }
-    append-only-context-providers "deepseek" "ollama" "google-antigravity" "google" "google-vertex"
-    cursor-effort family-marker="gpt-" { tier "minimal" "low" "medium" "high" "xhigh" "max" }
-    cursor-model-parameter model="composer-2.5" id="fast" value="false"
-    quota-tiers provider="openai-codex" {
-        tier "spark" "gpt-5.3-codex-spark"
-        fallback "chat" substring="gpt-"
-    }
-    hosted-default provider="zai-search" model="glm-4.7"
-    api-routes provider="cloudflare-ai-gateway" {
-        route "anthropic-messages" prefix="anthropic/" strip-prefix=#true
-        route "openai-completions" prefix="openai/" strip-prefix=#true
-    }
-    model-limits provider="github-copilot" { limits "gpt-5.6" context=272000 max-tokens=128000 }
-    exclude-discovery-modes "embedding" "moderation" provider="litellm"
-    exclude-models provider="nanogpt" substring="embed" substring="tts"
-    plan-requirement provider="openai-codex" { tier "pro" substring="-spark" }
-    retry-reset-timezone provider="zhipu-coding-plan" base-url="https://open.bigmodel.cn/api/coding/paas/v4" offset="+08:00"
-    pricing-peer provider="google-antigravity" peers="google" "google-vertex" {
-        alias "gemini-3-pro" peer-id="gemini-3-pro-preview"
-    }
-    role-defaults "smol" {
-        model "claude-haiku-5-5"
-        model "openai-codex/gpt-5.3-codex-spark"
-    }
+    retry-reset-timezone provider="example" offset="+08:00"
+    append-only-context-providers "example"
 }
 ```
 
 `retry-reset-timezone` matches the provider ID first; `base-url` also applies its offset to custom IDs using the same upstream endpoint. An explicit timezone in the response overrides either assumption.
 
-`exclude-discovery-modes` takes one or more exact, case-sensitive upstream mode strings plus `provider=`; discovery mappers preserve missing, malformed, and unknown modes unless the provider policy explicitly lists them. Matcher properties on `route` / `exclude-models` / `tier` nodes are `exact=` / `prefix=` / `substring=` / `glob=`, repeatable. `strip-prefix=#true` on a prefix route strips the matched prefix off the wire id. Values are copied verbatim from the TS constants they replaced; runtime accessors live in `src/compat/behavior.ts`.
-
 `append-only-context-providers` names hosts whose prefix caches benefit from append-only message history. The coding agent uses this list for `provider.appendOnlyContext: auto`; user `on`/`off` always takes precedence, and URL/explicit stored-request signals remain separate.
-
-`role-defaults "<role>"` declares one agent role's built-in default model selector chain, one `model "<selector>"` child per entry, most preferred first. Selectors are copied verbatim (`provider/id`, bare ids, fuzzy fragments such as `-mini`, and `@role` references); duplicates within a role and repeated roles are compile errors. `roleDefaultModels()` returns every chain keyed by role in declaration order.
 
 ## Auth grammar
 

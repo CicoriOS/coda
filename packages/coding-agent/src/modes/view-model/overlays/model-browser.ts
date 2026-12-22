@@ -122,7 +122,6 @@ export interface ModelBrowserSource extends ModelRoleLookup {
 	/** Service tier the host would send for `model`: rows with a measured `selector@tier` aggregate show that tier. */
 	serviceTierFor?(model: Model): string | undefined;
 	getRoleInfo(role: string): ModelBrowserRoleInfo;
-	defaultRoleChain(role: string): string[];
 	resolveRoleValue(value: string | undefined, models: Model[], roleLookup?: ModelRoleLookup): ResolvedModelRoleValue;
 	/** Auto-compaction point for `model`; absent hosts show no compaction fact. */
 	compactionPointFor?(model: Model): ModelCompactionPoint | undefined;

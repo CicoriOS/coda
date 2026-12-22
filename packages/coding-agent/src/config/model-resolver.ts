@@ -17,16 +17,14 @@ import {
  *   grammar on top: trailing `:level` thinking suffixes (`splitThinkingSuffix`)
  *   and `@upstream` provider routing (`splitUpstreamRouting`).
  * - Everything else (`resolveModelFromString`, `resolveModelOverride*`,
- *   `resolveRoleSelection`, `resolveModelScope`, `resolveCliModel`,
- *   `findSmolModel`/`findSlowModel`) adapts inputs — roles, settings patterns,
- *   CLI flags, scope globs — onto that pipeline.
+ *   `resolveRoleSelection`, `resolveModelScope`, `resolveCliModel`) adapts
+ *   roles, settings patterns, CLI flags and scope globs onto that pipeline.
  */
 
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { ModelRoleLookup } from "../modes/view-model/overlays/model-browser";
 import type { Api, Effort, Model, ModelSpec } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { resolveBareVariantSelector, resolveVariantSelector } from "@oh-my-pi/pi-catalog/compat/collapse";
 import { cascadeRulesRevision, catalogAxisProviders } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
@@ -1137,28 +1135,6 @@ function isSessionInheritedAgentPattern(value: string): boolean {
 	);
 }
 
-function shouldInheritDefaultBeforePriority(role: ModelRole): boolean {
-	return role === "smol" || role === "slow";
-}
-
-/**
- * Roles that have no catalog default chain (`roleDefaultModels()`) reuse another role's
- * list. The advisor — a second-opinion reviewer — uses a configured `slow`
- * role before that list, but never inherits the primary's model when `slow`
- * is unset, so it stays a distinct strong model out of the box. The `tiny`
- * role — the override for online title/classifier tasks — resolves through
- * `smol` so it picks the same configured, inherited, or built-in fast model.
- * The `memory` role first reuses a configured/effective `tiny` role, then the
- * same `smol` priority list. The `widget` role — the author of background-job
- * widget specs — resolves exactly like `smol` until configured on its own.
- */
-const ROLE_PRIORITY_ALIAS: Partial<Record<ModelRole, string>> = {
-	advisor: "slow",
-	memory: "smol",
-	tiny: "smol",
-	widget: "smol",
-};
-
 interface ConfiguredRoleFallback {
 	role: ModelRole;
 	/** Skip the target role's default inheritance when it has no explicit configuration. */
@@ -1167,67 +1143,12 @@ interface ConfiguredRoleFallback {
 
 const ROLE_CONFIGURED_FALLBACK: Partial<Record<ModelRole, ConfiguredRoleFallback>> = {
 	advisor: { role: "slow", configuredOnly: true },
+	smol: { role: "default", configuredOnly: false },
+	slow: { role: "default", configuredOnly: false },
 	memory: { role: "tiny", configuredOnly: false },
 	tiny: { role: "smol", configuredOnly: false },
 	widget: { role: "smol", configuredOnly: false },
 };
-
-function hasOwnKey<T extends object>(value: T, key: PropertyKey): key is keyof T {
-	return Object.hasOwn(value, key);
-}
-
-/** Built-in priority patterns for a role, following {@link ROLE_PRIORITY_ALIAS}. */
-export function rolePriorityDefaults(role: string): string[] {
-	const alias = hasOwnKey(ROLE_PRIORITY_ALIAS, role) ? ROLE_PRIORITY_ALIAS[role] : undefined;
-	const key = alias ?? role;
-	const defaults = roleDefaultModels();
-	return hasOwnKey(defaults, key) ? normalizeModelPatternList([...defaults[key]]) : [];
-}
-
-/** Resolve aliases inside a configured pattern list without leaking cycles to model matching. */
-function resolveNestedRolePatterns(
-	value: string | string[],
-	roleDefaults: string[],
-	settings: ModelRoleLookup | undefined,
-	visited: Set<string>,
-): string[] {
-	const resolved: string[] = [];
-	for (const pattern of normalizeModelPatternList(value)) {
-		const { base: aliasCandidate, level: thinkingLevel } = splitThinkingSuffix(
-			pattern,
-			modelRoleAliasPrefixLength(pattern) ?? LEGACY_MODEL_ROLE_ALIAS_PREFIX.length,
-			MAX_THINKING_SUFFIX_OPTIONS,
-		);
-		const aliasRole = getModelRoleAlias(aliasCandidate, settings);
-		if (!aliasRole) {
-			resolved.push(pattern);
-			continue;
-		}
-		if (visited.has(aliasRole)) {
-			resolved.push(
-				...(thinkingLevel
-					? roleDefaults.map(defaultPattern => `${defaultPattern}:${thinkingLevel}`)
-					: roleDefaults),
-			);
-			continue;
-		}
-
-		const recursed = resolveConfiguredRolePattern(pattern, settings, new Set(visited));
-		if (recursed) resolved.push(...recursed);
-	}
-	return resolved;
-}
-
-function resolveDefaultInheritedPatterns(
-	role: ModelRole,
-	configuredDefault: string | undefined,
-	roleDefaults: string[],
-	settings: ModelRoleLookup | undefined,
-	visited: Set<string>,
-): string[] {
-	if (!shouldInheritDefaultBeforePriority(role) || !configuredDefault) return [];
-	return resolveNestedRolePatterns(configuredDefault, roleDefaults, settings, visited);
-}
 
 function resolveConfiguredRolePattern(
 	value: string,
@@ -1248,32 +1169,18 @@ function resolveConfiguredRolePattern(
 	visited.add(role);
 
 	const configured = settings?.getModelRole(role)?.trim();
-	const configuredDefault = settings?.getModelRole(DEFAULT_MODEL_ROLE)?.trim();
-	// Built-in defaults chain to other roles (judge: `@tiny`, `@smol`, `@default`). Left unexpanded, the
-	// matcher reads them as literal ids and `@default` fuzzy-matches Vertex ids like `claude-opus-4-8@default`.
-	const roleDefaults = isModelRole(role)
-		? resolveNestedRolePatterns(rolePriorityDefaults(role), [], settings, visited)
-		: [];
-	const configuredFallback = isModelRole(role) ? ROLE_CONFIGURED_FALLBACK[role] : undefined;
-	const fallbackPatterns =
-		configured ||
-		!configuredFallback ||
-		(configuredFallback.configuredOnly && !settings?.getModelRole(configuredFallback.role)?.trim())
-			? undefined
-			: resolveConfiguredRolePattern(formatModelRoleAlias(configuredFallback.role), settings, new Set(visited));
-	const resolved = configured
-		? resolveNestedRolePatterns(configured, roleDefaults, settings, visited)
-		: fallbackPatterns
-			? fallbackPatterns
-			: isModelRole(role)
-				? resolveDefaultInheritedPatterns(role, configuredDefault, roleDefaults, settings, visited)
-				: roleDefaults;
-	if (resolved.length === 0) {
-		resolved.push(...roleDefaults);
+	let resolved: string[] | undefined;
+	if (configured) {
+		resolved = normalizeModelPatternList(configured).flatMap(pattern =>
+			resolveConfiguredRolePattern(pattern, settings, new Set(visited)) ?? [],
+		);
+	} else if (isModelRole(role)) {
+		const fallback = ROLE_CONFIGURED_FALLBACK[role];
+		if (fallback && (!fallback.configuredOnly || settings?.getModelRole(fallback.role)?.trim())) {
+			resolved = resolveConfiguredRolePattern(formatModelRoleAlias(fallback.role), settings, visited);
+		}
 	}
-	if (resolved.length === 0) {
-		return undefined;
-	}
+	if (!resolved?.length) return undefined;
 
 	return thinkingLevel ? resolved.map(pattern => `${pattern}:${thinkingLevel}`) : resolved;
 }
@@ -1651,11 +1558,10 @@ export function resolveRoleChain(role: string, settings: Settings, pool: Model<A
 	const configured = settings.getModelRole(role)?.trim();
 	const primarySelector = configured || formatModelRoleAlias(role);
 	const configuredFallbacks = cfgRetryFallbackChains.get(settings)[role];
-	const hasConfiguredFallbackChain = Array.isArray(configuredFallbacks);
-	const fallbackSelectors = hasConfiguredFallbackChain ? configuredFallbacks : rolePriorityDefaults(role);
+	const fallbackSelectors = Array.isArray(configuredFallbacks) ? configuredFallbacks : [];
 	const selectors = [
 		{ selector: primarySelector, explicit: Object.hasOwn(configuredRoles, role) },
-		...fallbackSelectors.map(selector => ({ selector, explicit: hasConfiguredFallbackChain })),
+		...fallbackSelectors.map(selector => ({ selector, explicit: true })),
 	];
 	const candidates: RoleChainCandidate[] = [];
 	const candidateByRoute = new Map<string, RoleChainCandidate>();
@@ -1944,10 +1850,7 @@ export function resolveRoleSelection(
 /**
  * Resolve the model for the `advisor` role. A configured `modelRoles.advisor`
  * wins outright (a bad override surfaces as no model rather than silently
- * running something else); when unset it uses a configured `slow` role before
- * the built-in slow priority chain. It never inherits the primary model through
- * an unconfigured `slow` role. Returns undefined only when no candidate in the
- * resolved chain is available.
+ * running something else); when unset, only a configured `slow` role can stand in.
  */
 export function resolveAdvisorRoleSelection(
 	settings: Settings,
@@ -2736,80 +2639,4 @@ export async function restoreModelFromSession(
 
 	// No models available
 	return { model: undefined, fallbackMessage: undefined };
-}
-
-/**
- * Find a smol/fast model using the priority chain.
- * Tries exact matches first, then fuzzy matches.
- *
- * @param modelRegistry The model registry to search
- * @param savedModel Optional saved model string from settings (provider/modelId)
- * @returns The best available smol model, or undefined if none found
- */
-export async function findSmolModel(
-	modelRegistry: ModelLookupRegistry,
-	savedModel?: string,
-): Promise<Model<Api> | undefined> {
-	const availableModels = modelRegistry.getAvailable();
-	if (availableModels.length === 0) return undefined;
-
-	// 1. Try saved model from settings
-	if (savedModel) {
-		const match = resolveModelFromString(savedModel, availableModels, undefined);
-		if (match) return match;
-	}
-
-	// 2. Try priority chain
-	for (const pattern of roleDefaultModels().smol) {
-		// Try exact match with provider prefix
-		const providerMatch = availableModels.find(m => `${m.provider}/${m.id}`.toLowerCase() === pattern);
-		if (providerMatch) return providerMatch;
-
-		// Try exact match first
-		const exactMatch = parseModelPattern(pattern, availableModels, undefined).model;
-		if (exactMatch) return exactMatch;
-
-		// Try fuzzy match (substring)
-		const fuzzyMatch = availableModels.find(m => m.id.toLowerCase().includes(pattern));
-		if (fuzzyMatch) return fuzzyMatch;
-	}
-
-	// 3. Fallback to first available (same as default)
-	return availableModels[0];
-}
-
-/**
- * Find a slow/comprehensive model using the priority chain.
- * Prioritizes reasoning and codex models for thorough analysis.
- *
- * @param modelRegistry The model registry to search
- * @param savedModel Optional saved model string from settings (provider/modelId)
- * @returns The best available slow model, or undefined if none found
- */
-export async function findSlowModel(
-	modelRegistry: ModelLookupRegistry,
-	savedModel?: string,
-): Promise<Model<Api> | undefined> {
-	const availableModels = modelRegistry.getAvailable();
-	if (availableModels.length === 0) return undefined;
-
-	// 1. Try saved model from settings
-	if (savedModel) {
-		const match = resolveModelFromString(savedModel, availableModels, undefined);
-		if (match) return match;
-	}
-
-	// 2. Try priority chain
-	for (const pattern of roleDefaultModels().slow) {
-		// Try exact match first
-		const exactMatch = parseModelPattern(pattern, availableModels, undefined).model;
-		if (exactMatch) return exactMatch;
-
-		// Try fuzzy match (substring)
-		const fuzzyMatch = availableModels.find(m => m.id.toLowerCase().includes(pattern.toLowerCase()));
-		if (fuzzyMatch) return fuzzyMatch;
-	}
-
-	// 3. Fallback to first available (same as default)
-	return availableModels[0];
 }

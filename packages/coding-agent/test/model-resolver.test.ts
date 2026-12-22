@@ -30,7 +30,6 @@ import {
 	resolveRoleChain,
 	resolveSessionModelSelector,
 	scopeAllowList,
-	rolePriorityDefaults,
 	resolveProviderModelReference,
 } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { DEFAULT_MODEL_ROLE_ALIAS, LEGACY_MODEL_ROLE_ALIAS_PREFIX } from "@oh-my-pi/pi-coding-agent/config/model-roles";
@@ -694,14 +693,8 @@ describe("parseModelPattern", () => {
 	});
 });
 
-describe("role priorities and chains", () => {
-	test("role priority defaults accept arbitrary role names safely", () => {
-		expect(rolePriorityDefaults("not-a-built-in-role")).toEqual([]);
-		expect(rolePriorityDefaults("__proto__")).toEqual([]);
-		expect(rolePriorityDefaults("memory")).toEqual(rolePriorityDefaults("smol"));
-	});
-
-	test("built-in smol priorities match `*-mini` ids but not gemini or minimax ids", () => {
+describe("configured role chains", () => {
+	test("an unset smol role does not pick a vendor by model name", () => {
 		const settings = Settings.isolated({});
 		const large = [
 			roleChainModel("custom", "google/gemini-3.1-pro-preview"),
@@ -712,10 +705,10 @@ describe("role priorities and chains", () => {
 		expect(resolveModelRoleValue("@smol", large, { settings }).model).toBeUndefined();
 		expect(
 			resolveModelRoleValue("@smol", [...large, roleChainModel("openai", "o4-mini")], { settings }).model?.id,
-		).toBe("o4-mini");
+		).toBeUndefined();
 	});
 
-	test("appends non-explicit web defaults after a configured primary", () => {
+	test("does not append local search providers after a configured primary", () => {
 		const exa = roleChainModel("web", "exa");
 		const parallel = roleChainModel("web", "parallel");
 		const duckduckgo = roleChainModel("web", "duckduckgo");
@@ -725,15 +718,13 @@ describe("role priorities and chains", () => {
 
 		expect(chain.map(candidate => [formatModelStringWithRouting(candidate.model), candidate.explicit])).toEqual([
 			["web/exa", true],
-			["web/parallel", false],
-			["web/duckduckgo", false],
 		]);
 	});
 
 	test("marks the candidate that runs in place of an unresolved configured selector", () => {
 		const exa = roleChainModel("web", "exa");
 		const parallel = roleChainModel("web", "parallel");
-		const settings = Settings.isolated({ modelRoles: { web: "web/exa-pro" } });
+		const settings = Settings.isolated({ modelRoles: { web: "web/exa-pro" }, "retry.fallbackChains": { web: ["web/parallel", "web/exa"] } });
 
 		const chain = resolveRoleChain("web", settings, [exa, parallel]);
 
@@ -757,7 +748,7 @@ describe("role priorities and chains", () => {
 
 	test("marks the replacement when a configured role alias expands to a missing selector", () => {
 		const parallel = roleChainModel("web", "parallel");
-		const settings = Settings.isolated({ modelRoles: { web: "@search", search: "web/exa-pro" } });
+		const settings = Settings.isolated({ modelRoles: { web: "@search", search: "web/exa-pro" }, "retry.fallbackChains": { web: ["web/parallel"] } });
 
 		expect(resolveRoleChain("web", settings, [parallel])[0]?.replaces).toBe("web/exa-pro");
 	});
@@ -769,7 +760,7 @@ describe("role priorities and chains", () => {
 		expect(resolveRoleChain("web", settings, [exa])[0]?.replaces).toBe("web/exa-pro");
 	});
 
-	test("upgrades a default primary when a configured fallback resolves the same route", () => {
+	test("uses an explicit fallback when the primary is unset", () => {
 		const parallel = roleChainModel("web", "parallel");
 		const settings = Settings.isolated({
 			"retry.fallbackChains": { web: ["web/parallel"] },
@@ -782,15 +773,13 @@ describe("role priorities and chains", () => {
 		]);
 	});
 
-	test("treats an empty configured role value as explicit by key presence", () => {
+	test("an empty role does not enable a local search provider", () => {
 		const parallel = roleChainModel("web", "parallel");
 		const settings = Settings.isolated({ modelRoles: { web: "" } });
 
 		const chain = resolveRoleChain("web", settings, [parallel]);
 
-		expect(chain.map(candidate => [formatModelStringWithRouting(candidate.model), candidate.explicit])).toEqual([
-			["web/parallel", true],
-		]);
+		expect(chain).toEqual([]);
 	});
 
 	test("an explicitly empty retry chain disables role-default fallbacks", () => {
@@ -828,11 +817,11 @@ describe("role priorities and chains", () => {
 		expect(resolveModelFromSettings({ settings, availableModels: [chat, image] })).toBe(chat);
 	});
 
-	test("judge defaults follow the @tiny/@smol/@default roles instead of matching Vertex `@default` ids", () => {
+	test("explicit judge aliases resolve without matching Vertex @default ids", () => {
 		const vertex = roleChainModel("google-vertex", "claude-opus-4-8@default");
 		const small = roleChainModel("local", "qwen-small");
 		const big = roleChainModel("local", "big");
-		const settings = Settings.isolated({ modelRoles: { tiny: "local/qwen-small", default: "local/big" } });
+		const settings = Settings.isolated({ modelRoles: { judge: "@tiny", tiny: "local/qwen-small", default: "local/big" }, "retry.fallbackChains": { judge: ["@default"] } });
 
 		const chain = resolveRoleChain("judge", settings, [vertex, small, big]);
 
@@ -854,7 +843,7 @@ describe("role priorities and chains", () => {
 		});
 
 		expect(resolveRoleChain("memory", settings, [defaultModel, tiny])[0]?.model.id).toBe("tiny-model");
-		expect(resolveRoleChain("image", settings, [defaultModel, image])[0]?.model.id).toBe("gpt-image-2");
+		expect(resolveRoleChain("image", settings, [defaultModel, image])).toEqual([]);
 	});
 });
 
@@ -1199,37 +1188,24 @@ describe("resolveAgentModelPatterns", () => {
 		expect(result.explicitThinkingLevel).toBe(true);
 	});
 
-	test("keeps advisor on the built-in slow chain when slow is unconfigured", () => {
-		const baseline = resolveAgentModelPatterns({ agentModel: "@advisor", settings: Settings.isolated() });
+	test("advisor does not inherit the primary when slow is unset", () => {
 		const settings = Settings.isolated({ modelRoles: { default: "local/default" } });
-
-		const advisor = resolveAgentModelPatterns({ agentModel: "@advisor", settings });
-
-		expect(advisor).not.toContain("local/default");
-		expect(advisor).toEqual(baseline);
+		expect(resolveModelRoleValue("@advisor", [roleChainModel("local", "default")], { settings }).model).toBeUndefined();
 	});
 
 	test("breaks the tiny/smol fallback cycle via a default alias", () => {
 		const settings = Settings.isolated({ modelRoles: { default: "@tiny" } });
-		const baseline = resolveAgentModelPatterns({ agentModel: "@smol", settings: Settings.isolated() });
 
 		const tiny = resolveAgentModelPatterns({ agentModel: "@tiny", settings });
 		const smol = resolveAgentModelPatterns({ agentModel: "@smol", settings });
 
-		expect(baseline.length).toBeGreaterThan(0);
-		expect(tiny).not.toContain("@tiny");
-		expect(smol).not.toContain("@tiny");
-		expect(tiny).toEqual(baseline);
-		expect(smol).toEqual(tiny);
+		expect(tiny).toEqual([]);
+		expect(smol).toEqual([]);
 	});
 
-	test("preserves thinking suffix when breaking the smol fallback cycle", () => {
-		const settings = Settings.isolated({ modelRoles: { smol: "@tiny:high" } });
-		const baseline = resolveAgentModelPatterns({ agentModel: "@smol", settings: Settings.isolated() });
-
-		const tiny = resolveAgentModelPatterns({ agentModel: "@tiny", settings });
-
-		expect(tiny).toEqual(baseline.map(pattern => `${pattern}:high`));
+	test("skips a cyclic alias without dropping a later configured selector's effort", () => {
+		const settings = Settings.isolated({ modelRoles: { smol: "@tiny:high,cgs-codex/primary:low" } });
+		expect(resolveAgentModelPatterns({ agentModel: "@tiny", settings })).toEqual(["cgs-codex/primary:low"]);
 	});
 
 	test("expands cross-role default aliases when inheriting for an unset role", () => {
@@ -1238,31 +1214,6 @@ describe("resolveAgentModelPatterns", () => {
 		});
 
 		expect(resolveAgentModelPatterns({ agentModel: "@smol", settings })).toEqual(["anthropic/claude-sonnet-4-5"]);
-	});
-
-	test("slow priority falls forward to Opus 4.8 before older Opus aliases", () => {
-		const settings = Settings.isolated();
-		const patterns = resolveAgentModelPatterns({ agentModel: "@slow", settings });
-
-		const dottedRegistry = {
-			getAvailable: () => [
-				createOpusModel("github-copilot", "claude-opus-4.7", "Claude Opus 4.7"),
-				createOpusModel("github-copilot", "claude-opus-4.8", "Claude Opus 4.8"),
-			],
-		} as Parameters<typeof resolveModelOverride>[1];
-		const dotted = resolveModelOverride(patterns, dottedRegistry, settings);
-		expect(dotted.model?.provider).toBe("github-copilot");
-		expect(dotted.model?.id).toBe("claude-opus-4.8");
-
-		const dashedRegistry = {
-			getAvailable: () => [
-				createOpusModel("anthropic", "claude-opus-4-7", "Claude Opus 4.7"),
-				createOpusModel("anthropic", "claude-opus-4-8", "Claude Opus 4.8"),
-			],
-		} as Parameters<typeof resolveModelOverride>[1];
-		const dashed = resolveModelOverride(patterns, dashedRegistry, settings);
-		expect(dashed.model?.provider).toBe("anthropic");
-		expect(dashed.model?.id).toBe("claude-opus-4-8");
 	});
 });
 

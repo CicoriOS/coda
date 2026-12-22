@@ -53,7 +53,6 @@ export function source(roles: Record<string, string>, mru: string[]): ModelBrows
 			["demo/demo-lite@flex", { samples: 1, tps: 12, ttftMs: null }],
 		]),
 		getRoleInfo: role => ({ tag: role, name: `${role} role`, section: "chat", accepts: () => true }),
-		defaultRoleChain: () => [],
 		resolveRoleValue: (value, models) => ({
 			model: models.find(candidate => `${candidate.provider}/${candidate.id}` === value),
 			explicitThinkingLevel: false,

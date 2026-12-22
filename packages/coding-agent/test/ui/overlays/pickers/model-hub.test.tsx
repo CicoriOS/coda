@@ -46,7 +46,6 @@ const source: ModelHubSource = {
 	modelPerf: new Map(),
 	getModelRole: role => roles[role],
 	getRoleInfo: role => ({ name: role, section: "chat", accepts: () => true }),
-	defaultRoleChain: () => [],
 	resolveRoleValue: value => ({
 		model: models.find(model => selectorOf(model) === value),
 		explicitThinkingLevel: false,
