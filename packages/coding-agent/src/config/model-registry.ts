@@ -7,8 +7,6 @@ import { getProviderHooks, type ProviderHooks, setProviderHooks } from "@oh-my-p
 import { registerOAuthProvider, unregisterOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai/oauth/types";
 import { setCodexAttestationProvider } from "@oh-my-pi/pi-ai/providers/openai-codex-attestation";
-import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
 import { OAuthRefreshUnavailableError } from "@oh-my-pi/pi-ai/error";
 import { serviceTierOffersByAccount } from "@oh-my-pi/pi-ai/types";
 import type {
@@ -27,7 +25,6 @@ import type {
 	ImageGenerationResult,
 } from "@oh-my-pi/pi-ai/images/types";
 import type { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { litellmUsageProvider } from "@oh-my-pi/pi-ai/usage/litellm";
 import { buildDiscoveredModel, buildModel, nextBuildPriceChange } from "@oh-my-pi/pi-catalog/build";
 import {
 	cascadeRulesRevision,
@@ -1710,7 +1707,6 @@ export class ModelRegistry {
 			this.#applyHardcodedModelPolicies(this.#loadCachedDiscoverableModels()),
 		);
 		this.#lastStaticLoadMtime = this.#modelsConfigFile.getMtimeMs();
-		this.#syncLiteLLMUsage();
 	}
 
 	/**
@@ -1725,23 +1721,6 @@ export class ModelRegistry {
 		}
 		this.#loadedProviderOverrides = new Map(overrides);
 		return overrides;
-	}
-
-	/**
-	 * Register LiteLLM budget usage for `litellm` and every `discovery.type: litellm`
-	 * provider not in `disabledProviders`. A mirror's owner already did this.
-	 */
-	#syncLiteLLMUsage(): void {
-		if (this.#owner) return;
-		const disabled = getDisabledProviderIdsFromSettings(this.#settings);
-		const providers = new Map<string, UsageProvider>();
-		for (const provider of [
-			"litellm",
-			...this.#discoverableProviders.filter(c => c.discovery.type === "litellm").map(c => c.provider),
-		]) {
-			if (!disabled.has(provider)) providers.set(provider, litellmUsageProvider);
-		}
-		this.authStorage.usage.replaceConfiguredProviders(providers);
 	}
 
 	/** Discard the composed catalog and its lookup memos; the next reader recomposes from the loaded inputs. */
@@ -3545,15 +3524,8 @@ export class ModelRegistry {
 				providerId: "openai-codex",
 				resolveKey: value => value,
 				createOptions: accessToken => {
-					// A custom endpoint (models.yml `baseUrl`) receives only a configured,
-					// runtime, or command key. Official credentials (stored ChatGPT OAuth or
-					// the provider env token) keep discovering against chatgpt.com, as on a
-					// relay setup chat still works with them. The check looks at the token
-					// actually being sent: a runtime provider's command key is only a
-					// fallback behind a live OAuth token, which `peek` returns first.
 					const configuredBaseUrl = this.#descriptorBaseUrl("openai-codex");
 					const officialCredential =
-						accessToken === getEnvApiKey("openai-codex") ||
 						getOAuthCredentialsForProvider(this.authStorage, "openai-codex").some(
 							credential => credential.access === accessToken,
 						);
@@ -3642,11 +3614,8 @@ export class ModelRegistry {
 					inferenceRegion: identity?.inferenceRegion,
 					orgId: identity?.orgId,
 				};
-				const preparedConfig =
-					getProviderDefinition(descriptor.providerId)?.prepareModelDiscovery?.(discoveryConfig) ??
-					discoveryConfig;
 				const managerOptions = this.#withRuntimeDiscovery(
-					descriptor.createModelManagerOptions(preparedConfig),
+					descriptor.createModelManagerOptions(discoveryConfig),
 					apiKey,
 				);
 				const modelsDev = managerOptions.modelsDev
@@ -4475,7 +4444,7 @@ export class ModelRegistry {
 		return (
 			keyConfig !== undefined ||
 			this.#keylessProviders.has(model.provider) ||
-			this.authStorage.keys.source(model.provider, { env: "aliases" }) !== undefined ||
+			this.authStorage.keys.source(model.provider) !== undefined ||
 			this.authStorage.keys.keyless(model.provider)
 		);
 	}

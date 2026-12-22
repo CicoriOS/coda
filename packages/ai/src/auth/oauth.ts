@@ -1,7 +1,5 @@
-import { untilAborted } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
-import { getProviderDefinition, PASTE_CODE_LOGIN_PROVIDERS } from "../registry";
-import { assertProviderEnabled, getOAuthProvider, loginRiskWarning } from "../registry/oauth";
+import { getOAuthProvider } from "../registry/oauth";
 import type { OAuthProviderId } from "../registry/oauth/types";
 import { providerTypeKey } from "./blocks";
 import type { SessionAffinity } from "./affinity";
@@ -58,54 +56,23 @@ export class OAuthAccounts implements OAuthApi {
 	 * login registered.
 	 */
 	async login(provider: OAuthProviderId, ctrl: OAuthLoginController): Promise<OAuthLoginIdentity | undefined> {
-		// Only paste-code providers (fixed non-loopback redirect, e.g. GitLab Duo
-		// Agent's vscode:// URI) get a default manual-code prompt. For loopback OAuth
-		// providers an eager paste prompt adds noise to a flow that normally completes
-		// through HTTP. Synthesizing the default only for paste-code providers is the
-		// authoritative gate (it covers every caller, not
-		// just the CLI); an explicit caller-supplied `onManualCodeInput` is still
-		// honored for any provider as an escape hatch.
-		const manualCodeInput = PASTE_CODE_LOGIN_PROVIDERS.has(provider)
-			? (signal?: AbortSignal) =>
-					untilAborted(signal, () =>
-						ctrl.onPrompt({
-							message: "Paste the authorization code (or full redirect URL):",
-						}),
-					)
-			: undefined;
-		// Built-in registry first, then runtime-registered extension providers.
-		const def = getProviderDefinition(provider) ?? getOAuthProvider(provider);
+		const def = getOAuthProvider(provider);
 		if (!def?.login) {
 			throw new AIError.ConfigurationError(`Unknown OAuth provider: ${provider}`);
-		}
-		assertProviderEnabled(provider);
-		const warning = loginRiskWarning(provider);
-		if (warning !== undefined) {
-			// No answer but an explicit "yes" starts a login the provider's own terms put at risk.
-			const answer = await untilAborted(ctrl.signal, () =>
-				ctrl.onPrompt({
-					message: `⚠ ${def.name}: use at your own risk\n\n${warning}\n\nType "yes" to accept the risk and continue`,
-					placeholder: "yes",
-					riskAcknowledgement: true,
-				}),
-			);
-			if (answer.trim().toLowerCase() !== "yes") throw new AIError.LoginCancelledError();
 		}
 		const result = await def.login({
 			onAuth: ctrl.onAuth,
 			onProgress: ctrl.onProgress,
 			onPrompt: ctrl.onPrompt,
-			onManualCodeInput: ctrl.onManualCodeInput ?? manualCodeInput,
+			onManualCodeInput: ctrl.onManualCodeInput,
 			onBrowserSession: ctrl.onBrowserSession,
 			signal: ctrl.signal,
 			fetch: ctrl.fetch,
 		});
 		if (typeof result === "string") {
-			// Some flows (e.g. ollama) return "" to signal that no key was entered.
 			if (!result) {
 				return undefined;
 			}
-			// `store-as` routes API-key logins too, not only OAuth credentials.
 			await this.#deps.pool.storeLoginApiKey(def.storeCredentialsAs ?? provider, result);
 			return { type: "api_key" };
 		}

@@ -221,7 +221,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"keys.getWithCredential": (storage, provider, sessionId, options) =>
 			storage.keys.getWithCredential(provider, sessionId, options),
 		"keys.peek": (storage, provider, options) => storage.keys.peek(provider, options),
-		"keys.source": (storage, provider, options) => storage.keys.source(provider, options),
 		"keys.availability": (storage, providers) => authAvailability(storage, providers),
 		"keys.availabilityOf": (storage, provider) => providerAvailability(storage, provider),
 		"keys.describe": (storage, provider, sessionId) => storage.keys.describe(provider, sessionId),
@@ -309,16 +308,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 			storage.limits.rearmServiceTier(provider, serviceTier, modelId),
 		"limits.invalidateMatching": (storage, provider, apiKey, options) =>
 			storage.limits.invalidateMatching(provider, apiKey, options),
-
-		"resets.list": (storage, options) => {
-			if (!options) return storage.resets.list();
-			const { baseUrls, ...rest } = options;
-			return storage.resets.list({ ...rest, baseUrlResolver: tableResolver(baseUrls) });
-		},
-		"resets.redeem": (storage, options) => {
-			const { baseUrls, ...rest } = options;
-			return storage.resets.redeem({ ...rest, baseUrlResolver: tableResolver(baseUrls) });
-		},
 
 		"blocks.list": (storage, credentialIds) => storage.blocks.list(credentialIds),
 		"blocks.upsert": (storage, block) => storage.blocks.upsert(block),

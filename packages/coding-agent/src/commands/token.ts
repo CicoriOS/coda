@@ -2,7 +2,6 @@
  * Get the API key or OAuth token for a provider.
  */
 
-import { PROVIDER_REGISTRY } from "@oh-my-pi/pi-ai";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { Args, Command, Flags } from "@oh-my-pi/pi-utils/cli";
 import { getActiveProfile } from "@oh-my-pi/pi-utils/dirs";
@@ -12,7 +11,6 @@ import { refreshStoredManagedMcpOAuthCredential } from "../mcp/oauth-credentials
 import { isManagedMCPOAuthCredentialId, mcpOAuthCredentialProfile } from "../mcp/oauth-flow";
 import { discoverAuthStorage } from "../sdk";
 import type { AuthStorage } from "../session/auth-storage";
-import { getAvailableAuthMethods } from "../web/search/providers/perplexity-auth";
 
 async function resolveManagedMcpOAuthToken(
 	authStorage: AuthStorage,
@@ -88,10 +86,6 @@ export default class Token extends Command {
 		const providerName = args.provider ?? "";
 		const managedMcpOAuth = isManagedMCPOAuthCredentialId(args.provider);
 		const provider = managedMcpOAuth ? providerName : providerName.toLowerCase();
-		// Profile-scoped managed ids stay isolated per profile: a shared broker
-		// snapshot carries `mcp_oauth:profile:*` rows for every profile, so refuse
-		// to read/refresh another profile's row from this one (mirrors
-		// removeManagedMcpOAuthCredential). Legacy unscoped ids have no profile.
 		if (managedMcpOAuth) {
 			const scopedProfile = mcpOAuthCredentialProfile(provider);
 			if (scopedProfile !== undefined && scopedProfile !== (getActiveProfile() ?? "default")) {
@@ -161,24 +155,12 @@ export default class Token extends Command {
 
 			const modelRegistry = new ModelRegistry(authStorage);
 
-			// Resolve the API key / token
 			let apiKey: string | undefined;
-
-			if (provider === "perplexity") {
-				const methods = await getAvailableAuthMethods(authStorage, undefined, {
-					forceRefresh: flags["force-refresh"],
-				});
-				const printable = methods.find(m => m.type === "oauth" || m.type === "api_key");
-				if (printable) {
-					apiKey = printable.type === "oauth" ? printable.access.accessToken : printable.apiKey;
-				}
-			}
-
-			if (!apiKey && managedMcpOAuth) {
+			if (managedMcpOAuth) {
 				apiKey = await resolveManagedMcpOAuthToken(authStorage, provider, {
 					forceRefresh: flags["force-refresh"],
 				});
-			} else if (!apiKey) {
+			} else {
 				apiKey = await modelRegistry.getApiKeyForProvider(provider, undefined, {
 					forceRefresh: flags["force-refresh"],
 				});
@@ -187,11 +169,6 @@ export default class Token extends Command {
 			if (!isAuthenticated(apiKey)) {
 				// Find all active/configured providers
 				const activeProviders = new Set<string>();
-				for (const p of PROVIDER_REGISTRY) {
-					if (authStorage.keys.source(p.id) !== undefined) {
-						activeProviders.add(p.id);
-					}
-				}
 				const all = authStorage.credentials.all();
 				for (const p in all) {
 					if (authStorage.keys.source(p) !== undefined) {

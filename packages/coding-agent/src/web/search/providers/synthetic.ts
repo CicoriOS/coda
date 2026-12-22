@@ -5,7 +5,7 @@
  * Endpoint: POST https://api.synthetic.new/v2/search
  */
 
-import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@oh-my-pi/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import type { SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, parseSearchQuery } from "../query";
@@ -117,7 +117,7 @@ export class SyntheticProvider extends SearchProvider {
 	readonly label = "Synthetic";
 
 	isAvailable(authStorage: AuthStorage): boolean {
-		return authStorage.keys.source("synthetic") !== undefined || !!getEnvApiKey("synthetic");
+		return authStorage.keys.source("synthetic") !== undefined;
 	}
 
 	search(params: SearchParamsWithFetch): Promise<SearchResponse> {

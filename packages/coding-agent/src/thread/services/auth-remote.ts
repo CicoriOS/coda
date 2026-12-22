@@ -23,7 +23,6 @@ import type {
 	AuthCredentialStore,
 	AuthPeekOptions,
 	AuthSource,
-	AuthSourceOptions,
 	AuthStorage,
 	AuthStorageBackend,
 	AuthStorageData,
@@ -40,7 +39,6 @@ import type {
 	InvalidateCredentialMatchingOptions,
 	KeysApi,
 	LimitsApi,
-	ListResetCreditsOptions,
 	MarkServiceTierUnavailableOptions,
 	MarkUsageLimitOptions,
 	ModelUsageHealth,
@@ -57,10 +55,6 @@ import type {
 	OAuthRefreshByIdOptions,
 	ObservedUsageInput,
 	Provider,
-	RedeemResetCreditOptions,
-	ResetCreditAccountStatus,
-	ResetCreditRedeemOutcome,
-	ResetsApi,
 	ResolvedApiKey,
 	RotateCredentialOptions,
 	ServiceTier,
@@ -77,7 +71,6 @@ import type {
 	UsageProvider,
 	UsageReport,
 } from "@oh-my-pi/pi-ai";
-import { DEFAULT_USAGE_PROVIDERS } from "@oh-my-pi/pi-ai/usage/registry";
 import type {
 	AnthropicSlowModeAvailability,
 	AnthropicSlowModeEndReason,
@@ -127,8 +120,6 @@ function remoteUnsubscribe(unsubscribe: () => void): () => void {
 class RemoteAuthAvailability {
 	readonly #remote: AuthRemote;
 	#table: Map<string, ProviderAuthAvailability> | undefined;
-	/** `keys.source` answers for the non-default `env` modes, by `${env}:${provider}`, dropped with the table. */
-	readonly #otherSources = new Map<string, AuthSource | undefined>();
 	/** Providers that missed the table here; every fetch includes them. */
 	readonly #askedProviders = new Set<string>();
 	#watchingGenerations = false;
@@ -140,18 +131,6 @@ class RemoteAuthAvailability {
 	/** Drop the table; the next read refetches it. */
 	invalidate(): void {
 		this.#table = undefined;
-		this.#otherSources.clear();
-	}
-
-	/** `keys.source(provider, { env })`: the table answers the default mode, other modes cost one call each. */
-	source(provider: string, env: NonNullable<AuthSourceOptions["env"]>): AuthSource | undefined {
-		if (env === "dedicated") return this.of(provider).source;
-		const key = `${env}:${provider}`;
-		if (this.#otherSources.has(key)) return this.#otherSources.get(key);
-		this.#watchGenerations();
-		const source = this.#remote.callSync("keys.source", provider, { env });
-		this.#otherSources.set(key, source);
-		return source;
 	}
 
 	/** `provider`'s entry, asking main about it when the table lacks it. */
@@ -194,10 +173,8 @@ class RemoteAuthAvailability {
 	}
 }
 
-/** Providers a main-thread pass may ask a `baseUrlResolver` about: stored ones, built-in usage endpoints, `extra`. */
 function resolverDomain(availability: RemoteAuthAvailability, extra?: string): Set<string> {
 	const providers = new Set(availability.providers());
-	for (const usageProvider of DEFAULT_USAGE_PROVIDERS) providers.add(usageProvider.id);
 	if (extra !== undefined) providers.add(extra);
 	return providers;
 }
@@ -317,8 +294,8 @@ class RemoteKeys implements KeysApi {
 	peek(provider: string, options?: AuthPeekOptions): Promise<string | undefined> {
 		return this.#remote.call("keys.peek", provider, options);
 	}
-	source(provider: string, options?: AuthSourceOptions): AuthSource | undefined {
-		return this.#availability.source(provider, options?.env ?? "dedicated");
+	source(provider: string): AuthSource | undefined {
+		return this.#availability.of(provider).source;
 	}
 	keyless(provider: string): boolean {
 		return this.#availability.of(provider).keyless;
@@ -596,32 +573,6 @@ class RemoteLimits implements LimitsApi {
 	}
 }
 
-class RemoteResets implements ResetsApi {
-	readonly #remote: AuthRemote;
-	readonly #availability: RemoteAuthAvailability;
-
-	constructor(remote: AuthRemote, availability: RemoteAuthAvailability) {
-		this.#remote = remote;
-		this.#availability = availability;
-	}
-
-	list(options?: ListResetCreditsOptions): Promise<ResetCreditAccountStatus[]> {
-		if (!options) return this.#remote.call("resets.list", undefined);
-		const { baseUrlResolver, ...rest } = options;
-		return this.#remote.call("resets.list", {
-			...rest,
-			baseUrls: baseUrlTable(this.#availability, baseUrlResolver, options.provider),
-		});
-	}
-	redeem(options: RedeemResetCreditOptions): Promise<ResetCreditRedeemOutcome> {
-		const { baseUrlResolver, ...rest } = options;
-		return this.#remote.call("resets.redeem", {
-			...rest,
-			baseUrls: baseUrlTable(this.#availability, baseUrlResolver, options.target.provider),
-		});
-	}
-}
-
 class RemoteBlocks implements BlocksApi {
 	readonly #remote: AuthRemote;
 
@@ -657,7 +608,6 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 	readonly usage: UsageApi;
 	readonly health: HealthApi;
 	readonly limits: LimitsApi;
-	readonly resets: ResetsApi;
 	readonly blocks: BlocksApi;
 	readonly #remote: AuthRemote;
 
@@ -671,7 +621,6 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 		this.usage = new RemoteUsage(remote, availability);
 		this.health = new RemoteHealth(remote, availability);
 		this.limits = new RemoteLimits(remote);
-		this.resets = new RemoteResets(remote, availability);
 		this.blocks = new RemoteBlocks(remote);
 	}
 

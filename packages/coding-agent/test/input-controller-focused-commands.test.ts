@@ -5,7 +5,7 @@
  * `/jobs` lists the focused agent's background jobs, `/usage` reports account-wide
  * limits, and the model and thinking controls (`/model`, `/switch`, `/effort`, their
  * keys) act on the focused agent's session. Everything else, and mutating forms such
- * as `/usage reset` and `/jobs kill`, still requires returning to main.
+ * as `/jobs kill`, still requires returning to main.
  *
  * Failure mode if this regresses: these commands silently do nothing (or steer the
  * agent) in a focused view, `/copy` or `/export` reads the main session instead of
@@ -52,7 +52,6 @@ function createFocusedContext() {
 		handleExportCommand: vi.fn(async () => {}),
 		handleBtwCommand: vi.fn(async () => {}),
 		handleJobsCommand: vi.fn(async () => {}),
-		showResetUsageSelector: vi.fn(async () => {}),
 		withLocalSubmission: vi.fn(async <T>(_text: string, fn: () => Promise<T>) => fn()),
 	};
 	return { ctx: ctx as unknown as InteractiveModeContext, raw: ctx, editor, prompt, resume };
@@ -250,15 +249,6 @@ describe("focused subagent view slash commands", () => {
 		const { editor, prompt } = await submit("/compact");
 		expect(editor.text()).toBe("/compact");
 		expect(prompt).not.toHaveBeenCalled();
-	});
-
-	it("keeps the mutating /usage reset form gated to the main session", async () => {
-		for (const text of ["/usage reset", "/usage reset anthropic/active"]) {
-			const { raw, editor } = await submit(text);
-			expect(raw.showResetUsageSelector).not.toHaveBeenCalled();
-			expect(raw.handleUsageCommand).not.toHaveBeenCalled();
-			expect(editor.text()).toBe(text);
-		}
 	});
 
 	it("keeps the mutating /jobs kill form gated to the main session", async () => {

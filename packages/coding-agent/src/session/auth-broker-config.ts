@@ -1,14 +1,13 @@
 import * as path from "node:path";
 import type { AuthAccountPolicies, AuthAccountPolicyConfig, AuthStorageOptions } from "@oh-my-pi/pi-ai/auth-storage";
 import { AuthStorage, DEFAULT_USAGE_RESERVE_PCT, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
-import { setUnpausedProviders } from "@oh-my-pi/pi-ai/oauth";
 import { getAgentDbPath, getAgentDir, logger } from "@oh-my-pi/pi-utils";
 import type { ModelRegistry } from "../config/model-registry";
-import { combine, effectsSettings, type ScopeLike } from "../config/registry";
+import { combine, type ScopeLike } from "../config/registry";
 import { resolveConfigValue } from "../config/resolve-config-value";
 import { Settings } from "../config/settings";
 import type { AuthStorage as CodingAgentAuthStorage } from "./auth-storage";
-import { cfgAuthAccountPolicies, cfgOperatorUnpausedProviders } from "../config/model-settings";
+import { cfgAuthAccountPolicies } from "../config/model-settings";
 import { cfgRetryUsageReservePct } from "./settings";
 
 /** Where auth discovery reads effective settings from. */
@@ -75,15 +74,7 @@ export async function credentialStoreLabel(_provider: string): Promise<string> {
 const cfgAuthStorageSettings = combine({
 	accountPolicies: cfgAuthAccountPolicies,
 	usageReservePct: cfgRetryUsageReservePct,
-	unpausedProviders: cfgOperatorUnpausedProviders,
 });
-
-/** Applies the operator's `auth.unpausedProviders` to this process. */
-export function applyUnpausedProviders(settings: Settings): void {
-	const owner = effectsSettings();
-	if (owner !== undefined && owner !== settings) return;
-	setUnpausedProviders(cfgOperatorUnpausedProviders.get(settings));
-}
 
 /** Live link between settings and a long-lived `AuthStorage`. */
 export interface AuthStorageSettingsSync {
@@ -123,12 +114,19 @@ export async function discoverAuthStorage(
 	options: DiscoverAuthStorageOptions = {},
 ): Promise<AuthStorage> {
 	const store = await SqliteAuthCredentialStore.open(getAgentDbPath(agentDir));
-	return new AuthStorage(store, {
+	const storage = new AuthStorage(store, {
 		...options.authStorageOptions,
 		accountPolicies: options.accountPolicies,
 		configValueResolver: resolveConfigValue,
 		sourceLabel: options.sourceLabel ?? getAgentDbPath(agentDir),
 	});
+	try {
+		await storage.credentials.reload();
+		return storage;
+	} catch (error) {
+		storage.close();
+		throw error;
+	}
 }
 
 /** Create local auth storage with effective account policy settings. */
@@ -138,7 +136,6 @@ export async function discoverSessionAuthStorage(
 ): Promise<AuthStorage> {
 	const { settings, cwd, ...discoveryOptions } = options;
 	const effective = await resolveEffectiveSettings({ settings, cwd, agentDir });
-	applyUnpausedProviders(effective);
 	const policy = await loadEffectiveAuthAccountPolicyConfig({ settings: effective });
 	return discoverAuthStorage(agentDir, {
 		...discoveryOptions,

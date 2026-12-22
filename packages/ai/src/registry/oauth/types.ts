@@ -1,6 +1,5 @@
 import type { OAuthRefreshReason } from "../../auth/types";
 import type { FetchImpl } from "../../types";
-import type { OAuthProviderUnion } from "../registry";
 
 export type OAuthCredentials = {
 	refresh: string;
@@ -64,7 +63,7 @@ export type OAuthCredentials = {
 	scope?: string;
 };
 
-export type OAuthProvider = OAuthProviderUnion;
+export type OAuthProvider = string;
 
 export type OAuthProviderId = OAuthProvider | (string & {});
 

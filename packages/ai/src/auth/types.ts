@@ -18,8 +18,6 @@ import type {
 	UsageLogger,
 	UsageProvider,
 	UsageReport,
-	UsageResetCredit,
-	UsageResetCredits,
 } from "../usage";
 
 /** Default remaining quota protected for accounts without an explicit policy override. */
@@ -699,71 +697,6 @@ export interface StoredOAuthRefreshResult<T extends OAuthCredential = OAuthCrede
 	removed: boolean;
 }
 
-/** A saved-reset option bound to one provider and durable stored credential. */
-export interface ResetCreditTarget {
-	provider: string;
-	credentialId: number;
-	/** Grant selected by the caller; a changed offer must be confirmed again. */
-	creditId?: string;
-	accountId?: string;
-	email?: string;
-	orgId?: string;
-}
-
-/** Outcome of {@link AuthStorage.resets.redeem}. */
-export interface ResetCreditRedeemOutcome {
-	/** `true` only when a reset was actually applied (`code === "reset"`). */
-	ok: boolean;
-	/**
-	 * Result code. Backend codes: `reset` (success), `already_redeemed`,
-	 * `no_credit`, `nothing_to_reset`. Locally-synthesized: `no_account`
-	 * (target not found), `account_unavailable` (token refresh failed),
-	 * `credit_list_failed` (transport/auth failure while listing credits —
-	 * retryable, unlike a genuine `no_credit`), `http_<status>` (unexpected
-	 * HTTP).
-	 */
-	code: string;
-	provider?: string;
-	accountId?: string;
-	email?: string;
-	orgId?: string;
-	/** Provider explanation for an unavailable or refused reset. */
-	reason?: string;
-	/** Normalized usage limit IDs the provider confirmed it cleared. */
-	cleared?: string[];
-	/** The credit that was spent (when one was). */
-	creditId?: string;
-}
-
-/** One stored account's live saved-reset status, from {@link AuthStorage.resets.list}. */
-export interface ResetCreditAccountStatus extends UsageResetCredits {
-	provider: string;
-	/** Live quota evidence from this exact account's reset-discovery response. */
-	report?: UsageReport;
-	/** Provider-requested wait before retrying throttled reset discovery (not redemption). */
-	retryAfterMs?: number;
-	credentialId: number;
-	accountId?: string;
-	email?: string;
-	orgId?: string;
-	orgName?: string;
-	credits: UsageResetCredit[];
-	/** Whether this is the given session's active account. */
-	active: boolean;
-	/** Set when the account's token refresh or list call failed. */
-	error?: string;
-}
-
-/** Env-var leg handling for {@link KeysApi.source}. */
-export interface AuthSourceOptions {
-	/**
-	 * `"dedicated"` (default): only the provider's own env var counts (xai-oauth: XAI_OAUTH_TOKEN only).
-	 * `"aliases"`: also accept cross-provider aliases (`getEnvApiKey(provider)`, e.g. xai-oauth borrowing XAI_API_KEY).
-	 * `"none"`: ignore env vars entirely.
-	 */
-	env?: "dedicated" | "aliases" | "none";
-}
-
 /** Options for {@link KeysApi.peek}. */
 export interface AuthPeekOptions {
 	/**
@@ -863,21 +796,6 @@ export interface CredentialRotation {
 	/** Explanation when a restricted pool is blocked and includes an OAuth organization rejection. */
 	poolUnavailableReason?: string;
 }
-
-/** Filter saved reset credits by provider and session. */
-export type ListResetCreditsOptions = {
-	provider?: string;
-	sessionId?: string;
-	baseUrlResolver?: (provider: string) => string | undefined;
-	signal?: AbortSignal;
-};
-
-/** Select a saved reset credit and optional provider endpoint. */
-export type RedeemResetCreditOptions = {
-	target: ResetCreditTarget;
-	baseUrlResolver?: (provider: string) => string | undefined;
-	signal?: AbortSignal;
-};
 
 /** Controller accepted by {@link OAuthApi.login}; onAuth/onPrompt are required. */
 export type OAuthLoginController = OAuthController & {
@@ -1039,15 +957,11 @@ export interface KeysApi {
 		options?: AuthApiKeyOptions,
 	): Promise<ResolvedApiKey | undefined>;
 	/**
-	 * Peek at API key for a provider without refreshing OAuth tokens.
-	 * Used for model discovery where we only need to know if credentials exist
-	 * and get a best-effort token. For GitHub Copilot we preserve enterprise
-	 * routing metadata so discovery can hit the correct host. Repeated peeks
-	 * return the same stored credential; they never rotate accounts.
+	 * Peek at the current key without refreshing or rotating credentials.
 	 */
 	peek(provider: string, options?: AuthPeekOptions): Promise<string | undefined>;
 	/** Resolve the first active auth source by precedence without refreshing credentials. */
-	source(provider: string, options?: AuthSourceOptions): AuthSource | undefined;
+	source(provider: string): AuthSource | undefined;
 	/**
 	 * True when the provider has stored credentials but none of them carries
 	 * auth — i.e. its only credential is the KDL `empty-fallback` keyless-mode
@@ -1497,17 +1411,6 @@ export interface LimitsApi {
 	): Promise<boolean>;
 }
 
-/** Saved reset-credit listing and redemption. */
-export interface ResetsApi {
-	/** List live saved-reset balances and eligibility for stored OAuth accounts. */
-	list(options?: ListResetCreditsOptions): Promise<ResetCreditAccountStatus[]>;
-	/**
-	 * Redeem a stored account's saved reset after checking its live offer.
-	 * Business refusals return a code; transport errors may throw without losing Claude's request ID.
-	 */
-	redeem(options: RedeemResetCreditOptions): Promise<ResetCreditRedeemOutcome>;
-}
-
 /** Persisted credential rate-limit block operations. */
 export interface BlocksApi {
 	/**
@@ -1524,4 +1427,10 @@ export interface BlocksApi {
 	delete(credentialId: number, providerKey: string, blockScope: string): void;
 	/** Delete all persisted blocks for a credential. */
 	deleteAll(credentialId: number): void;
+}
+
+/** Validated account-selection policy configuration. */
+export interface AuthAccountPolicyConfig {
+	accountPolicies: AuthAccountPolicies;
+	defaultReservePct: number;
 }

@@ -1,20 +1,13 @@
 /**
  * The `usage` segment's quota: the active account's subscription windows
- * (5-hour, daily, 7-day, monthly) and its banked reset credits, picked out of
- * the session's usage reports.
+ * (5-hour, daily, 7-day, monthly) from the session's usage reports.
  *
  * Limits are filtered to the active provider, account and model; among the
  * remaining model/tier scopes, exact-model groups outrank provider-wide ones
  * and untiered groups outrank tiered ones.
  */
 import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
-import {
-	getAntigravityCounterKeyForModel,
-	scopeAntigravityLimitsForModel,
-} from "@oh-my-pi/pi-ai/usage/google-antigravity";
-import { summarizeUsageResetCredits } from "../../session/usage-display";
 import type { StatusQuota } from "../../ui/status/facts";
-import type { CodexResetUsageSnapshot } from "../view-model/overlays/codex-reset-fireworks";
 import type { StatusAccountIdentity, StatusLineHost } from "../view-model/status-line/host";
 
 /**
@@ -45,27 +38,6 @@ interface ScopeGroup {
 /** Lowercased trimmed string, or undefined for blanks and non-strings. */
 export function normalizeScopeValue(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : undefined;
-}
-
-/**
- * Whether `report` belongs to exactly `identity`: every identifier the identity
- * carries must be present on the report and equal.
- */
-export function reportMatchesExactIdentity(report: UsageReport, identity: StatusAccountIdentity | undefined): boolean {
-	if (!identity) return false;
-	const accountId = normalizeScopeValue(identity.accountId);
-	const email = normalizeScopeValue(identity.email);
-	const projectId = normalizeScopeValue(identity.projectId);
-	const orgId = normalizeScopeValue(identity.orgId);
-	if (!accountId && !email && !projectId && !orgId) return false;
-	const metadata = report.metadata ?? {};
-	const reportAccountId = normalizeScopeValue(metadata.accountId) ?? normalizeScopeValue(metadata.account_id);
-	const reportProjectId = normalizeScopeValue(metadata.projectId) ?? normalizeScopeValue(metadata.project_id);
-	if (accountId && reportAccountId !== accountId) return false;
-	if (email && normalizeScopeValue(metadata.email) !== email) return false;
-	if (projectId && reportProjectId !== projectId) return false;
-	if (orgId && normalizeScopeValue(metadata.orgId) !== orgId) return false;
-	return true;
 }
 
 function windowClassOf(
@@ -102,26 +74,17 @@ function isUsageReport(value: unknown): value is UsageReport {
 export function quotaFromReports(
 	reports: unknown,
 	context: { readonly provider?: string; readonly modelId?: string; readonly identity?: StatusAccountIdentity },
-	host: Pick<StatusLineHost, "limitMatchesActiveAccount" | "classifyResetExpiry">,
+	host: Pick<StatusLineHost, "limitMatchesActiveAccount">,
 	now: number,
 ): StatusQuota | undefined {
 	if (!Array.isArray(reports)) return undefined;
 	const activeModelId = normalizeScopeValue(context.modelId);
-	const antigravityCounter =
-		context.provider === "google-antigravity" ? getAntigravityCounterKeyForModel(context.modelId) : undefined;
 	const monthlyProvider = context.provider !== undefined && MONTHLY_SUBSCRIPTION_PROVIDERS[context.provider] === true;
 	const groups = new Map<string, ScopeGroup>();
-	const resetReports: UsageReport[] = [];
 	for (const report of reports) {
 		if (!isUsageReport(report)) continue;
 		if (context.provider && report.provider !== context.provider) continue;
-		if (report.resetCredits && (!context.identity || reportMatchesExactIdentity(report, context.identity))) {
-			resetReports.push(report);
-		}
-		const limits: readonly UsageLimit[] =
-			report.provider === "google-antigravity" && antigravityCounter
-				? scopeAntigravityLimitsForModel(report, context)
-				: report.limits;
+		const limits: readonly UsageLimit[] = report.limits;
 		for (const limit of limits) {
 			if (!limit?.scope || !limit.amount) continue;
 			if (context.identity && !host.limitMatchesActiveAccount(report, limit, context.identity)) continue;
@@ -152,34 +115,7 @@ export function quotaFromReports(
 	let selected: ScopeGroup | undefined;
 	for (const group of groups.values()) if (!selected || group.priority < selected.priority) selected = group;
 
-	const resetReport =
-		resetReports.length === 1
-			? resetReports[0]
-			: context.identity
-				? resetReports.find(report => reportMatchesExactIdentity(report, context.identity))
-				: undefined;
-	const summary = summarizeUsageResetCredits(resetReport?.resetCredits, now);
-	const expiring =
-		summary && summary.bankedCount > 0 && resetReport ? host.classifyResetExpiry?.(resetReport, now) : undefined;
-	const expiryMs = expiring
-		? expiring.expiresAtMs - now
-		: summary?.soonestExpiry
-			? Date.parse(summary.soonestExpiry) - now
-			: undefined;
-	const resetCredits =
-		summary && summary.bankedCount > 0
-			? {
-					bankedCount: summary.bankedCount,
-					redeemableCount: summary.redeemableCount,
-					...(expiryMs !== undefined && expiryMs > 0
-						? { expiryHours: Math.max(1, Math.ceil(expiryMs / 3_600_000)) }
-						: {}),
-					...(expiryMs !== undefined && expiryMs <= 0 ? { expired: true } : {}),
-					...(summary.unavailableReason ? { unavailableReason: summary.unavailableReason } : {}),
-					...(expiring ? { expiring: { tier: expiring.tier, count: expiring.count } } : {}),
-				}
-			: undefined;
-	if (!selected) return resetCredits ? { resetCredits } : undefined;
+	if (!selected) return undefined;
 
 	const minutes = (at: number | undefined) =>
 		at === undefined ? undefined : Math.max(0, Math.round((at - now) / 60_000));
@@ -206,14 +142,13 @@ export function quotaFromReports(
 			}
 		}
 	}
-	if (!fiveHour && !daily && !sevenDay && !monthly && !resetCredits) return undefined;
+	if (!fiveHour && !daily && !sevenDay && !monthly) return undefined;
 	return {
 		...(selected.tier ? { tier: selected.tier } : {}),
 		...(fiveHour ? { fiveHour } : {}),
 		...(daily ? { daily } : {}),
 		...(sevenDay ? { sevenDay } : {}),
 		...(monthly ? { monthly } : {}),
-		...(resetCredits ? { resetCredits } : {}),
 	};
 }
 
@@ -225,50 +160,4 @@ function withReset<K extends "resetMinutes" | "resetHours">(
 	return (value === undefined ? { percent } : { percent, [key]: value }) as { percent: number } & Partial<
 		Record<K, number>
 	>;
-}
-
-/**
- * The active Codex account's weekly usage and saved-reset balance from `reports`, for spotting an
- * early reset or a banked credit between two refreshes; null when no report matches the account.
- */
-export function codexResetSnapshot(
-	reports: readonly UsageReport[],
-	identity: StatusAccountIdentity | undefined,
-): CodexResetUsageSnapshot | null {
-	const report = reports.find(
-		candidate =>
-			candidate?.provider === "openai-codex" &&
-			Array.isArray(candidate.limits) &&
-			reportMatchesExactIdentity(candidate, identity),
-	);
-	if (!report) return null;
-	const planType = report.metadata?.planType;
-	const plan = typeof planType === "string" && planType ? planType : undefined;
-	let sevenDay: CodexResetUsageSnapshot["sevenDay"];
-	let sevenDayTier: string | undefined;
-	for (const limit of report.limits) {
-		const fraction = limit?.amount?.usedFraction;
-		if (limit?.scope?.windowId !== "7d" || typeof fraction !== "number" || !Number.isFinite(fraction)) continue;
-		const tier = limit.scope.tier || undefined;
-		// A tiered window wins over an untiered one; the first of each kind is kept.
-		if (sevenDay && (sevenDayTier === undefined || tier)) continue;
-		const resetsAt = limit.window?.resetsAt;
-		sevenDay = {
-			percent: fraction * 100,
-			resetsAt: typeof resetsAt === "number" && Number.isFinite(resetsAt) ? resetsAt : undefined,
-			tier,
-			plan,
-		};
-		sevenDayTier = tier;
-	}
-	const fetchedAt = report.fetchedAt;
-	const available = report.resetCredits?.availableCount;
-	const savedResets =
-		typeof available === "number" && Number.isFinite(available) ? Math.max(0, Math.trunc(available)) : undefined;
-	if (!sevenDay && savedResets === undefined) return null;
-	return {
-		observedAt: typeof fetchedAt === "number" && Number.isFinite(fetchedAt) ? fetchedAt : undefined,
-		sevenDay,
-		savedResets,
-	};
 }

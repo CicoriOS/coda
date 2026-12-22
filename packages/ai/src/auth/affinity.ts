@@ -1,6 +1,5 @@
 import { logger } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
-import { getEnvApiKey } from "../env-api-key";
 import type { AuthCredential, OAuthCredential, SessionRestrictionLease, SessionsApi } from "./types";
 import type { AuthCredentialStore } from "./store";
 import type { CredentialPool } from "./pool";
@@ -102,7 +101,7 @@ export class SessionAffinity implements SessionsApi {
 		const allowed = sessionId === undefined ? undefined : this.#restrictions.get(provider)?.get(sessionId)?.allowed;
 		if (allowed === undefined) return true;
 		if (credential.type !== "oauth") return false;
-		const identityKey = resolveCredentialIdentityKey(provider, credential);
+		const identityKey = resolveCredentialIdentityKey(credential);
 		return identityKey !== null && allowed.has(identityKey);
 	}
 
@@ -229,16 +228,13 @@ export class SessionAffinity implements SessionsApi {
 	 *
 	 * Returns `undefined` when an override would be served instead of stored
 	 * rows: `KeyCascade` resolves runtime (`--api-key`) and config keys ahead
-	 * of the pool, and an env key can take over once stored rows go unusable —
-	 * its branch only forgets the in-memory pin, so a persisted row survives
-	 * and must not be reported as the session's auth source.
+	 * of the pool.
 	 */
 	sticky(provider: string, sessionId: string | undefined): SessionCredential | undefined {
 		const pin = this.get(provider, sessionId);
 		if (!pin) return undefined;
 		const restricted = this.isRestricted(provider, sessionId);
 		if (this.#overrides.suppressesOAuth(provider, restricted)) return undefined;
-		if (!restricted && getEnvApiKey(provider)) return undefined;
 		return pin;
 	}
 
@@ -343,13 +339,6 @@ export class SessionAffinity implements SessionsApi {
 		// If the session has been routed to a stored API key, do not inject OAuth account_uuid.
 		if (sessionPref !== undefined && sessionPref.type !== "oauth") return undefined;
 
-		// When no session-sticky credential is recorded yet (first call before any getApiKey,
-		// or all stored credentials are unavailable), the request falls through to the env-key
-		// path in getApiKey(), which is not OAuth-authenticated, so account_uuid injection
-		// would misattribute traffic. Only apply this guard when sessionPref is absent; a
-		// recorded OAuth sticky (sessionPref.type === "oauth") must NOT be blocked even if an
-		// env key also happens to exist.
-		if (!restricted && !sessionPref && getEnvApiKey(provider)) return undefined;
 		// Resolve the sticky index against the full credential list — the index is
 		// recorded against the unfiltered provider array (by record /
 		// CredentialSelector.tryOAuth), not the OAuth-only subset, so dereferencing it into the

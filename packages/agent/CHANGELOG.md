@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Removed automatic Bedrock authentication and compaction routing.
+
 ## [19.2.1] - 2026-11-25
 
 ### Added

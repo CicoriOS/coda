@@ -150,7 +150,7 @@ export interface CredentialBlocksDeps {
 	pool: CredentialPool;
 	health: BlockStoreHealth;
 	usageCache: UsageCache;
-	strategies: RankingStrategyResolver;
+	strategies?: RankingStrategyResolver;
 }
 
 /** Temporary rate-limit blocks: id-keyed in memory, mirrored to the store, healed by live usage. */
@@ -408,7 +408,7 @@ export class CredentialBlocks implements BlocksApi {
 			const orgRejection = this.#exactBlockedUntil(id, providerKey, OAUTH_ORG_POLICY_BLOCK_SCOPE, scopes);
 			const until = orgRejection ?? this.#blockedUntilById(id, providerKey, requestScopes, scopes);
 			if (until === undefined) return undefined;
-			const label = sanitizeText(resolveCredentialIdentityKey(provider, credential) ?? `credential ${id}`);
+			const label = sanitizeText(resolveCredentialIdentityKey(credential) ?? `credential ${id}`);
 			if (orgRejection !== undefined) {
 				hasOrgRejection = true;
 				reasons.push(`${label} rejected by org policy`);
@@ -614,7 +614,7 @@ export class CredentialBlocks implements BlocksApi {
 
 	/** Providers whose stale usage-limit blocks a healthy live report may clear. */
 	supportsHealing(provider: Provider): boolean {
-		return this.#deps.strategies(provider)?.healableBlockScopes !== undefined;
+		return this.#deps.strategies?.(provider)?.healableBlockScopes !== undefined;
 	}
 
 	/**
@@ -641,7 +641,7 @@ export class CredentialBlocks implements BlocksApi {
 		)
 			return false;
 		if (
-			!this.#deps.strategies(provider)?.healsGlobalBlocks &&
+			!this.#deps.strategies?.(provider)?.healsGlobalBlocks &&
 			this.#blockedUntilById(credentialId, providerKey, undefined, persistedScopes) !== undefined
 		)
 			return false;
@@ -659,7 +659,7 @@ export class CredentialBlocks implements BlocksApi {
 		const providerKey = providerTypeKey(provider, "oauth");
 		const credentialIndex = this.#deps.pool.entries(provider).findIndex(entry => entry.id === credentialId);
 		if (credentialIndex < 0) return;
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		// Only a live report proves recovery. A broker can serve its retained
 		// last-good report for hours after `/usage` starts failing, and those
 		// healthy limits describe the account before the 429 that blocked it.

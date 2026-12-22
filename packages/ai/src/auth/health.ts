@@ -1,5 +1,4 @@
-import { getProviderDefinition } from "../registry";
-import { providerPauseReason } from "../registry/oauth";
+import { getOAuthProvider } from "../registry/oauth";
 import type { Provider } from "../types";
 import { isWithinUsageReserve, resolveUsedFraction } from "../usage";
 import type {
@@ -46,7 +45,7 @@ export interface CredentialHealthDeps {
 	usage: UsageService;
 	refresher: OAuthRefresher;
 	overrides: KeyOverrides;
-	strategies: RankingStrategyResolver;
+	strategies?: RankingStrategyResolver;
 }
 
 /** Model-level pool health and per-credential auth probes. */
@@ -97,7 +96,7 @@ export class CredentialHealth implements HealthApi {
 	async model(provider: Provider, options: ModelUsageHealthOptions): Promise<ModelUsageHealth> {
 		options.signal?.throwIfAborted();
 		const origin = this.#deps.keys.source(provider);
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		const usageProvider = this.#deps.usage.providerFor(provider);
 		const canFetchOAuthUsage = usageProvider !== undefined || this.#deps.store.getUsageReport !== undefined;
 		if (
@@ -287,7 +286,7 @@ export class CredentialHealth implements HealthApi {
 		for (const row of stored) {
 			options?.signal?.throwIfAborted();
 			// Excluded by the caller, or turned off in the auth rules: never probed.
-			if (options?.excludeProviders?.has(row.provider) || providerPauseReason(row.provider) !== undefined) continue;
+			if (options?.excludeProviders?.has(row.provider)) continue;
 			const base: CredentialHealthResult = {
 				id: row.id,
 				provider: row.provider,
@@ -416,7 +415,7 @@ export class CredentialHealth implements HealthApi {
 					// A provider `getApiKey` hook may reject an incomplete row; that surfaces as a failed probe.
 					const probeCred = this.#buildCompletionProbeCredential(
 						params.credential,
-						oauthCredential && getProviderDefinition(row.provider)?.getApiKey?.(oauthCredential),
+						oauthCredential && getOAuthProvider(row.provider)?.getApiKey?.(oauthCredential),
 					);
 					base.completion = probeCred
 						? await completionProbe({

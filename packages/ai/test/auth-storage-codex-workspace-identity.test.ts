@@ -25,7 +25,6 @@ import {
 	type StoredAuthCredential,
 } from "@oh-my-pi/pi-ai/auth-storage";
 import type { UsageReport } from "@oh-my-pi/pi-ai/usage";
-import * as codexUsage from "@oh-my-pi/pi-ai/usage/openai-codex";
 import { removeWithRetries } from "../../utils/src/temp";
 
 const EMAIL = "shared@example.com";
@@ -34,7 +33,7 @@ const TEAM_WS = "ws-team-2222";
 
 function codexCredential(args: {
 	suffix: string;
-	accountId: string;
+	accountId?: string;
 	/** Workspace qualifier; omitted for legacy rows written before workspace capture. */
 	orgId?: string;
 	orgName?: string;
@@ -138,7 +137,7 @@ describe("openai-codex workspace-scoped credential identity", () => {
 	it("upgrades a legacy email-keyed row on the first workspace-scoped login with the same email", async () => {
 		if (!store) throw new Error("test setup failed");
 
-		await store.upsertAuthCredential("openai-codex", codexCredential({ suffix: "legacy", accountId: PERSONAL_WS }));
+		await store.upsertAuthCredential("openai-codex", codexCredential({ suffix: "legacy" }));
 		expect(readIdentityRows(dbPath)).toEqual([{ identity_key: `email:${EMAIL}`, disabled_cause: null }]);
 
 		await store.upsertAuthCredential(
@@ -155,7 +154,7 @@ describe("openai-codex workspace-scoped credential identity", () => {
 
 		// Pre-org login → bare email key, then upstream invalidates the refresh
 		// token and the row is auto-disabled (a tombstone).
-		await store.upsertAuthCredential("openai-codex", codexCredential({ suffix: "legacy", accountId: PERSONAL_WS }));
+		await store.upsertAuthCredential("openai-codex", codexCredential({ suffix: "legacy" }));
 		const legacyId = store.listAuthCredentials("openai-codex")[0].id;
 		await store.deleteAuthCredential(legacyId, "oauth refresh failed: OAuthError: 401 refresh_token_invalidated");
 
@@ -207,7 +206,7 @@ describe("openai-codex workspace-scoped credential identity", () => {
 		expect(readIdentityRows(dbPath)).toEqual([
 			{ identity_key: `email:${EMAIL}|org:${PERSONAL_WS}`, disabled_cause: null },
 			{ identity_key: `email:${EMAIL}|org:${TEAM_WS}`, disabled_cause: null },
-			{ identity_key: `email:${EMAIL}`, disabled_cause: null },
+			{ identity_key: `account:${PERSONAL_WS}`, disabled_cause: null },
 		]);
 	});
 });
@@ -310,14 +309,10 @@ describe("openai-codex usage report dedupe partitions by workspace", () => {
 			]),
 			{
 				usageProviderResolver: provider =>
-					provider === "openai-codex" ? codexUsage.openaiCodexUsageProvider : undefined,
+					provider === "openai-codex" ? { id: provider, fetchUsage: async () => emailOnlyReport(EMAIL) } : undefined,
 			},
 		);
 		await storage.credentials.reload();
-
-		vi.spyOn(codexUsage.openaiCodexUsageProvider, "fetchUsage").mockImplementation(async () =>
-			emailOnlyReport(EMAIL),
-		);
 
 		const reports = ((await storage.usage.reports()) ?? []).filter(r => r.provider === "openai-codex");
 		expect(reports).toHaveLength(2);
@@ -330,13 +325,9 @@ describe("openai-codex usage report dedupe partitions by workspace", () => {
 	it("still merges workspace-less reports with the same email into one row", async () => {
 		storage = new AuthStorage(makeStore([codexRow(1), codexRow(2)]), {
 			usageProviderResolver: provider =>
-				provider === "openai-codex" ? codexUsage.openaiCodexUsageProvider : undefined,
+				provider === "openai-codex" ? { id: provider, fetchUsage: async () => emailOnlyReport(EMAIL) } : undefined,
 		});
 		await storage.credentials.reload();
-
-		vi.spyOn(codexUsage.openaiCodexUsageProvider, "fetchUsage").mockImplementation(async () =>
-			emailOnlyReport(EMAIL),
-		);
 
 		const reports = ((await storage.usage.reports()) ?? []).filter(r => r.provider === "openai-codex");
 		expect(reports).toHaveLength(1);

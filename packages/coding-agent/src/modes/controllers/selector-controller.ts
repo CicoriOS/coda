@@ -1,13 +1,13 @@
 import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@oh-my-pi/pi-ai";
-import type { OAuthProvider } from "@oh-my-pi/pi-ai/oauth/types";
+import { getOAuthCredentialProvider, getOAuthProviders, type OAuthProvider } from "@oh-my-pi/pi-ai/oauth";
 import * as path from "node:path";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { actionKey, formatKeyHint } from "../../ui/keys/hints";
-import { getAgentDir, getProjectDir, logger, normalizePathForComparison, sanitizeText } from "@oh-my-pi/pi-utils";
+import { getAgentDir, getProjectDir, logger, normalizePathForComparison } from "@oh-my-pi/pi-utils";
 import { ADVISOR_DEFAULT_TOOL_NAMES } from "../../advisor/advise-tool";
 import {
 	discoverAdvisorConfigs,
@@ -49,7 +49,6 @@ import type {
 	SubmittedUserInput,
 } from "../../modes/types";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
-import type { ResetCreditAccountStatus, ResetCreditRedeemOutcome } from "../../session/auth-storage";
 import { credentialStoreLabel } from "../../session/auth-broker-config";
 import {
 	createForeignSessionStore,
@@ -69,7 +68,6 @@ import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pi
 import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import type { LogoutAccount } from "../view-model/overlays/logout-account-selector";
-import { describeRedeemOutcome, toResetUsageAccounts } from "../../slash-commands/helpers/reset-usage";
 import { toSessionPinAccounts } from "../../slash-commands/helpers/session-pin";
 import {
 	accountIdentityLabel,
@@ -103,7 +101,6 @@ import { createExtensionDashboardRuntime } from "../components/extensions/dashbo
 import { type ModelRoleSelectionScope } from "../view-model/overlays/model-hub";
 import { createModelBrowserSource } from "../model-browser-source";
 import { formatSessionContinuationNotice } from "../persistence-failure";
-import { type ResetUsageAccount } from "../view-model/overlays/reset-usage-selector";
 import { type BranchVariantPath } from "../view-model/overlays/rewind-selector";
 import type { SubmenuOption } from "../../config/settings-defs";
 import { renderUsageReports } from "./command-controller";
@@ -130,7 +127,6 @@ import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hu
 import type { ModelHubState } from "../../ui/overlays/pickers/model-hub-state";
 import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui/overlays/pickers/model-picker";
 import { type OAuthAuthState, OAuthSelector } from "../../ui/overlays/pickers/oauth-selector";
-import { ResetUsageSelector } from "../../ui/overlays/pickers/reset-usage-selector";
 import { RewindSelector, rewindTargets } from "../../ui/overlays/pickers/rewind-selector";
 import { SessionAccountSelector } from "../../ui/overlays/pickers/session-account-selector";
 import { SessionSelector, type SessionSelectorProps } from "../../ui/overlays/pickers/session-selector";
@@ -164,19 +160,6 @@ import { cfgTaskAgentModelOverrides } from "../../task/settings";
 import { previewTheme } from "../../ui/theme/service";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { listThemes } from "@oh-my-pi/pi-tui/theme/loader";
-
-/** First-use boundary for the provider auth catalog. */
-async function loadProviderAuthUi() {
-	const [{ PASTE_CODE_LOGIN_PROVIDERS }, oauth] = await Promise.all([
-		import("@oh-my-pi/pi-ai"),
-		import("@oh-my-pi/pi-ai/oauth"),
-	]);
-	return {
-		PASTE_CODE_LOGIN_PROVIDERS,
-		getOAuthProviders: oauth.getOAuthProviders,
-		getOAuthCredentialProvider: oauth.getOAuthCredentialProvider,
-	};
-}
 
 /** The settings screen's status line preview as status line settings. */
 function statusLinePreview(preview: StatusLinePreview): Partial<StatusLineSettings> {
@@ -292,7 +275,6 @@ export class SelectorController {
 	}
 
 	async #refreshOAuthProviderAuthState(): Promise<void> {
-		const { getOAuthProviders } = await loadProviderAuthUi();
 		const oauthProviders = getOAuthProviders();
 		await Promise.all(
 			oauthProviders.map(provider =>
@@ -2273,8 +2255,6 @@ export class SelectorController {
 	 */
 	async #handleOAuthLogin(providerId: string): Promise<boolean> {
 		this.ctx.showStatus(`Logging in to ${providerId}…`);
-		const { getOAuthCredentialProvider, PASTE_CODE_LOGIN_PROVIDERS } = await loadProviderAuthUi();
-		const useManualInput = PASTE_CODE_LOGIN_PROVIDERS.has(providerId);
 		const restoreEditor = () => handle.close();
 		const dialog = new LoginDialogState(
 			providerId,
@@ -2300,18 +2280,6 @@ export class SelectorController {
 				onProgress: (message: string) => {
 					dialog.showProgress(message);
 				},
-				// Paste-code providers (e.g. Codex) may need the user to paste the
-				// fallback redirect URL when the loopback callback can't complete
-				// (headless/remote/Windows). The dialog's focused field takes the
-				// paste the OAuth flow consumes — the hidden composer's `/login <url>`
-				// path is unreachable while the dialog holds focus (#5339).
-				onManualCodeInput: useManualInput
-					? signal =>
-							dialog.showManualInput(
-								`Paste the authorization code (or full redirect URL), then press ${formatKeyHint("enter")}:`,
-								signal,
-							)
-					: undefined,
 			});
 			if (!identity) return false;
 			await this.ctx.session.refreshScopedModels();
@@ -2372,7 +2340,6 @@ export class SelectorController {
 			);
 			return;
 		}
-		const { getOAuthProviders } = await loadProviderAuthUi();
 		const provider = getOAuthProviders().find(candidate => candidate.id === providerId);
 		if (accounts.length === 0) {
 			const source = authStorage.keys.describe(
@@ -2407,7 +2374,6 @@ export class SelectorController {
 			return;
 		}
 
-		const { getOAuthProviders } = await loadProviderAuthUi();
 		if (mode === "logout") {
 			await this.#refreshOAuthProviderAuthState();
 			const oauthProviders = getOAuthProviders();
@@ -2482,7 +2448,6 @@ export class SelectorController {
 			this.ctx.showStatus("Select a model before pinning a provider account.");
 			return;
 		}
-		const { getOAuthProviders } = await loadProviderAuthUi();
 		const provider = getOAuthProviders().find(candidate => candidate.id === accountList.provider);
 		const providerName = provider?.name ?? accountList.provider;
 		const accounts = toSessionPinAccounts(accountList.accounts);
@@ -2512,77 +2477,6 @@ export class SelectorController {
 				onCancel: done,
 			}),
 		);
-	}
-
-	async showResetUsageSelector(): Promise<void> {
-		const session = this.ctx.session;
-		this.ctx.showStatus("Checking saved rate-limit resets…", { dim: true });
-		let statuses: ResetCreditAccountStatus[];
-		try {
-			statuses = await session.listResetCredits();
-		} catch (error) {
-			this.ctx.showError(
-				sanitizeText(
-					`Could not load saved resets: ${error instanceof Error ? error.message : String(error)}`.replace(
-						/[\r\n\t]+/g,
-						" ",
-					),
-				),
-			);
-			return;
-		}
-		const accounts = toResetUsageAccounts(statuses);
-		if (accounts.length === 0) {
-			this.ctx.showStatus("No provider accounts found. Use /login to add one.");
-			return;
-		}
-		if (!accounts.some(account => account.availableCount > 0)) {
-			this.ctx.showStatus(
-				accounts.some(account => account.error)
-					? "No saved resets available — some accounts couldn't be reached (try /login)."
-					: "No saved rate-limit resets available to spend right now.",
-			);
-			return;
-		}
-		this.#showInEditorArea(done =>
-			ResetUsageSelector({
-				accounts,
-				onSelect: account => {
-					done();
-					void this.#redeemReset(account);
-				},
-				onCancel: done,
-			}),
-		);
-	}
-
-	async #redeemReset(account: ResetUsageAccount): Promise<void> {
-		this.ctx.showStatus(
-			`Spending 1 saved reset for ${sanitizeText(account.label.replace(/[\r\n\t]+/g, " "))} (${account.providerLabel})…`,
-			{ dim: true },
-		);
-		let outcome: ResetCreditRedeemOutcome;
-		try {
-			outcome = await this.ctx.session.redeemResetCredit(account.target);
-		} catch (error) {
-			this.ctx.showError(
-				sanitizeText(
-					`Reset failed for ${account.label}: ${error instanceof Error ? error.message : String(error)}`.replace(
-						/[\r\n\t]+/g,
-						" ",
-					),
-				),
-			);
-			return;
-		}
-		const message = sanitizeText(describeRedeemOutcome(outcome, account.label).replace(/[\r\n\t]+/g, " "));
-		if (outcome.ok) {
-			this.ctx.showStatus(message);
-			// Refresh the status-line usage so the freshly-reset window shows.
-			this.ctx.statusLine.refresh();
-		} else {
-			this.ctx.showWarning(message);
-		}
 	}
 
 	async showDebugSelector(): Promise<void> {

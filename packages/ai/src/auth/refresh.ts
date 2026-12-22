@@ -2,7 +2,7 @@ import { scheduler } from "node:timers/promises";
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { isSqliteBusyError, logger, postmortem } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
-import { normalizeOAuthCredentialExpiry, refreshProviderOAuthToken } from "../registry/oauth";
+import { refreshProviderOAuthToken } from "../registry/oauth";
 import type { OAuthCredentials } from "../registry/oauth/types";
 import type { Provider } from "../types";
 import { raceSignal } from "./abort";
@@ -350,7 +350,7 @@ export class OAuthRefresher {
 				// A peer that saved first changed the row; otherwise no peer can hold a
 				// usable successor of the spent token, so wait for the lease instead.
 				const stored = this.#deps.store.listAuthCredentials(provider).find(entry => entry.id === credentialId);
-				if (!stored || serializeCredential(provider, stored.credential)?.data !== expectedData) {
+				if (!stored || serializeCredential(stored.credential)?.data !== expectedData) {
 					logger.warn("OAuth exchanged token not saved", { ...fingerprints, leaseHeld: renewed });
 					return false;
 				}
@@ -580,7 +580,7 @@ export class OAuthRefresher {
 			if (this.#shuttingDown || options.signal?.aborted) {
 				throw new AIError.AbortError("OAuth refresh stopped before token exchange");
 			}
-			const serialized = serializeCredential(provider, current);
+			const serialized = serializeCredential(current);
 			if (!serialized) return { credential: current, refreshed: false, removed: false };
 			// Acquiring the lease can block on SQLite past the deadline; do not start an exchange nobody waits for.
 			if (Date.now() >= waitDeadline) return this.#budgetExceeded(provider, options, current);
@@ -956,8 +956,7 @@ export class OAuthRefresher {
 			const inFlight =
 				credentialId === undefined ? undefined : this.#oauthCredentialRefreshInFlight.get(credentialId);
 			if (inFlight) return raceSignal(inFlight, signal, "credential refresh aborted");
-			const current = normalizeOAuthCredentialExpiry(provider, credential);
-			if (Date.now() + oauthRefreshSkewMs(provider) < current.expires) return Promise.resolve(current);
+			if (Date.now() + oauthRefreshSkewMs(provider) < credential.expires) return Promise.resolve(credential);
 			return Promise.reject(new AIError.AbortError("OAuth refresh stopped during shutdown"));
 		}
 		const authRecovery = reason === "auth-recovery";
@@ -967,11 +966,10 @@ export class OAuthRefresher {
 			if (recent && recent.credential.access !== rejectedAccess) return Promise.resolve(recent.credential);
 		}
 		// Forced callers pass an `expires: 0` copy, so only a proactive renewal can keep its token.
-		const current = normalizeOAuthCredentialExpiry(provider, credential);
 		const held =
 			reason === undefined && credentialId !== undefined ? this.#heldBackRenewals.get(credentialId) : undefined;
-		if (held?.access === current.access && Date.now() < Math.min(held.retryAt, current.expires)) {
-			return Promise.resolve(current);
+		if (held?.access === credential.access && Date.now() < Math.min(held.retryAt, credential.expires)) {
+			return Promise.resolve(credential);
 		}
 		const refreshed = this.#track(
 			this.#refreshSingleFlight(provider, credential, credentialId, signal, reason, rejectedAccess),
@@ -979,7 +977,7 @@ export class OAuthRefresher {
 		if (reason !== undefined || credentialId === undefined) return refreshed;
 		return refreshed.catch(error => {
 			if (signal?.aborted) throw error;
-			return this.#keepUnexpired(provider, current, credentialId, error);
+			return this.#keepUnexpired(provider, credential, credentialId, error);
 		});
 	}
 
@@ -1022,7 +1020,6 @@ export class OAuthRefresher {
 		reason?: OAuthRefreshReason,
 		rejectedAccess?: string,
 	): Promise<OAuthCredentials> {
-		credential = normalizeOAuthCredentialExpiry(provider, credential);
 		if (credentialId !== undefined) {
 			const existing = this.#oauthCredentialRefreshInFlight.get(credentialId);
 			if (existing) {
@@ -1307,6 +1304,6 @@ function snapshotEntry(id: number, provider: string, credential: OAuthCredential
 		id,
 		provider,
 		credential: redactCredentialForWire(credential),
-		identityKey: resolveCredentialIdentityKey(provider, credential),
+		identityKey: resolveCredentialIdentityKey(credential),
 	};
 }

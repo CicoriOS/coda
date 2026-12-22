@@ -406,7 +406,6 @@ import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import { enabledMagicKeywords } from "../ui/composer/magic-keywords";
 import { deferredMaxRows, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
-import { CodexResetFireworks, FIREWORKS_SHEET } from "../ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner } from "../ui/overlays/panels/error-banner";
 import { PlanReview, planReviewSheet } from "../ui/overlays/panels/plan-review";
 import { SpotlightSheet, spotlightOverlay } from "../ui/overlays/panels/spotlight-sheet";
@@ -1212,8 +1211,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	mcpManager?: MCPManager;
 	readonly #toolUiContextSetter: (uiContext: ExtensionUIContext, hasUI: boolean) => void;
 
-	/** The open Codex reset celebration; one at a time. */
-	#fireworks: OverlayHandle | undefined;
 	readonly #btwController: BtwController;
 	readonly #tanCommandController: TanCommandController;
 	readonly #omfgController: OmfgController;
@@ -1482,21 +1479,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		this.statusLine = new SessionStatusLine(session);
 		this.statusLine.onPullRequest = pr => setTerminalTitlePullRequest(pr?.number);
-		this.statusLine.onResetExpiryNotice = notice => this.showWarning(notice);
 		this.statusLine.setAutoCompactEnabled(session.autoCompactionEnabled);
 		this.statusLine.setModes({
 			vibeWorkerTokenRate: () => aggregateVibeWorkerTokensPerSecond(this.session.getAgentId() ?? MAIN_AGENT_ID),
 		});
-		this.statusLine.onCodexResetFireworks = event => {
-			if (this.#fireworks) return;
-			const startedAt = Date.now();
-			this.#fireworks = showSheet(
-				this.shell,
-				FIREWORKS_SHEET,
-				() => jsx(CodexResetFireworks, { event, startedAt, onClose: () => this.#fireworks?.close() }),
-				{ onClose: () => (this.#fireworks = undefined) },
-			);
-		};
 
 		this.#working = new WorkingRows({
 			status: this.hud.status,
@@ -6896,7 +6882,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#agentRegistryUnsubscribe = undefined;
 		this.#agentRegistrySubscriptionTarget = undefined;
 		this.#eventController.dispose();
-		this.#fireworks?.close();
 		this.statusLine.dispose();
 		if (this.unsubscribe) {
 			this.unsubscribe();
@@ -8260,10 +8245,6 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	showSessionPinSelector(): Promise<void> {
 		return this.#selectorController.showSessionPinSelector();
-	}
-
-	showResetUsageSelector(): Promise<void> {
-		return this.#selectorController.showResetUsageSelector();
 	}
 
 	async showProviderSetup(): Promise<void> {

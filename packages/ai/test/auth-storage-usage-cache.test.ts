@@ -22,9 +22,26 @@ import {
 } from "@oh-my-pi/pi-ai/auth-storage";
 import { usageCacheIdentity } from "@oh-my-pi/pi-ai/auth/usage-cache";
 import type { UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { alibabaTokenPlanUsageProvider } from "@oh-my-pi/pi-ai/usage/alibaba-token-plan";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
-import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
+const testProvider: UsageProvider = {
+	id: "anthropic",
+	cacheVersion: 3,
+	async fetchUsage() {
+		throw new Error("Unexpected usage probe");
+	},
+	parseRateLimitHeaders(headers, fetchedAt = Date.now()) {
+		const limits = ["5h", "7d"].map((windowId): UsageLimit => {
+			const usedFraction = Number(headers[windowId]);
+			return {
+				id: `anthropic:${windowId}`,
+				label: windowId,
+				scope: { provider: "anthropic", windowId, shared: true },
+				amount: { used: usedFraction * 100, limit: 100, usedFraction, unit: "percent" },
+				status: usedFraction >= 1 ? "exhausted" : "ok",
+			};
+		});
+		return { provider: "anthropic", fetchedAt, limits, metadata: { source: "ratelimit-headers" } };
+	},
+};
 
 function anthropicReports(reports: UsageReport[] | null): UsageReport[] {
 	return (reports ?? []).filter(r => r.provider === "anthropic");
@@ -183,22 +200,8 @@ function withCredentialId(report: UsageReport, credentialId = 1): UsageReport {
 	return { ...report, metadata: { ...report.metadata, credentialId } };
 }
 
-function usageHeaders(fiveHour: string, sevenDay: string, sevenDayModelScoped?: string): Record<string, string> {
-	return {
-		"anthropic-ratelimit-unified-5h-utilization": fiveHour,
-		"anthropic-ratelimit-unified-5h-reset": "1780405800",
-		"anthropic-ratelimit-unified-5h-status": "allowed",
-		"anthropic-ratelimit-unified-7d-utilization": sevenDay,
-		"anthropic-ratelimit-unified-7d-reset": "1780531200",
-		"anthropic-ratelimit-unified-7d-status": "allowed",
-		...(sevenDayModelScoped === undefined
-			? {}
-			: {
-					"anthropic-ratelimit-unified-7d_oi-utilization": sevenDayModelScoped,
-					"anthropic-ratelimit-unified-7d_oi-reset": "1780617600",
-					"anthropic-ratelimit-unified-7d_oi-status": "allowed",
-				}),
-	};
+function usageHeaders(fiveHour: string, sevenDay: string): Record<string, string> {
+	return { "5h": fiveHour, "7d": sevenDay };
 }
 
 describe("AuthStorage usage cache: last-good failure fallback", () => {
@@ -213,7 +216,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 		// real network fetch per poll. 3 polls × N real fetches blows past the 5s
 		// test budget intermittently.
 		storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 		});
 		await storage.credentials.reload();
 	});
@@ -226,7 +229,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 	it("caches a successful report and replays it on a second poll", async () => {
 		let calls = 0;
 		const goldReport = makeReport("a@example.com");
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			return goldReport;
 		});
@@ -249,7 +252,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 		});
 		const base = makeReport("a@example.com");
 		const freshReport = { ...base, metadata: { ...base.metadata, source: "fresh-v3-fetch" } };
-		const fetchSpy = vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockResolvedValue(freshReport);
+		const fetchSpy = vi.spyOn(testProvider, "fetchUsage").mockResolvedValue(freshReport);
 
 		const reports = anthropicReports(await storage.usage.reports());
 
@@ -266,7 +269,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 		const base = makeReport("a@example.com");
 		let calls = 0;
 		const customProvider: UsageProvider = {
-			...claudeUsage.claudeUsageProvider,
+			...testProvider,
 			cacheVersion: 4,
 			async fetchUsage() {
 				calls += 1;
@@ -287,18 +290,18 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 
 	it("keys reports by a runtime usage provider's cache version, not the configured resolver's", async () => {
 		const base = makeReport("a@example.com");
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockResolvedValue({
+		vi.spyOn(testProvider, "fetchUsage").mockResolvedValue({
 			...base,
 			metadata: { ...base.metadata, source: "built-in" },
 		});
 		// A second process on the same agent.db, without the extension provider.
 		const extensionless = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 		});
 		await extensionless.credentials.reload();
 		let overrideCalls = 0;
 		storage.usage.setProvider("anthropic", {
-			...claudeUsage.claudeUsageProvider,
+			...testProvider,
 			cacheVersion: 2564,
 			async fetchUsage() {
 				overrideCalls += 1;
@@ -325,7 +328,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 
 	it("caches null on a cold failure for the backoff window, then retries after it expires", async () => {
 		let calls = 0;
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			return null;
 		});
@@ -350,7 +353,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 	it("serves last-good value through a failure cycle", async () => {
 		let calls = 0;
 		const goldReport = makeReport("a@example.com");
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			if (calls === 1) return goldReport;
 			return null;
@@ -379,7 +382,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 	it("re-attempts the failing credential after the cool-down expires", async () => {
 		let calls = 0;
 		const goldReport = makeReport("a@example.com");
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			// Succeed on attempt 1, fail on 2, succeed on 3.
 			if (calls === 2) return null;
@@ -405,7 +408,7 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 
 	it("does not replay last-good quota after an explicit invalidation", async () => {
 		let calls = 0;
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			return calls === 1 ? makeReport("a@example.com") : null;
 		});
@@ -415,107 +418,6 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 
 		expect(anthropicReports(await storage.usage.reports())).toHaveLength(0);
 		expect(calls).toBe(2);
-	});
-});
-
-describe("AuthStorage usage cache: Claude saved resets", () => {
-	it("keeps the last known saved resets when a later reset probe fails", async () => {
-		let probeStatus = 200;
-		const usageFetch = (async (input: string | URL | Request) => {
-			const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-			const body = {
-				five_hour: { utilization: 25, resets_at: "2099-09-23T00:00:00Z" },
-				cedar_ember: null,
-				juniper_tide: null,
-			};
-			if (url.pathname.endsWith("/profile")) return Response.json({ organization: { uuid: "org_1" } });
-			if (!url.searchParams.has("cedar_ember")) return Response.json(body);
-			if (probeStatus !== 200) return Response.json({ error: "rate_limited" }, { status: probeStatus });
-			return Response.json({
-				...body,
-				cedar_ember: {
-					eligible: true,
-					grants: [
-						{
-							id: "grant_1",
-							label: "Anytime reset",
-							resets_left: 1,
-							usable_now: true,
-							clears: ["five_hour"],
-							blocking: [],
-						},
-					],
-					next_grant_id: "grant_1",
-				},
-			});
-		}) as unknown as typeof fetch;
-		const store = makeStore([oauthRow(1, "a@example.com")]);
-		const storage = new AuthStorage(store, {
-			usageFetch,
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
-		});
-		try {
-			await storage.credentials.reload();
-			const first = requireAnthropicReport(await storage.usage.reports());
-			expect(first.resetCredits).toMatchObject({ availableCount: 1, nextCreditId: "grant_1" });
-
-			// Anthropic rate-limits `/usage` per source IP; the plain usage read
-			// succeeds while the separate Cedar probe is refused.
-			probeStatus = 429;
-			expireCachePayloads(store);
-			const second = requireAnthropicReport(await storage.usage.reports());
-			expect(second.fetchedAt).toBeGreaterThanOrEqual(first.fetchedAt);
-			expect(second.resetCredits).toMatchObject({ availableCount: 1, nextCreditId: "grant_1" });
-		} finally {
-			storage.close();
-		}
-	});
-});
-
-describe("AuthStorage usage cache: Claude rate limits", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	it("waits a minute before re-polling Claude usage after a 429", async () => {
-		let now = 1_800_000_000_000;
-		vi.spyOn(Date, "now").mockImplementation(() => now);
-		vi.spyOn(Math, "random").mockReturnValue(0.5);
-		let usageRequests = 0;
-		const usageFetch = (async (input: string | URL | Request) => {
-			const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-			if (url.pathname.endsWith("/usage") && url.search === "") usageRequests += 1;
-			if (usageRequests === 1) {
-				return Response.json(
-					{ error: { type: "rate_limit_error", message: "Rate limited. Please try again later." } },
-					{ status: 429, headers: { "retry-after": "0" } },
-				);
-			}
-			return Response.json({
-				five_hour: { utilization: 25, resets_at: "2099-09-23T00:00:00Z" },
-				cedar_ember: null,
-				juniper_tide: null,
-			});
-		}) as unknown as typeof fetch;
-		const storage = new AuthStorage(makeStore([oauthRow(1, "a@example.com")]), {
-			usageFetch,
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
-		});
-		try {
-			await storage.credentials.reload();
-			expect(anthropicReports(await storage.usage.reports())).toEqual([]);
-
-			now += 30_000;
-			expect(anthropicReports(await storage.usage.reports())).toEqual([]);
-			expect(usageRequests).toBe(1);
-
-			now += 31_000;
-			const recovered = requireAnthropicReport(await storage.usage.reports());
-			expect(requireLimit(recovered, "anthropic:5h").amount.used).toBe(25);
-			expect(usageRequests).toBe(2);
-		} finally {
-			storage.close();
-		}
 	});
 });
 
@@ -870,83 +772,17 @@ describe("AuthStorage usage cache: explicit invalidation", () => {
 		}
 	});
 });
-describe("AuthStorage usage cache: provider failure policy", () => {
-	it("drops stale QwenCloud quota after the optional console session expires", async () => {
-		const store = makeStore([
-			{
-				id: 1,
-				provider: "alibaba-token-plan",
-				credential: {
-					type: "api_key",
-					key: serializeAlibabaTokenPlanCredential("sk-sp-test", "session_id=test"),
-				},
-				disabledCause: null,
-			},
-		]);
-		let usageCalls = 0;
-		const usageFetch = Object.assign(
-			(input: string | URL | Request) => {
-				if (String(input).endsWith("/tool/user/info.json")) {
-					return Promise.resolve(Response.json({ code: "200", data: { secToken: "sec-token" } }));
-				}
-				usageCalls++;
-				return Promise.resolve(
-					usageCalls === 1
-						? Response.json({
-								data: {
-									DataV2: {
-										data: {
-											data: {
-												per5HourPercentage: 0.25,
-												per5HourResetTime: 1_800_000_000_000,
-												per1WeekPercentage: 0.5,
-												per1WeekResetTime: 1_800_100_000_000,
-											},
-										},
-									},
-								},
-							})
-						: Response.json({
-								code: "ConsoleNeedLogin",
-								message: "You need to log in.",
-								successResponse: false,
-							}),
-				);
-			},
-			{ preconnect: fetch.preconnect },
-		);
-		const storage = new AuthStorage(store, {
-			usageFetch,
-			usageProviderResolver: provider =>
-				provider === "alibaba-token-plan" ? alibabaTokenPlanUsageProvider : undefined,
-		});
-		await storage.credentials.reload();
-		try {
-			const first = (await storage.usage.reports()) ?? [];
-			expect(first.filter(report => report.provider === "alibaba-token-plan")).toHaveLength(1);
-			expect(usageCalls).toBe(1);
-
-			expireCachePayloads(store);
-			const second = (await storage.usage.reports()) ?? [];
-			expect(second.filter(report => report.provider === "alibaba-token-plan")).toHaveLength(0);
-			expect(usageCalls).toBe(2);
-		} finally {
-			storage.close();
-		}
-	});
-});
-
 describe("AuthStorage usage cache: jitter", () => {
 	it("writes per-credential cache TTLs with ±25% jitter so refreshes decorrelate", async () => {
 		const store = makeStore([oauthRow(1, "a@example.com"), oauthRow(2, "b@example.com")]);
 		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 		});
 		await storage.credentials.reload();
 		try {
 			const goldA = makeReport("a@example.com");
 			const goldB = makeReport("b@example.com");
-			vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async params => {
+			vi.spyOn(testProvider, "fetchUsage").mockImplementation(async params => {
 				return params.credential.email === "a@example.com" ? goldA : goldB;
 			});
 
@@ -982,7 +818,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 	beforeEach(async () => {
 		store = makeStore([oauthRow(1, "a@example.com")]);
 		storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 		});
 		await storage.credentials.reload();
 	});
@@ -1011,7 +847,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 			raw: { extra_usage: { used: 1_234, limit: 10_000 } },
 		};
 		let calls = 0;
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			return fullReport;
 		});
@@ -1033,7 +869,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 	it("merges active credential metadata into existing header cache entries", async () => {
 		const start = Date.now();
 		const now = vi.spyOn(Date, "now").mockReturnValue(start);
-		const fetchSpy = vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockResolvedValue(null);
+		const fetchSpy = vi.spyOn(testProvider, "fetchUsage").mockResolvedValue(null);
 		await storage.keys.get("anthropic", "legacy-session");
 		expect(
 			storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"), { sessionId: "legacy-session" }),
@@ -1071,7 +907,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		const start = Date.now();
 		const now = vi.spyOn(Date, "now").mockReturnValue(start);
 		let calls = 0;
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			return null;
 		});
@@ -1128,7 +964,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		const firstFullReport = makeFullReport(12.34);
 		const secondFullReport = makeFullReport(56.78);
 		const fetchSpy = vi
-			.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage")
+			.spyOn(testProvider, "fetchUsage")
 			.mockResolvedValueOnce(firstFullReport)
 			.mockResolvedValue(secondFullReport);
 
@@ -1170,7 +1006,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 	it("merges header umbrella windows onto the last real report and preserves tier limits", async () => {
 		const realReport = makeTieredReport("a@example.com");
 		let calls = 0;
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+		vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 			calls += 1;
 			return realReport;
 		});
@@ -1195,85 +1031,6 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		expect(requireLimit(mergedReport, "anthropic:5h").amount.used).toBe(5);
 		expect(requireLimit(mergedReport, "anthropic:7d").amount.used).toBe(90);
 		expect(requireLimit(mergedReport, "anthropic:7d:opus").amount.used).toBe(12);
-	});
-	it("replaces the cached Fable weekly row by id when broker headers carry the weekly overage bucket", async () => {
-		const realReport: UsageReport = {
-			provider: "anthropic",
-			fetchedAt: Date.now() - 10_000,
-			limits: [
-				{
-					id: "anthropic:5h",
-					label: "Claude 5 Hour",
-					scope: { provider: "anthropic", windowId: "5h", shared: true },
-					window: { id: "5h", label: "5 Hour" },
-					amount: { used: 42, limit: 100, usedFraction: 0.42, unit: "percent" },
-					status: "ok",
-				},
-				{
-					id: "anthropic:7d",
-					label: "Claude 7 Day",
-					scope: { provider: "anthropic", windowId: "7d", shared: true },
-					window: { id: "7d", label: "7 Day" },
-					amount: { used: 84, limit: 100, usedFraction: 0.84, unit: "percent" },
-					status: "ok",
-				},
-				{
-					id: "anthropic:7d:fable",
-					label: "Claude 7 Day (Fable)",
-					scope: { provider: "anthropic", windowId: "7d", tier: "fable" },
-					window: { id: "7d", label: "7 Day" },
-					amount: { used: 11, limit: 100, usedFraction: 0.11, unit: "percent" },
-					status: "ok",
-				},
-				{
-					id: "anthropic:7d:opus",
-					label: "Claude 7 Day (Opus)",
-					scope: { provider: "anthropic", windowId: "7d", tier: "opus" },
-					window: { id: "7d", label: "7 Day" },
-					amount: { used: 12, limit: 100, usedFraction: 0.12, unit: "percent" },
-					status: "ok",
-				},
-			],
-			metadata: {
-				email: "a@example.com",
-				accountId: "account-a@example.com",
-				endpoint: "https://api.anthropic.com/api/oauth/usage",
-			},
-		};
-		let calls = 0;
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
-			calls += 1;
-			return realReport;
-		});
-
-		const initialReport = requireAnthropicReport(await storage.usage.reports());
-		expect(requireLimit(initialReport, "anthropic:7d:fable").amount.used).toBe(11);
-		expect(calls).toBe(1);
-
-		await storage.keys.get("anthropic", "fable-session");
-		expect(
-			storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.9", "0.61"), {
-				sessionId: "fable-session",
-			}),
-		).toBe(true);
-
-		const mergedReport = requireAnthropicReport(await storage.usage.reports());
-		expect(calls).toBe(1);
-		expect(mergedReport.limits.filter(limit => limit.id === "anthropic:7d:fable")).toHaveLength(1);
-		expect(requireLimit(mergedReport, "anthropic:5h").amount.used).toBe(5);
-		expect(requireLimit(mergedReport, "anthropic:7d").amount.used).toBe(90);
-		expect(requireLimit(mergedReport, "anthropic:7d:opus").amount.used).toBe(12);
-
-		const fable = requireLimit(mergedReport, "anthropic:7d:fable");
-		expect(fable.label).toBe("Claude 7 Day (Fable)");
-		expect(fable.scope.provider).toBe("anthropic");
-		expect(fable.scope.windowId).toBe("7d");
-		expect(fable.scope.tier).toBe("fable");
-		expect(fable.scope.shared).toBeUndefined();
-		expect(fable.window?.resetsAt).toBe(1780617600 * 1000);
-		expect(fable.amount.used).toBeCloseTo(61);
-		expect(fable.amount.usedFraction).toBeCloseTo(0.61);
-		expect(fable.amount.remainingFraction).toBeCloseTo(0.39);
 	});
 });
 
@@ -1315,7 +1072,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 		};
 
 		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 			refreshOAuthCredential: async () => {
 				throw new Error("OAuth refresh failed: 400 invalid_grant: refresh token revoked");
 			},
@@ -1323,7 +1080,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 		await storage.credentials.reload();
 
 		const fetchSpy = vi
-			.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage")
+			.spyOn(testProvider, "fetchUsage")
 			.mockResolvedValue(makeReport("a@example.com"));
 		try {
 			const reports = anthropicReports(await storage.usage.reports());
@@ -1353,7 +1110,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 		});
 		let refreshCalls = 0;
 		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 			refreshOAuthCredential: async () => {
 				refreshCalls += 1;
 				throw new Error(
@@ -1367,7 +1124,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 			disabled.push(event.disabledCause);
 		});
 		const fetchSpy = vi
-			.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage")
+			.spyOn(testProvider, "fetchUsage")
 			.mockResolvedValue(makeReport("leased@example.com"));
 		try {
 			expect(anthropicReports(await storage.usage.reports())).toHaveLength(1);
@@ -1394,13 +1151,13 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 			expiresAtSec: Math.floor((Date.now() + 24 * 60 * 60_000) / 1000),
 		});
 		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 			refreshOAuthCredential: async () => {
 				throw new Error("OAuth refresh failed: 400 invalid_grant: refresh token revoked");
 			},
 		});
 		await storage.credentials.reload();
-		const fetchSpy = vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockResolvedValue(null);
+		const fetchSpy = vi.spyOn(testProvider, "fetchUsage").mockResolvedValue(null);
 		try {
 			expect(anthropicReports(await storage.usage.reports())).toHaveLength(0);
 			expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -1455,7 +1212,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 		});
 
 		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 			refreshOAuthCredential: async () => {
 				throw new Error("fetch failed: connect ECONNREFUSED 1.2.3.4:443");
 			},
@@ -1465,7 +1222,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 		// The provider probe runs with the stale credential and fails — we don't
 		// need a real upstream response, just a deterministic null so the lastGood
 		// path is the one being tested.
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockResolvedValue(null);
+		vi.spyOn(testProvider, "fetchUsage").mockResolvedValue(null);
 
 		try {
 			const reports = anthropicReports(await storage.usage.reports());
@@ -1495,12 +1252,12 @@ describe("AuthStorage usage cache: org-only identity stability", () => {
 		const row: StoredAuthCredential = { id: 1, provider: "anthropic", credential, disabledCause: null };
 		const store = makeStore([row]);
 		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 		});
 		await storage.credentials.reload();
 		try {
 			let calls = 0;
-			vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+			vi.spyOn(testProvider, "fetchUsage").mockImplementation(async () => {
 				calls += 1;
 				return makeReport("org-only");
 			});

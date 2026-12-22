@@ -11,25 +11,10 @@ import { decodeBody } from "../../response-body";
 import { formatQuery, type QuerySyntax, type StructuredQuery } from "../query";
 import { dateToAgeSeconds } from "../utils";
 
-/**
- * Search for an API credential by checking an env-derived key first,
- * then falling back to agent.db stored credentials for the given providers.
- *
- * The caller MUST supply an open {@link AgentStorage} handle so the helper
- * never reaches out to global filesystem state; both the unified web_search
- * chain and one-shot CLI calls open storage exactly once and thread it
- * through every provider.
- *
- * @param storage - Open agent storage handle
- * @param envKey - Pre-resolved environment variable value (or null)
- * @param storageProviders - Provider names to look up in AgentStorage
- */
 export function findCredential(
 	storage: AgentStorageApi | null | undefined,
-	envKey: string | null | undefined,
 	...storageProviders: string[]
 ): string | null {
-	if (envKey) return envKey;
 	if (!storage) return null;
 
 	try {

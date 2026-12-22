@@ -14,12 +14,7 @@ import type { UnavailableUsageAccount } from "../../../modes/view-model/overlays
 import { formatProviderName } from "../../../modes/view-model/chrome/format";
 import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../../slash-commands/helpers/usage-amounts";
 import { cgsCurrencyPrefix } from "../../../cgs-currency";
-import {
-	collapseSharedUsageReports,
-	formatLimitTitle,
-	summarizeUsageResetCredits,
-	type UsageResetSummary,
-} from "../../../session/usage-display";
+import { collapseSharedUsageReports, formatLimitTitle } from "../../../session/usage-display";
 import { listKeyId } from "../../../config/keybindings/matchers";
 
 export type { UnavailableUsageAccount };
@@ -49,13 +44,6 @@ export interface QuotaRow {
 	readonly amount?: string;
 }
 
-export interface ResetCredits {
-	readonly bankedCount: number;
-	readonly redeemableCount: number;
-	readonly soonestExpiryMs?: number;
-	readonly unavailableReasons: readonly string[];
-}
-
 /** One provider's quota summary. */
 export interface ProviderCard {
 	readonly provider: string;
@@ -70,7 +58,6 @@ export interface ProviderCard {
 	readonly notes: readonly string[];
 	/** Nothing used anywhere: collapses into the "untouched" line. */
 	readonly idle: boolean;
-	readonly resetCredits?: ResetCredits;
 	readonly daybreakAccounts?: readonly string[];
 }
 
@@ -145,27 +132,6 @@ function accountIdentity(report: UsageReport, index: number): string {
 	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? `account ${index + 1}`;
 }
 
-function resetCreditsOf(reports: readonly UsageReport[], nowMs: number): ResetCredits | undefined {
-	const summaries = reports
-		.map(report => summarizeUsageResetCredits(report.resetCredits, nowMs))
-		.filter((summary): summary is UsageResetSummary => summary !== undefined && summary.bankedCount > 0);
-	const bankedCount = summaries.reduce((total, summary) => total + summary.bankedCount, 0);
-	if (bankedCount <= 0) return undefined;
-	const expiries = summaries
-		.map(summary => (summary.soonestExpiry === undefined ? Number.NaN : Date.parse(summary.soonestExpiry)))
-		.filter(Number.isFinite)
-		.sort((a, b) => a - b);
-	const soonest = expiries.find(expiry => expiry > nowMs) ?? expiries.at(-1);
-	return {
-		bankedCount,
-		redeemableCount: summaries.reduce((total, summary) => total + summary.redeemableCount, 0),
-		soonestExpiryMs: soonest === undefined ? undefined : soonest - nowMs,
-		unavailableReasons: [
-			...new Set(summaries.flatMap(summary => (summary.unavailableReason ? [summary.unavailableReason] : []))),
-		],
-	};
-}
-
 /**
  * One card per provider: limits grouped into buckets (mean fraction across
  * accounts, the fullest account's reset), declared order with the fullest
@@ -226,7 +192,6 @@ export function buildProviderCards(
 			resetMs: row.resetMs,
 			amount: row.amount,
 		}));
-		const resetCredits = resetCreditsOf(providerReports, nowMs);
 		const daybreak = providerReports.flatMap((report, index) =>
 			report.metadata?.daybreak === true ? [accountIdentity(report, index)] : [],
 		);
@@ -240,10 +205,8 @@ export function buildProviderCards(
 			notes: [...new Set(providerReports.flatMap(report => report.notes ?? []))],
 			idle:
 				missing.length === 0 &&
-				!resetCredits &&
 				daybreak.length === 0 &&
 				windows.every(window => window.fraction !== undefined && window.fraction < IDLE_FRACTION),
-			resetCredits,
 			...(daybreak.length > 0 ? { daybreakAccounts: daybreak } : {}),
 		};
 		cards.push({ card, fullest: Math.max(-1, ...windows.map(window => window.fraction ?? -1)) });

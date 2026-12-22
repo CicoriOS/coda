@@ -1,4 +1,4 @@
-import { decodeJwtPayload } from "@oh-my-pi/pi-ai/registry/engine/common";
+import { decodeJwtPayload } from "@oh-my-pi/pi-ai/oauth";
 import { getRetryAfterMsFromHeaders } from "@oh-my-pi/pi-ai/utils/retry-after";
 import { logger, USER_AGENT } from "@oh-my-pi/pi-utils";
 import { StencilCredential } from "../stencil/credential";

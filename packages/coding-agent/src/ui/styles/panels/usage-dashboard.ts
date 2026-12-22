@@ -73,18 +73,6 @@ function cardLines(
 	const indented = (color: string, text: string) => `  ${theme.fg(color, truncate(text, width - 2))}`;
 	for (const account of card.daybreakAccounts ?? [])
 		lines.push(indented("success", `daybreak · ${account.replace(/[\r\n\t]+/g, " ")}`));
-	const resets = card.resetCredits;
-	if (resets) {
-		let text = `✦ ${resets.bankedCount} reset${resets.bankedCount === 1 ? "" : "s"}`;
-		if (resets.redeemableCount !== resets.bankedCount) text += ` · ${resets.redeemableCount} usable`;
-		if (resets.soonestExpiryMs !== undefined)
-			text += resets.soonestExpiryMs > 0 ? ` · expires ${formatDuration(resets.soonestExpiryMs)}` : " · expired";
-		lines.push(indented(resets.redeemableCount > 0 ? "success" : "warning", text));
-		if (resets.redeemableCount === 0 && resets.unavailableReasons.length > 0) {
-			const reason = resets.unavailableReasons.join(" • ").replace(/[\r\n\t]+/g, " ");
-			lines.push(indented("dim", `unavailable: ${reason}`));
-		}
-	}
 	for (const account of card.unavailableAccounts) {
 		for (const line of wrap(sanitizeDisplayLine(`${account} — usage unavailable`), content))
 			lines.push(`  ${theme.fg("dim", line)}`);

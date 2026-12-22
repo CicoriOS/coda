@@ -1,5 +1,4 @@
 import * as AIError from "../error";
-import { getEnvApiKey } from "../env-api-key";
 import type { Context, Model, StreamFunction } from "../types";
 import type { AssistantMessageEventStream } from "../utils/event-stream";
 import { applyInferenceHeaders } from "./inference-headers";
@@ -19,12 +18,9 @@ export const streamGoogle: StreamFunction<"google-generative-ai"> = (
 	context: Context,
 	options?: GoogleOptions,
 ): AssistantMessageEventStream => {
-	const apiKey = options?.apiKey || getEnvApiKey(model.provider);
+	const apiKey = options?.apiKey;
 	if (!apiKey) {
-		throw new AIError.MissingApiKeyError(
-			undefined,
-			"Google Generative AI requires an API key (GEMINI_API_KEY or options.apiKey).",
-		);
+		throw new AIError.MissingApiKeyError(model.provider);
 	}
 
 	return streamGoogleGenAI({

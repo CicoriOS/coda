@@ -570,7 +570,7 @@ export async function searchGemini(params: GeminiSearchParams): Promise<SearchRe
 				params.timeoutMs,
 			);
 		};
-		const source = authStorage.keys.source(model.provider, { env: "aliases" });
+		const source = authStorage.keys.source(model.provider);
 		// A configured proxy credential must win over native OAuth on the same id.
 		result = (source ? source.kind === "oauth" : authStorage.credentials.hasOAuth(model.provider))
 			? await withOAuthAccess(authStorage, model.provider, attempt, { sessionId, signal })

@@ -30,7 +30,7 @@ describe("PR 3318 repro", () => {
 		expect(text).toContain("Models with usage data");
 		expect(text).toContain("test-provider/coding-plan-model");
 	});
-	it("keeps Codex account and reset labels consistent with the live sanitized plan", async () => {
+	it("shows the live sanitized plan on Codex account rows", async () => {
 		const report: UsageReport = {
 			provider: "openai-codex",
 			fetchedAt: Date.now(),
@@ -43,12 +43,10 @@ describe("PR 3318 repro", () => {
 				},
 			],
 			metadata: { email: "user@example.test", orgName: "free", orgId: "workspace-id", planType: "prolite\nforged" },
-			resetCredits: { availableCount: 1 },
 		};
 		const text = await buildUsageReportText({
 			session: { model: undefined, fetchUsageReports: async () => [report] },
 		} as never);
-		expect(text).toContain("user@example.test · plan: prolite forged: 1 saved rate-limit reset");
 		expect(text).toContain("user@example.test · plan: prolite forged: 20.00% used");
 		expect(text).not.toContain("prolite\nforged");
 		expect(text).not.toContain("(free)");

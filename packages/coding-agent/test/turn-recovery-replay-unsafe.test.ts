@@ -111,7 +111,6 @@ function createHost(
 		resolveActiveEditMode: () => "hashline",
 		syncAfterModelChange: async () => {},
 		resetCurrentResponsesProviderSession: () => {},
-		maybeAutoRedeemReset: async () => ({ restored: false }),
 		runAutoCompaction: async () => ({ continuationScheduled: false }) as RecoveryCompactionResult,
 		shakeForRequestBodyReadTimeout: async () => options.shakeSucceeds === true,
 		withBashBranchTransition: <T>(operation: () => T): T => operation(),
@@ -444,7 +443,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		};
 		const recovery = new TurnRecovery(host);
 		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-		const redeem = vi.spyOn(host, "maybeAutoRedeemReset").mockResolvedValue({ restored: false });
 		const cooldown = vi.spyOn(recovery, "noteRetryFallbackCooldown").mockImplementation(() => {});
 		try {
 			const failed: AssistantMessage = {
@@ -456,14 +454,12 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			expect(mark).not.toHaveBeenCalled();
 			const retried = await recovery.handleRetryableError(failed);
 			expect(retried).toBe(true);
-			expect(redeem).not.toHaveBeenCalled();
 			expect(cooldown).not.toHaveBeenCalled();
 			const retryStart = events.find(event => event.type === "auto_retry_start");
 			expect(retryStart).toBeDefined();
 			expect(retryStart?.delayMs ?? Infinity).toBeLessThan(60_000);
 		} finally {
 			mark.mockRestore();
-			redeem.mockRestore();
 			cooldown.mockRestore();
 		}
 	});
@@ -481,7 +477,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			);
 		};
 		const recovery = new TurnRecovery(host);
-		const redeem = vi.spyOn(host, "maybeAutoRedeemReset").mockResolvedValue({ restored: false });
 		const cooldown = vi.spyOn(recovery, "noteRetryFallbackCooldown").mockImplementation(() => {});
 		try {
 			const failed: AssistantMessage = {
@@ -491,11 +486,9 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			stampIssuedProvider(failed, codex.provider);
 			const retried = await recovery.handleRetryableError(failed);
 			expect(retried).toBe(true);
-			expect(redeem).not.toHaveBeenCalled();
 			expect(cooldown).not.toHaveBeenCalled();
 			expect(events.find(event => event.type === "auto_retry_start")?.delayMs ?? Infinity).toBeLessThan(60_000);
 		} finally {
-			redeem.mockRestore();
 			cooldown.mockRestore();
 		}
 	});
@@ -535,7 +528,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			entered.resolve();
 			return release.promise;
 		});
-		const redeem = vi.spyOn(host, "maybeAutoRedeemReset").mockResolvedValue({ restored: false });
 		const recovery = new TurnRecovery(host);
 		const cooldown = vi.spyOn(recovery, "noteRetryFallbackCooldown").mockImplementation(() => {});
 		const events: { type: string; delayMs?: number }[] = [];
@@ -557,60 +549,11 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			await recording;
 			expect(mark).toHaveBeenCalledWith("openai-codex", "test-session", expect.any(Object));
 			expect(await recovery.handleRetryableError(failed)).toBe(true);
-			expect(redeem).not.toHaveBeenCalled();
 			expect(cooldown).not.toHaveBeenCalled();
 			expect(events.find(event => event.type === "auto_retry_start")?.delayMs ?? Infinity).toBeLessThan(60_000);
 		} finally {
 			current.mockRestore();
 			mark.mockRestore();
-			redeem.mockRestore();
-			cooldown.mockRestore();
-		}
-	});
-
-	it("does not treat an old reset as current credential recovery after an awaited switch", async () => {
-		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
-		if (!codex) throw new Error("Expected bundled openai-codex model");
-		const host = createHost(codex, modelRegistry, {
-			fallbackChains: { [`${model.provider}/${model.id}`]: ["openai/gpt-4o-mini"] },
-		});
-		let active = codex;
-		const current = vi.spyOn(host, "model").mockImplementation(() => active);
-		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-		const entered = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<{ restored: boolean }>();
-		const redeem = vi.spyOn(host, "maybeAutoRedeemReset").mockImplementation(async () => {
-			entered.resolve();
-			return release.promise;
-		});
-		const recovery = new TurnRecovery(host);
-		const cooldown = vi.spyOn(recovery, "noteRetryFallbackCooldown").mockImplementation(() => {});
-		const events: { type: string; delayMs?: number }[] = [];
-		host.emitSessionEvent = async event => {
-			events.push(
-				event.type === "auto_retry_start" ? { type: event.type, delayMs: event.delayMs } : { type: event.type },
-			);
-		};
-		try {
-			const failed: AssistantMessage = {
-				...makeMessage([], codex),
-				errorMessage: "429 usage_limit_reached: You've reached your ChatGPT plan limit. Try again in ~9701 min.",
-			};
-			stampIssuedProvider(failed, codex.provider);
-			await recovery.recordUsageLimitOutcome(failed);
-			const retrying = recovery.handleRetryableError(failed);
-			await entered.promise;
-			active = model;
-			release.resolve({ restored: true });
-			expect(await retrying).toBe(true);
-			expect(cooldown).not.toHaveBeenCalled();
-			const delay = events.find(event => event.type === "auto_retry_start")?.delayMs;
-			expect(delay).toBeGreaterThan(0);
-			expect(delay ?? Infinity).toBeLessThan(60_000);
-		} finally {
-			current.mockRestore();
-			mark.mockRestore();
-			redeem.mockRestore();
 			cooldown.mockRestore();
 		}
 	});

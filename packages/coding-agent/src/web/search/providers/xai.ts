@@ -1,5 +1,4 @@
 import { type Api, type AuthStorage, type Model, withAuth } from "@oh-my-pi/pi-ai";
-import { XAI_DEFAULT_BASE_URL } from "@oh-my-pi/pi-ai/providers/xai-base-url";
 import { buildModelProviderPriorityRank } from "@oh-my-pi/pi-catalog/identity";
 import type { ModelRegistry } from "../../../config/model-registry";
 import { pickDefaultAvailableModel, resolveRoleChain } from "../../../config/model-resolver";
@@ -168,7 +167,7 @@ export function targetsX(parsed: StructuredQuery): boolean {
 }
 
 /** Providers serving xAI models; a Set because `getAvailableForProviders` takes one. */
-const XAI_PROVIDERS: ReadonlySet<string> = new Set(["xai", "xai-oauth"]);
+const XAI_PROVIDERS: ReadonlySet<string> = new Set(["xai"]);
 
 /**
  * Whether X search can run: an xAI-grounded model with credentials exists.
@@ -485,7 +484,7 @@ function applyResultCap(
 function parseResponse(
 	response: XAIResponsesResponse,
 	resultCap: number,
-	authMode: "api_key" | "oauth",
+	authMode: "api_key",
 ): SearchResponse {
 	const sources: SearchSource[] = [];
 	const citations: SearchCitation[] = [];
@@ -530,30 +529,15 @@ function parseResponse(
  * resolved through the model registry. Shared by xAI search and the X reader
  * (`web/scrapers/twitter.ts`).
  *
- * @throws SearchProviderError when the model is not an xAI model, when official
- * xAI OAuth credentials would reach a custom endpoint, on HTTP errors, and on
- * invalid JSON.
+ * @throws SearchProviderError on a mismatched model, HTTP error, or invalid JSON.
  */
 export async function requestXAIResponses(
 	request: XAIRequest,
 	body: Record<string, unknown>,
-): Promise<{ response: XAIResponsesResponse; authMode: "api_key" | "oauth" }> {
+): Promise<{ response: XAIResponsesResponse; authMode: "api_key" }> {
 	const { model, modelRegistry } = request;
-	if (model.provider !== "xai" && model.provider !== "xai-oauth") {
+	if (!XAI_PROVIDERS.has(model.provider)) {
 		throw new SearchProviderError("xai", `Selected model ${model.provider}/${model.id} is not an xAI model`, 400);
-	}
-	const customEndpoint = model.baseUrl.replace(/\/+$/, "") !== XAI_DEFAULT_BASE_URL;
-	const credentialOrigin = request.authStorage.keys.source(model.provider);
-	const hasCommandBackedKey = modelRegistry.hasCommandBackedApiKey(model.provider);
-	const officialOAuthCredential =
-		model.provider === "xai-oauth" &&
-		!hasCommandBackedKey &&
-		(credentialOrigin?.kind === "oauth" || credentialOrigin?.kind === "env");
-	if (customEndpoint && officialOAuthCredential) {
-		throw new SearchProviderError(
-			"xai",
-			`Refusing to send official xAI OAuth credentials to custom endpoint ${model.baseUrl}. Configure an API key for provider "xai-oauth".`,
-		);
 	}
 	const response = await withAuth(
 		modelRegistry.resolver(model, request.sessionId),
@@ -569,18 +553,12 @@ export async function requestXAIResponses(
 			missingKeyMessage: `xAI credentials not found for selected provider "${model.provider}".`,
 		},
 	);
-	const authMode =
-		model.provider === "xai-oauth" && (credentialOrigin?.kind === "oauth" || credentialOrigin?.kind === "env")
-			? "oauth"
-			: "api_key";
-	return { response, authMode };
+	return { response, authMode: "api_key" };
 }
 
 /**
  * Reorder the xAI-grounded entries of a model chain by provider priority:
- * `modelProviderOrder`, then the built-in order, which ranks the `xai-oauth`
- * login above an `xai` API key. Other entries keep their slots; same-provider
- * entries keep their relative order.
+ * other entries keep their slots; same-provider entries keep their relative order.
  */
 export function rankXAIProviders<T>(items: readonly T[], modelOf: (item: T) => Model<Api>, settings: Settings): T[] {
 	const priority = buildModelProviderPriorityRank(cfgModelProviderOrder.get(settings));
@@ -600,8 +578,8 @@ export function xaiModelChain(modelRegistry: ModelRegistry, settings: Settings):
 	const pool = roleCandidatePool("web", settings, modelRegistry);
 	const chain = resolveRoleChain("web", settings, pool)
 		.map(candidate => candidate.model)
-		.filter(model => model.webSearch === "xai");
-	const grounded = pool.filter(model => model.webSearch === "xai");
+		.filter(model => XAI_PROVIDERS.has(model.provider) && model.webSearch === "xai");
+	const grounded = pool.filter(model => XAI_PROVIDERS.has(model.provider) && model.webSearch === "xai");
 	const fallback = pickDefaultAvailableModel(grounded);
 	const runner = fallback && (resolveConfiguredModelTarget(fallback.webSearchModel, fallback, grounded) ?? fallback);
 	const models =

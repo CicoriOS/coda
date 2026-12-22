@@ -14,11 +14,7 @@ import { type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import { formatDuration } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTableColumn, TspText, TspTone } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
-import {
-	collapseSharedUsageReports,
-	formatLimitTitle,
-	summarizeUsageResetCredits,
-} from "../../../session/usage-display";
+import { collapseSharedUsageReports, formatLimitTitle } from "../../../session/usage-display";
 import "../../styles/panels/usage-dashboard";
 import { rowsRole } from "../sheet";
 import { ActionButton, segmentedVariant } from "./common";
@@ -302,23 +298,6 @@ function Provider(props: { readonly model: UsageDashboardModel; readonly card: P
 	const { model, card } = props;
 	const who: JSXNode[] = [];
 	if (card.accounts > 1) who.push(<text role="omp.usage.provider.meta" spans={dim(`${card.accounts} accounts`)} />);
-	if (card.resetCredits) {
-		const resets = card.resetCredits;
-		const details: string[] = [];
-		if (resets.redeemableCount !== resets.bankedCount) details.push(`${resets.redeemableCount} usable now`);
-		if (resets.soonestExpiryMs !== undefined)
-			details.push(resets.soonestExpiryMs > 0 ? `expires in ${formatDuration(resets.soonestExpiryMs)}` : "expired");
-		if (resets.redeemableCount === 0 && resets.unavailableReasons.length > 0)
-			details.push(`unavailable: ${sanitizeDisplayLine(resets.unavailableReasons.join(" • "))}`);
-		const label = `${resets.bankedCount} reset${resets.bankedCount === 1 ? "" : "s"} banked`;
-		who.push(
-			<text
-				role="omp.usage.provider.meta"
-				spans={[{ s: resets.redeemableCount > 0 ? "success" : "warning", t: label }]}
-				title={details.length > 0 ? `${label} · ${details.join(" · ")}` : label}
-			/>,
-		);
-	}
 	for (const account of card.daybreakAccounts ?? []) {
 		const name = sanitizeDisplayLine(account);
 		who.push(
@@ -469,7 +448,7 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 	const unreported: ProviderCard[] = [];
 	const unmetered: ProviderCard[] = [];
 	for (const card of model.cards) {
-		const shown = card.windows.length > 0 || card.resetCredits !== undefined || card.daybreakAccounts !== undefined;
+		const shown = card.windows.length > 0 || card.daybreakAccounts !== undefined;
 		if (!shown) (card.unavailableAccounts.length > 0 ? unreported : unmetered).push(card);
 		else (card.idle ? untouched : framed).push(card);
 	}
@@ -584,33 +563,6 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 	const facts: { k: TspText; v: TspText }[] = [];
 	const notes = [...new Set(reports.flatMap(report => report.notes ?? []))];
 	if (notes.length > 0) facts.push({ k: [{ s: "muted", t: "Notes" }], v: sanitizeDisplayLine(notes.join(" • ")) });
-	for (const [index, report] of reports.entries()) {
-		const resets = summarizeUsageResetCredits(report.resetCredits, nowMs);
-		if (!resets || resets.bankedCount <= 0) continue;
-		const value: TspSpan[] = [
-			{
-				s: resets.redeemableCount > 0 ? "success" : "warning",
-				t: `${resets.bankedCount} saved reset${resets.bankedCount === 1 ? "" : "s"}`,
-			},
-		];
-		if (resets.redeemableCount !== resets.bankedCount)
-			value.push({ s: "muted", t: ` · ${resets.redeemableCount} usable now` });
-		if (resets.soonestExpiry) {
-			const remaining = Date.parse(resets.soonestExpiry) - nowMs;
-			const date = resets.soonestExpiry.slice(0, 10);
-			value.push({
-				s: "muted",
-				t: remaining > 0 ? ` · expires in ${formatDuration(remaining)} (${date})` : ` · expired (${date})`,
-			});
-		}
-		if (resets.redeemableCount === 0 && resets.unavailableReason)
-			value.push({ s: "muted", t: ` · unavailable: ${sanitizeDisplayLine(resets.unavailableReason)}` });
-		const first = report.limits[0];
-		facts.push({
-			k: [{ s: "muted", t: `Resets · ${accountLabel(report, first?.scope.projectId, index)}` }],
-			v: value,
-		});
-	}
 	const buckets = new Map<string, { label: string; window?: string; rows: Record<string, TspText>[] }>();
 	const limitNotes = new Set<string>();
 	for (const [index, report] of reports.entries()) {

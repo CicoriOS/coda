@@ -785,7 +785,7 @@ describe("usage status-line segment", () => {
 		expect(content).toContain("11m");
 	});
 
-	it("scopes Antigravity usage to the active model's backend counter", async () => {
+	it("scopes daily usage to the model IDs supplied by the extension", async () => {
 		const now = Date.now();
 		const reports = [
 			{
@@ -806,7 +806,7 @@ describe("usage status-line segment", () => {
 					{
 						id: "google-antigravity:google:default:daily",
 						label: "Usage (Google)",
-						scope: { provider: "google-antigravity", windowId: "daily" },
+						scope: { provider: "google-antigravity", windowId: "daily", modelId: "gemini-3-pro" },
 						window: {
 							id: "daily",
 							label: "Daily",
@@ -818,7 +818,7 @@ describe("usage status-line segment", () => {
 					{
 						id: "google-antigravity:anthropic:default:daily",
 						label: "Usage (Anthropic)",
-						scope: { provider: "google-antigravity", windowId: "daily" },
+						scope: { provider: "google-antigravity", windowId: "daily", modelId: "claude-opus-4-6" },
 						window: {
 							id: "daily",
 							label: "Daily",
@@ -830,7 +830,7 @@ describe("usage status-line segment", () => {
 					{
 						id: "google-antigravity:openai:default:daily",
 						label: "Usage (OpenAI)",
-						scope: { provider: "google-antigravity", windowId: "daily" },
+						scope: { provider: "google-antigravity", windowId: "daily", modelId: "gpt-oss-120b" },
 						window: {
 							id: "daily",
 							label: "Daily",
@@ -878,19 +878,6 @@ describe("usage status-line segment", () => {
 		expect(gptOssContent).toContain("63%");
 		expect(gptOssContent).not.toContain("91%");
 		expect(gptOssContent).not.toContain("99%");
-		for (const modelId of ["tab_flash_lite_preview", "tab_jump_flash_lite_preview"]) {
-			const tabModel = makeComponent(reports, {
-				provider: "google-antigravity",
-				modelId,
-			});
-			tabModel.refreshUsageInBackground();
-			await flushUsageRefresh();
-			const tabContent = stripVTControlCharacters(tabModel.getTopBorder(200).content);
-			expect(tabContent).toContain("1d");
-			expect(tabContent).toContain("91%");
-			expect(tabContent).not.toContain("24%");
-			expect(tabContent).not.toContain("99%");
-		}
 	});
 
 	it("falls back to legacy default Antigravity usage when the model counter is absent", async () => {

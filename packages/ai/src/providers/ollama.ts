@@ -2,7 +2,6 @@ import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import { fetchWithRetry, parseStreamingJson, readJsonl } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
 import { parseToolCallArguments } from "../utils/tool-call-arguments";
-import { getEnvApiKey } from "../env-api-key";
 import type {
 	Api,
 	AssistantMessage,
@@ -568,7 +567,7 @@ const streamOllamaOnce = (
 			for (const call of streamMarkupHealing.drainCompleted()) emitHealedToolCall(call);
 		};
 		try {
-			const apiKey = options.apiKey || getEnvApiKey(model.provider);
+			const apiKey = options.apiKey;
 			if (!apiKey) {
 				throw new AIError.MissingApiKeyError(model.provider);
 			}

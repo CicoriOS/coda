@@ -3,7 +3,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { CompactionCancelledError, type CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import {
-	getEnvApiKey,
 	getProviderDetails,
 	type Model,
 	type ProviderDetails,
@@ -91,7 +90,7 @@ import { formatDumpArchiveReport, type SessionDumpArchive } from "../../session/
 import { openPath } from "../../utils/open";
 import { resumeCommand } from "../../utils/resume-command";
 import { setSessionTerminalTitle } from "../../utils/title-generator";
-import { collapseSharedUsageReports, formatLimitTitle, summarizeUsageResetCredits } from "../../session/usage-display";
+import { collapseSharedUsageReports, formatLimitTitle } from "../../session/usage-display";
 import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../slash-commands/helpers/usage-amounts";
 import type { UnavailableUsageAccount } from "../view-model/overlays/usage-dashboard";
 
@@ -116,7 +115,6 @@ import { ExecRun } from "../../ui/transcript/exec-run";
 import {
 	contextViewerView,
 	hotkeysSheetView,
-	loaderView,
 	markdownView,
 	moveOverlayView,
 	reportPanelView,
@@ -2252,9 +2250,6 @@ function resolveProviderAuthMode(authStorage: AuthStorage, provider: string): st
 	if (authStorage.credentials.has(provider)) {
 		return "api key";
 	}
-	if (getEnvApiKey(provider)) {
-		return "env api key";
-	}
 	if (authStorage.keys.source(provider) !== undefined) {
 		return "runtime/fallback";
 	}
@@ -2653,64 +2648,6 @@ export function renderUsageReports(
 			lines.push(
 				`  ${uiTheme.fg("dim", replaceTabs(truncateToWidth(sanitizeText(providerNotes.map(n => n.replace(/[\r\n]+/g, " ")).join(" • ")), 110)))}`.trimEnd(),
 			);
-		}
-
-		const resetAccountLines: string[] = [];
-		for (const report of providerReports) {
-			const resets = summarizeUsageResetCredits(report.resetCredits, nowMs);
-			if (!resets || resets.bankedCount <= 0) continue;
-			const identityLabel =
-				typeof report.metadata?.email === "string" && report.metadata.email
-					? report.metadata.email
-					: typeof report.metadata?.accountId === "string" && report.metadata.accountId
-						? report.metadata.accountId
-						: "account";
-			const orgName = report.metadata?.orgName;
-			const orgId = report.metadata?.orgId;
-			const orgLabel =
-				typeof orgName === "string" && orgName ? orgName : typeof orgId === "string" ? orgId : undefined;
-			const rawLabel =
-				provider === "openai-codex"
-					? formatCodexTuiLabel(report, providerReports, identityLabel)
-					: orgLabel && orgLabel !== identityLabel
-						? `${identityLabel} (${orgLabel})`
-						: identityLabel;
-			const label = sanitizeText(rawLabel.replace(/[\r\n\t]+/g, " "));
-			const activeOrg = activeAccount?.orgId;
-			const reportOrg = typeof report.metadata?.orgId === "string" ? report.metadata.orgId : undefined;
-			const orgMatches = !activeOrg && !reportOrg ? true : activeOrg === reportOrg;
-			const isActive =
-				provider === "openai-codex"
-					? activeReport === report
-					: orgMatches &&
-						!!activeAccount &&
-						((!!activeAccount.accountId && activeAccount.accountId === report.metadata?.accountId) ||
-							(!!activeAccount.email && activeAccount.email === report.metadata?.email));
-			const availability =
-				resets.redeemableCount === resets.bankedCount ? "" : ` · ${resets.redeemableCount} usable now`;
-			resetAccountLines.push(
-				`    • ${label}: ${resets.bankedCount} saved reset${resets.bankedCount === 1 ? "" : "s"}${availability}${isActive ? " (active)" : ""}`,
-			);
-			if (resets.soonestExpiry) {
-				const expiryMs = Date.parse(resets.soonestExpiry);
-				const remaining = expiryMs - nowMs;
-				const expiryDate = resets.soonestExpiry.slice(0, 10);
-				if (remaining > 0) {
-					resetAccountLines.push(`        soonest expires in ${formatDuration(remaining)} (${expiryDate})`);
-				} else {
-					resetAccountLines.push(`        expired (${expiryDate})`);
-				}
-			}
-			if (resets.redeemableCount === 0 && resets.unavailableReason) {
-				const reason = sanitizeText(resets.unavailableReason.replace(/[\r\n\t]+/g, " "));
-				resetAccountLines.push(`        unavailable: ${reason}`);
-			}
-		}
-		if (resetAccountLines.length > 0) {
-			lines.push(
-				`  ${uiTheme.fg("accent", "Saved rate-limit resets")} ${uiTheme.fg("dim", "(/usage reset to spend)")}`,
-			);
-			for (const line of resetAccountLines) lines.push(uiTheme.fg("dim", line));
 		}
 
 		// Order account columns ONCE per provider (worst-first), then apply that

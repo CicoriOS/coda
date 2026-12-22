@@ -4,7 +4,7 @@
  * Calls Brave's web search REST API and maps results into the unified
  * SearchResponse shape used by the web search tool.
  */
-import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@oh-my-pi/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import type { SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import type { QuerySyntax, StructuredQuery } from "../query";
@@ -205,7 +205,7 @@ export class BraveProvider extends SearchProvider {
 	readonly label = "Brave";
 
 	isAvailable(authStorage: AuthStorage): boolean {
-		return authStorage.keys.source("brave") !== undefined || !!getEnvApiKey("brave");
+		return authStorage.keys.source("brave") !== undefined;
 	}
 
 	search(params: SearchParams): Promise<SearchResponse> {

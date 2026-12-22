@@ -22,14 +22,6 @@ import { handleMcpAcp } from "./helpers/mcp";
 import { markdownFenceFor } from "../utils/markdown-fence";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
-import {
-	describeRedeemOutcome,
-	formatResetUsageAccountLine,
-	oneLine,
-	resolveResetUsageTarget,
-	toResetUsageAccounts,
-} from "./helpers/reset-usage";
-import type { ResetUsageAccount } from "../modes/view-model/overlays/reset-usage-selector";
 import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
 import {
 	launchStatsDashboard,
@@ -42,37 +34,6 @@ import { buildUsageReportText } from "./helpers/usage-report";
 import type { SlashCommandRuntime, SlashCommandSpec } from "./types";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { StatsNotice } from "../ui/overlays/panels/stats-notice";
-
-async function handleUsageResetCommand(
-	arg: string,
-	session: AgentSession,
-	output: SlashCommandRuntime["output"],
-): Promise<void> {
-	let accounts: ResetUsageAccount[];
-	try {
-		accounts = toResetUsageAccounts(await session.listResetCredits());
-	} catch (error) {
-		await output(`Could not load saved resets: ${oneLine(errorMessage(error))}`);
-		return;
-	}
-	if (accounts.length === 0) {
-		await output("No provider accounts found. Use /login to add one.");
-		return;
-	}
-	if (!arg.trim()) {
-		const lines = ["Saved rate-limit resets:", ...accounts.map(formatResetUsageAccountLine)];
-		lines.push("", "Spend one with `/usage reset <provider>/<credential id>` or `/usage reset <provider>/active`.");
-		await output(lines.join("\n"));
-		return;
-	}
-	const resolved = resolveResetUsageTarget(accounts, arg, "/usage reset");
-	if ("error" in resolved) {
-		await output(resolved.error);
-		return;
-	}
-	const outcome = await session.redeemResetCredit(resolved.account.target);
-	await output(oneLine(describeRedeemOutcome(outcome, resolved.account.label)));
-}
 
 /**
  * `/jobs kill <id>|all`: cancel one running background job this session owns,
@@ -413,15 +374,8 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "gauge",
 		description: "Show provider usage and limits",
 		acpDescription: "Show token usage",
-		acpInputHint: "[show|reset [provider/credential-id|provider/active]]",
-		subcommands: [
-			{ name: "show", description: "Show provider usage and limits" },
-			{
-				name: "reset",
-				description: "Spend a saved provider rate-limit reset",
-				usage: "[provider/credential-id|provider/active]",
-			},
-		],
+		acpInputHint: "[show]",
+		subcommands: [{ name: "show", description: "Show provider usage and limits" }],
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
@@ -429,11 +383,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				await runtime.output(await buildUsageReportText(runtime));
 				return commandConsumed();
 			}
-			if (verb === "reset") {
-				await handleUsageResetCommand(rest, runtime.session, runtime.output);
-				return commandConsumed();
-			}
-			return usage("Usage: /usage [show|reset [provider/credential-id|provider/active]]", runtime);
+			return usage("Usage: /usage [show]", runtime);
 		},
 		handleTui: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
@@ -442,16 +392,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				clearSubmittedText(runtime);
 				return;
 			}
-			if (verb === "reset") {
-				if (rest) {
-					await handleUsageResetCommand(rest, runtime.ctx.session, text => runtime.ctx.showStatus(text));
-				} else {
-					await runtime.ctx.showResetUsageSelector();
-				}
-				clearSubmittedText(runtime);
-				return;
-			}
-			runtime.ctx.showStatus("Usage: /usage [show|reset [provider/credential-id|provider/active]]");
+			runtime.ctx.showStatus("Usage: /usage [show]");
 			clearSubmittedText(runtime);
 		},
 	},

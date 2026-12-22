@@ -7,6 +7,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
+import { registerOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
@@ -16,7 +17,6 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import type { TspPickerProps } from "@oh-my-pi/pi-wire";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { HistorySearch } from "../src/ui/overlays/pickers/history-search";
-import { ResetUsageSelector } from "../src/ui/overlays/pickers/reset-usage-selector";
 import { TreeSelector, type TreeSelectorNode } from "../src/ui/overlays/pickers/tree-selector";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
@@ -67,6 +67,7 @@ describe("inline selectors in a Tern terminal", () => {
 	});
 
 	afterEach(async () => {
+		unregisterOAuthProviders("native-picker-test");
 		mode?.stop();
 		await session?.dispose();
 		authStorage?.close();
@@ -133,7 +134,19 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(mode.shell.transcript.blocks().length).toBeGreaterThan(blocks);
 	});
 
+	function registerTestLogin(): void {
+		registerOAuthProvider({
+			id: "native-login",
+			name: "Native Login",
+			sourceId: "native-picker-test",
+			async login() {
+				throw new Error("Opening a picker must not initiate a login");
+			},
+		});
+	}
+
 	it("/login marks a provider without a credential as not signed in, not as failed", async () => {
+		registerTestLogin();
 		await using ui = await nativeShell(mode.shell);
 		const checked = vi.spyOn(session.modelRegistry, "getApiKeyForProvider");
 		await mode.showOAuthSelector("login");
@@ -141,7 +154,7 @@ describe("inline selectors in a Tern terminal", () => {
 		const picker = sheet(ui);
 		expect(picker).toMatchObject({ title: "Sign in", layout: "cards", size: "md" });
 		const unconfigured = picker.items!.filter(item => item.detail === "Not configured");
-		expect(unconfigured.length).toBeGreaterThan(0);
+		expect(unconfigured.map(item => item.id)).toContain("native-login");
 		expect(unconfigured.every(item => item.dot === "muted")).toBe(true);
 		// Only credentials the picker can act on are validated.
 		const validated = new Set(checked.mock.calls.map(call => call[0]));
@@ -153,8 +166,9 @@ describe("inline selectors in a Tern terminal", () => {
 	});
 
 	it("/logout lists the signed-in provider, then its accounts, each as a hoisted picker", async () => {
+		registerTestLogin();
 		await authStorage.credentials.set(
-			"anthropic",
+			"native-login",
 			["org-a", "org-b"].map(orgId => ({
 				type: "oauth" as const,
 				access: `token-${orgId}`,
@@ -169,9 +183,9 @@ describe("inline selectors in a Tern terminal", () => {
 		await mode.showOAuthSelector("logout");
 		const providers = sheet(ui);
 		expect(providers.title).toBe("Sign out");
-		expect(providers.items!.map(item => item.id)).toEqual(["anthropic"]);
+		expect(providers.items!.map(item => item.id)).toEqual(["native-login"]);
 
-		await mode.showOAuthSelector("logout", "anthropic");
+		await mode.showOAuthSelector("logout", "native-login");
 		const accounts = sheet(ui);
 		expect(accounts.items).toHaveLength(2);
 		ui.type(ESCAPE);
@@ -223,7 +237,7 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(String(session.configuredThinkingLevel())).toBe(target.id);
 	});
 
-	it("history search, the session tree and the reset picker are hoisted pickers in the composer's place", async () => {
+	it("history search and the session tree are hoisted pickers in the composer's place", async () => {
 		await using ui = await nativeShell(mode.shell);
 		const entries = [
 			{ id: 1, prompt: "first prompt", created_at: 1_700_000_000 },
@@ -297,25 +311,6 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(ui.node("code").p).toMatchObject({ text: "alpha\nbeta", wrap: true });
 		tree.close();
 
-		const reset = mode.showEditorAreaDialog(() => (
-			<ResetUsageSelector
-				accounts={[
-					{
-						label: "one@example.test",
-						provider: "anthropic",
-						providerLabel: "Claude",
-						availableCount: 2,
-						redeemableCount: 2,
-						target: { credentialId: 1, provider: "anthropic" },
-						active: true,
-					},
-				]}
-				onSelect={() => {}}
-				onCancel={() => {}}
-			/>
-		));
-		expect(sheet(ui)).toMatchObject({ title: "Rate-limit resets", size: "md" });
-		reset.close();
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(true);
 	});

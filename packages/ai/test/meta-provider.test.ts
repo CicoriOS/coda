@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
-import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
 import type { Context } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
-
-const loginMeta = getProviderDefinition("meta")!.login!;
 
 const context: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
@@ -40,25 +37,5 @@ describe("Meta Model API Responses requests", () => {
 	test("preserves native minimal reasoning without clamping it", async () => {
 		const payload = await capturePayload(Effort.Minimal);
 		expect(payload.reasoning).toEqual({ effort: "minimal", summary: "auto" });
-	});
-});
-
-describe("Meta Model API login", () => {
-	test("validates pasted keys against the models endpoint without running inference", async () => {
-		let requestedUrl = "";
-		let authorization = "";
-		const apiKey = await loginMeta({
-			onAuth: () => {},
-			onPrompt: async () => " meta-test-key ",
-			fetch: (input, init) => {
-				requestedUrl = String(input);
-				authorization = new Headers(init?.headers).get("Authorization") ?? "";
-				return Promise.resolve(Response.json({ data: [{ id: "muse-spark-1.1" }] }));
-			},
-		});
-
-		expect(apiKey).toBe("meta-test-key");
-		expect(requestedUrl).toBe("https://api.meta.ai/v1/models");
-		expect(authorization).toBe("Bearer meta-test-key");
 	});
 });

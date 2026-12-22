@@ -13,7 +13,6 @@ import {
 	type StoredAuthCredential,
 } from "@oh-my-pi/pi-ai/auth-storage";
 import type { UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
 
 interface CacheEntry {
 	value: string;
@@ -97,7 +96,7 @@ describe("usage reports carry the probing credential's row id", () => {
 		// A permissive usage provider that answers each probe with the account
 		// named by the probing key; keeps the pass off the network.
 		const provider: UsageProvider = {
-			...claudeUsage.claudeUsageProvider,
+			id: "anthropic",
 			supports: () => true,
 			async fetchUsage(request) {
 				const apiKey = request.credential.type === "api_key" ? request.credential.apiKey : undefined;
@@ -138,7 +137,7 @@ describe("usage reports carry every row id across same-account deduplication", (
 		// which must still match a pin on either row.
 		const store = makeStore([apiKeyRow(2, "sk-shared"), apiKeyRow(4, "sk-also-shared")]);
 		const provider: UsageProvider = {
-			...claudeUsage.claudeUsageProvider,
+			id: "anthropic",
 			supports: () => true,
 			async fetchUsage(request) {
 				const apiKey = request.credential.type === "api_key" ? request.credential.apiKey : undefined;
@@ -164,21 +163,13 @@ describe("usage reports carry every row id across same-account deduplication", (
 	});
 });
 
-describe("usage reports carry the row id on the oauthTokenEnv path", () => {
+describe("usage reports carry the stored OAuth row id", () => {
 	let storage: AuthStorage;
-	let savedEnv: Record<string, string | undefined>;
 
 	beforeEach(async () => {
-		// The stored-OAuth branch only runs when the provider's OAuth env
-		// bearer is absent; xai-oauth declares XAI_OAUTH_TOKEN.
-		savedEnv = {};
-		for (const name of ["XAI_OAUTH_TOKEN", "XAI_API_KEY", "ANTHROPIC_API_KEY"]) {
-			savedEnv[name] = process.env[name];
-			delete process.env[name];
-		}
 		const store = makeStore([oauthRow(2, "xai-oauth"), oauthRow(4, "xai-oauth")]);
 		const provider: UsageProvider = {
-			...claudeUsage.claudeUsageProvider,
+			id: "xai-oauth",
 			supports: () => true,
 			async fetchUsage(request) {
 				return apiReport(`oauth-${request.credential.accountId ?? "x"}`, "xai-oauth");
@@ -193,13 +184,9 @@ describe("usage reports carry the row id on the oauthTokenEnv path", () => {
 	afterEach(() => {
 		storage.close();
 		vi.restoreAllMocks();
-		for (const [name, value] of Object.entries(savedEnv)) {
-			if (value === undefined) delete process.env[name];
-			else process.env[name] = value;
-		}
 	});
 
-	it("tags stored OAuth probes from the oauthTokenEnv branch", async () => {
+	it("tags stored OAuth probes with their credential ids", async () => {
 		const reports = (await storage.usage.reports()) ?? [];
 		const tagged = reports
 			.filter(report => report.provider === "xai-oauth")
@@ -220,20 +207,16 @@ describe("sessions.sticky attribution gating", () => {
 
 	afterEach(() => {
 		storage.close();
-		delete process.env.ANTHROPIC_API_KEY;
 		vi.restoreAllMocks();
 	});
 
-	it("reports the stored row the session resolved, and nothing once an env key takes over", async () => {
+	it("reports the stored row until a runtime key takes over", async () => {
 		const sessionId = "status-line-test-session";
 		// Serving the stored API key records the session's affinity to row 2.
 		await storage.keys.get("anthropic", sessionId);
 		expect(storage.sessions.sticky?.("anthropic", sessionId)?.credentialId).toBe(2);
 
-		// A later env override is served ahead of the pool (or takes over once
-		// the stored row is unusable — the env branch forgets only the
-		// in-memory pin). The persisted row must not be attributed either way.
-		process.env.ANTHROPIC_API_KEY = "sk-env-override";
+		storage.keys.setRuntime("anthropic", "override");
 		expect(storage.sessions.sticky?.("anthropic", sessionId)).toBeUndefined();
 	});
 });
@@ -244,7 +227,7 @@ describe("usage reports carry the row id on the usesRequestKey path", () => {
 	beforeEach(async () => {
 		const store = makeStore([apiKeyRow(2, "sk-account-two")]);
 		const provider: UsageProvider = {
-			...claudeUsage.claudeUsageProvider,
+			id: "anthropic",
 			usesRequestKey: true,
 			supports: () => true,
 			async fetchUsage(request) {

@@ -7,10 +7,6 @@
 import type { Database, Statement } from "bun:sqlite";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
-import { parseAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
-import { parseCloudflareCredential } from "@oh-my-pi/pi-catalog/wire/cloudflare";
-import { parseOtariCredential } from "@oh-my-pi/pi-catalog/wire/otari";
 import {
 	getAgentDbPath,
 	getDbBusyTimeoutMs,
@@ -140,7 +136,7 @@ function normalizeStoredIdentityKey(identityKey: string | null | undefined): str
 	return normalized && normalized.length > 0 ? normalized : null;
 }
 
-export function serializeCredential(provider: string, credential: AuthCredential): SerializedCredentialRecord | null {
+export function serializeCredential(credential: AuthCredential): SerializedCredentialRecord | null {
 	if (credential.type === "api_key") {
 		const data = credential.source === "login" ? { key: credential.key, source: "login" } : { key: credential.key };
 		return {
@@ -154,7 +150,7 @@ export function serializeCredential(provider: string, credential: AuthCredential
 		return {
 			credentialType: "oauth",
 			data: JSON.stringify(rest),
-			identityKey: resolveCredentialIdentityKey(provider, credential),
+			identityKey: resolveCredentialIdentityKey(credential),
 		};
 	}
 	return null;
@@ -192,50 +188,26 @@ function toStoredAuthCredential(row: AuthRow, credential: AuthCredential): Store
 	return { id: row.id, provider: row.provider, credential, disabledCause: row.disabled_cause };
 }
 
-function resolveProviderCredentialIdentityKey(provider: string, identifiers: string[]): string | null {
-	const emailIdentifier = identifiers.find(identifier => identifier.startsWith("email:"));
-	if (authPolicyFor(provider)?.orgScopedIdentity === true) {
-		// One account email can hold several organizations/workspaces (e.g. a
-		// Team seat plus a personal plan), each with its own org-scoped token
-		// and limit pools. Scope identity by org so both subscriptions can be
-		// stored side by side. The qualifier rides on whichever base identity
-		// is available, so an unqualified account/project fallback would
-		// still collapse two subscriptions whenever the email could not be
-		// recovered. Org-less credentials (rows written before org capture
-		// existed) keep their bare key.
-		const base =
-			emailIdentifier ??
-			identifiers.find(identifier => identifier.startsWith("account:")) ??
-			identifiers.find(identifier => identifier.startsWith("project:"));
-		const orgIdentifier = identifiers.find(identifier => identifier.startsWith("org:"));
-		if (base) return orgIdentifier ? `${base}|${orgIdentifier}` : base;
-		// No base identity at all: the org alone still distinguishes the row.
-		return orgIdentifier ?? null;
-	}
-	const accountIdentifier = identifiers.find(identifier => identifier.startsWith("account:"));
-	if (accountIdentifier) return accountIdentifier;
-	if (emailIdentifier) return emailIdentifier;
-	const projectIdentifier = identifiers.find(identifier => identifier.startsWith("project:"));
-	if (projectIdentifier) return projectIdentifier;
-	return null;
+function credentialIdentityKey(identifiers: string[]): string | null {
+	// A workspace ID may be shared by multiple users, and one user can have
+	// grants in different workspaces. Reload must not prune either as a duplicate.
+	const account = identifiers.find(id => id.startsWith("account:"));
+	const email = identifiers.find(id => id.startsWith("email:"));
+	const org = identifiers.find(id => id.startsWith("org:"));
+	const base = (org ? email ?? account : account ?? email) ?? identifiers.find(id => id.startsWith("project:"));
+	return org && base ? `${base}|${org}` : base ?? org ?? null;
 }
 
-/**
- * Identity key of a credential: the `identityKey` that broker snapshots carry
- * and that broker account pools and `sessions.restrict` match, such as
- * `email:<address>|org:<id>` for org-scoped providers. `null` for an API key or
- * an OAuth credential without any account, email, project, or org identity.
- */
-export function resolveCredentialIdentityKey(provider: string, credential: AuthCredential): string | null {
+export function resolveCredentialIdentityKey(credential: AuthCredential): string | null {
 	if (credential.type === "api_key") return null;
-	return resolveProviderCredentialIdentityKey(provider, extractOAuthCredentialIdentifiers(credential));
+	return credentialIdentityKey(extractOAuthCredentialIdentifiers(credential));
 }
 
-function resolveRowCredentialIdentityKey(provider: string, row: AuthRow): string | null {
+function resolveRowCredentialIdentityKey(row: AuthRow): string | null {
 	const identityKey = normalizeStoredIdentityKey(row.identity_key);
 	if (identityKey) return identityKey;
 	const credential = deserializeCredential(row);
-	return credential?.type === "oauth" ? resolveCredentialIdentityKey(provider, credential) : null;
+	return credential?.type === "oauth" ? resolveCredentialIdentityKey(credential) : null;
 }
 
 /**
@@ -243,41 +215,18 @@ function resolveRowCredentialIdentityKey(provider: string, row: AuthRow): string
  * under `existingIdentityKey`) instead of inserting a new row beside it.
  */
 export function matchesReplacementCredential(
-	provider: string,
 	existing: AuthCredential | null,
 	existingIdentityKey: string | null,
 	incoming: AuthCredential,
 ): boolean {
 	if (!existing || existing.type !== incoming.type) return false;
-	if (incoming.type === "api_key") {
-		if (existing.type !== "api_key") return false;
-		if (existing.key === incoming.key) return true;
-		if (provider === "alibaba-token-plan") {
-			const existingToken = parseAlibabaTokenPlanCredential(existing.key)?.token;
-			const incomingToken = parseAlibabaTokenPlanCredential(incoming.key)?.token;
-			return existingToken !== undefined && existingToken === incomingToken;
-		}
-		if (provider === "otari") {
-			const existingToken = parseOtariCredential(existing.key)?.token;
-			const incomingToken = parseOtariCredential(incoming.key)?.token;
-			return existingToken !== undefined && existingToken === incomingToken;
-		}
-		if (provider === "cloudflare-ai-gateway" || provider === "cloudflare-workers-ai") {
-			const existingToken = parseCloudflareCredential(existing.key)?.token;
-			const incomingToken = parseCloudflareCredential(incoming.key)?.token;
-			return existingToken !== undefined && existingToken === incomingToken;
-		}
-		return false;
-	}
+	if (incoming.type === "api_key") return existing.type === "api_key" && existing.key === incoming.key;
 	const incomingIdentifiers = extractOAuthCredentialIdentifiers(incoming);
-	const incomingIdentityKey = resolveProviderCredentialIdentityKey(provider, incomingIdentifiers);
+	const incomingIdentityKey = credentialIdentityKey(incomingIdentifiers);
 	if (incomingIdentityKey === null) return false;
 	if (incomingIdentityKey === existingIdentityKey) return true;
 	if (existingIdentityKey === null) return false;
-	// One-way upgrade, applied only when the INCOMING identity key carries the
-	// org qualifier (only providers with org-scoped identity create such keys,
-	// so other providers never reach the checks below). An org-scoped login `org:<o>`
-	// claims (and re-keys) any existing row that denotes the same subscription:
+	// A login with an organization can upgrade an older key for the same subscription:
 	//   - `org:<o>` — org-only row stored when identity recovery failed, claimed
 	//     once a later same-org login recovers a base identity;
 	//   - `<b>` for any base identity `<b>` (email/account/project) the incoming
@@ -1408,7 +1357,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 		let updateIdentity: Statement | null = null;
 		try {
 			for (const row of rows) {
-				const identityKey = resolveRowCredentialIdentityKey(row.provider, row);
+				const identityKey = resolveRowCredentialIdentityKey(row);
 				// Rows whose identity cannot be derived stay NULL; writing NULL over
 				// NULL would just burn a write transaction on every boot.
 				if (identityKey === null) continue;
@@ -1471,19 +1420,19 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 			const existing = existingRows.map(row => ({
 				id: row.id,
 				credential: deserializeCredential(row),
-				identityKey: resolveRowCredentialIdentityKey(providerName, row),
+				identityKey: resolveRowCredentialIdentityKey(row),
 			}));
 
 			const result: StoredAuthCredential[] = [];
 			const matchedExistingIds = new Set<number>();
 
 			for (const credential of items) {
-				const serialized = serializeCredential(providerName, credential);
+				const serialized = serializeCredential(credential);
 				if (!serialized) continue;
 				const match = existing.find(
 					entry =>
 						!matchedExistingIds.has(entry.id) &&
-						matchesReplacementCredential(providerName, entry.credential, entry.identityKey, credential),
+						matchesReplacementCredential(entry.credential, entry.identityKey, credential),
 				);
 				if (match) {
 					matchedExistingIds.add(match.id);
@@ -1518,13 +1467,13 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 
 	async upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential[]> {
 		const upsert = this.#db.transaction((providerName: string, item: AuthCredential) => {
-			const serialized = serializeCredential(providerName, item);
+			const serialized = serializeCredential(item);
 			if (!serialized) return this.listAuthCredentials(providerName);
 			const existingRows = this.#listActiveByProviderStmt.all(providerName) as AuthRow[];
 			const existing = existingRows.map(row => ({
 				id: row.id,
 				credential: deserializeCredential(row),
-				identityKey: resolveRowCredentialIdentityKey(providerName, row),
+				identityKey: resolveRowCredentialIdentityKey(row),
 			}));
 
 			if (item.type === "oauth") {
@@ -1537,7 +1486,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 
 			let targetId: number | null = null;
 			for (const row of existing) {
-				if (!matchesReplacementCredential(providerName, row.credential, row.identityKey, item)) continue;
+				if (!matchesReplacementCredential(row.credential, row.identityKey, item)) continue;
 				if (targetId === null) {
 					targetId = row.id;
 					this.#updateStmt.run(serialized.credentialType, serialized.data, serialized.identityKey, row.id);
@@ -1587,7 +1536,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 					continue;
 				}
 				activeOAuthCredentials.push(row.credential);
-				const identityKey = resolveCredentialIdentityKey(provider, row.credential);
+				const identityKey = resolveCredentialIdentityKey(row.credential);
 				if (identityKey) activeIdentityKeys.add(identityKey);
 			}
 			if (!hasActiveApiKey && activeIdentityKeys.size === 0) return;
@@ -1598,7 +1547,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 					this.#hardDeleteStmt.run(row.id);
 					continue;
 				}
-				const identityKey = resolveRowCredentialIdentityKey(provider, row);
+				const identityKey = resolveRowCredentialIdentityKey(row);
 				if (identityKey && activeIdentityKeys.has(identityKey)) {
 					this.#hardDeleteStmt.run(row.id);
 					continue;
@@ -1614,7 +1563,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 				const disabledCredential = deserializeCredential(row);
 				if (disabledCredential === null) continue;
 				const superseded = activeOAuthCredentials.some(active =>
-					matchesReplacementCredential(provider, disabledCredential, identityKey, active),
+					matchesReplacementCredential(disabledCredential, identityKey, active),
 				);
 				if (superseded) this.#hardDeleteStmt.run(row.id);
 			}
@@ -1632,7 +1581,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 		try {
 			const row = this.#getCredentialStateStmt.get(id) as CredentialStateRow | null;
 			const provider = row?.provider ?? "";
-			const serialized = serializeCredential(provider, credential);
+			const serialized = serializeCredential(credential);
 			if (!serialized) return;
 			if (row && storesSerializedCredential(row, serialized)) return;
 			this.#updateStmt.run(serialized.credentialType, serialized.data, serialized.identityKey, id);
@@ -1652,7 +1601,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 	): boolean {
 		const row = this.#getCredentialStateStmt.get(id) as CredentialStateRow | null;
 		const provider = row?.provider ?? "";
-		const serialized = serializeCredential(provider, credential);
+		const serialized = serializeCredential(credential);
 		if (!serialized) return false;
 		if (
 			row &&

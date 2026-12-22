@@ -6,7 +6,7 @@
  * Requests per-result summaries via `contents.summary` and synthesizes
  * them into a combined `answer` string on the SearchResponse.
  */
-import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@oh-my-pi/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import { $env, asRecord } from "@oh-my-pi/pi-utils";
 import { settings } from "../../../config/settings";
 import { normalizeMcpToolPayload } from "../../../exa/mcp-client";
@@ -400,7 +400,7 @@ export async function searchExa(params: ExaSearchParams): Promise<SearchResponse
 	const keyOrResolver: ApiKey | undefined =
 		storedKey && params.authStorage
 			? params.authStorage.keys.resolver("exa", { sessionId: params.sessionId })
-			: getEnvApiKey("exa");
+			: undefined;
 	// A failed credential lookup must not downgrade a configured user to the anonymous MCP.
 	if (!keyOrResolver && params.authStorage?.keys.source("exa") !== undefined) {
 		throw new SearchProviderError(

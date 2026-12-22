@@ -8,7 +8,7 @@
  *
  * See https://docs.firecrawl.dev/api-reference/endpoint/scrape.
  */
-import { type FetchImpl, getEnvApiKey } from "@oh-my-pi/pi-ai";
+import type { FetchImpl } from "@oh-my-pi/pi-ai";
 import { fetchWithRetry } from "@oh-my-pi/pi-utils";
 import type { AgentStorageApi } from "../session/agent-storage";
 import { findCredential, withHardTimeout } from "./search/providers/utils";
@@ -80,7 +80,7 @@ export interface FirecrawlScrapeOptions {
 }
 
 export function findFirecrawlApiKey(storage: AgentStorageApi | null | undefined): string | null {
-	return findCredential(storage, getEnvApiKey("firecrawl"), "firecrawl");
+	return findCredential(storage, "firecrawl");
 }
 
 function parseFirecrawlErrorResponse(statusCode: number, responseText: string): FirecrawlApiError {

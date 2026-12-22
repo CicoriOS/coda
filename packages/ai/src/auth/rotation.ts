@@ -70,7 +70,7 @@ export interface RateLimitsDeps {
 	blocks: CredentialBlocks;
 	affinity: SessionAffinity;
 	usage: UsageService;
-	strategies: RankingStrategyResolver;
+	strategies?: RankingStrategyResolver;
 }
 
 /** Usage-limit marking, credential rotation after failures, and bearer-matched invalidation. */
@@ -129,7 +129,7 @@ export class RateLimits implements LimitsApi {
 		blockScopeOverride?: string,
 	): CredentialBlockRouting {
 		const providerKey = providerTypeKey(provider, credentialType);
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		const rankingContext: CredentialRankingContext = { modelId };
 		const defaultBlockScope = strategy?.blockScope?.(rankingContext);
 		const blockScope = blockScopeOverride ?? defaultBlockScope;

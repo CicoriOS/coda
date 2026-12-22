@@ -59,14 +59,6 @@ export interface StatusQuota {
 	readonly daily?: { readonly percent: number; readonly resetMinutes?: number };
 	readonly sevenDay?: { readonly percent: number; readonly resetHours?: number };
 	readonly monthly?: { readonly percent: number; readonly resetHours?: number };
-	readonly resetCredits?: {
-		readonly bankedCount: number;
-		readonly redeemableCount: number;
-		readonly expiryHours?: number;
-		readonly expired?: boolean;
-		readonly unavailableReason?: string;
-		readonly expiring?: { readonly tier: "soon" | "imminent"; readonly count: number };
-	};
 }
 
 /** Advisor roster summary (the eye after the model name). */

@@ -28,7 +28,6 @@ import type {
 	AuthCredentialSnapshotEntry,
 	AuthPeekOptions,
 	AuthSource,
-	AuthSourceOptions,
 	AuthStorage,
 	AuthStorageData,
 	CheckCredentialsOptions,
@@ -40,7 +39,6 @@ import type {
 	CredentialRotation,
 	DisabledCredentialSummary,
 	InvalidateCredentialMatchingOptions,
-	ListResetCreditsOptions,
 	MarkServiceTierUnavailableOptions,
 	MarkUsageLimitOptions,
 	Model,
@@ -57,9 +55,6 @@ import type {
 	OAuthRefreshByIdOptions,
 	ObservedUsageInput,
 	Provider,
-	RedeemResetCreditOptions,
-	ResetCreditAccountStatus,
-	ResetCreditRedeemOutcome,
 	ResolvedApiKey,
 	RotateCredentialOptions,
 	ServiceTier,
@@ -112,7 +107,7 @@ export type BaseUrlTable = Record<string, string>;
 export type InheritTable = Record<string, readonly [boolean, boolean]>;
 
 /**
- * One provider's answers to `keys.source` with the default `env` mode (absent = no auth),
+ * One provider’s answers to `keys.source` (absent = no auth),
  * `keys.keyless` and `credentials.hasOAuth`.
  */
 export interface ProviderAuthAvailability {
@@ -134,16 +129,6 @@ export interface WireUsageReportsOptions {
 
 /** `health.check` options on the wire. */
 export type WireCheckCredentialsOptions = Omit<CheckCredentialsOptions, "baseUrlResolver"> & {
-	baseUrls?: BaseUrlTable;
-};
-
-/** `resets.list` options on the wire. */
-export type WireListResetCreditsOptions = Omit<ListResetCreditsOptions, "baseUrlResolver"> & {
-	baseUrls?: BaseUrlTable;
-};
-
-/** `resets.redeem` options on the wire. */
-export type WireRedeemResetCreditOptions = Omit<RedeemResetCreditOptions, "baseUrlResolver"> & {
 	baseUrls?: BaseUrlTable;
 };
 
@@ -182,10 +167,8 @@ export type AuthStorageProtocol = {
 		ResolvedApiKey | undefined
 	>;
 	"keys.peek": RpcMethod<[provider: string, options?: AuthPeekOptions], string | undefined>;
-	/** `keys.source` with another than the default `env` mode (the availability table holds the default). */
-	"keys.source": RpcMethod<[provider: string, options?: AuthSourceOptions], AuthSource | undefined>;
 	/**
-	 * `keys.source` (default `env` mode) and `keys.keyless` of every bundled provider, every
+	 * `keys.source` and `keys.keyless` of every bundled provider, every
 	 * provider with stored credentials, and `providers`, in one call (a worker caches it).
 	 */
 	"keys.availability": RpcMethod<[providers: readonly string[]], AuthAvailabilityTable>;
@@ -280,8 +263,6 @@ export type AuthStorageProtocol = {
 		boolean
 	>;
 
-	"resets.list": RpcMethod<[options?: WireListResetCreditsOptions], ResetCreditAccountStatus[]>;
-	"resets.redeem": RpcMethod<[options: WireRedeemResetCreditOptions], ResetCreditRedeemOutcome>;
 
 	"blocks.list": RpcMethod<[credentialIds: readonly number[]], StoredCredentialBlock[]>;
 	"blocks.upsert": RpcMethod<[block: StoredCredentialBlock], void>;

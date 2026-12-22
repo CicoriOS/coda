@@ -4,7 +4,7 @@
  * Calls TinyFish's search API and maps results into the unified
  * SearchResponse shape used by the web search tool.
  */
-import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@oh-my-pi/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import type { SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, parseSearchQuery, type QuerySyntax } from "../query";
@@ -207,7 +207,7 @@ export class TinyFishProvider extends SearchProvider {
 	readonly label = "TinyFish";
 
 	isAvailable(authStorage: AuthStorage): boolean {
-		return authStorage.keys.source("tinyfish") !== undefined || !!getEnvApiKey("tinyfish");
+		return authStorage.keys.source("tinyfish") !== undefined;
 	}
 
 	search(params: SearchParams): Promise<SearchResponse> {

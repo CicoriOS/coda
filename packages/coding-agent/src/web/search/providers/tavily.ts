@@ -4,7 +4,7 @@
  * Uses Tavily's agent-focused search API to return structured results with an
  * optional synthesized answer.
  */
-import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@oh-my-pi/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@oh-my-pi/pi-ai";
 import type { SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, parseSearchQuery } from "../query";
@@ -226,7 +226,7 @@ export class TavilyProvider extends SearchProvider {
 	readonly label = "Tavily";
 
 	isAvailable(authStorage: AuthStorage): boolean {
-		return authStorage.keys.source("tavily") !== undefined || !!getEnvApiKey("tavily");
+		return authStorage.keys.source("tavily") !== undefined;
 	}
 
 	search(params: SearchParams): Promise<SearchResponse> {

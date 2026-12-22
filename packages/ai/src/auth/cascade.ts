@@ -1,5 +1,5 @@
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
-import { $env, $envExact, logger } from "@oh-my-pi/pi-utils";
+import { $envExact, logger } from "@oh-my-pi/pi-utils";
 import {
 	type ApiKeyResolver,
 	createOAuthProvenance,
@@ -7,11 +7,8 @@ import {
 	refreshReasonFor,
 	resolveAfterRotation,
 } from "../auth-retry";
-import { getEnvApiKey, getEnvApiKeyName } from "../env-api-key";
 import * as AIError from "../error";
-import { getProviderDefinition } from "../registry";
-import { assertProviderEnabled, providerPauseReason } from "../registry/oauth";
-import { AUTHENTICATED_SENTINEL, type ProviderDefinition } from "../registry/types";
+import { getOAuthProvider, type OAuthProviderInterface } from "../registry/oauth";
 import type { SessionAffinity } from "./affinity";
 import { type CredentialBlocks, providerTypeKey, serviceTierBlockScope } from "./blocks";
 import type { CredentialPool } from "./pool";
@@ -23,14 +20,13 @@ import type {
 	AuthPeekOptions,
 	AuthCredential,
 	AuthSource,
-	AuthSourceOptions,
 	KeysApi,
 	LimitsApi,
 	OAuthCredential,
 	OAuthRequestIdentity,
 } from "./types";
 
-type OAuthKeyEncoder = NonNullable<ProviderDefinition["getApiKey"]>;
+type OAuthKeyEncoder = NonNullable<OAuthProviderInterface["getApiKey"]>;
 
 /** A stored API key chosen for a request, and whether it leaves the request's service tier unserved. */
 type StoredApiKeyChoice = { selection: ApiKeySelection; serviceTierUnavailable: boolean };
@@ -168,7 +164,7 @@ export interface KeyCascadeDeps {
 	sourceLabel?: string;
 }
 
-/** The provider auth precedence cascade (runtime → config → OAuth → login key → env → stored key). */
+/** Resolve runtime and extension overrides before stored credentials. */
 export class KeyCascade implements KeysApi {
 	#deps: KeyCascadeDeps;
 
@@ -224,70 +220,20 @@ export class KeyCascade implements KeysApi {
 		return stored.length > 0 && stored.every(credential => this.isKeylessFallback(provider, credential));
 	}
 
-	/**
-	 * Env auth that belongs to this provider, not a cross-provider alias.
-	 * A declared OAuth token env list excludes borrowed API-key aliases from
-	 * availability and origin, while explicit streams may still use those keys.
-	 */
-	#hasDedicatedEnvAuth(provider: string): boolean {
-		const oauthTokenEnv = authPolicyFor(provider)?.oauthTokenEnv;
-		if (oauthTokenEnv) return oauthTokenEnv.some(name => Boolean($env[name]?.trim()));
-		return Boolean(getEnvApiKey(provider));
-	}
-
-	/**
-	 * Classify where a provider's auth comes from, following the same precedence
-	 * as {@link KeyCascade.get}: runtime override → config override →
-	 * stored OAuth → login-stored api_key → config fallback → env var → stored api_key.
-	 * Returns undefined when no auth is configured.
-	 *
-	 * Compact, structured counterpart to {@link KeyCascade.describe}; `env`
-	 * selects dedicated-only, alias-aware, or no environment fallback.
-	 */
-	source(provider: string, { env = "dedicated" }: AuthSourceOptions = {}): AuthSource | undefined {
-		if (providerPauseReason(provider) !== undefined) return undefined;
+	source(provider: string): AuthSource | undefined {
 		if (this.#deps.overrides.runtimeKey(provider) !== undefined) return { kind: "runtime", concrete: true };
 		if (this.#deps.overrides.configKey(provider) !== undefined) return { kind: "config", concrete: true };
 		const bearing = this.#getAuthBearingCredentials(provider);
-		const concrete = bearing.length > 0 || this.#envConcrete(provider);
 		if (bearing.some(credential => credential.type === "oauth")) return { kind: "oauth", concrete: true };
 		if (bearing.some(credential => credential.type === "api_key" && credential.source === "login")) {
 			return { kind: "api_key", concrete: true };
 		}
 		if (this.#deps.overrides.fallbackKey(provider) !== undefined) return { kind: "config", concrete: true };
-		if (
-			(env === "dedicated" && this.#hasDedicatedEnvAuth(provider)) ||
-			(env === "aliases" && (this.#hasDedicatedEnvAuth(provider) || Boolean(getEnvApiKey(provider))))
-		) {
-			return { kind: "env", envVar: getEnvApiKeyName(provider), concrete };
-		}
 		if (bearing.some(credential => credential.type === "api_key")) return { kind: "api_key", concrete: true };
 		return undefined;
 	}
 
-	/** Check if a provider has a concrete env token, excluding ambient sentinel auth. */
-	#envConcrete(provider: string): boolean {
-		// Bedrock's bearer is transport-specific rather than an auth-stratum OAuth token.
-		if ((provider === "amazon-bedrock" || provider === "bedrock-mantle") && $env.AWS_BEARER_TOKEN_BEDROCK?.trim()) {
-			return true;
-		}
-		const oauthTokenEnv = authPolicyFor(provider)?.oauthTokenEnv;
-		if (oauthTokenEnv) return oauthTokenEnv.some(name => Boolean($env[name]?.trim()));
-		const envApiKey = getEnvApiKey(provider);
-		return envApiKey !== undefined && envApiKey !== AUTHENTICATED_SENTINEL;
-	}
-
-	/**
-	 * Peek at API key for a provider without refreshing OAuth tokens.
-	 * Used for model discovery where we only need to know if credentials exist
-	 * and get a best-effort token. GitHub Copilot's peek must preserve
-	 * enterprise routing metadata because discovery needs a structured
-	 * credential to reach the correct host. With several stored accounts every
-	 * peek returns the same one, so credential-scoped discovery caches stay on
-	 * one namespace.
-	 */
 	async peek(provider: string, options?: AuthPeekOptions): Promise<string | undefined> {
-		if (providerPauseReason(provider) !== undefined) return undefined;
 		const runtimeKey = this.#deps.overrides.runtimeKey(provider);
 		if (runtimeKey) {
 			return runtimeKey;
@@ -300,14 +246,12 @@ export class KeyCascade implements KeysApi {
 
 		await this.#deps.pool.adoptExternalChanges();
 
-		// Precedence: a deliberate OAuth/login credential wins, then an explicit env var,
-		// then a stored static api_key (which may be a stale broker-migrated copy) as a last resort.
 		// Peek never refreshes, so only an unexpired OAuth access token is usable
 		// unless the caller only needs the account it names.
 		const now = Date.now();
 		// A provider-owned key encoding (`getApiKey`) is shared with `getOAuthApiKey`, so a peek
 		// and a refresh of one row resolve the same key; a row it rejects is skipped, as `get()` does.
-		const getApiKey = getProviderDefinition(provider)?.getApiKey;
+		const getApiKey = getOAuthProvider(provider)?.getApiKey;
 		const servable = (credential: AuthCredential): credential is OAuthCredential =>
 			credential.type === "oauth" && (!getApiKey || this.#encodeOAuthKey(getApiKey, credential) !== undefined);
 		const oauthSelection =
@@ -321,13 +265,6 @@ export class KeyCascade implements KeysApi {
 				? this.#deps.selector.selectByType(provider, "oauth", undefined, servable)
 				: undefined);
 		if (oauthSelection) {
-			if (provider === "github-copilot") {
-				return JSON.stringify({
-					token: oauthSelection.credential.access,
-					enterpriseUrl: oauthSelection.credential.enterpriseUrl,
-					apiEndpoint: oauthSelection.credential.apiEndpoint,
-				});
-			}
 			if (getApiKey) return this.#encodeOAuthKey(getApiKey, oauthSelection.credential);
 			return oauthSelection.credential.access;
 		}
@@ -348,9 +285,6 @@ export class KeyCascade implements KeysApi {
 		const fallbackKey = this.#deps.overrides.fallbackKey(provider);
 		if (fallbackKey !== undefined) return this.#deps.overrides.resolve(fallbackKey);
 
-		const envKey = getEnvApiKey(provider);
-		if (envKey) return envKey;
-
 		const apiKeySelection = this.#deps.selector.selectByType(provider, "api_key");
 		if (apiKeySelection) {
 			return this.#deps.overrides.resolve(apiKeySelection.credential.key);
@@ -370,7 +304,6 @@ export class KeyCascade implements KeysApi {
 		sessionId?: string,
 		options?: AuthApiKeyOptions,
 	): Promise<ResolvedApiKey | undefined> {
-		assertProviderEnabled(provider);
 		return this.#resolve(provider, sessionId, options);
 	}
 
@@ -494,14 +427,6 @@ export class KeyCascade implements KeysApi {
 			});
 		}
 
-		const envKey = getEnvApiKey(provider);
-		if (envKey && envKey !== AUTHENTICATED_SENTINEL && !this.#deps.blocks.isUnstoredKeyRefused(provider, tierScope)) {
-			// As on the ordinary environment path: the request is not
-			// OAuth-authenticated, so the session's OAuth pin must not attribute it.
-			if (sessionId) this.#deps.affinity.forget(provider, sessionId);
-			return { apiKey: envKey };
-		}
-
 		const storedKey = await this.#deps.selector.selectServiceTierApiKey(
 			provider,
 			sessionId,
@@ -519,9 +444,6 @@ export class KeyCascade implements KeysApi {
 		sessionId?: string,
 		options?: AuthApiKeyOptions,
 	): Promise<ResolvedApiKey | undefined> {
-		// A provider turned off in its auth rules is reached by no key source:
-		// runtime, models.yml, stored, env or broker.
-		if (providerPauseReason(provider) !== undefined) return undefined;
 		const restricted = this.#deps.affinity.isRestricted(provider, sessionId);
 		// Runtime override takes highest priority
 		const runtimeKey = restricted ? undefined : this.#deps.overrides.runtimeKey(provider);
@@ -545,8 +467,6 @@ export class KeyCascade implements KeysApi {
 			return this.#unstoredKey(provider, await this.#deps.overrides.resolve(configKey), options);
 		}
 
-		// Precedence: a deliberate OAuth/login credential wins, then an explicit env var,
-		// then a stored static api_key (which may be a stale broker-migrated copy) as a last resort.
 		// A transient OAuth refresh failure still lets later sources serve the request; it is
 		// rethrown only when none can, so callers retry instead of reporting a missing key.
 		let oauthResolved: OAuthResolutionResult | undefined;
@@ -604,9 +524,7 @@ export class KeyCascade implements KeysApi {
 		);
 		if (loginApiKey) return this.#useStoredApiKey(provider, sessionId, options, loginApiKey);
 
-		// Past OAuth: the session sticky (if any) is stale — the request authenticates via
-		// env/api_key, not OAuth, so clear it now so getOAuthAccountId() correctly
-		// suppresses account_uuid for this session.
+		// API-key requests must not inherit an OAuth account identity.
 		if (sessionId) this.#deps.affinity.forget(provider, sessionId);
 
 		const fallbackKey = this.#deps.overrides.fallbackKey(provider);
@@ -614,8 +532,6 @@ export class KeyCascade implements KeysApi {
 			return this.#unstoredKey(provider, await this.#deps.overrides.resolve(fallbackKey), options);
 		}
 
-		const envKey = getEnvApiKey(provider);
-		if (envKey) return this.#unstoredKey(provider, envKey, options);
 		const storedApiKey = await this.#selectStoredApiKey(
 			provider,
 			sessionId,
@@ -687,7 +603,6 @@ export class KeyCascade implements KeysApi {
 	 * The string is purely informational; consumers must not parse it.
 	 */
 	describe(provider: string, sessionId?: string): string | undefined {
-		if (providerPauseReason(provider) !== undefined) return undefined;
 		if (this.#deps.overrides.runtimeKey(provider) !== undefined) {
 			return "runtime override (--api-key)";
 		}
@@ -716,7 +631,6 @@ export class KeyCascade implements KeysApi {
 			return `${baseLabel} · ${type} #${chosen.id} (${identity})`;
 		};
 
-		// Deliberate login credentials win; then an explicit env var; then a stored static api_key.
 		const oauthSource = describeStored("oauth");
 		if (oauthSource) return oauthSource;
 		const loginApiKeySource = describeStored(
@@ -728,7 +642,6 @@ export class KeyCascade implements KeysApi {
 		);
 		if (loginApiKeySource) return loginApiKeySource;
 		if (this.#deps.overrides.fallbackKey(provider) !== undefined) return "provider config (fallback)";
-		if (getEnvApiKey(provider)) return `env (over ${baseLabel})`;
 		const apiKeySource = describeStored(
 			"api_key",
 			credential => credential.type !== "api_key" || credential.source !== "login",

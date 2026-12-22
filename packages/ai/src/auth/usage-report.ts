@@ -1,4 +1,3 @@
-import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { resolveUsedFraction } from "../usage";
 import type {
 	CredentialRankingContext,
@@ -41,26 +40,12 @@ function usageReportIdentifiers(report: UsageReport): string[] {
 	const identifiers: string[] = [];
 	const email = usageReportMetadataValue(report, "email");
 	if (email) identifiers.push(`email:${email.toLowerCase()}`);
-	if (authPolicyFor(report.provider)?.orgScopedIdentity === true) {
-		// One account email can hold several org-scoped subscriptions
-		// (Anthropic organizations, ChatGPT workspaces). Reports from
-		// different orgs must not merge — scope every identifier by org
-		// when the report carries one; fall back to the account when the
-		// email could not be recovered so no-email reports still merge
-		// per org. Org-less reports (pre-upgrade caches) keep their bare
-		// identifiers and only merge among themselves.
-		if (identifiers.length === 0) {
-			const accountId = usageReportMetadataValue(report, "accountId") ?? usageReportScopeAccountId(report);
-			if (accountId) identifiers.push(`account:${accountId}`);
-		}
-		const orgId = usageReportMetadataValue(report, "orgId");
-		if (orgId) {
-			if (identifiers.length === 0) return [`${report.provider}:org:${orgId.toLowerCase()}`];
-			return identifiers.map(
-				identifier => `${report.provider}:org:${orgId.toLowerCase()}|${identifier.toLowerCase()}`,
-			);
-		}
-		return identifiers.map(identifier => `${report.provider}:${identifier.toLowerCase()}`);
+	const orgId = usageReportMetadataValue(report, "orgId");
+	if (orgId) {
+		const scope = `${report.provider}:org:${orgId.toLowerCase()}`;
+		if (email) return [`${scope}|email:${email.toLowerCase()}`];
+		const account = usageReportMetadataValue(report, "accountId") ?? usageReportScopeAccountId(report);
+		return [account ? `${scope}|account:${account.toLowerCase()}` : scope];
 	}
 	const projectId = usageReportMetadataValue(report, "projectId") ?? usageReportScopeProjectId(report);
 	// Only add project as a fallback when no email is available — two users

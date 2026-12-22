@@ -505,7 +505,7 @@ function resetSpan(value: number, unit: "m" | "h"): string {
 
 function usageSeg(input: SegInput): SegView | null {
 	const quota = input.facts.quota;
-	if (!quota || (!quota.fiveHour && !quota.daily && !quota.sevenDay && !quota.monthly && !quota.resetCredits)) {
+	if (!quota || (!quota.fiveHour && !quota.daily && !quota.sevenDay && !quota.monthly)) {
 		return null;
 	}
 	const groups: TspSpan[][] = [];
@@ -523,26 +523,6 @@ function usageSeg(input: SegInput): SegView | null {
 	if (quota.daily) window("1d", quota.daily.percent, quota.daily.resetMinutes, "m", false);
 	if (quota.sevenDay) window("7d", quota.sevenDay.percent, quota.sevenDay.resetHours, "h", false);
 	if (quota.monthly) window("mo", quota.monthly.percent, quota.monthly.resetHours, "h", true);
-	const resets = quota.resetCredits;
-	if (resets) {
-		let text = `✦ ${resets.bankedCount}`;
-		if (resets.redeemableCount !== resets.bankedCount) text += ` (${resets.redeemableCount} usable)`;
-		if (resets.expiryHours !== undefined) {
-			text += ` ${resets.expiring ? `▲ ${resets.expiring.count} ` : ""}exp ${resetSpan(resets.expiryHours, "h")}`;
-		} else if (resets.expired) text += " expired";
-		if (resets.redeemableCount === 0 && resets.unavailableReason) {
-			const reason = sanitizeStatusText(resets.unavailableReason);
-			if (reason) text += ` ${reason}`;
-		}
-		const color = resets.expiring
-			? resets.expiring.tier === "imminent"
-				? "error"
-				: "warning"
-			: resets.redeemableCount > 0
-				? "success"
-				: "warning";
-		groups.push([span(text, color)]);
-	}
 	const spans: TspSpan[] = [];
 	const pieces: LookPiece[] = [{ icon: "time" }];
 	for (const group of groups) {

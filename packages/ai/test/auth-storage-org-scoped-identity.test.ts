@@ -26,9 +26,10 @@ import {
 	SqliteAuthCredentialStore,
 	type StoredAuthCredential,
 } from "@oh-my-pi/pi-ai/auth-storage";
-import type { UsageReport } from "@oh-my-pi/pi-ai/usage";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
+import type { UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
 import { removeWithRetries } from "../../utils/src/temp";
+
+const testUsage: UsageProvider = { id: "anthropic", fetchUsage: async () => emailOnlyReport() };
 
 const EMAIL = "shared@example.com";
 const TEAM_ORG = "org-team-1111";
@@ -117,7 +118,7 @@ describe("anthropic org-scoped credential identity", () => {
 	it("upgrades a legacy email-keyed row on the first org-scoped login with the same email", async () => {
 		if (!store) throw new Error("test setup failed");
 
-		await store.upsertAuthCredential("anthropic", orgCredential({ suffix: "legacy" }));
+		await store.upsertAuthCredential("anthropic", orgCredential({ suffix: "legacy", omitAccountId: true }));
 		expect(readIdentityRows(dbPath)).toEqual([{ identity_key: `email:${EMAIL}`, disabled_cause: null }]);
 
 		await store.upsertAuthCredential("anthropic", orgCredential({ suffix: "max", orgId: MAX_ORG }));
@@ -136,7 +137,7 @@ describe("anthropic org-scoped credential identity", () => {
 		expect(readIdentityRows(dbPath)).toEqual([
 			{ identity_key: `email:${EMAIL}|org:${TEAM_ORG}`, disabled_cause: null },
 			{ identity_key: `email:${EMAIL}|org:${MAX_ORG}`, disabled_cause: null },
-			{ identity_key: `email:${EMAIL}`, disabled_cause: null },
+			{ identity_key: "account:account-shared", disabled_cause: null },
 		]);
 	});
 
@@ -262,14 +263,11 @@ describe("anthropic org-scoped credential identity", () => {
 		);
 		await store.upsertAuthCredential("anthropic", orgCredential({ suffix: "legacy", omitEmail: true }));
 
-		// Org-less login carrying the same account plus an email resolves to the
-		// bare email key: it must neither claim the org-scoped account row nor
-		// the bare account row via the shared account base.
+		// An org-less grant updates the unqualified account, not the organization.
 		await store.upsertAuthCredential("anthropic", orgCredential({ suffix: "orgless" }));
 		expect(readIdentityRows(dbPath)).toEqual([
 			{ identity_key: `account:account-shared|org:${TEAM_ORG}`, disabled_cause: null },
 			{ identity_key: "account:account-shared", disabled_cause: null },
-			{ identity_key: `email:${EMAIL}`, disabled_cause: null },
 		]);
 	});
 
@@ -420,12 +418,10 @@ describe("anthropic usage report dedupe partitions by org", () => {
 		storage = new AuthStorage(
 			makeStore([oauthRow(1, TEAM_ORG, "Team Workspace"), oauthRow(2, MAX_ORG, "Personal Max")]),
 			{
-				usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+				usageProviderResolver: provider => (provider === "anthropic" ? testUsage : undefined),
 			},
 		);
 		await storage.credentials.reload();
-
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => emailOnlyReport());
 
 		const reports = ((await storage.usage.reports()) ?? []).filter(r => r.provider === "anthropic");
 		expect(reports).toHaveLength(2);
@@ -445,12 +441,12 @@ describe("anthropic usage report dedupe partitions by org", () => {
 				oauthRow(2, MAX_ORG, "Personal Max", { omitEmail: true }),
 			]),
 			{
-				usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+				usageProviderResolver: provider => (provider === "anthropic" ? testUsage : undefined),
 			},
 		);
 		await storage.credentials.reload();
 
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => ({
+		vi.spyOn(testUsage, "fetchUsage").mockImplementation(async () => ({
 			...emailOnlyReport(),
 			metadata: { accountId: "account-shared" },
 		}));
@@ -466,11 +462,11 @@ describe("anthropic usage report dedupe partitions by org", () => {
 		// `anthropic-organization-id` response header, so the orgName fallback
 		// must apply independently of the orgId fallback.
 		storage = new AuthStorage(makeStore([oauthRow(1, TEAM_ORG, "Team Workspace")]), {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testUsage : undefined),
 		});
 		await storage.credentials.reload();
 
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => ({
+		vi.spyOn(testUsage, "fetchUsage").mockImplementation(async () => ({
 			...emailOnlyReport(),
 			metadata: { email: EMAIL, accountId: "account-shared", orgId: TEAM_ORG },
 		}));
@@ -483,11 +479,9 @@ describe("anthropic usage report dedupe partitions by org", () => {
 
 	it("still merges org-less reports with the same email into one row", async () => {
 		storage = new AuthStorage(makeStore([oauthRow(1), oauthRow(2)]), {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? testUsage : undefined),
 		});
 		await storage.credentials.reload();
-
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => emailOnlyReport());
 
 		const reports = ((await storage.usage.reports()) ?? []).filter(r => r.provider === "anthropic");
 		expect(reports).toHaveLength(1);
@@ -519,7 +513,7 @@ describe("broker-backed refresh row addressing", () => {
 				updates.push(id);
 			}),
 			{
-				usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+				usageProviderResolver: provider => (provider === "anthropic" ? testUsage : undefined),
 				refreshOAuthCredential: async () => ({
 					access: "refreshed-access",
 					refresh: REMOTE_REFRESH_SENTINEL,
@@ -528,8 +522,6 @@ describe("broker-backed refresh row addressing", () => {
 			},
 		);
 		await storage.credentials.reload();
-
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => emailOnlyReport());
 
 		await storage.usage.reports();
 		// Only the expired Max row (id 2) was rewritten; the Team row was never touched.

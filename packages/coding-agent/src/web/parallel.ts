@@ -1,4 +1,4 @@
-import { type FetchImpl, getEnvApiKey } from "@oh-my-pi/pi-ai";
+import type { FetchImpl } from "@oh-my-pi/pi-ai";
 import type { AgentStorageApi } from "../session/agent-storage";
 import { findCredential, withHardTimeout } from "./search/providers/utils";
 
@@ -239,7 +239,7 @@ export function parseParallelSearchPayload(
 }
 
 export function findParallelApiKey(storage: AgentStorageApi | null | undefined): string | null {
-	return findCredential(storage, getEnvApiKey("parallel"), "parallel");
+	return findCredential(storage, "parallel");
 }
 
 export function getParallelExtractContent(document: ParallelExtractDocument): string {

@@ -189,7 +189,7 @@ describe("credential pool visibility across processes", () => {
 		storages.push(storage);
 		await storage.credentials.reload();
 
-		// Pin the session to the first row, the way a real turn does.
+		expect(storage.sessions.pin("anthropic", "session-1", 1)).toBe(true);
 		expect(await storage.keys.get("anthropic", "session-1")).toBe("access-1");
 
 		// The pool is an index-ordered snapshot, so deleting the pinned row moves

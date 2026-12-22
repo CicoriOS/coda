@@ -107,7 +107,7 @@ export interface CredentialSelectorDeps {
 	affinity: SessionAffinity;
 	usage: UsageService;
 	refresher: OAuthRefresher;
-	strategies: RankingStrategyResolver;
+	strategies?: RankingStrategyResolver;
 }
 
 /** Picks which stored credential serves a request: ordering, usage ranking, OAuth refresh ladder. */
@@ -344,7 +344,7 @@ export class CredentialSelector {
 		const providerKey = providerTypeKey(provider, "api_key");
 		const order = this.#getCredentialOrder(providerKey, sessionId, credentials.length);
 		const fallback = credentials[order[0]];
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		if (!strategy) {
 			for (const idx of order) {
 				const candidate = credentials[idx];
@@ -389,7 +389,7 @@ export class CredentialSelector {
 		const tierScope = serviceTierBlockScope(options?.serviceTier, options?.modelId);
 		if (tierScope === undefined) return undefined;
 		const providerKey = providerTypeKey(provider, "api_key");
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		const rankingContext: CredentialRankingContext = { modelId: options?.modelId };
 		const blockScopes = credentialBlockScopesForRequest(
 			strategy,
@@ -501,7 +501,7 @@ export class CredentialSelector {
 				(entry): entry is OAuthSelection =>
 					entry.credential.type === "oauth" && this.#deps.affinity.allows(provider, sessionId, entry.credential),
 			);
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		const rankingContext: CredentialRankingContext = {
 			modelId: options?.modelId,
 			serviceTier: options?.serviceTier,
@@ -700,7 +700,7 @@ export class CredentialSelector {
 
 		const providerKey = providerTypeKey(provider, "oauth");
 		const order = this.#getCredentialOrder(providerKey, sessionId, credentials.length);
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		const rankingContext: CredentialRankingContext = {
 			modelId: options?.modelId,
 			serviceTier: options?.serviceTier,
@@ -1257,7 +1257,7 @@ export class CredentialSelector {
 		// refresh / persist / CAS-disable addresses the row by this stable id.
 		const credentialId = this.#deps.pool.entries(provider)[selection.index]?.id;
 
-		const planGate = providedPlanGate ?? this.#deps.strategies(provider)?.planGate?.({ modelId: options?.modelId });
+		const planGate = providedPlanGate ?? this.#deps.strategies?.(provider)?.planGate?.({ modelId: options?.modelId });
 		const hasPlanRequirement = planGate !== undefined;
 		const applyPlanFilter = enforcePlanRequirement ?? hasPlanRequirement;
 		let usage: UsageReport | null = null;

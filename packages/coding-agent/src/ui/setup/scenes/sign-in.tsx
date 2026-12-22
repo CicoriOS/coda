@@ -6,7 +6,7 @@
  * scene never advances on its own: Escape on the sheet leaves it, reading
  * "Continue" once a sign-in succeeded.
  */
-import { type OAuthProvider, PASTE_CODE_LOGIN_PROVIDERS } from "@oh-my-pi/pi-ai";
+import type { OAuthProvider } from "@oh-my-pi/pi-ai";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import { batch, computed, type JSXNode, signal, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspText } from "@oh-my-pi/pi-wire";
@@ -120,13 +120,6 @@ export const signInScene: SetupScene = {
 					onAuth: info => state.showAuth(info.url, info.instructions, info.launchUrl),
 					onPrompt: prompt => state.showPrompt(prompt),
 					onProgress: message => state.showProgress(message),
-					onManualCodeInput: PASTE_CODE_LOGIN_PROVIDERS.has(providerId)
-						? signal =>
-								state.showManualInput(
-									`Paste the authorization code (or full redirect URL), then press ${keyLabel(actionKeyId("tui.input.submit", "enter"))}:`,
-									signal,
-								)
-						: undefined,
 				});
 				await host.refreshProvider?.(providerId);
 				if (lifetime.signal.aborted) return;

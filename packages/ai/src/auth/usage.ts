@@ -1,9 +1,6 @@
-import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
-import { $pickenv, logger } from "@oh-my-pi/pi-utils";
-import { getEnvApiKey } from "../env-api-key";
+import { logger } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
 import type { OAuthCredentials } from "../registry/oauth/types";
-import { providerPauseReason } from "../registry/oauth";
 import type { Provider } from "../types";
 import { resolveUsedFraction } from "../usage";
 import type {
@@ -19,7 +16,6 @@ import type {
 	UsageProvider,
 	UsageReport,
 } from "../usage";
-import { DEFAULT_USAGE_PROVIDERS } from "../usage/registry";
 import { raceSignal } from "./abort";
 import type { SessionAffinity } from "./affinity";
 import type { CredentialBlocks } from "./blocks";
@@ -101,8 +97,8 @@ export interface UsageServiceDeps {
 	cache: UsageCache;
 	blocks: CredentialBlocks;
 	affinity: SessionAffinity;
-	strategies: RankingStrategyResolver;
-	usageProviders: (provider: Provider) => UsageProvider | undefined;
+	strategies?: RankingStrategyResolver;
+	usageProviders?: (provider: Provider) => UsageProvider | undefined;
 	fetch: typeof fetch;
 	requestTimeoutMs: number;
 	/** The key inference would send (the auth cascade); `usesRequestKey` adapters probe with it. */
@@ -163,15 +159,12 @@ export class UsageService implements UsageApi {
 	 * could have fetched usage for but didn't" apart from "a provider with no
 	 * usage concept" (web-search keys, local/keyless servers, inference
 	 * providers without a usage API) — the latter never warrants a usage row.
-	 * A provider paused by its auth rules (`disabled "<reason>"`) has none, so
-	 * no usage collection or probe ever calls it.
 	 */
 	providerFor(provider: Provider): UsageProvider | undefined {
-		if (providerPauseReason(provider) !== undefined) return undefined;
 		return (
 			this.#runtimeUsageProviderOverrides.get(provider)?.provider ??
 			this.#configuredUsageProviders.get(provider) ??
-			this.#deps.usageProviders(provider)
+			this.#deps.usageProviders?.(provider)
 		);
 	}
 
@@ -191,7 +184,7 @@ export class UsageService implements UsageApi {
 		const before =
 			this.#runtimeUsageProviderOverrides.get(provider)?.provider ??
 			this.#configuredUsageProviders.get(provider) ??
-			this.#deps.usageProviders(provider);
+			this.#deps.usageProviders?.(provider);
 		this.#runtimeUsageProviderOverrides.set(provider, {
 			provider: usageProvider,
 			apiKey,
@@ -215,8 +208,8 @@ export class UsageService implements UsageApi {
 		const previous = this.#configuredUsageProviders;
 		for (const provider of new Set([...previous.keys(), ...providers.keys()])) {
 			if (this.#runtimeUsageProviderOverrides.has(provider)) continue;
-			const before = previous.get(provider) ?? this.#deps.usageProviders(provider);
-			const after = providers.get(provider) ?? this.#deps.usageProviders(provider);
+			const before = previous.get(provider) ?? this.#deps.usageProviders?.(provider);
+			const after = providers.get(provider) ?? this.#deps.usageProviders?.(provider);
 			if (before !== undefined && before !== after) this.#deps.cache.invalidateForProvider(provider);
 		}
 		this.#configuredUsageProviders = new Map(providers);
@@ -409,7 +402,6 @@ export class UsageService implements UsageApi {
 		}
 		const usageCacheEpoch = this.#deps.cache.epoch;
 		const refreshEpoch = this.#deps.cache.refreshEpoch(request.provider);
-		const recoveryEpoch = this.#deps.cache.recoveryEpoch(request.provider);
 		const promise = (async () => {
 			const report = await this.#fetchUsageUncached(request, timeoutMs);
 			// Block marks bump the generation too: a report racing a fresh 429 may
@@ -444,11 +436,7 @@ export class UsageService implements UsageApi {
 			const coolDown = Date.now() + failureBackoffMs + backoffJitter;
 			// Dropping snapshots is not recovery from a failed endpoint. Persist its
 			// cooldown even if a manual refresh or block update raced this probe.
-			// A confirmed reset is the exception: the old failure cannot suppress
-			// the first post-reset probe.
-			if (recoveryEpoch === this.#deps.cache.recoveryEpoch(request.provider)) {
-				this.#deps.cache.set(failureKey, { value: null, expiresAt: coolDown });
-			}
+			this.#deps.cache.set(failureKey, { value: null, expiresAt: coolDown });
 			if (!invalidated) this.#deps.cache.set(cacheKey, { value: lastGood, expiresAt: coolDown });
 			return lastGood;
 		})().finally(() => {
@@ -647,7 +635,6 @@ export class UsageService implements UsageApi {
 				...this.#deps.pool.providers(),
 				...this.#runtimeUsageProviderOverrides.keys(),
 				...this.#configuredUsageProviders.keys(),
-				...DEFAULT_USAGE_PROVIDERS.map(provider => provider.id),
 			]);
 
 		for (const providerId of providers) {
@@ -691,38 +678,10 @@ export class UsageService implements UsageApi {
 				entries = dedupedEntries;
 			}
 
-			// A declared OAuth bearer env list means usage probes must ignore stored
-			// API keys and borrowed API-key env aliases. Even when an API-key row
-			// exists, fall back to the provider's own OAuth env bearer.
-			const oauthTokenEnv = authPolicyFor(providerId)?.oauthTokenEnv;
-			if (oauthTokenEnv) {
-				let hasUsableStoredOAuthCredential = false;
-				for (const entry of entries) {
-					if (entry.credential.type !== "oauth") continue;
-					const request = oauthUsageRequest(provider, entry.credential, baseUrl);
-					if (providerImpl.supports && !providerImpl.supports(request)) continue;
-					// Same stored-row attribution contract as the generic loop
-					// below (e.g. xai-oauth probes take this path).
-					request.credentialId = entry.id;
-					requests.push(request);
-					hasUsableStoredOAuthCredential = true;
-				}
-				const oauthToken = $pickenv(...oauthTokenEnv);
-				if (!hasUsableStoredOAuthCredential && oauthToken) {
-					const request = usageRequest(provider, { type: "oauth", accessToken: oauthToken }, baseUrl);
-					if (!providerImpl.supports || providerImpl.supports(request)) requests.push(request);
-				}
-				continue;
-			}
-
 			if (entries.length === 0) {
 				const runtimeKey = this.#deps.overrides.runtimeKey(providerId);
-				const extensionUsageKeyConfig = this.#runtimeUsageProviderOverrides.get(provider)?.apiKey,
-					extensionUsageKey = extensionUsageKeyConfig
-						? await this.#deps.overrides.resolve(extensionUsageKeyConfig)
-						: undefined,
-					envKey = getEnvApiKey(providerId);
-				const apiKey = runtimeKey ?? extensionUsageKey ?? envKey;
+				const keyConfig = this.#runtimeUsageProviderOverrides.get(provider)?.apiKey;
+				const apiKey = runtimeKey ?? (keyConfig ? await this.#deps.overrides.resolve(keyConfig) : undefined);
 				if (!apiKey) continue;
 				const request = usageRequest(provider, { type: "api_key", apiKey }, baseUrl);
 				if (providerImpl.supports && !providerImpl.supports(request)) continue;
@@ -778,8 +737,6 @@ export class UsageService implements UsageApi {
 		credential: AuthCredential,
 		options?: { baseUrl?: string; timeoutMs?: number; signal?: AbortSignal },
 	): Promise<UsageReport | null> {
-		// A paused provider is never probed, not even through the broker's per-credential hook.
-		if (providerPauseReason(provider) !== undefined) return null;
 		// Store-level hook (e.g. `RemoteAuthCredentialStore`) is authoritative
 		// when present for OAuth: the broker already aggregates usage from a
 		// less-throttled IP, and falling back to the local per-credential fetch
@@ -814,7 +771,7 @@ export class UsageService implements UsageApi {
 	 * Label-only or ambiguous tier limits are excluded rather than guessed.
 	 */
 	reportingModelIds(provider: Provider, modelIds: readonly string[], reports: readonly UsageReport[]): string[] {
-		const strategy = this.#deps.strategies(provider);
+		const strategy = this.#deps.strategies?.(provider);
 		const providerReports = reports.filter(report => report.provider === provider);
 		if (providerReports.length === 0) return [];
 		const seen = new Set<string>();

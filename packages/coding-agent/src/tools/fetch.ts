@@ -5,7 +5,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import { type FetchImpl, getEnvApiKey, type ImageContent, type TextContent } from "@oh-my-pi/pi-ai";
+import { type FetchImpl, type ImageContent, type TextContent } from "@oh-my-pi/pi-ai";
 import { htmlToMarkdown, notebookToEditableText } from "@oh-my-pi/pi-natives";
 import { $which, errorMessage, ptree } from "@oh-my-pi/pi-utils";
 import {
@@ -733,7 +733,7 @@ export async function renderHtmlToText(
 			return scrapeWithFirecrawl(url, { signal: remoteSignal(), fetch: fetchImpl }, storage);
 		},
 		jina: async () => {
-			const apiKey = findCredential(storage, getEnvApiKey("jina"), "jina");
+			const apiKey = findCredential(storage, "jina");
 			if (!apiKey && !cfgProvidersWebKeyless.get(settings)) return null;
 			const headers: Record<string, string> = {
 				Accept: "text/markdown",

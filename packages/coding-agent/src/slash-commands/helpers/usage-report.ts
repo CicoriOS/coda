@@ -1,7 +1,7 @@
 import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { OAuthAccountIdentity } from "../../session/auth-storage";
-import { collapseSharedUsageReports, summarizeUsageResetCredits } from "../../session/usage-display";
+import { collapseSharedUsageReports } from "../../session/usage-display";
 import type { SlashCommandRuntime } from "../types";
 import { formatCodexUsageReportLabel, reportMatchesActiveAccount } from "./active-oauth-account";
 import { formatCoarseDuration, formatProviderName, renderAsciiBar } from "../../modes/view-model/chrome/format";
@@ -83,46 +83,6 @@ function renderUsageReports(
 			lines.push(`  ${sanitizeText(note.replace(/[\r\n]+/g, " ").replace(/\t/g, "  "))}`);
 		for (const report of providerReports) {
 			const inUse = reportMatchesActiveAccount(report, activeAccount);
-			const resets = summarizeUsageResetCredits(report.resetCredits, nowMs);
-			if (resets && resets.bankedCount > 0) {
-				const resetIdentity =
-					typeof report.metadata?.email === "string"
-						? report.metadata.email
-						: typeof report.metadata?.accountId === "string"
-							? report.metadata.accountId
-							: "account";
-				let resetLabel: string;
-				if (report.provider === "openai-codex") {
-					resetLabel = formatCodexUsageReportLabel(report, providerReports, resetIdentity);
-				} else {
-					const orgName = report.metadata?.orgName;
-					const orgId = report.metadata?.orgId;
-					const org =
-						typeof orgName === "string" && orgName ? orgName : typeof orgId === "string" ? orgId : undefined;
-					const raw = org && org !== resetIdentity ? `${resetIdentity} (${org})` : resetIdentity;
-					resetLabel = sanitizeText(raw.replace(/[\r\n\t]+/g, " "));
-				}
-				const availability =
-					resets.redeemableCount === resets.bankedCount ? "available" : `${resets.redeemableCount} usable now`;
-				lines.push(
-					`- ${resetLabel}: ${resets.bankedCount} saved rate-limit reset${resets.bankedCount === 1 ? "" : "s"} — ${availability} — /usage reset to spend`,
-				);
-				if (resets.soonestExpiry) {
-					const expiryMs = Date.parse(resets.soonestExpiry);
-					const remaining = expiryMs - nowMs;
-					if (remaining > 0) {
-						lines.push(
-							`  soonest expires in ${formatCoarseDuration(remaining)} (${resets.soonestExpiry.slice(0, 10)})`,
-						);
-					} else {
-						lines.push(`  expired (${resets.soonestExpiry.slice(0, 10)})`);
-					}
-				}
-				if (resets.redeemableCount === 0 && resets.unavailableReason) {
-					const reason = sanitizeText(resets.unavailableReason.replace(/[\r\n\t]+/g, " "));
-					lines.push(`  unavailable: ${reason}`);
-				}
-			}
 			if (report.limits.length === 0) {
 				const email = typeof report.metadata?.email === "string" ? report.metadata.email : "account";
 				const label =

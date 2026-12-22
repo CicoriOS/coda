@@ -10,7 +10,6 @@
  * - `usage` — usage reports, header ingestion, history
  * - `health` — model pool health and per-credential auth probes
  * - `limits` — usage-limit marking and credential rotation
- * - `resets` — saved rate-limit resets
  * - `blocks` — persisted rate-limit blocks (auth-broker server seam)
  *
  * The namespaces come from an {@link AuthStorageBackend}. The default backend
@@ -25,7 +24,6 @@
  * const apiKey = await auth.keys.get("anthropic", sessionId, { modelId });
  */
 import { logger } from "@oh-my-pi/pi-utils";
-import type { AuthAccountPolicyConfig } from "./auth-broker/discover";
 import { SessionAffinity, type SessionRestrictions } from "./auth/affinity";
 import { BlockStoreHealth, CredentialBlocks } from "./auth/blocks";
 import { KeyCascade, KeyOverrides } from "./auth/cascade";
@@ -34,12 +32,12 @@ import { OAuthAccounts } from "./auth/oauth";
 import { AccountPolicies } from "./auth/policy";
 import { CredentialPool } from "./auth/pool";
 import { OAuthRefresher } from "./auth/refresh";
-import { ResetCredits } from "./auth/resets";
 import { RateLimits } from "./auth/rotation";
 import { CredentialSelector } from "./auth/select";
 import { SqliteAuthCredentialStore } from "./auth/sqlite-credential-store";
 import type { AuthCredentialStore } from "./auth/store";
 import type {
+	AuthAccountPolicyConfig,
 	AuthApiKeyOptions,
 	AuthCredential,
 	AuthStorageOptions,
@@ -49,14 +47,12 @@ import type {
 	KeysApi,
 	LimitsApi,
 	OAuthApi,
-	ResetsApi,
 	SessionsApi,
 	UsageApi,
 } from "./auth/types";
 import { UsageService } from "./auth/usage";
 import { DEFAULT_USAGE_REQUEST_TIMEOUT_MS, UsageCache } from "./auth/usage-cache";
 import type { UsageLogger } from "./usage";
-import { defaultRankingStrategy, defaultUsageProvider } from "./usage/registry";
 
 export { OAUTH_ORG_POLICY_BLOCK_SCOPE } from "./auth/blocks";
 export {
@@ -80,7 +76,6 @@ interface AuthStorageModules {
 	usage: UsageService;
 	health: CredentialHealth;
 	limits: RateLimits;
-	resets: ResetCredits;
 	blocks: CredentialBlocks;
 }
 
@@ -109,8 +104,6 @@ export interface AuthStorageBackend {
 	readonly health: HealthApi;
 	/** Usage-limit marking and credential rotation. */
 	readonly limits: LimitsApi;
-	/** Saved rate-limit resets. */
-	readonly resets: ResetsApi;
 	/** Persisted rate-limit blocks (auth-broker server seam). */
 	readonly blocks: BlocksApi;
 	/** See {@link AuthStorage.setAccountPolicies}. */
@@ -175,10 +168,6 @@ export class AuthStorage {
 	/** Usage-limit marking and credential rotation. */
 	get limits(): LimitsApi {
 		return this.#backend.limits;
-	}
-	/** Saved rate-limit resets. */
-	get resets(): ResetsApi {
-		return this.#backend.resets;
 	}
 	/** Persisted rate-limit blocks (auth-broker server seam). */
 	get blocks(): BlocksApi {
@@ -278,9 +267,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 	get limits(): LimitsApi {
 		return this.#modules.limits;
 	}
-	get resets(): ResetsApi {
-		return this.#modules.resets;
-	}
 	get blocks(): BlocksApi {
 		return this.#modules.blocks;
 	}
@@ -313,7 +299,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 		const overrides = this.#overrides;
 		const policies = this.#policies;
 		const blockHealth = new BlockStoreHealth(sourceLabel);
-		const strategies = options.rankingStrategyResolver ?? defaultRankingStrategy;
+		const strategies = options.rankingStrategyResolver;
 		const pool = new CredentialPool(store, {
 			policies,
 			blockHealth,
@@ -322,7 +308,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 				affinity.clearProvider(provider);
 			},
 		});
-		const usageProviders = options.usageProviderResolver ?? defaultUsageProvider;
 		// Key reports by the effective provider (runtime extension override first), so an
 		// override's `cacheVersion` separates its rows from other processes sharing the store.
 		const usageCache = new UsageCache(store, pool, provider => usage.providerFor(provider));
@@ -344,7 +329,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			blocks,
 			affinity,
 			strategies,
-			usageProviders,
+			usageProviders: options.usageProviderResolver,
 			fetch: options.usageFetch ?? fetch,
 			requestTimeoutMs: options.usageRequestTimeoutMs ?? DEFAULT_USAGE_REQUEST_TIMEOUT_MS,
 			requestKey: provider => keys.peek(provider),
@@ -397,7 +382,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 				strategies,
 			}),
 			limits,
-			resets: new ResetCredits({ store, pool, oauth, usage, usageCache, blocks }),
 			blocks,
 		};
 	}

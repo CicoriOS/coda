@@ -5,6 +5,7 @@
 ### Removed
 
 - Removed the auth broker, gateway, credential transfer commands and upstream account and reset controls. `coda usage --history` reads local data.
+- Removed upstream login presets, provider pause settings and saved quota redemption from `/usage`.
 
 ## [19.2.1] - 2026-11-25
 
