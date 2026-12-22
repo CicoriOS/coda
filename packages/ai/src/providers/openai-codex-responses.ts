@@ -1193,7 +1193,7 @@ function resolveCodexCostServiceTier(res: ServiceTier | undefined, req?: unknown
 }
 
 function applyCodexServiceTierPricing(
-	model: Pick<Model<"openai-codex-responses">, "provider" | "api" | "identity" | "serviceTierCost">,
+	model: Pick<Model<"openai-codex-responses">, "api" | "provider" | "serviceTierCost">,
 	usage: AssistantMessage["usage"],
 	resTier: ServiceTier | undefined,
 	reqTier: unknown,

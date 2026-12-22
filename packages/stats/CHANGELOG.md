@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Historical service tiers are read from recorded sessions independently of live channel routing.
 - Statistics no longer reprice session history against upstream model tables. Missing charges are marked unpriced; recorded zeroes stay free.
 - Provider windows now use local usage history and local token totals only.
 

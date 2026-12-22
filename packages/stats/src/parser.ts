@@ -7,13 +7,11 @@ import {
 	getPremiumServiceTierRequests,
 	type MessageAttribution,
 	parseServiceTier,
-	resolveModelServiceTier,
 	type ServiceTierByFamily,
 	type ToolCall,
 	type ToolResultMessage,
 	type Usage,
 } from "@oh-my-pi/pi-ai";
-import { classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
 import { getSessionsDir, isEnoent, readLines } from "@oh-my-pi/pi-utils";
 import type {
 	AgentType,
@@ -270,26 +268,19 @@ function extractStats(
 	const rawUsage = msg.usage as Partial<Usage> | undefined;
 	if (!rawUsage || typeof rawUsage !== "object") return null;
 
-	// Backfill: when the session recorded a premium tier (`priority`/`ultrafast`)
-	// as the active service tier at this point but the AI usage payload was
-	// captured before premium requests were folded into `premiumRequests`, derive
-	// the count here so the "Premium Reqs" stat aggregates premium traffic on
-	// re-sync. The tier the provider reported serving the turn (`msg.serviceTier`)
-	// is authoritative — it is proof the tier reached the wire, so the
-	// discovery-metadata gate is skipped; the session's live setting is only a
-	// fallback for turns recorded before that field existed. Trust any non-zero
-	// value already in `usage.premiumRequests` (Copilot multipliers or the new AI
-	// code path) and only synthesise when the field is missing/zero.
+	// A recorded premium weight wins. Only backfill older messages from their served or requested tier.
 	const recorded = rawUsage.premiumRequests ?? 0;
-	const model = {
-		provider: msg.provider,
-		api: msg.api,
-		identity: classifyModel(msg.provider, msg.model, { lenient: true }),
-	};
+	// Historical entries retain their original protocol, even if it is no longer installed.
 	const servedTier = parseServiceTier(msg.serviceTier);
-	const tier = servedTier ?? resolveModelServiceTier(currentServiceTier, model);
+	const tier =
+		servedTier ??
+		(msg.api === "anthropic-messages"
+			? currentServiceTier?.anthropic
+			: msg.api === "google-generative-ai" || msg.api === "google-vertex"
+				? currentServiceTier?.google
+				: currentServiceTier?.openai);
 	const derived =
-		recorded > 0 ? recorded : getPremiumServiceTierRequests(tier, model, { served: servedTier !== undefined });
+		recorded > 0 ? recorded : getPremiumServiceTierRequests(tier, msg, { served: servedTier !== undefined });
 	const wellFormed =
 		isFiniteCount(rawUsage.input) &&
 		isFiniteCount(rawUsage.output) &&

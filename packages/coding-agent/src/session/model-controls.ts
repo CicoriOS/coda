@@ -932,10 +932,7 @@ export class ModelControls {
 	/**
 	 * `/fast on|off` targets the family of the currently selected model: it sets
 	 * (or clears) that family's `priority` tier. `off` also clears `ultrafast`.
-	 * Returns `false` when the model has no service-tier family, or when it is an
-	 * OpenAI-family model that cannot take `priority` (a Codex model whose
-	 * discovered tier list omits it), so callers can report that fast mode is
-	 * unavailable instead of claiming success.
+	 * Returns false if the request cannot carry the selected tier.
 	 */
 	setFastMode(enabled: boolean): boolean {
 		const model = this.#model;
@@ -953,7 +950,7 @@ export class ModelControls {
 			if (tier === "priority" || tier === "ultrafast") this.setServiceTierFamily(family, undefined);
 			return true;
 		}
-		if (family === "openai" && !shouldSendServiceTier("priority", model)) {
+		if (!realizesPriorityServiceTier("priority", model)) {
 			this.#host.emitNotice(
 				"info",
 				"The current model does not offer the priority (Fast) service tier.",
@@ -971,8 +968,7 @@ export class ModelControls {
 
 	/**
 	 * `/fast ultra` sets the OpenAI family to `ultrafast`. Enabling requires the
-	 * active model to realize it (first-party OpenAI, or a Codex model whose
-	 * discovery advertises the tier); otherwise the tier is left unchanged and
+	 * active model to advertise the tier; otherwise the tier is left unchanged and
 	 * `false` is returned. Disabling clears only an `ultrafast` selection.
 	 */
 	setUltrafastMode(enabled: boolean): boolean {

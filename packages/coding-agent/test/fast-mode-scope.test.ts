@@ -40,7 +40,7 @@ describe("/fast targets the current model's service-tier family", () => {
 		tempDir.removeSync();
 	});
 
-	async function createSession(provider: "anthropic" | "openai", modelId: string): Promise<AgentSession> {
+	async function createSession(provider: "anthropic", modelId: string): Promise<AgentSession> {
 		const model = getFixtureModel(provider, modelId);
 		if (!model) {
 			throw new Error(`Expected bundled test model ${provider}/${modelId} to exist`);
@@ -92,19 +92,12 @@ describe("/fast targets the current model's service-tier family", () => {
 		expect(state.fastModeDisabled).toBe(false);
 	});
 
-	it("enables priority on the OpenAI family for an OpenAI model", async () => {
-		const session = await createSession("openai", "gpt-5.2");
-		session.setFastMode(true);
-		expect(session.serviceTierByFamily).toEqual({ openai: "priority" });
-		expect(session.isFastModeEnabled()).toBe(true);
-	});
-
 	it("enables priority for a custom OpenAI-compatible relay serving an OpenAI model", async () => {
 		const session = await createSessionForModel(
 			buildModel({
 				id: "o4-mini",
 				name: "O4 Mini Relay",
-				api: "openai-responses",
+				api: "openai-completions",
 				provider: "custom-relay",
 				baseUrl: "https://relay.example/v1",
 				reasoning: true,
@@ -163,8 +156,8 @@ describe("/fast targets the current model's service-tier family", () => {
 			id: "gpt-6.1-sol",
 			name: "GPT-6.1 Sol",
 			api: "openai-codex-responses",
-			provider: "openai-codex",
-			baseUrl: "https://chatgpt.com/backend-api",
+			provider: "cgs-codex",
+			baseUrl: "https://fixture.invalid",
 			reasoning: true,
 			input: ["text"],
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -180,14 +173,14 @@ describe("/fast targets the current model's service-tier family", () => {
 		expect(session.isUltrafastModeEnabled()).toBe(false);
 	});
 
-	it("refuses /fast on a Codex model whose discovered tiers omit priority", async () => {
+	it("refuses /fast on a Codex model whose registered tiers omit priority", async () => {
 		const session = await createSessionForModel(codexModel(["ultrafast"]));
 		expect(session.setFastMode(true)).toBe(false);
 		expect(session.serviceTierByFamily).toEqual({});
 		expect(session.isFastModeActive()).toBe(false);
 	});
 
-	it("keeps /fast on a Codex model whose discovered tier list is empty", async () => {
+	it("keeps /fast on a Codex model whose registered tier list is empty", async () => {
 		const session = await createSessionForModel(codexModel([]));
 		expect(session.setFastMode(true)).toBe(true);
 		expect(session.serviceTierByFamily).toEqual({ openai: "priority" });

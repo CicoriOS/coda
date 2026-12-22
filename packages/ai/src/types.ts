@@ -63,23 +63,8 @@ export type ToolChoice =
 export type CacheRetention = "none" | "short" | "long";
 
 /**
- * Service tier hint for processing priority / cost control. These are the
- * values providers consume on the wire:
- *
- * - OpenAI / OpenAI-Codex: sent verbatim as the `service_tier` field
- *   (`flex`/`scale`/`priority`/`ultrafast`). `ultrafast` is a separate
- *   low-latency serving path: sent to the OpenAI API as-is (preview access is
- *   per project), and to Codex only for models whose discovery advertises it.
- * - Google (Gemini API + Vertex AI): sent as the top-level `serviceTier`
- *   field (`flex`/`priority`).
- * - OpenRouter: passed through as `service_tier`; OpenRouter realizes it for
- *   the OpenAI- and Google-family upstreams it supports and ignores it
- *   otherwise.
- * - Direct Anthropic: `"priority"` is translated into `speed: "fast"` plus the
- *   fast-mode beta on supported Opus models. Other tiers are ignored.
- *
- * Per-family scoping is expressed by {@link ServiceTierByFamily}, not by
- * scoped sentinel values — see {@link serviceTierFamily}.
+ * Optional processing tier. Codex and OpenAI-family Completions use service_tier.
+ * Claude's fast-mode flag is separate. See {@link serviceTierFamily}.
  */
 export type ServiceTier = "auto" | "default" | "flex" | "scale" | "priority" | "ultrafast";
 
@@ -94,57 +79,13 @@ export type ServiceTierFamily = "openai" | "anthropic" | "google";
  */
 export type ServiceTierByFamily = Partial<Record<ServiceTierFamily, ServiceTier>>;
 
-type ServiceTierModel = Pick<Model, "provider" | "api" | "identity"> & Partial<Pick<Model, "serviceTiers">>;
-// The service-tier matrix below intentionally stays in TypeScript rather than
-// the KDL compat tree: `shouldSendServiceTier` accepts bare provider strings
-// (agent telemetry, google-shared header placement) and the stats parser
-// rebuilds slim `{ provider, api, identity }` models from historical session
-// JSONL — neither path holds a resolved compat record, so a KDL axis would
-// merely duplicate this table as its own fallback. The functions branch on
-// structured `classifyModel` facts, api, and a short provider list, which is
-// the sanctioned mechanism layer.
+type ServiceTierModel = Pick<Model, "api" | "identity" | "serviceTiers">;
 
-function isOpenAIServiceTierApi(api: Api | undefined): boolean {
-	return api === "openai-completions" || api === "openai-responses" || api === "openai-codex-responses";
-}
-
-function excludesInferredOpenAIServiceTier(provider: Provider | undefined): boolean {
-	// Fireworks has its own priority-only control. GitHub Copilot proxies OpenAI
-	// models but rejects OpenAI's `service_tier` request field.
-	return provider === "fireworks" || provider === "github-copilot";
-}
-
-function isOpenAIServiceTierModel(model: ServiceTierModel): boolean {
-	return (
-		!excludesInferredOpenAIServiceTier(model.provider) &&
-		isOpenAIServiceTierApi(model.api) &&
-		model.identity.class === "openai"
-	);
-}
-
-/**
- * Classify a model into the service-tier family whose knob governs it, or
- * `undefined` when the model exposes no serving-priority control.
- *
- * OpenRouter models are classified by id namespace (`anthropic/`, `google/`,
- * `openai/`); Claude on Bedrock/Vertex (api `anthropic-messages`) is the
- * anthropic family even though its provider is `amazon-bedrock`/`google-vertex`.
- * Custom OpenAI-compatible relays that serve OpenAI model ids are OpenAI family
- * too unless the provider owns a separate tier control (Fireworks) or rejects
- * OpenAI's service-tier field (GitHub Copilot).
- */
+/** Completions also carries BYOK models that do not speak OpenAI's tier dialect. */
 export function serviceTierFamily(model: ServiceTierModel): ServiceTierFamily | undefined {
-	const provider = model.provider;
-	if (provider === "openrouter") {
-		if (model.identity.class === "anthropic") return "anthropic";
-		if (model.identity.class === "gemini") return "google";
-		if (model.identity.class === "openai") return "openai";
-		return undefined;
-	}
-	if (provider === "openai" || provider === "openai-codex") return "openai";
+	if (model.api === "openai-codex-responses") return "openai";
+	if (model.api === "openai-completions" && model.identity.class === "openai") return "openai";
 	if (model.api === "anthropic-messages") return "anthropic";
-	if (provider === "google" || provider === "google-vertex") return "google";
-	if (isOpenAIServiceTierModel(model)) return "openai";
 	return undefined;
 }
 
@@ -161,121 +102,46 @@ export function resolveModelServiceTier(
 	return family ? tiers[family] : undefined;
 }
 
-/**
- * True when the tier should be sent on the wire as the provider's service-tier
- * request field. `auto` is never forwarded — it is OpenAI's implicit default, so
- * omitting `service_tier` is identical to requesting `auto`, and the Codex
- * (ChatGPT OAuth) endpoint rejects an explicit `auto` outright. OpenAI /
- * OpenAI-Codex accept every other {@link ServiceTier}; Google (Gemini API +
- * Vertex) and OpenRouter accept `flex`/`priority`; Fireworks Serverless
- * realizes only its Priority serving path. Anthropic is absent because it
- * realizes `priority` via `speed: "fast"`.
- *
- * Codex-backend models (`openai-codex-responses`): `ultrafast` is sent only
- * when the model's discovered `service_tiers` lists it. `priority`/`scale`
- * are dropped only when that list is non-empty and omits them (codex-rs
- * `service_tier_for_request`); an empty or missing list counts as "not
- * reported" — accounts whose `/models` lists no tiers keep `/fast` — so the
- * provider-level answer stands. `flex` and `default` are never gated.
- * First-party OpenAI takes `ultrafast` as-is. An OpenAI-family relay on the
- * Responses/Completions APIs gets `ultrafast` only when its discovered
- * `service_tiers` lists it. A bare provider string cannot carry the list, so
- * it answers for the provider alone.
- */
+/** Codex rejects explicit auto. Ultrafast requires a positive declaration even on a relay. */
 export function shouldSendServiceTier(
-	serviceTier: ServiceTier | null | undefined,
-	target: Provider | ServiceTierModel | undefined,
-): boolean {
-	if (!serviceTier || serviceTier === "auto") return false;
-	const provider = typeof target === "string" ? target : target?.provider;
-	if (
-		typeof target !== "string" &&
-		target?.api === "openai-codex-responses" &&
-		serviceTier !== "flex" &&
-		serviceTier !== "default"
-	) {
-		const advertised = target.serviceTiers;
-		if (serviceTier === "ultrafast") return advertised?.includes(serviceTier) === true;
-		if (advertised !== undefined && advertised.length > 0) return advertised.includes(serviceTier);
-	}
-	if (serviceTier === "ultrafast") {
-		if (typeof target === "string") return provider === "openai" || provider === "openai-codex";
-		if (provider === "openai") return true;
-		return (
-			target !== undefined && isOpenAIServiceTierModel(target) && target.serviceTiers?.includes(serviceTier) === true
-		);
-	}
-	if (provider === "openai" || provider === "openai-codex") return true;
-	if (provider === "openrouter") {
-		return serviceTier === "flex" || serviceTier === "scale" || serviceTier === "priority";
-	}
-	if (typeof target !== "string" && target && isOpenAIServiceTierModel(target)) return true;
-	if (provider === "google") {
-		return serviceTier === "flex" || serviceTier === "priority";
-	}
-	// Vertex realizes only priority (via header); flex has no documented control.
-	if (provider === "google-vertex" || provider === "fireworks") {
-		return serviceTier === "priority";
-	}
-	return false;
-}
-
-/**
- * True when `priority` will actually be realized on the wire for `model`.
- * Direct Anthropic realizes fast mode; OpenAI/Google/Fireworks emit the
- * service-tier field; OpenRouter realizes it only for its OpenAI- and
- * Google-family upstreams. Bedrock/Vertex Claude and OpenRouter Anthropic
- * models do not realize priority and return `false`.
- */
-export function realizesPriorityServiceTier(
 	serviceTier: ServiceTier | null | undefined,
 	model: ServiceTierModel,
 ): boolean {
-	if (serviceTier !== "priority") return false;
-	if (model.provider === "anthropic") return true;
-	if (model.provider === "openrouter") {
-		const family = serviceTierFamily(model);
-		return family === "openai" || family === "google";
+	if (!serviceTier || serviceTier === "auto" || serviceTierFamily(model) !== "openai") return false;
+	const advertised = model.serviceTiers;
+	if (serviceTier === "ultrafast") return advertised?.includes(serviceTier) === true;
+	if (model.api === "openai-codex-responses" && (serviceTier === "priority" || serviceTier === "scale")) {
+		return !advertised?.length || advertised.includes(serviceTier);
 	}
-	if (model.api === "anthropic-messages") return false;
+	return true;
+}
+
+/** Claude uses a separate speed flag, not the OpenAI service_tier field. */
+export function realizesPriorityServiceTier(
+	serviceTier: ServiceTier | null | undefined,
+	model: Model,
+): boolean {
+	if (serviceTier !== "priority") return false;
+	if (model.api === "anthropic-messages") {
+		return (
+			model.compat !== undefined && "firstPartyProvider" in model.compat && model.compat.firstPartyProvider === true
+		);
+	}
 	return shouldSendServiceTier(serviceTier, model);
 }
 
-/**
- * Premium-request weight contributed by a request a provider bills above
- * standard. Priority (Fast mode) counts 1 on every provider that realizes it;
- * `ultrafast` counts 1 on the OpenAI family, where it is a premium serving tier
- * (its cost premium is recorded separately in `usage.cost`). Mirrors GitHub
- * Copilot's `premiumRequests` accounting so the "premium requests" stat
- * aggregates premium traffic across the OpenAI family, direct Anthropic fast
- * mode, and Google priority.
- *
- * Returns 1 only when the tier is actually realized on the wire for `model`
- * (see {@link realizesPriorityServiceTier} and {@link shouldSendServiceTier})
- * and the provider bills it as a premium request. OpenRouter is excluded — it
- * bills per its own pricing, not Copilot-premium semantics — as are
- * Bedrock/Vertex Claude, where priority is silently dropped.
- *
- * Pass `served: true` when the tier is the one the provider reported serving
- * (an assistant message's {@link AssistantMessage.serviceTier}) rather than a
- * requested setting: realization is then already proven, so the wire gate is
- * skipped and a model without discovery metadata (a stats-backfill row) still
- * counts.
- */
+/** Legacy premium-request accounting only. Never use billing identifiers to route requests. */
 export function getPremiumServiceTierRequests(
 	serviceTier: ServiceTier | null | undefined,
-	model: ServiceTierModel,
+	model: Pick<Model, "api" | "provider">,
 	options?: { served?: boolean },
 ): number {
 	const provider = model.provider;
 	if (serviceTier === "ultrafast") {
 		if (provider !== "openai" && provider !== "openai-codex") return 0;
-		return options?.served === true || shouldSendServiceTier("ultrafast", model) ? 1 : 0;
+		return options?.served === true || model.api === "openai-responses" ? 1 : 0;
 	}
 	if (serviceTier !== "priority") return 0;
-	// A served tier is proof it reached the wire, so the realization gate only
-	// applies to requested-tier inference.
-	if (!options?.served && !realizesPriorityServiceTier(serviceTier, model)) return 0;
 	return provider === "openai" ||
 		provider === "openai-codex" ||
 		provider === "anthropic" ||

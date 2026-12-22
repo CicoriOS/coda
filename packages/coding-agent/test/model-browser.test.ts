@@ -26,15 +26,14 @@ import { ModelBrowser } from "../src/ui/overlays/pickers/model-browser";
 import { isSeparator, ModelBrowserState } from "../src/ui/overlays/pickers/model-browser-state";
 import { mountLayer } from "./helpers/layer-terminal";
 
-/** Optional presentation metadata a catalog or discovery source may attach. */
 type NativeMetadata = Pick<Model, "description" | "isNew" | "isBeta" | "isRecommended" | "int" | "tps"> &
-	Partial<Pick<Model, "cost" | "kind" | "pricingStatus">>;
+	Partial<Pick<Model, "cost" | "kind" | "pricingStatus" | "api" | "serviceTiers">>;
 
 function makeModel(provider: string, id: string, metadata?: NativeMetadata): Model {
 	return buildModel({
 		id,
 		name: id,
-		api: "ollama-chat",
+		api: "openai-completions",
 		provider,
 		baseUrl: "https://example.com",
 		reasoning: false,
@@ -700,7 +699,7 @@ describe("serviceTierFor", () => {
 		// The setting asks for ultrafast, but `/fast ultra` and `/slow` act on the
 		// session's per-family map; the browser must follow the session.
 		const settings = Settings.isolated({ "tier.openai": "ultrafast" });
-		const astra = makeModel("openai", "gpt-6-astra");
+		const astra = makeModel("cgs-openai", "gpt-6-astra", { serviceTiers: ["ultrafast"] });
 		const auth = await AuthStorage.create(":memory:");
 		try {
 			const session = new AgentSession({
@@ -723,8 +722,8 @@ describe("serviceTierFor", () => {
 				browser.setItems(buildBrowserItems([astra]));
 				browser.setPerfStats(
 					new Map([
-						["openai/gpt-6-astra", { samples: 4, tps: 25, ttftMs: null }],
-						["openai/gpt-6-astra@ultrafast", { samples: 2, tps: 300, ttftMs: null }],
+						["cgs-openai/gpt-6-astra", { samples: 4, tps: 25, ttftMs: null }],
+						["cgs-openai/gpt-6-astra@ultrafast", { samples: 2, tps: 300, ttftMs: null }],
 					]),
 				);
 				const row = () => firstRow(browser, 120);
@@ -748,38 +747,15 @@ describe("serviceTierFor", () => {
 
 	test("without a session, returns the configured tier only when the request would carry it", () => {
 		const source = createModelBrowserSource(Settings.isolated({ "tier.openai": "ultrafast" }));
-		const firstParty = makeModel("openai", "gpt-6-astra");
-		const codexUnlisted = makeModel("openai-codex", "gpt-6-astra");
-		const codexAdvertised = buildModel({
-			id: "gpt-6-astra",
-			name: "gpt-6-astra",
+		const unlisted = makeModel("cgs-openai", "gpt-6-astra");
+		const codexUnlisted = makeModel("cgs-codex", "gpt-6-astra", { api: "openai-codex-responses" });
+		const codexAdvertised = makeModel("cgs-codex", "gpt-6-astra", {
 			api: "openai-codex-responses",
-			provider: "openai-codex",
-			baseUrl: "https://chatgpt.com/backend-api",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 0 },
-			contextWindow: 400_000,
-			maxTokens: 128_000,
 			serviceTiers: ["ultrafast"],
 		});
-		const anthropic = buildModel({
-			id: "claude-opus-5-5",
-			name: "claude-opus-5-5",
-			api: "anthropic-messages",
-			provider: "anthropic",
-			baseUrl: "https://api.anthropic.com",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-			contextWindow: 200_000,
-			maxTokens: 64_000,
-		});
+		const anthropic = makeModel("cgs-claude", "claude-opus-5-5", { api: "anthropic-messages" });
 
-		// First-party OpenAI takes ultrafast as-is.
-		expect(source.serviceTierFor?.(firstParty)).toBe("ultrafast");
-		// Codex realizes it only when discovery advertises it, so the browser must
-		// not label a tier the request would drop.
+		expect(source.serviceTierFor?.(unlisted)).toBeUndefined();
 		expect(source.serviceTierFor?.(codexUnlisted)).toBeUndefined();
 		expect(source.serviceTierFor?.(codexAdvertised)).toBe("ultrafast");
 		// No configured tier for the family.
@@ -789,6 +765,6 @@ describe("serviceTierFor", () => {
 		// so no served tier is ever recorded for it and there is no row to label.
 		const anthropicPriority = createModelBrowserSource(Settings.isolated({ "tier.anthropic": "priority" }));
 		expect(anthropicPriority.serviceTierFor?.(anthropic)).toBeUndefined();
-		expect(anthropicPriority.serviceTierFor?.(firstParty)).toBeUndefined();
+		expect(anthropicPriority.serviceTierFor?.(unlisted)).toBeUndefined();
 	});
 });

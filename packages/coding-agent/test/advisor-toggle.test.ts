@@ -1173,7 +1173,7 @@ describe("AgentSession advisor toggle", () => {
 		// Contract: SessionAdvisors must render the resolved budget into the
 		// prompt the advisor model actually receives. If the runtime stopped
 		// supplying it, the template falls back to 4 and this fails.
-		expect(session.setAdvisorEnabled(true)).toBe(true);
+		enableAdvisor();
 		session.applyAdvisorConfigs([{ name: "Strict", maxNotesPerUpdate: 1 }], undefined);
 		let advisor = session.getAdvisorAgent();
 		if (!advisor) throw new Error("Expected advisor agent");
@@ -1210,7 +1210,7 @@ describe("AgentSession advisor toggle", () => {
 		};
 
 		cfgAdvisorMaxNotesPerUpdate.set(session.settings, 2);
-		expect(session.setAdvisorEnabled(true)).toBe(true);
+		enableAdvisor();
 
 		// Per-advisor (5) overrides shared (3) and settings (2).
 		expect(session.applyAdvisorConfigs([{ name: "Specific", maxNotesPerUpdate: 5 }], undefined, 3)).toBe(1);

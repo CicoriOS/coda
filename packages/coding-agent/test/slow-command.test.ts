@@ -61,7 +61,7 @@ describe("/slow", () => {
 	}
 
 	it("switches OpenAI models to the flex tier and leaves a priority tier alone on off", async () => {
-		const session = createSession("openai", "openai-completions");
+		const session = createSession("cgs-codex", "openai-codex-responses");
 
 		await slow(session, "on");
 		expect(session.serviceTierByFamily).toEqual({ openai: "flex" });
