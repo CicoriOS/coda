@@ -1,28 +1,14 @@
-import {
-	ANTIGRAVITY_PRIMARY_ENDPOINT,
-	ANTIGRAVITY_SANDBOX_ENDPOINT,
-	fetchAntigravityImageModel,
-} from "@oh-my-pi/pi-catalog/discovery/antigravity";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
 import { getAntigravityHeaders } from "@oh-my-pi/pi-catalog/wire/gemini-headers";
 import { readSseJson } from "@oh-my-pi/pi-utils";
 import { withAuth } from "../auth-retry";
 import * as AIError from "../error";
-import { errorMessage, ImageApiError, usageFromWire, validateImageInput } from "./shared";
+import { parseGeminiCliCredentials } from "../providers/google-gemini-cli";
+import { errorMessage, ImageApiError, imageBaseUrl, modelHeaders, usageFromWire, validateImageInput } from "./shared";
 import type { GeneratedImage, ImageGenerationOptions, ImageGenerationRequest, ImageGenerationResult } from "./types";
 
 const IMAGE_SYSTEM_INSTRUCTION =
 	"You are an AI image generator. Generate images based on user descriptions. Focus on creating high-quality, visually appealing images that match the user's request.";
-
-interface AntigravityCredentials {
-	accessToken: string;
-	projectId: string;
-}
-
-interface AntigravityTarget {
-	model: string;
-	endpoints: string[];
-}
 
 interface AntigravityChunk {
 	response?: {
@@ -31,45 +17,6 @@ interface AntigravityChunk {
 		}>;
 		usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
 	};
-}
-
-export function parseAntigravityCredentials(raw: string): AntigravityCredentials | undefined {
-	try {
-		const parsed = JSON.parse(raw) as { token?: unknown; projectId?: unknown };
-		if (typeof parsed.token === "string" && typeof parsed.projectId === "string") {
-			return { accessToken: parsed.token, projectId: parsed.projectId };
-		}
-	} catch {
-		// Report the same validation error below.
-	}
-	return undefined;
-}
-
-function antigravityEndpoints(model: Model): string[] {
-	const configured = model.baseUrl.replace(/\/+$/, "");
-	return [...new Set([configured, ANTIGRAVITY_PRIMARY_ENDPOINT, ANTIGRAVITY_SANDBOX_ENDPOINT])];
-}
-
-async function resolveTarget(
-	model: Model,
-	credentials: AntigravityCredentials,
-	fetchImpl: ImageGenerationOptions["fetch"],
-	signal?: AbortSignal,
-): Promise<AntigravityTarget> {
-	const endpoints = antigravityEndpoints(model);
-	const advertised = await fetchAntigravityImageModel({
-		token: credentials.accessToken,
-		projectId: credentials.projectId,
-		endpoint: endpoints.length === 1 ? endpoints[0] : undefined,
-		signal,
-		fetcher: fetchImpl,
-	});
-	return advertised
-		? {
-				model: advertised.id,
-				endpoints: [advertised.endpoint, ...endpoints.filter(endpoint => endpoint !== advertised.endpoint)],
-			}
-		: { model: model.requestModelId ?? model.id, endpoints };
 }
 
 function buildRequest(request: ImageGenerationRequest, model: string, projectId: string): Record<string, unknown> {
@@ -139,39 +86,30 @@ export async function generateAntigravityImage(
 	options: ImageGenerationOptions,
 ): Promise<ImageGenerationResult> {
 	for (const image of request.inputImages ?? []) validateImageInput(image);
+	const endpoint = imageBaseUrl(model);
 	const fetchImpl = options.fetch ?? fetch;
 	const response = await withAuth(
 		options.apiKey,
 		async rawKey => {
-			const credentials = parseAntigravityCredentials(rawKey);
-			if (!credentials) {
-				throw new AIError.ValidationError("Antigravity image credentials must contain token and projectId");
-			}
-			const target = await resolveTarget(model, credentials, fetchImpl, options.signal);
-			const body = buildRequest(request, target.model, credentials.projectId);
-			let lastError: ImageApiError | undefined;
-			for (let index = 0; index < target.endpoints.length; index++) {
-				const result = await fetchImpl(`${target.endpoints[index]}/v1internal:streamGenerateContent?alt=sse`, {
-					method: "POST",
-					headers: {
-						Authorization: `Bearer ${credentials.accessToken}`,
-						"Content-Type": "application/json",
-						...getAntigravityHeaders(),
-					},
-					body: JSON.stringify(body),
-					signal: options.signal,
-				});
-				if (result.ok) return result;
-				const text = await result.text();
-				lastError = new ImageApiError(
-					`${model.provider}/${model.id} image request failed (${result.status}): ${errorMessage(text)}`,
-					result.status,
-					{ headers: result.headers },
-				);
-				const retryable = result.status === 429 || result.status >= 500;
-				if (!retryable || index === target.endpoints.length - 1) throw lastError;
-			}
-			throw lastError ?? new AIError.ProviderResponseError("Antigravity image request failed");
+			const { accessToken, projectId } = parseGeminiCliCredentials(rawKey);
+			const body = buildRequest(request, model.requestModelId ?? model.id, projectId);
+			const result = await fetchImpl(`${endpoint}/v1internal:streamGenerateContent?alt=sse`, {
+				method: "POST",
+				headers: {
+					...getAntigravityHeaders(),
+					...(await modelHeaders(model, options.signal)),
+					Authorization: `Bearer ${accessToken}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify(body),
+				signal: options.signal,
+			});
+			if (result.ok) return result;
+			throw new ImageApiError(
+				`${model.provider}/${model.id} image request failed (${result.status}): ${errorMessage(await result.text())}`,
+				result.status,
+				{ headers: result.headers },
+			);
 		},
 		{ signal: options.signal },
 	);

@@ -9,9 +9,9 @@ import {
 	type ImageGenerationResult,
 	isImageGenerationApi,
 	type Model,
-	parseAntigravityCredentials,
 } from "@oh-my-pi/pi-ai";
 import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
+import { parseGeminiCliCredentials } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import { ToolError } from "./tool-errors";
 import { getEffectiveTokenCost } from "@oh-my-pi/pi-catalog/models";
 import { isEnoent, logger, parseImageMetadata, prompt, ptree, truncate, untilAborted } from "@oh-my-pi/pi-utils";
@@ -132,11 +132,11 @@ function resolveHostedImageCarrier(
 	selectedModel: Model,
 	activeModel: Model | undefined,
 ): Model | undefined {
-	if (activeModel?.provider === selectedModel.provider && activeModel.hostedImage) return activeModel;
+	if (activeModel?.provider === selectedModel.provider && activeModel.api === selectedModel.api && activeModel.hostedImage) return activeModel;
 	let carrier: Model | undefined;
 	let carrierInput = Infinity;
 	for (const model of modelRegistry.getAvailable()) {
-		if (model.provider !== selectedModel.provider || !model.hostedImage) continue;
+		if (model.provider !== selectedModel.provider || model.api !== selectedModel.api || !model.hostedImage) continue;
 		const input = getEffectiveTokenCost(model.cost).input;
 		if (!carrier || input < carrierInput) {
 			carrier = model;
@@ -286,14 +286,18 @@ export const imageGenTool: CustomTool<typeof imageGenSchema, ImageGenToolDetails
 					skipped.push(`${model.provider}/${model.id} (credentials unavailable)`);
 					continue;
 				}
-				if (model.api === "google-gemini-cli" && !parseAntigravityCredentials(initialKey)) {
-					skipped.push(`${model.provider}/${model.id} (invalid credentials)`);
-					continue;
+				if (model.api === "google-gemini-cli") {
+					try {
+						parseGeminiCliCredentials(initialKey);
+					} catch {
+						skipped.push(`${model.provider}/${model.id} (invalid credentials)`);
+						continue;
+					}
 				}
 
 				let carrier: Model | undefined;
 				let apiKey = ctx.modelRegistry.resolver(model, sessionId);
-				if (model.api === "openai-responses" || model.api === "openai-codex-responses") {
+				if (model.api === "openai-codex-responses") {
 					carrier = model.hostedImage ? model : resolveHostedImageCarrier(ctx.modelRegistry, model, ctx.model);
 					if (!carrier) {
 						skipped.push(`${model.provider}/${model.id} (hosted chat carrier unavailable)`);

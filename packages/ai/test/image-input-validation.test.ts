@@ -3,10 +3,7 @@ import { ValidationError } from "@oh-my-pi/pi-ai/error";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import type { Api, FetchImpl, Model } from "@oh-my-pi/pi-catalog/types";
 import { generateAntigravityImage } from "../src/images/google-antigravity";
-import { generateGoogleImage } from "../src/images/google-generative-ai";
-import { generateOpenAIImage } from "../src/images/openai-images";
 import { generateHostedImage } from "../src/images/openai-hosted";
-import { generateOpenRouterImage } from "../src/images/openrouter-images";
 import type { ImageInput } from "../src/images/types";
 
 const IMAGE_BYTES = Buffer.from("image input bytes");
@@ -32,22 +29,8 @@ function imageModel(provider: string, id: string, api: Api, baseUrl: string): Mo
 	});
 }
 
-const hostedImageModel = imageModel("openai", "gpt-image-1", "openai-responses", "https://openai.test/v1");
-const hostedCarrier = imageModel("openai", "gpt-5.6", "openai-responses", "https://openai.test/v1");
-const openRouterModel = imageModel(
-	"openrouter",
-	"google/gemini-3-pro-image",
-	"openrouter-images",
-	"https://openrouter.test/api/v1",
-);
-const openAICompatibleModel = imageModel("cgs-openai", "image", "openai-images", "https://relay.example/v1");
-const openAIMultipartModel = imageModel("openai", "gpt-image-1", "openai-images", "https://openai.test/v1");
-const geminiModel = imageModel(
-	"google",
-	"gemini-3.1-flash-lite-image",
-	"google-generative-ai",
-	"https://google.test/v1beta",
-);
+const hostedImageModel = imageModel("cgs-codex", "image", "openai-codex-responses", "https://relay.example/v1");
+const hostedCarrier = imageModel("cgs-codex", "carrier", "openai-codex-responses", "https://relay.example/v1");
 const antigravityModel = imageModel(
 	"google-antigravity",
 	"gemini-3-pro-image",
@@ -89,77 +72,6 @@ const clients: ImageClientCase[] = [
 		},
 	},
 	{
-		name: "OpenRouter JSON",
-		dataUrl: true,
-		invoke: (input, fetch) =>
-			generateOpenRouterImage(
-				openRouterModel,
-				{ prompt: "edit the image", inputImages: [input] },
-				{ apiKey: API_KEY, fetch },
-			),
-		imageRequest: calls => calls.find(call => call.url.endsWith("/images")),
-		assertPayload: (call, input) => {
-			const body = jsonBody(call) as {
-				input_references?: Array<{ type?: string; image_url?: { url?: string } }>;
-			};
-			expect(body.input_references?.[0]).toEqual({
-				type: "image_url",
-				image_url: { url: `${DATA_URL_PREFIX}${input.data}` },
-			});
-		},
-	},
-	{
-		name: "OpenAI-compatible JSON edits",
-		dataUrl: true,
-		invoke: (input, fetch) =>
-			generateOpenAIImage(
-				openAICompatibleModel,
-				{ prompt: "edit the image", inputImages: [input] },
-				{ apiKey: API_KEY, fetch },
-			),
-		imageRequest: calls => calls.find(call => call.url.endsWith("/images/edits")),
-		assertPayload: (call, input) => {
-			const body = jsonBody(call) as { images?: { image_url: string }[] };
-			expect(body.images).toEqual([{ image_url: `${DATA_URL_PREFIX}${input.data}` }]);
-		},
-	},
-	{
-		name: "OpenAI multipart edit",
-		dataUrl: false,
-		invoke: (input, fetch) =>
-			generateOpenAIImage(
-				openAIMultipartModel,
-				{ prompt: "edit the image", inputImages: [input] },
-				{ apiKey: API_KEY, fetch },
-			),
-		imageRequest: calls => calls.find(call => call.url.endsWith("/images/edits")),
-		assertPayload: async (call, input) => {
-			if (!(call.init?.body instanceof FormData)) throw new Error("Expected the first edit request to be multipart");
-			const image = call.init.body.get("image");
-			expect(image).toBeInstanceOf(File);
-			if (!(image instanceof File)) throw new Error("Expected multipart image file");
-			expect(image.type).toBe(input.mimeType);
-			expect(Array.from(new Uint8Array(await image.arrayBuffer()))).toEqual(Array.from(IMAGE_BYTES));
-		},
-	},
-	{
-		name: "Gemini inlineData",
-		dataUrl: false,
-		invoke: (input, fetch) =>
-			generateGoogleImage(
-				geminiModel,
-				{ prompt: "edit the image", inputImages: [input] },
-				{ apiKey: API_KEY, fetch },
-			),
-		imageRequest: calls => calls.find(call => call.url.includes(":generateContent")),
-		assertPayload: (call, input) => {
-			const body = jsonBody(call) as {
-				contents?: Array<{ parts?: Array<{ inlineData?: ImageInput }> }>;
-			};
-			expect(body.contents?.[0]?.parts?.[0]?.inlineData).toEqual(input);
-		},
-	},
-	{
 		name: "Antigravity inlineData",
 		dataUrl: false,
 		invoke: (input, fetch) =>
@@ -182,20 +94,15 @@ function createFetch(calls: FetchCall[]): FetchImpl {
 	return async (input, init) => {
 		const url = String(input);
 		calls.push({ url, init });
-		if (url.includes("fetchAvailableModels")) return new Response("{}", { status: 404 });
 		if (url.includes(":streamGenerateContent")) {
 			return new Response('data: {"response":{"candidates":[]}}\n\n', {
 				headers: { "content-type": "text/event-stream" },
 			});
 		}
 		if (url.endsWith("/responses")) {
-			return new Response(JSON.stringify({ output: [] }), { headers: { "content-type": "application/json" } });
-		}
-		if (url.includes(":generateContent")) {
-			return new Response(JSON.stringify({ candidates: [] }), { headers: { "content-type": "application/json" } });
-		}
-		if (url.endsWith("/images/edits") || url.endsWith("/images")) {
-			return new Response(JSON.stringify({ data: [] }), { headers: { "content-type": "application/json" } });
+			return new Response('data: {"type":"response.completed","response":{"output":[]}}\n\n', {
+				headers: { "content-type": "text/event-stream" },
+			});
 		}
 		return new Response("not found", { status: 404 });
 	};
@@ -289,8 +196,20 @@ it("does not tag Antigravity image requests with the requestType that draws fals
 		{ prompt: "draw a cat" },
 		{ apiKey: ANTIGRAVITY_KEY, fetch: createFetch(calls) },
 	);
+	expect(calls.map(call => call.url)).toEqual(["https://antigravity.test/v1internal:streamGenerateContent?alt=sse"]);
 	const call = calls.find(item => item.url.includes(":streamGenerateContent"));
 	if (!call) throw new Error("Expected the Antigravity image request");
 	const body = jsonBody(call);
 	expect(body !== null && typeof body === "object" && "requestType" in body).toBe(false);
+});
+
+it("does not forward image credentials to another host after a channel failure", async () => {
+	const urls: string[] = [];
+	const fetch: FetchImpl = async url => {
+		urls.push(String(url));
+		return new Response("busy", { status: 503 });
+	};
+	await expect(generateAntigravityImage(antigravityModel, { prompt: "cat" }, { apiKey: ANTIGRAVITY_KEY, fetch }))
+		.rejects.toMatchObject({ status: 503 });
+	expect(urls).toEqual(["https://antigravity.test/v1internal:streamGenerateContent?alt=sse"]);
 });

@@ -1,10 +1,8 @@
-import type { FetchImpl, Model, Usage } from "@oh-my-pi/pi-catalog/types";
-import { base64ImageDataFailureReason, isRecord, parseImageMetadata, USER_AGENT } from "@oh-my-pi/pi-utils";
-import type { ApiKey } from "../auth-retry";
-import { withAuth } from "../auth-retry";
+import type { Model, Usage } from "@oh-my-pi/pi-catalog/types";
+import { base64ImageDataFailureReason, isRecord, parseImageMetadata } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
 import type { ImageContent } from "../types";
-import type { GeneratedImage, ImageInput } from "./types";
+import type { ImageInput } from "./types";
 
 export class ImageApiError extends AIError.ProviderHttpError {
 	override readonly name = "ImageApiError";
@@ -48,133 +46,6 @@ export function errorMessage(rawText: string): string {
 	} catch {
 		return rawText;
 	}
-}
-
-export async function parseImageApiResponse(model: Model, response: Response): Promise<unknown> {
-	const text = await response.text();
-	if (!response.ok) {
-		throw new ImageApiError(
-			`${model.provider}/${model.id} image request failed (${response.status}): ${errorMessage(text)}`,
-			response.status,
-			{ headers: response.headers },
-		);
-	}
-	try {
-		return JSON.parse(text) as unknown;
-	} catch (cause) {
-		throw new AIError.ProviderResponseError("Image API returned malformed JSON", {
-			provider: model.provider,
-			kind: "envelope",
-			cause,
-		});
-	}
-}
-
-/** Request URL, or a builder for routes that depend on the bearer (xAI's `XAI_BASE_URL` rule). */
-type ImageRequestUrl = string | ((bearer: string) => string);
-
-export async function postJson(options: {
-	model: Model;
-	url: ImageRequestUrl;
-	body: unknown;
-	apiKey: ApiKey;
-	fetch: FetchImpl;
-	signal?: AbortSignal;
-}): Promise<unknown> {
-	return withAuth(
-		options.apiKey,
-		async key => {
-			const url = typeof options.url === "string" ? options.url : options.url(key);
-			const response = await options.fetch(url, {
-				method: "POST",
-				headers: {
-					...(await modelHeaders(options.model, options.signal)),
-					Authorization: `Bearer ${key}`,
-					"Content-Type": "application/json",
-					"User-Agent": USER_AGENT,
-				},
-				body: JSON.stringify(options.body),
-				signal: options.signal,
-			});
-			return parseImageApiResponse(options.model, response);
-		},
-		{ signal: options.signal },
-	);
-}
-
-export async function postMultipart(options: {
-	model: Model;
-	url: ImageRequestUrl;
-	body: FormData;
-	apiKey: ApiKey;
-	fetch: FetchImpl;
-	signal?: AbortSignal;
-}): Promise<unknown> {
-	return withAuth(
-		options.apiKey,
-		async key => {
-			const url = typeof options.url === "string" ? options.url : options.url(key);
-			const response = await options.fetch(url, {
-				method: "POST",
-				headers: {
-					...(await modelHeaders(options.model, options.signal)),
-					Authorization: `Bearer ${key}`,
-					"User-Agent": USER_AGENT,
-				},
-				body: options.body,
-				signal: options.signal,
-			});
-			return parseImageApiResponse(options.model, response);
-		},
-		{ signal: options.signal },
-	);
-}
-
-async function imageFromUrl(url: string, fetch: FetchImpl, signal?: AbortSignal): Promise<GeneratedImage> {
-	const response = await fetch(url, { signal });
-	if (!response.ok) {
-		const text = await response.text();
-		throw new ImageApiError(`Image download failed (${response.status}): ${text}`, response.status, {
-			headers: response.headers,
-		});
-	}
-	const mimeType = response.headers.get("content-type")?.split(";")[0];
-	if (!mimeType?.startsWith("image/")) {
-		throw new AIError.ProviderResponseError(`Image URL returned unsupported content type: ${mimeType ?? "missing"}`, {
-			kind: "envelope",
-		});
-	}
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	return { data: bytes.toBase64(), mimeType };
-}
-
-export async function decodeImageResponse(
-	value: unknown,
-	fetch: FetchImpl,
-	signal?: AbortSignal,
-): Promise<{ images: GeneratedImage[]; usage: Usage }> {
-	if (value === null || typeof value !== "object") {
-		throw new AIError.ProviderResponseError("Image API returned a malformed response", { kind: "envelope" });
-	}
-	const root = value as { data?: unknown; usage?: unknown };
-	if (!Array.isArray(root.data)) {
-		throw new AIError.ProviderResponseError("Image API response is missing data", { kind: "envelope" });
-	}
-	const images: GeneratedImage[] = [];
-	for (const item of root.data) {
-		if (item === null || typeof item !== "object") continue;
-		const image = item as { b64_json?: unknown; url?: unknown; media_type?: unknown };
-		if (typeof image.b64_json === "string" && image.b64_json.length > 0) {
-			const mimeType =
-				typeof image.media_type === "string"
-					? image.media_type
-					: (sniffBase64ImageMimeType(image.b64_json) ?? "image/png");
-			images.push({ data: image.b64_json, mimeType });
-		} else if (typeof image.url === "string" && image.url.length > 0) {
-			images.push(await imageFromUrl(image.url, fetch, signal));
-		}
-	}
-	return { images, usage: usageFromWire(root.usage) };
 }
 
 /**

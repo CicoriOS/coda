@@ -95,16 +95,8 @@ export function runnerApiKind(api: Api): ModelKind | undefined {
 	return RUNNER_API_KIND_BY_API.get(api);
 }
 
-/** Catalog APIs `generate_image` runs through a pi-ai image client; the hosted Responses pair needs a carrier model. */
-export const IMAGE_GENERATION_APIS = [
-	"openai-images",
-	"openrouter-images",
-	"google-generative-ai",
-	"google-gemini-cli",
-	"openai-responses",
-	"openai-codex-responses",
-	"factory-droid-agent",
-] as const;
+/** Image generation uses a Gemini CLI model or the image tool on a Codex chat carrier. */
+export const IMAGE_GENERATION_APIS = ["google-gemini-cli", "openai-codex-responses"] as const;
 export type ImageGenerationApi = (typeof IMAGE_GENERATION_APIS)[number];
 
 const CHAT_TRANSPORT_KINDS: readonly ModelKind[] = ["chat", "tiny"];
@@ -113,7 +105,7 @@ const IMAGE_CHAT_TRANSPORT_KINDS: readonly ModelKind[] = ["chat", "tiny", "image
 /**
  * Kinds a model on `api` may declare: a runner api serves its own kind; a chat
  * transport serves `chat` and `tiny`, plus `image` when `generate_image` runs it
- * (hosted Responses image tool, Gemini and Factory Droid image models). `undefined` for
+ * (Codex hosted images and Gemini CLI). `undefined` for
  * `local-inference`, which hosts several kinds chosen by the model itself.
  */
 export function servedKinds(api: Api): readonly ModelKind[] | undefined {
