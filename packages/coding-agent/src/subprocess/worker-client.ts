@@ -18,9 +18,8 @@ import { stripGitRepoLocationEnv } from "@oh-my-pi/pi-utils/env";
 import type { Subprocess } from "bun";
 
 /**
- * Shared lifecycle scaffolding for the ONNX inference subprocess clients
- * (mnemopi embeddings, speech-to-text, TTS).
- * Each runs `onnxruntime-node` inside a dedicated Bun child process so the NAPI
+ * Shared subprocess lifecycle helpers. Mnemopi embeddings run `onnxruntime-node`
+ * inside a dedicated Bun child process so the NAPI
  * constructor/finalizer never executes in the main agent address space — those
  * destructors segfault Bun on shutdown (issues #1606 / #1607 / #3031).
  *

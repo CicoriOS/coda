@@ -11,16 +11,34 @@
 
 import { defaultLocalModelInitializer, type StandardEmbeddingModel } from "@oh-my-pi/pi-mnemopi/core";
 import { logger } from "@oh-my-pi/pi-utils";
-import { claimWorkerStdout, type WorkerStdout } from "../daemon/modules/speech-frames";
 import { startParentWatchdog } from "../subprocess/parent-watchdog";
 import type { MnemopiEmbedModelId, MnemopiEmbedWorkerInbound, MnemopiEmbedWorkerOutbound } from "./embed-protocol";
 
-/** The reply channel, claimed when the worker starts. */
-let stdout: WorkerStdout | undefined;
+/** Reserve stdout for JSON replies. Redirect subsequent library output to the daemon log. */
+function claimWorkerStdout(): (line: string) => boolean {
+	const stdout = process.stdout;
+	const stderr = process.stderr;
+	const write = stdout.write.bind(stdout);
+	const toStderr = (...args: unknown[]): void => {
+		stderr.write(`${args.map(arg => (typeof arg === "string" ? arg : Bun.inspect(arg))).join(" ")}\n`);
+	};
+	console.log = toStderr;
+	console.info = toStderr;
+	console.debug = toStderr;
+	stdout.write = (...args: unknown[]): boolean => {
+		const [chunk] = args;
+		const done = args.at(-1);
+		const data = typeof chunk === "string" || chunk instanceof Uint8Array ? chunk : String(chunk);
+		return stderr.write(data, typeof done === "function" ? () => done() : undefined);
+	};
+	return write;
+}
+
+let writeReply: ((line: string) => boolean) | undefined;
 
 /** Write one reply line to the daemon. */
 function send(message: MnemopiEmbedWorkerOutbound): void {
-	stdout?.write(`${JSON.stringify(message)}\n`);
+	writeReply?.(`${JSON.stringify(message)}\n`);
 }
 
 interface LoadedModel {
@@ -105,7 +123,7 @@ async function handleInit(message: Extract<MnemopiEmbedWorkerInbound, { type: "i
 /** Serve stdin requests concurrently until stdin closes. */
 export async function startMnemopiEmbedWorker(): Promise<void> {
 	// Stdout carries reply lines only; library chatter goes to stderr.
-	stdout = claimWorkerStdout();
+	writeReply = claimWorkerStdout();
 	// A native embed can pin the main thread; the watchdog thread still notices a dead daemon.
 	if (process.ppid > 1) startParentWatchdog(process.ppid);
 	const decoder = new TextDecoder();

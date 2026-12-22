@@ -181,7 +181,6 @@ async function showHelp(config: CliConfig<CommandMetadata>): Promise<void> {
  */
 async function runSmokeTest(): Promise<void> {
 	const { smokeTestSpotlightWorker, smokeTestSyncWorker, startServer } = await import("@oh-my-pi/omp-stats");
-	const { smokeTestSttWorker } = await import("./stt/asr-client");
 	const { smokeTestMnemopiEmbedWorker } = await import("./mnemopi/embed-client");
 	const { smokeTestStatsActivityWorker } = await import("./stats/activity-client");
 	const { smokeTestTranscriptIndexWorker } = await import("./session/transcript-index-client");
@@ -209,7 +208,6 @@ async function runSmokeTest(): Promise<void> {
 			statsServer.stop();
 		}
 
-		await smokeTestSttWorker();
 		await smokeTestJsEvalWorker();
 		const { smokeTestComputerWorker } = await import("./tools/computer/supervisor");
 		await smokeTestComputerWorker();
@@ -227,7 +225,6 @@ const STATS_SPOTLIGHT_WORKER_ARG = "__omp_worker_stats_spotlight";
 const TAB_WORKER_ARG = "__omp_worker_tab";
 const JS_EVAL_WORKER_ARG = "__omp_worker_js_eval";
 const JS_EVAL_PROCESS_ARG = "__omp_worker_js_eval_process";
-const STT_WORKER_ARG = "__omp_worker_stt";
 
 /** Hosted module daemon access and the module's own argv. */
 interface CgsWorkerHost {
@@ -334,11 +331,6 @@ async function runWorkerEntrypoint(arg: string | undefined, args: readonly strin
 		);
 		return true;
 	}
-	if (arg === STT_WORKER_ARG) {
-		const { runSttWorker } = await import("./stt/asr-worker");
-		await runSttWorker();
-		return true;
-	}
 	if (arg === MNEMOPI_EMBED_WORKER_ARG) {
 		const { startMnemopiEmbedWorker } = await import("./mnemopi/embed-worker");
 		await startMnemopiEmbedWorker();
@@ -390,15 +382,8 @@ async function runWorkerEntrypoint(arg: string | undefined, args: readonly strin
 }
 
 /**
- * Boot a subprocess-isolated transformers.js worker over the parent's IPC
- * channel and block until the parent disconnects. The inference
- * workers each run `onnxruntime-node` (loaded transitively by
- * `@huggingface/transformers`) in a child address space because its NAPI
- * finalizer segfaults Bun on shutdown (issue #1606); the parent `SIGKILL`s the
- * child so that finalizer never runs in either process. This wires `process`
- * IPC to the worker's typed transport, keeps the event loop alive while the
- * worker is idle, and hard-kills the process on parent `disconnect` or — via
- * the off-main-thread {@link startParentWatchdog} — parent exit.
+ * Keep the IPC worker alive until its parent disconnects or exits. The off-main-thread
+ * watchdog also catches parent exit while the worker is blocked in native code.
  */
 async function runIpcSubprocessWorker<In, Out>(
 	start: (transport: {

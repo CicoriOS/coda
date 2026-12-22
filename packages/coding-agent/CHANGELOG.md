@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed speech recognition, its local workers, downloads and daemon service.
 - Removed the dictation control and push-to-talk shortcuts from the composer and BTW follow-ups.
 - Removed draft dictation commands and events from RPC and its client libraries.
 - Removed spoken replies, `say`, the `tts` tool, `setup speech` and the ACP speech catalog.

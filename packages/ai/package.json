@@ -53,10 +53,6 @@
 			"types": "./src/images/index.ts",
 			"import": "./src/images/index.ts"
 		},
-		"./transcription": {
-			"types": "./src/transcription/index.ts",
-			"import": "./src/transcription/index.ts"
-		},
 		"./*": {
 			"types": "./src/*.ts",
 			"import": "./src/*.ts"
