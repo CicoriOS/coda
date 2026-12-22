@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -46,7 +46,6 @@ describe("AuthStorage skips no-op agent.db writes", () => {
 	});
 
 	afterEach(async () => {
-		vi.restoreAllMocks();
 		unregisterOAuthProviders(SOURCE);
 		store?.close();
 		store = undefined;
@@ -106,39 +105,7 @@ describe("AuthStorage skips no-op agent.db writes", () => {
 		expect(JSON.parse(after.data)).toMatchObject({ access: "minted-1", refresh: "refresh-1" });
 	});
 
-	test("repeated requests in one session rewrite the persisted sticky only after the persist window", async () => {
-		if (!authStorage || !store) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, {
-			type: "oauth",
-			access: "cached-access",
-			refresh: "cached-refresh",
-			expires: farExpiry(),
-		});
-		const sessionId = "sticky-session";
-		const persistedLastUsed = (): unknown => {
-			const raw = store?.getCache(`${STICKY_KEY_PREFIX}${sessionId}`);
-			return raw ? JSON.parse(raw).lastUsedAtMs : undefined;
-		};
-
-		const t0 = Date.now();
-		const now = vi.spyOn(Date, "now").mockReturnValue(t0);
-		await authStorage.keys.get(PROVIDER, sessionId);
-		expect(persistedLastUsed()).toBe(t0);
-
-		now.mockReturnValue(t0 + 30_000);
-		await authStorage.keys.get(PROVIDER, sessionId);
-		expect(persistedLastUsed()).toBe(t0);
-		// Routing still sees the exact last use; only the persisted copy lags.
-		expect(authStorage.oauth.accounts(PROVIDER, sessionId).find(account => account.active)?.lastUsedAtMs).toBe(
-			t0 + 30_000,
-		);
-
-		now.mockReturnValue(t0 + 61_000);
-		await authStorage.keys.get(PROVIDER, sessionId);
-		expect(persistedLastUsed()).toBe(t0 + 61_000);
-	});
-
-	test("selection with recordAffinity false persists no sticky for OAuth or API-key credentials", async () => {
+	test("request attribution is in memory only and probes never claim the session", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		const apiKeyProvider = "unit-noop-persist-key";
 		await authStorage.credentials.set(PROVIDER, {
@@ -151,6 +118,10 @@ describe("AuthStorage skips no-op agent.db writes", () => {
 
 		expect(await authStorage.keys.get(PROVIDER, "probe", { recordAffinity: false })).toBe("cached-access");
 		expect(await authStorage.keys.get(apiKeyProvider, "probe", { recordAffinity: false })).toBe("stored-key");
+		expect(authStorage.sessions?.sticky(PROVIDER, "probe")).toBeUndefined();
+		expect(authStorage.sessions?.sticky(apiKeyProvider, "probe")).toBeUndefined();
+		await authStorage.keys.get(PROVIDER, "probe");
+		expect(authStorage.sessions?.sticky(PROVIDER, "probe")?.type).toBe("oauth");
 		expect(store.getCache(`${STICKY_KEY_PREFIX}probe`)).toBeNull();
 		expect(store.getCache(`session:sticky:${apiKeyProvider}:probe`)).toBeNull();
 	});

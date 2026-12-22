@@ -188,7 +188,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			expect(events[0]?.disabledCause).toContain("invalid_grant");
 		});
 	});
-	test("persists every credential refreshed during candidate preflight", async () => {
+	test("refreshes only the first login, leaving other refresh tokens untouched", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
 		const expires = Date.now() - 60_000;
@@ -224,7 +224,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		const stored = store.listAuthCredentials("unit-oauth-preflight");
 		expect(stored).toHaveLength(2);
 		const oauth = stored.map(entry => entry.credential).filter(credential => credential.type === "oauth");
-		expect(oauth.map(credential => credential.refresh).sort()).toEqual(["refresh-a-rotated", "refresh-b-rotated"]);
+		expect(oauth.map(credential => credential.refresh).sort()).toEqual(["refresh-a-rotated", "refresh-b"]);
 	});
 
 	test("preflight retries a peer-rotated credential instead of stranding it", async () => {
@@ -520,19 +520,9 @@ describe("AuthStorage OAuth refresh race", () => {
 		expect(refreshCalls).toBe(0);
 	});
 
-	test("invalidating a session-sticky OAuth credential rotates the retry to another active credential", async () => {
+	test("invalidating a bearer does not select a different stored login", async () => {
 		if (!authStorage) throw new Error("test setup failed");
-
-		let sessionId = "";
-		for (let index = 0; index < 32; index++) {
-			const candidate = `session-auth-retry-${index}`;
-			if (Bun.hash.xxHash32(candidate) % 2 === 0) {
-				sessionId = candidate;
-				break;
-			}
-		}
-		if (!sessionId) throw new Error("could not find test session id");
-
+		const sessionId = "session-auth-retry";
 		await authStorage.credentials.set("unit-oauth-rotation", [
 			{
 				type: "oauth",
@@ -563,7 +553,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		expect(invalidated).toBe(true);
 
 		const retryKey = await authStorage.keys.get("unit-oauth-rotation", sessionId);
-		expect(retryKey).toBe("access-b");
+		expect(retryKey).toBe("access-a");
 	});
 
 	test("persists a refreshed token by id when a concurrent disable shifts indices", async () => {

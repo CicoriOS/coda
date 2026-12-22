@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed startup quota probes and account selection by model discovery.
 - Removed the auth broker, gateway, credential transfer commands and upstream account and reset controls. `coda usage --history` reads local data.
 - Removed upstream login presets, provider pause settings and saved quota redemption from `/usage`.
 - Removed `/session pin`, credential pin history and `task.agentAccountPools` restrictions.

@@ -109,20 +109,16 @@ describe("auth thread service", () => {
 		await fs.rm(tempDir, { recursive: true, force: true });
 	});
 
-	async function storeAccounts(): Promise<{ a: number; b: number }> {
-		await storage.credentials.set(PROVIDER, [oauthCredential("a"), oauthCredential("b")]);
-		const [a, b] = storage.oauth.accounts(PROVIDER);
-		if (!a || !b) throw new Error("expected two stored accounts");
-		return { a: a.credentialId, b: b.credentialId };
+	async function storeAccount(): Promise<void> {
+		await storage.credentials.set(PROVIDER, oauthCredential("b"));
 	}
 
 	it("hands the worker one canonical AuthStorage that resolves on the main instance", async () => {
-		const { b } = await storeAccounts();
+		await storeAccount();
 		expect(await probe.sameStorage(storage)).toBe(true);
-		expect(storage.sessions.pin(PROVIDER, "pinned", b)).toBe(true);
 
-		expect(await probe.key(PROVIDER, "pinned")).toBe("access-b");
-		expect(await probe.accountId(PROVIDER, "pinned")).toBe("acc-b");
+		expect(await probe.key(PROVIDER, "worker-session")).toBe("access-b");
+		expect(await probe.accountId(PROVIDER, "worker-session")).toBe("acc-b");
 	});
 
 	it("rebuilds main-thread auth errors by class in the worker", async () => {
@@ -135,7 +131,7 @@ describe("auth thread service", () => {
 
 	it("delivers main credential events to worker listeners until they unsubscribe", async () => {
 		await probe.watchGenerations();
-		await storeAccounts();
+		await storeAccount();
 		// Frames to the worker are ordered: the listener call lands before this read.
 		expect((await probe.generations()).at(-1)).toBe(storage.credentials.generation);
 
@@ -161,18 +157,17 @@ describe("auth thread service", () => {
 		expect(batches).toHaveBeenCalledTimes(1);
 
 		// The generation bump reaches the worker before this probe call (frames are ordered).
-		await storeAccounts();
+		await storeAccount();
 		expect(await probe.sourceKinds([PROVIDER, "unit-other"])).toEqual(["oauth", undefined]);
 		expect(batches).toHaveBeenCalledTimes(2);
 	});
 
 	it("resolves a worker's OAuth identity from main once main stores an account after the worker saw none", async () => {
-		expect(await probe.accountId(PROVIDER, "pinned")).toBeUndefined();
+		expect(await probe.accountId(PROVIDER, "worker-session")).toBeUndefined();
 
-		const { b } = await storeAccounts();
-		expect(storage.sessions.pin(PROVIDER, "pinned", b)).toBe(true);
-		expect(await probe.key(PROVIDER, "pinned")).toBe("access-b");
-		expect(await probe.accountId(PROVIDER, "pinned")).toBe("acc-b");
+		await storeAccount();
+		expect(await probe.key(PROVIDER, "worker-session")).toBe("access-b");
+		expect(await probe.accountId(PROVIDER, "worker-session")).toBe("acc-b");
 	});
 
 	it("mirrors the main ModelRegistry locally over the shared AuthStorage", async () => {

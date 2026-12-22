@@ -313,7 +313,7 @@ describe("interactive /usage account visibility", () => {
 		});
 		await authStorage.credentials.set(
 			"anthropic",
-			["org-team", "org-personal"].map(orgId => ({
+			["org-personal", "org-team"].map(orgId => ({
 				type: "oauth" as const,
 				access: `test-access-${orgId}`,
 				refresh: `test-refresh-${orgId}`,
@@ -324,10 +324,7 @@ describe("interactive /usage account visibility", () => {
 			})),
 		);
 		await authStorage.credentials.set("tavily", { type: "api_key", key: "test-key" });
-		const personal = authStorage.oauth.accounts("anthropic").find(account => account.orgId === "org-personal");
-		if (!personal || !authStorage.sessions.pin("anthropic", sessionId, personal.credentialId)) {
-			throw new Error("Expected the personal account to be selectable");
-		}
+		await authStorage.keys.get("anthropic", sessionId);
 	});
 
 	afterEach(() => {

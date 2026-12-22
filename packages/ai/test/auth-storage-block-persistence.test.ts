@@ -130,7 +130,7 @@ describe("AuthStorage credential block persistence", () => {
 		}
 	});
 
-	it("honors scoped and unscoped blocks written by a previous AuthStorage instance", async () => {
+	it("retains scoped and unscoped blocks written by a previous AuthStorage instance", async () => {
 		const firstStore = await SqliteAuthCredentialStore.open(dbPath);
 		await firstStore.saveOAuth(PROVIDER, oauthCredential("1"));
 		await firstStore.saveOAuth(PROVIDER, oauthCredential("2"));
@@ -159,8 +159,9 @@ describe("AuthStorage credential block persistence", () => {
 		const reopenedStorage = new AuthStorage(reopenedStore);
 		await reopenedStorage.credentials.reload();
 		try {
-			const fableKey = await reopenedStorage.keys.get(PROVIDER, "session-3", { modelId: "claude-fable-5" });
-			expect(fableKey).toBe("access-3");
+			expect(reopenedStore.getCredentialBlock(rows[0]!.id, PROVIDER_KEY, "tier:fable")).toBe(FUTURE_BLOCK_MS);
+			expect(reopenedStore.getCredentialBlock(rows[1]!.id, PROVIDER_KEY, "")).toBe(FUTURE_BLOCK_MS);
+			expect(await reopenedStorage.keys.get(PROVIDER, "session-3", { modelId: "claude-fable-5" })).toBe("access-1");
 		} finally {
 			reopenedStorage.close();
 		}
@@ -272,26 +273,6 @@ describe("AuthStorage credential block persistence", () => {
 		}
 	});
 
-	it("keeps an explicit session pin after hundreds of newer sessions push it out of memory", async () => {
-		const options = { usageProviderResolver: () => undefined, rankingStrategyResolver: () => undefined };
-		const store = await SqliteAuthCredentialStore.open(dbPath);
-		await store.saveOAuth(PROVIDER, oauthCredential("1"));
-		await store.saveOAuth(PROVIDER, oauthCredential("2"));
-		const [first, second] = store.listAuthCredentials(PROVIDER);
-		if (!first || !second) throw new Error("expected credential rows");
-		const storage = new AuthStorage(store, options);
-		await storage.credentials.reload();
-		try {
-			expect(storage.sessions.pin(PROVIDER, "pinned-session", second.id)).toBe(true);
-			for (let index = 0; index < 300; index++) {
-				expect(storage.sessions.pin(PROVIDER, `filler-${index}`, first.id)).toBe(true);
-			}
-			expect(await storage.keys.get(PROVIDER, "pinned-session")).toBe("access-2");
-		} finally {
-			storage.close();
-		}
-	});
-
 	it("drops expired rows from reads and clears persisted blocks through the public delete wrapper", async () => {
 		const store = await SqliteAuthCredentialStore.open(dbPath);
 		await store.saveOAuth(PROVIDER, oauthCredential("1"));
@@ -369,8 +350,9 @@ describe("AuthStorage credential block persistence", () => {
 		const reopenedStorage = new AuthStorage(reopenedStore);
 		await reopenedStorage.credentials.reload();
 		try {
-			const key = await reopenedStorage.keys.get(PROVIDER, "a");
-			expect(key).toBe("access-3");
+			expect(reopenedStore.getCredentialBlock(rows[1]!.id, PROVIDER_KEY, "")).toBe(FUTURE_BLOCK_MS);
+			expect(reopenedStore.getCredentialBlock(rows[2]!.id, PROVIDER_KEY, "")).toBeUndefined();
+			expect(await reopenedStorage.keys.get(PROVIDER, "a")).toBe("access-2");
 		} finally {
 			reopenedStorage.close();
 		}

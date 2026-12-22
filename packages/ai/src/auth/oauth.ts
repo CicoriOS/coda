@@ -1,7 +1,6 @@
 import * as AIError from "../error";
 import { getOAuthProvider } from "../registry/oauth";
 import type { OAuthProviderId } from "../registry/oauth/types";
-import { providerTypeKey } from "./blocks";
 import type { SessionAffinity } from "./affinity";
 import type { KeyOverrides } from "./cascade";
 import type { CredentialPool } from "./pool";
@@ -26,7 +25,6 @@ import type {
 type StoredOAuthSelection = {
 	credentialId: number;
 	credential: OAuthCredential;
-	index: number;
 };
 
 /** Dependencies used by the OAuth account operations. */
@@ -131,14 +129,13 @@ export class OAuthAccounts implements OAuthApi {
 		};
 	}
 
-	/** Stored OAuth credentials for `provider` in stable order, paired with their full-list index and row id. */
+	/** Stored OAuth rows for read-only account listings and diagnostics. */
 	#getStoredOAuthSelections(provider: string): StoredOAuthSelection[] {
 		return this.#deps.pool
 			.entries(provider)
-			.map((entry, index) => ({
+			.map(entry => ({
 				credentialId: entry.id,
 				credential: entry.credential,
-				index,
 			}))
 			.filter((entry): entry is StoredOAuthSelection => entry.credential.type === "oauth");
 	}
@@ -147,29 +144,11 @@ export class OAuthAccounts implements OAuthApi {
 	async #resolveStoredOAuthAccess(
 		provider: string,
 		selection: StoredOAuthSelection,
-		providerKey: string,
 		options: AuthApiKeyOptions | undefined,
 	): Promise<OAuthAccessResolution> {
 		try {
-			// tryOAuth refreshes only expired tokens; it resyncs this row from the store after a forced re-mint.
-			let index = selection.index;
-			if (options?.forceRefresh) {
-				await this.refresh(selection.credentialId, options.signal, {
-					reuseRecentMint: options.refreshReason === "auth-recovery",
-					reason: options.refreshReason,
-					rejectedAccess: options.rejectedAccessToken,
-				});
-				// The refresh re-lists rows, so a concurrently removed row can shift this one's position.
-				index = this.#deps.pool.entries(provider).findIndex(entry => entry.id === selection.credentialId);
-				if (index === -1) throw new Error(`OAuth credential ${selection.credentialId} was removed during refresh`);
-			}
 			const resolved = await this.#deps.selector.tryOAuth(
-				provider,
-				{ credential: selection.credential, index },
-				providerKey,
-				undefined,
-				options,
-				{ checkUsage: false, allowBlocked: true, allowFallback: false },
+				provider, selection.credentialId, selection.credential, undefined, options,
 			);
 			if (!resolved) {
 				return {
@@ -215,13 +194,7 @@ export class OAuthAccounts implements OAuthApi {
 	}
 
 	/**
-	 * Read-only list of stored OAuth accounts for `provider` in stable storage
-	 * order, WITHOUT refreshing any token. The array position (0-based) is the
-	 * selector displayed by a "pick the Nth account" UI as `position + 1`.
-	 *
-	 * When `sessionId` is supplied, the session-sticky OAuth credential is marked
-	 * `active`. No account is active before that session has resolved or pinned a
-	 * credential.
+	 * List stored OAuth identities without refreshing them. Active means last used in this process.
 	 */
 	accounts(provider: string, sessionId?: string): OAuthAccountSummary[] {
 		if (this.#deps.overrides.has(provider)) return [];
@@ -251,19 +224,15 @@ export class OAuthAccounts implements OAuthApi {
 	/**
 	 * Resolve every stored OAuth credential for `provider` independently.
 	 *
-	 * Refreshes credentials through the same broker/local path as
-	 * {@link OAuthAccounts.access}, but does not rank, round-robin, or
-	 * stop after the first usable account. Intended for diagnostics that must
-	 * exercise each stored account exactly once.
+	 * For diagnostics only; request resolution never tries the other stored rows.
 	 */
 	async accessAll(provider: string, options?: AuthApiKeyOptions): Promise<OAuthAccessResolution[]> {
 		if (this.#deps.overrides.has(provider)) {
 			return [];
 		}
-		const providerKey = providerTypeKey(provider, "oauth");
 		return Promise.all(
 			this.#getStoredOAuthSelections(provider).map(selection =>
-				this.#resolveStoredOAuthAccess(provider, selection, providerKey, options),
+				this.#resolveStoredOAuthAccess(provider, selection, options),
 			),
 		);
 	}

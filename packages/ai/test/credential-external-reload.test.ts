@@ -6,14 +6,7 @@ import {
 	type StoredAuthCredential,
 } from "@oh-my-pi/pi-ai/auth-storage";
 
-/**
- * A session that is already running must see credentials another process
- * committed. `omp auth` in a second terminal writes to the shared SQLite store;
- * without a reload the running session ranks a stale in-memory pool for its
- * whole lifetime, so rotation reports "no usable sibling" while a freshly added
- * account sits unblocked in the database and the turn degrades to the fallback
- * chain instead of switching accounts.
- */
+/** Running sessions must see credentials committed by another process. */
 function oauthRow(id: number): StoredAuthCredential {
 	const credential: AuthCredential = {
 		type: "oauth",
@@ -159,7 +152,7 @@ describe("credential pool visibility across processes", () => {
 
 	it("keeps a block on its own account after another process removes an earlier row", async () => {
 		const rows = [oauthRow(1), oauthRow(2), oauthRow(3)];
-		const { store, removeExternally } = makeExternallyMutableStore(rows);
+		const { store, removeExternally, blocks } = makeExternallyMutableStore(rows);
 		const storage = new AuthStorage(store, {
 			configValueResolver: async value => value,
 			usageProviderResolver: () => undefined,
@@ -176,6 +169,7 @@ describe("credential pool visibility across processes", () => {
 
 		// Row 3 was never limited: row 2's block must not follow its old slot onto it.
 		await storage.limits.markReached("anthropic", undefined, limited);
-		expect(await storage.keys.get("anthropic")).toBe("access-3");
+		expect([...blocks.keys()]).toEqual(["2:"]);
+		expect(await storage.keys.get("anthropic")).toBe("access-2");
 	});
 });

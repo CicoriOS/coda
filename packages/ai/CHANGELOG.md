@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed credential pinning, persistent session routing, usage prefetch and ranking. A request refreshes only its own login.
 - Credential resolvers no longer switch accounts on rejection. Only bearer failures trigger a refresh.
 - Removed account rotation, sibling waits and the `sessions.release` and `limits.rotate` APIs.
 - Removed the auth broker, gateway and server-side protocol adapters.

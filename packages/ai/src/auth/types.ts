@@ -448,39 +448,11 @@ export interface ModelUsageHealthOptions {
 export type AuthApiKeyOptions = {
 	baseUrl?: string;
 	modelId?: string;
-	/**
-	 * {@link oauthAccountKey}s known to serve `modelId` from discovery.
-	 * Unblocked matches win, then other unblocked plan-eligible accounts, before blocked fallbacks.
-	 */
-	accountIds?: readonly string[];
-	/**
-	 * Service tier the request will ask for (`/fast`, `/fast ultra`). Selection
-	 * prefers a credential that offers it — an entitled OAuth account, kept even
-	 * on paid overage, else a stored or environment API key — and falls back to
-	 * ordinary balancing across the rest once those are blocked or refused the
-	 * tier. A resolution that could not honor it reports
-	 * {@link ResolvedApiKey.serviceTierUnavailable}.
-	 */
+	/** A live tier refusal is reported on the resolved key without changing logins. */
 	serviceTier?: ServiceTier;
-	/**
-	 * Discovery verdicts for `serviceTier` on `modelId`: {@link oauthAccountKey}
-	 * → whether that account's own catalog offers the tier (see
-	 * `serviceTierOffersByAccount`). Accounts discovery did not judge are
-	 * absent and fall back to the provider's usage-report gate.
-	 */
-	serviceTierAccounts?: Readonly<Record<string, boolean>>;
-	/**
-	 * Caller's cancel signal. Threaded into any broker-bound OAuth refresh so
-	 * `ESC` / request abort actually kills a hung broker fetch instead of
-	 * stranding the caller for `timeoutMs * (maxRetries + 1)`.
-	 */
+	/** Cancels credential resolution. */
 	signal?: AbortSignal;
-	/**
-	 * Force a re-mint of the session-preferred OAuth credential's access token,
-	 * bypassing the not-yet-expired short-circuit. Powers step (b) of the
-	 * auth-retry policy ("refresh the SAME account") so a locally-cached token
-	 * that a peer/broker rotated out from under us is replaced before retrying.
-	 */
+	/** Re-mint this login’s access token even if it has not expired. */
 	forceRefresh?: boolean;
 	/** Explicit provider-401 recovery; generic force refreshes leave this unset. */
 	refreshReason?: OAuthRefreshReason;
@@ -491,17 +463,12 @@ export type AuthApiKeyOptions = {
 	 * tokens every needless exchange revokes the token its peers are using.
 	 */
 	rejectedAccessToken?: string;
-	/** When false, select as `sessionId` would without recording the choice as that session's sticky credential. */
+	/** Probes can opt out of recording session usage attribution. */
 	recordAffinity?: boolean;
 };
 
 /**
- * Identity that multi-account discovery records in `Model.accountAccess` and
- * that {@link AuthApiKeyOptions.accountIds} selection matches: the provider
- * account id (Codex `chatgpt_account_id`), else the login email for providers
- * whose credentials carry no account id (Antigravity), else the project id for
- * a login whose email lookup failed. Same precedence as the credential store's
- * identity key.
+ * Stable identity used by model discovery for stored OAuth rows.
  */
 export function oauthAccountKey(identity: {
 	accountId?: string;
@@ -856,8 +823,7 @@ export interface KeysApi {
 	 * 2. Config override (models.yml `providers.<name>.apiKey`)
 	 * 3. OAuth token from storage (auto-refreshed)
 	 * 4. API key persisted by a successful `/login`
-	 * 5. Environment variable
-	 * 6. Stored API key (e.g. a broker-migrated copy) — last resort, so an explicit env var wins
+	 * 5. Configured fallback, then a stored static API key.
 	 *
 	 * Resolves `undefined` when no permitted credential can serve, including when
 	 * OAuth refresh failed transiently (network, timeout, 5xx), so availability
@@ -865,11 +831,6 @@ export interface KeysApi {
 	 * {@link KeysApi.getWithCredential}, which surfaces that failure.
 	 */
 	get(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<string | undefined>;
-	/**
-	 * Warm usage needed by OAuth selection without choosing a key or pinning an account. Existing overrides,
-	 * pinned sessions, and pools that do not rank usage do no work.
-	 */
-	prefetchUsage(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<void>;
 	/**
 	 * Resolve a bearer together with its durable stored credential row id, when known.
 	 * Same precedence as {@link KeysApi.get}, but rejects with
@@ -1013,9 +974,7 @@ export interface OAuthApi {
 	 * Read-only list of stored OAuth accounts for `provider` in stable storage
 	 * order, without refreshing any token.
 	 *
-	 * When `sessionId` is supplied, the session-sticky OAuth credential is marked
-	 * `active`. No account is active before that session has resolved or pinned a
-	 * credential.
+	 * When supplied, `sessionId` identifies the last row used in this process.
 	 */
 	accounts(provider: string, sessionId?: string): OAuthAccountSummary[];
 	/**
@@ -1042,30 +1001,9 @@ export interface OAuthApi {
 	): Promise<StoredOAuthRefreshResult<T>>;
 }
 
-/** Session credential affinity operations. */
+/** Read-only attribution for usage displays. */
 export interface SessionsApi {
-	/**
-	 * Pin one stored OAuth account as this session's preferred credential.
-	 *
-	 * The durable credential id keeps the pin stable across credential refreshes,
-	 * storage reordering, and process restarts. By default this is an explicit
-	 * user pin: ranking and account reserve never evict it; hard unavailability
-	 * and auth retry may still route around it.
-	 *
-	 * `options.restoredAtMs` instead restores an automatic affinity recorded by a
-	 * persisted session, backdated to its last use, so it keeps the provider's
-	 * warm-window semantics: a resume inside the prompt-cache TTL reuses the
-	 * account, a stale resume re-ranks.
-	 */
-	pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean;
-	/**
-	 * Read-only display and usage-attribution surface: the credential row that
-	 * most recently served `sessionId` for `provider`, including API-key rows
-	 * (which carry no OAuth identity). Selection, ranking, and rotation never
-	 * consult it. Optional because worker/broker seams may not expose it;
-	 * callers must treat its absence as "unknown attribution".
-	 */
-	sticky?(provider: string, sessionId: string | undefined): SessionCredential | undefined;
+	sticky(provider: string, sessionId: string | undefined): SessionCredential | undefined;
 }
 
 /** Usage reporting, observation, and provider configuration. */

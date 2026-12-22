@@ -61,7 +61,7 @@ export const statusLineHost: StatusLineHost<StatusLineHostSession> = {
 		// for exactly this match. Without a sticky row (env/runtime key, or a
 		// seam that does not expose it) attribution stays unknown, matching the
 		// previous behavior.
-		const sticky = authStorage?.sessions?.sticky?.(provider, session.sessionId);
+		const sticky = authStorage?.sessions?.sticky(provider, session.sessionId);
 		return sticky?.credentialId !== undefined ? { credentialId: sticky.credentialId } : undefined;
 	},
 	canFetchUsageReports: session => typeof session.fetchUsageReports === "function",

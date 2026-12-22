@@ -214,10 +214,10 @@ describe("sessions.sticky attribution gating", () => {
 		const sessionId = "status-line-test-session";
 		// Serving the stored API key records the session's affinity to row 2.
 		await storage.keys.get("anthropic", sessionId);
-		expect(storage.sessions.sticky?.("anthropic", sessionId)?.credentialId).toBe(2);
+		expect(storage.sessions?.sticky("anthropic", sessionId)?.credentialId).toBe(2);
 
 		storage.keys.setRuntime("anthropic", "override");
-		expect(storage.sessions.sticky?.("anthropic", sessionId)).toBeUndefined();
+		expect(storage.sessions?.sticky("anthropic", sessionId)).toBeUndefined();
 	});
 });
 

@@ -93,8 +93,8 @@ export interface AuthStorageBackend {
 	readonly keys: KeysApi;
 	/** OAuth login, account access, listings, refresh. */
 	readonly oauth: OAuthApi;
-	/** Session credential affinity. */
-	readonly sessions: SessionsApi;
+	/** Last served row, available only in the process resolving requests. */
+	readonly sessions?: SessionsApi;
 	/** Usage reports, header ingestion, history. */
 	readonly usage: UsageApi;
 	/** Model pool health and per-credential probes. */
@@ -145,8 +145,8 @@ export class AuthStorage {
 	get oauth(): OAuthApi {
 		return this.#backend.oauth;
 	}
-	/** Session → account pins. */
-	get sessions(): SessionsApi {
+	/** Read-only usage attribution. */
+	get sessions(): SessionsApi | undefined {
 		return this.#backend.sessions;
 	}
 	/** Usage reports, header ingestion, history. */
@@ -284,7 +284,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			override: options.refreshOAuthCredential,
 			overrideMints: options.refreshOAuthCredentialMints,
 		});
-		const affinity = new SessionAffinity(store, pool, overrides);
+		const affinity = new SessionAffinity(pool, overrides);
 		const usage = new UsageService({
 			store,
 			pool,
@@ -310,9 +310,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			pool,
 			blocks,
 			affinity,
-			usage,
 			refresher,
-			strategies,
 		});
 		const limits = new RateLimits({ store, pool, overrides, blocks, affinity, usage, strategies });
 		const keys = new KeyCascade({

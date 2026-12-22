@@ -197,8 +197,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"credentials.snapshot": storage => storage.credentials.snapshot(),
 
 		"keys.get": (storage, provider, sessionId, options) => storage.keys.get(provider, sessionId, options),
-		"keys.prefetchUsage": (storage, provider, sessionId, options) =>
-			storage.keys.prefetchUsage(provider, sessionId, options),
 		"keys.getWithCredential": (storage, provider, sessionId, options) =>
 			storage.keys.getWithCredential(provider, sessionId, options),
 		"keys.peek": (storage, provider, options) => storage.keys.peek(provider, options),
@@ -219,9 +217,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"oauth.accounts": (storage, provider, sessionId) => storage.oauth.accounts(provider, sessionId),
 		"oauth.identity": (storage, provider, sessionId) => storage.oauth.identity(provider, sessionId),
 		"oauth.refresh": (storage, id, signal, options) => storage.oauth.refresh(id, signal, options),
-
-		"sessions.pin": (storage, provider, sessionId, credentialId, options) =>
-			storage.sessions.pin(provider, sessionId, credentialId, options),
 
 		"usage.reports": (storage, options) =>
 			storage.usage.reports({

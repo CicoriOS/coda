@@ -152,7 +152,6 @@ export type AuthStorageProtocol = {
 	"credentials.snapshot": RpcMethod<[], AuthCredentialSnapshot>;
 
 	"keys.get": RpcMethod<[provider: string, sessionId?: string, options?: AuthApiKeyOptions], string | undefined>;
-	"keys.prefetchUsage": RpcMethod<[provider: string, sessionId?: string, options?: AuthApiKeyOptions], void>;
 	"keys.getWithCredential": RpcMethod<
 		[provider: string, sessionId?: string, options?: AuthApiKeyOptions],
 		ResolvedApiKey | undefined
@@ -188,11 +187,6 @@ export type AuthStorageProtocol = {
 	"oauth.refresh": RpcMethod<
 		[id: number, signal?: AbortSignal, options?: OAuthRefreshByIdOptions],
 		AuthCredentialSnapshotEntry
-	>;
-
-	"sessions.pin": RpcMethod<
-		[provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }],
-		boolean
 	>;
 
 	"usage.reports": RpcMethod<[options?: WireUsageReportsOptions], UsageReport[] | null>;

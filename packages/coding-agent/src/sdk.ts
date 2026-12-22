@@ -2425,25 +2425,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Anthropic); others warm once a request has revealed their real origin.
 		// Every mode benefits (interactive, print, rpc, acp).
 		void prewarmModelConnection(model);
-		// Usage-aware credential selection may need a cold remote usage report.
-		// Start only that metadata read while tools/extensions/context are loading;
-		// the selector owns eligibility and still chooses/pins the account at request
-		// time. A preliminary model can change after extensions register, so this
-		// must never validate or commit credentials for it.
-		void logger
-			.time("prefetchCredentialUsage", () =>
-				modelRegistry.authStorage.keys.prefetchUsage(resolvedModel.provider, providerSessionId, {
-					baseUrl: resolvedModel.baseUrl,
-					modelId: resolvedModel.id,
-					accountIds: resolvedModel.accountAccess && Object.keys(resolvedModel.accountAccess),
-				}),
-			)
-			.catch(error => {
-				logger.debug("Startup credential usage prefetch failed", {
-					provider: resolvedModel.provider,
-					error: String(error),
-				});
-			});
 	}
 
 	// Re-derives the thinking level whenever startup settles on a different

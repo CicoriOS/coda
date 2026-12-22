@@ -54,7 +54,6 @@ import type {
 	Provider,
 	ResolvedApiKey,
 	ServiceTier,
-	SessionsApi,
 	StoredAuthCredential,
 	StoredCredentialBlock,
 	StoredOAuthRefreshOptions,
@@ -275,9 +274,6 @@ class RemoteKeys implements KeysApi {
 	get(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<string | undefined> {
 		return this.#remote.call("keys.get", provider, sessionId, options);
 	}
-	prefetchUsage(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<void> {
-		return this.#remote.call("keys.prefetchUsage", provider, sessionId, options);
-	}
 	getWithCredential(
 		provider: string,
 		sessionId?: string,
@@ -368,18 +364,6 @@ class RemoteOAuth implements OAuthApi {
 		throw new Error(
 			`oauth.refreshStored(${provider}) takes synchronous hooks and must run on the main thread, not a subagent worker`,
 		);
-	}
-}
-
-class RemoteSessions implements SessionsApi {
-	readonly #remote: AuthRemote;
-
-	constructor(remote: AuthRemote) {
-		this.#remote = remote;
-	}
-
-	pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean {
-		return this.#remote.callSync("sessions.pin", provider, sessionId, credentialId, options);
 	}
 }
 
@@ -537,7 +521,6 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 	readonly credentials: CredentialsApi;
 	readonly keys: KeysApi;
 	readonly oauth: OAuthApi;
-	readonly sessions: SessionsApi;
 	readonly usage: UsageApi;
 	readonly health: HealthApi;
 	readonly limits: LimitsApi;
@@ -550,7 +533,6 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 		this.credentials = new RemoteCredentials(remote);
 		this.keys = new RemoteKeys(remote, availability);
 		this.oauth = new RemoteOAuth(remote, availability);
-		this.sessions = new RemoteSessions(remote);
 		this.usage = new RemoteUsage(remote, availability);
 		this.health = new RemoteHealth(remote, availability);
 		this.limits = new RemoteLimits(remote);

@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { resolvedApiKeyBearer, withAuth } from "@oh-my-pi/pi-ai";
-import { type AuthCredentialStore, AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
 import { registerOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/registry/oauth";
 import type { CredentialRankingStrategy, UsageProvider } from "@oh-my-pi/pi-ai/usage";
 import { removeWithRetries } from "../../utils/src/temp";
@@ -28,7 +28,7 @@ function usageLimitError(): Error & { status: number } {
 
 describe("AuthStorage force refresh and usage deadlines", () => {
 	let tempDir = "";
-	let store: AuthCredentialStore | undefined;
+	let store: SqliteAuthCredentialStore | undefined;
 	let authStorage: AuthStorage | undefined;
 
 	beforeEach(async () => {
@@ -95,12 +95,12 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 		expect(after).toBe("minted-access");
 	});
 
-	test("cached refresh rebinds a pinned account by id after preceding row removal", async () => {
+	test("cached refresh never rebinds to a different login after row removal", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		registerProvider();
 		await authStorage.credentials.set(
 			PROVIDER,
-			["A", "B", "C"].map(accountId => ({
+			["A", "B"].map(accountId => ({
 				type: "oauth" as const,
 				access: `cached-${accountId}`,
 				refresh: `refresh-${accountId}`,
@@ -108,21 +108,18 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 				expires: farExpiry(),
 			})),
 		);
-		const [preceding, target] = store.listAuthCredentials(PROVIDER);
-		if (!preceding || target?.credential.type !== "oauth") throw new Error("expected accounts A and B");
-		authStorage.sessions.pin(PROVIDER, "selector-cached-refresh", target.id);
+		const [target] = store.listAuthCredentials(PROVIDER);
+		if (target?.credential.type !== "oauth") throw new Error("expected account A");
 
 		const storage = authStorage;
 		const credentialStore = store;
 		const cachedCredential = target.credential;
 		vi.spyOn(OAuthRefresher.prototype, "refresh").mockImplementationOnce(async () => {
-			await credentialStore.deleteAuthCredential(preceding.id, "concurrent removal");
+			await credentialStore.deleteAuthCredential(target.id, "concurrent removal");
 			await storage.credentials.reload();
 			return cachedCredential;
 		});
-		// B moves from index 1 to 0 while the cached refresh is awaited.
-		// Reusing index 1 would silently send account C's bearer instead.
-		expect(await storage.keys.get(PROVIDER, "selector-cached-refresh", { forceRefresh: true })).toBe("cached-B");
+		expect(await storage.keys.get(PROVIDER, "selector-cached-refresh", { forceRefresh: true })).toBeUndefined();
 	});
 
 	test("forced refresh does not suppress a token entering its normal refresh-skew window", async () => {
@@ -269,14 +266,15 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 			credentialId: target.id,
 		});
 		expect(firstMark.blockedUntilMs).toBeGreaterThan(Date.now());
-		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(sibling.credential.access);
+		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(`${previousKey}-refreshed`);
 
 		const delayedMark = await authStorage.limits.markReached(PROVIDER, sessionId, {
 			apiKey: previousKey,
 		});
 
 		expect(delayedMark.blockedUntilMs).toBeGreaterThan(Date.now());
-		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(sibling.credential.access);
+		expect(store.getCredentialBlock(sibling.id, `${PROVIDER}:oauth`, "")).toBeUndefined();
+		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(`${previousKey}-refreshed`);
 	});
 
 	test("OAuth bearer identity history evicts old entries but retains recent delayed requests", async () => {
@@ -320,7 +318,8 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 			apiKey: recentDelayedKey,
 		});
 		expect(retainedMark.blockedUntilMs).toBeGreaterThan(Date.now());
-		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(sibling.credential.access);
+		expect(store.getCredentialBlock(sibling.id, `${PROVIDER}:oauth`, "")).toBeUndefined();
+		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(resolvedKeys.at(-1));
 	});
 
 	test("usage marking does not block a sibling when its target disappears during usage lookup", async () => {

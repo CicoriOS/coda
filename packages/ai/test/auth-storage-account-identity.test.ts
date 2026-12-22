@@ -70,7 +70,7 @@ describe("AuthStorage.oauth.identity", () => {
 		expect(authStorage.oauth.identity(PROVIDER)).toBeUndefined();
 	});
 
-	test("follows the session-sticky credential across rotation", async () => {
+	test("keeps the same login identity after a bearer rejection", async () => {
 		if (!authStorage) throw new Error("test setup failed");
 		const storage = authStorage;
 		const sessionId = "session-identity-test";
@@ -100,16 +100,14 @@ describe("AuthStorage.oauth.identity", () => {
 
 		const firstKey = await storage.keys.get(PROVIDER, sessionId);
 		const firstIdentity = storage.oauth.identity(PROVIDER, sessionId);
-		expect(firstIdentity?.accountId).toBeDefined();
-		// Identity must describe the credential the session is actually using.
-		expect(firstIdentity?.accountId).toBe(firstKey === "access-a" ? "acc-a" : "acc-b");
+		expect(firstKey).toBe("access-a");
+		expect(firstIdentity?.accountId).toBe("acc-a");
 
 		const invalidated = await storage.limits.invalidateMatching(PROVIDER, firstKey ?? "", { sessionId });
 		expect(invalidated).toBe(true);
 		const retryKey = await storage.keys.get(PROVIDER, sessionId);
-		expect(retryKey).not.toBe(firstKey);
-		const rotatedIdentity = storage.oauth.identity(PROVIDER, sessionId);
-		expect(rotatedIdentity?.accountId).toBe(retryKey === "access-a" ? "acc-a" : "acc-b");
+		expect(retryKey).toBe(firstKey);
+		expect(storage.oauth.identity(PROVIDER, sessionId)).toEqual(firstIdentity);
 	});
 
 	test("config override suppresses OAuth identity attribution", async () => {
