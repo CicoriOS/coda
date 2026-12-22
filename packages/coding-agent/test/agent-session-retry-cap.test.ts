@@ -965,10 +965,7 @@ describe("AgentSession retry delay cap", () => {
 				};
 			},
 		};
-		const strategy: CredentialRankingStrategy = {
-			findWindowLimits: report => ({ primary: report.limits[0], secondary: report.limits[1] }),
-			windowDefaults: { primaryMs: 5 * 3_600_000, secondaryMs: 7 * 24 * 3_600_000 },
-		};
+		const strategy: CredentialRankingStrategy = { scopeLimits: report => report.limits };
 		return {
 			usageProviderResolver: provider => (provider === usage.id ? usage : undefined),
 			rankingStrategyResolver: provider => (provider === usage.id ? strategy : undefined),

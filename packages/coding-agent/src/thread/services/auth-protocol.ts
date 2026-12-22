@@ -26,12 +26,10 @@ import type {
 	AuthSource,
 	AuthStorage,
 	AuthStorageData,
-	CheckCredentialsOptions,
 	Context,
 	ClientUsageReport,
 	ClientUsageSummary,
 	CredentialDisabledEvent,
-	CredentialHealthResult,
 	DisabledCredentialSummary,
 	InvalidateCredentialMatchingOptions,
 	MarkServiceTierUnavailableOptions,
@@ -117,11 +115,6 @@ export interface WireUsageReportsOptions {
 	baseUrls?: BaseUrlTable;
 	signal?: AbortSignal;
 }
-
-/** `health.check` options on the wire. */
-export type WireCheckCredentialsOptions = Omit<CheckCredentialsOptions, "baseUrlResolver"> & {
-	baseUrls?: BaseUrlTable;
-};
 
 /** Every `AuthStorage` call a worker forwards to the main thread's instance. */
 export type AuthStorageProtocol = {
@@ -214,7 +207,6 @@ export type AuthStorageProtocol = {
 	"usage.replaceConfiguredProviders": RpcMethod<[providers: [Provider, UsageProvider][]], void>;
 
 	"health.model": RpcMethod<[provider: Provider, options: ModelUsageHealthOptions], ModelUsageHealth>;
-	"health.check": RpcMethod<[options?: WireCheckCredentialsOptions], CredentialHealthResult[]>;
 
 	"limits.markReached": RpcMethod<
 		[provider: string, sessionId: string | undefined, options?: MarkUsageLimitOptions],
@@ -374,7 +366,6 @@ export type ModelRegistryProtocol = {
 /** Slow-mode hook options on the wire: `lowPriority()` is read by the caller at call time. */
 export interface WireSlowModeHookOptions {
 	lowPriority: boolean;
-	canAutoAccept?: AnthropicSlowModeHookOptions["canAutoAccept"];
 	notify?: AnthropicSlowModeHookOptions["notify"];
 }
 

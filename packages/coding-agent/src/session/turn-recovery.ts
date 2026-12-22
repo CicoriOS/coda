@@ -2100,7 +2100,6 @@ export class TurnRecovery {
 		try {
 			health = await this.#host.modelRegistry.authStorage.health.model(currentModel.provider, {
 				modelId: currentModel.id,
-				sessionId: this.#host.sessionId(),
 				baseUrl: currentModel.baseUrl,
 				reserveFraction: cfgRetryUsageReservePct.get(this.#host.settings) / 100,
 				signal,
@@ -2115,7 +2114,6 @@ export class TurnRecovery {
 			return false;
 		}
 		if (signal.aborted || !routedModelsAreEqual(this.#host.model(), currentModel)) return false;
-		const selectedAccount = health.accounts.find(account => account.selected);
 		if (health.state === "healthy") {
 			this.#usageReserveApproval = undefined;
 			return false;
@@ -2146,12 +2144,7 @@ export class TurnRecovery {
 
 		let shouldFallback = health.state === "depleted" || reservePolicy === "auto" || !confirmer;
 		if (!shouldFallback && health.state === "reserve" && confirmer) {
-			const remainingFraction =
-				selectedAccount?.remainingFraction ??
-				health.accounts.reduce<number | undefined>((minimum, account) => {
-					if (account.remainingFraction === undefined) return minimum;
-					return minimum === undefined ? account.remainingFraction : Math.min(minimum, account.remainingFraction);
-				}, undefined);
+			const { remainingFraction } = health;
 			shouldFallback = await this.#confirmUsageFallback(
 				confirmer,
 				{
@@ -2228,7 +2221,6 @@ export class TurnRecovery {
 						candidateModel.provider,
 						{
 							modelId: candidateModel.id,
-							sessionId: this.#host.sessionId(),
 							baseUrl: candidateModel.baseUrl,
 							reserveFraction: cfgRetryUsageReservePct.get(this.#host.settings) / 100,
 							signal,

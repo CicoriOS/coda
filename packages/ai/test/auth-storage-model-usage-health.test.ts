@@ -83,12 +83,10 @@ function report(accountId: string, limits: UsageLimit[]): UsageReport {
 }
 
 const strategy: CredentialRankingStrategy = {
-	findWindowLimits: usage => ({ primary: usage.limits[0], secondary: usage.limits[1] }),
 	scopeLimits: (usage, context) =>
 		usage.limits.filter(entry => entry.scope.modelId === undefined || entry.scope.modelId === context?.modelId),
 	blockScope: context => (context?.modelId ? `model:${context.modelId}` : undefined),
 	blockScopes: context => [context?.modelId ? `model:${context.modelId}` : "model", "shared"],
-	windowDefaults: { primaryMs: 60_000, secondaryMs: 60_000 },
 };
 
 function makeUsageProvider(reports: Record<string, UsageReport | null>): UsageProvider {
@@ -208,10 +206,9 @@ describe("AuthStorage model usage health", () => {
 			reserveFraction: 0.1,
 		});
 		expect(health.state).toBe("depleted");
-		expect(health.accounts[0]?.state).toBe("depleted");
 	});
 
-	it("keeps the model healthy while any OAuth sibling has headroom", async () => {
+	it("reports depletion even when an unused login has headroom", async () => {
 		const storage = await createStorage([oauthRow(1), oauthRow(2)], {
 			"account-1": report("account-1", [limit("short", 1)]),
 			"account-2": report("account-2", [limit("short", 0.4)]),
@@ -220,33 +217,7 @@ describe("AuthStorage model usage health", () => {
 			modelId: "claude",
 			reserveFraction: 0.1,
 		});
-		expect(health.state).toBe("healthy");
-		expect(health.accounts.map(account => account.state)).toEqual(["depleted", "healthy"]);
-	});
-
-	it("does not declare depletion while any pooled sibling is unknown", async () => {
-		const storage = await createStorage([oauthRow(1), oauthRow(2)], {
-			"account-1": report("account-1", [limit("short", 1)]),
-			"account-2": null,
-		});
-		const health = await storage.health.model("anthropic", {
-			modelId: "claude",
-			reserveFraction: 0.1,
-		});
-		expect(health.state).toBe("unknown");
-		expect(health.accounts.map(account => account.state)).toEqual(["depleted", "unknown"]);
-	});
-
-	it("reports reserve only after every sibling is reserve or depleted", async () => {
-		const storage = await createStorage([oauthRow(1), oauthRow(2)], {
-			"account-1": report("account-1", [limit("short", 0.95)]),
-			"account-2": report("account-2", [limit("short", 1)]),
-		});
-		const health = await storage.health.model("anthropic", {
-			modelId: "claude",
-			reserveFraction: 0.1,
-		});
-		expect(health.state).toBe("reserve");
+		expect(health.state).toBe("depleted");
 	});
 
 	it.each([
@@ -263,7 +234,7 @@ describe("AuthStorage model usage health", () => {
 		});
 
 		expect(health.state).toBe("reserve");
-		expect(health.accounts[0]?.remainingFraction).toBeCloseTo(0.05);
+		expect(health.remainingFraction).toBeCloseTo(0.05);
 	});
 
 	it("expires short and long usage windows independently", async () => {
@@ -288,7 +259,7 @@ describe("AuthStorage model usage health", () => {
 		});
 
 		expect(health.state).toBe("reserve");
-		expect(health.accounts[0]?.remainingFraction).toBeCloseTo(0.05);
+		expect(health.remainingFraction).toBeCloseTo(0.05);
 	});
 
 	it("ignores reserve samples after their usage window has reset", async () => {
@@ -304,7 +275,6 @@ describe("AuthStorage model usage health", () => {
 		});
 
 		expect(health.state).toBe("unknown");
-		expect(health.accounts[0]?.state).toBe("unknown");
 	});
 
 	it("uses provider model scoping before aggregating account health", async () => {
@@ -317,7 +287,7 @@ describe("AuthStorage model usage health", () => {
 			reserveFraction: 0.1,
 		});
 		expect(health.state).toBe("healthy");
-		expect(health.accounts[0]?.remainingFraction).toBeCloseTo(0.8);
+		expect(health.remainingFraction).toBeCloseTo(0.8);
 		expect(storage.usage.reportingModelIds("anthropic", ["claude", "haiku", "unmapped"], [usageReport])).toEqual([
 			"claude",
 			"haiku",
@@ -358,8 +328,8 @@ describe("AuthStorage model usage health", () => {
 			modelId: "claude",
 			reserveFraction: 0.1,
 		});
-		expect(health.accounts[0]).toMatchObject({ state: "depleted", resetsAt: resetAt });
-		expect(health.state).toBe("unknown");
+		expect(health).toMatchObject({ state: "depleted", resetsAt: resetAt });
+		expect(health.state).toBe("depleted");
 	});
 
 	it("inspects only login API keys when that higher-precedence pool exists", async () => {
@@ -372,7 +342,6 @@ describe("AuthStorage model usage health", () => {
 			reserveFraction: 0.1,
 		});
 		expect(health.state).toBe("depleted");
-		expect(health.accounts.map(account => account.credentialId)).toEqual([1]);
 	});
 
 	it("ignores ordinary configured API keys even when a usage endpoint exists", async () => {
@@ -383,7 +352,7 @@ describe("AuthStorage model usage health", () => {
 			modelId: "claude",
 			reserveFraction: 0.1,
 		});
-		expect(health).toEqual({ state: "unknown", accounts: [] });
+		expect(health).toEqual({ state: "unknown" });
 	});
 
 	it("returns unknown for static overrides that bypass the native pool", async () => {
@@ -395,7 +364,7 @@ describe("AuthStorage model usage health", () => {
 			modelId: "claude",
 			reserveFraction: 0.1,
 		});
-		expect(health).toEqual({ state: "unknown", accounts: [] });
+		expect(health).toEqual({ state: "unknown" });
 	});
 
 	it("cancels the caller without cancelling the shared local usage fetch", async () => {

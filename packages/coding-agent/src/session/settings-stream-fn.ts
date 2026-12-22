@@ -67,8 +67,6 @@ function timeoutSecondsToMs(value: number): number | undefined {
 export interface SettingsStreamSlowModeContext {
 	/** Defaults to the process-wide lane registry. */
 	lanes?: AnthropicSlowModeLanes;
-	/** Final gate before auto-accepting the lane for `model` (e.g. prefer sibling accounts). */
-	canAutoAccept?: (model: Model) => boolean | Promise<boolean>;
 	/** Route slow-mode notices to the requesting session. */
 	notify?: (level: "info" | "warning" | "error", message: string) => void;
 	/** Record which account lane served the session's latest Anthropic request. */
@@ -129,12 +127,10 @@ export function createSettingsAwareStreamFn(
 		// Wrap-up tracking runs for everyone; the setting (`/slow`) gates only the
 		// low-priority lane, read per call so a mid-request toggle takes effect.
 		const slowModeLanes = slowModeContext?.lanes ?? anthropicSlowModeLanes;
-		const canAutoAccept = slowModeContext?.canAutoAccept;
 		const slowModeHooks =
 			streamOptions?.anthropicSlowMode === undefined && model.provider === "anthropic"
 				? slowModeLanes.hooks({
 						lowPriority: () => cfgProvidersAnthropicSlowMode.get(settings) === "auto",
-						canAutoAccept: canAutoAccept ? () => canAutoAccept(model) : undefined,
 						notify: slowModeContext?.notify,
 						onLane: slowModeContext?.onLane,
 					})

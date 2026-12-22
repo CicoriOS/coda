@@ -27,19 +27,10 @@ export function describeUsageFallback(health: ModelUsageHealth, reservePercent: 
 	const condition =
 		health.state === "reserve"
 			? `available quota is at or below the ${reservePercent}% reserve`
-			: health.accounts.length === 0
-				? "no account is eligible for this model's plan requirements"
-				: "all eligible accounts are quota-exhausted or temporarily blocked";
+			: "the current login is quota-exhausted or temporarily blocked";
 	const now = Date.now();
-	let earliestReset = Infinity;
-	for (const account of health.accounts) {
-		const reset = account.resetsAt;
-		if (reset !== undefined && Number.isFinite(reset) && reset > now && reset < earliestReset) {
-			earliestReset = reset;
-		}
-	}
-	const reset = Number.isFinite(earliestReset)
-		? ` Earliest reported reset in ${formatDuration(earliestReset - now)}.`
+	const reset = health.resetsAt !== undefined && Number.isFinite(health.resetsAt) && health.resetsAt > now
+		? ` Reported reset in ${formatDuration(health.resetsAt - now)}.`
 		: "";
 	return `Usage preflight: ${condition}.${reset} No request was sent to the source model for this attempt.`;
 }

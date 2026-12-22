@@ -108,138 +108,6 @@ export interface DisabledCredentialSummary {
 	disabledAtMs?: number;
 }
 
-/**
- * Per-credential health record returned by {@link AuthStorage.health.check}.
- *
- * Use this to identify which credential in a multi-account pool is causing
- * auth errors. `ok` is tri-state:
- *
- * - `true` — credential authenticated against the provider's auth-verifying
- *   probe (today: the usage endpoint). For OAuth this also exercises refresh
- *   when the access token was expired.
- * - `false` — the probe rejected the credential (401/403/refresh failure/etc).
- *   `reason` carries the upstream error string.
- * - `null` — no probe is configured for this provider (or the configured
- *   probe doesn't support this credential type). The credential's auth
- *   status is unverifiable from here.
- */
-export interface CredentialHealthResult {
-	/** Database row id (matches {@link StoredAuthCredential.id}). */
-	id: number;
-	provider: string;
-	type: AuthCredential["type"];
-	/** OAuth email if known on the stored credential or surfaced by the probe. */
-	email?: string;
-	/** OAuth account id if known. */
-	accountId?: string;
-	/** Organization/workspace the credential is scoped to (Anthropic/ChatGPT multi-subscription). */
-	orgId?: string;
-	orgName?: string;
-	/** `true` when the refresh token lives on a remote broker (sentinel was present). */
-	remoteRefresh?: true;
-	ok: boolean | null;
-	/** Failure / unverifiable reason; absent when `ok === true`. */
-	reason?: string;
-	/** Probe usage report (raw payload stripped) when `ok === true`. */
-	report?: Omit<UsageReport, "raw">;
-	/**
-	 * Result of the optional end-to-end completion probe (see
-	 * {@link CheckCredentialsOptions.completionProbe}). Absent when no probe was
-	 * supplied. The completion probe exercises the provider's chat-completion
-	 * endpoint with the credential's bearer bytes, which is a stricter signal
-	 * than the usage endpoint (some providers happily 200 a `/usage` call while
-	 * the chat endpoint 401s the same bearer).
-	 */
-	completion?: CredentialCompletionResult;
-}
-
-/**
- * Outcome of the end-to-end completion probe. `null` means the probe was
- * skipped (no bearer bytes were available — e.g. OAuth refresh failed
- * upstream of the probe).
- */
-export interface CredentialCompletionResult {
-	ok: boolean | null;
-	/** Failure / unverifiable reason; absent when `ok === true`. */
-	reason?: string;
-	/** Probe model id used (carried back from the caller for display). */
-	modelId?: string;
-	/** Round-trip latency in milliseconds. */
-	latencyMs?: number;
-}
-
-/**
- * Credential payload handed to {@link CompletionProbe}. For API-key
- * credentials only the bytes are exposed; for OAuth, every identity field
- * carried by the refreshed credential is included so the probe can compose
- * provider-specific apiKey shapes (e.g. GitHub Copilot / Google Gemini CLI
- * expect a JSON blob with `token` + `projectId`, not the raw access token).
- *
- * `refreshToken` may be {@link REMOTE_REFRESH_SENTINEL} when the credential
- * lives behind a broker; the chat endpoint never reads it, so the probe can
- * forward it verbatim into the structured shape without harm.
- */
-export type CompletionProbeCredential =
-	| { type: "api_key"; apiKey: string }
-	| {
-			type: "oauth";
-			accessToken: string;
-			/** The request key built by the provider's `getApiKey` hook, when it owns one; send it as-is. */
-			apiKey?: string;
-			refreshToken?: string;
-			expiresAt?: number;
-			accountId?: string;
-			projectId?: string;
-			email?: string;
-			enterpriseUrl?: string;
-			apiEndpoint?: string;
-			orgId?: string;
-			region?: string;
-			inferenceRegion?: "global" | "eu" | "us";
-	  };
-
-/**
- * Caller-supplied bearer probe. Receives the post-refresh credential for a
- * single row and reports whether a real chat-completion round-trip succeeds.
- * The check-credentials pipeline calls this AFTER any OAuth refresh so the
- * bytes match what a live request would send.
- */
-export interface CompletionProbeInput {
-	provider: Provider;
-	credentialId: number;
-	credential: CompletionProbeCredential;
-	signal: AbortSignal;
-}
-
-/** Caller-supplied completion check for one credential. */
-export type CompletionProbe = (input: CompletionProbeInput) => Promise<CredentialCompletionResult>;
-
-/** Control usage and completion probes for credential health. */
-export interface CheckCredentialsOptions {
-	signal?: AbortSignal;
-	/** Per-credential probe timeout (ms). Defaults to the configured usage request timeout. */
-	timeoutMs?: number;
-	/** Provider → base URL override, same shape as {@link AuthStorage.usage.reports}. */
-	baseUrlResolver?: (provider: Provider) => string | undefined;
-	/**
-	 * Optional end-to-end probe. When provided, `checkCredentials` invokes it
-	 * for every credential where a usable bearer is available (API key, or
-	 * OAuth access token after refresh-on-expiry succeeded). The result lands
-	 * on {@link CredentialHealthResult.completion}.
-	 *
-	 * The probe runs INDEPENDENTLY of whether a {@link UsageProvider} is
-	 * configured: providers without a usage endpoint still benefit from the
-	 * extra signal. The probe is NOT invoked when OAuth refresh fails — the
-	 * bytes would be stale anyway and the upstream failure is already captured
-	 * on `reason`.
-	 */
-	completionProbe?: CompletionProbe;
-	/** Per-credential completion probe timeout (ms). Defaults to `timeoutMs`. */
-	completionTimeoutMs?: number;
-	/** Providers whose credentials are skipped entirely (not probed, not reported). */
-	excludeProviders?: ReadonlySet<string>;
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Auth Broker Snapshot Types
 // ─────────────────────────────────────────────────────────────────────────────
@@ -415,30 +283,18 @@ export interface UsageLimitMarkResult {
 	reportResetAtMs?: number;
 }
 
-/** Combined model availability state across stored accounts. */
+/** Model availability for the current login. */
 export type ModelUsageHealthState = "healthy" | "reserve" | "depleted" | "unknown";
 
-/** Usage health of one stored credential for a model. */
-export interface ModelUsageAccountHealth {
-	credentialId: number;
-	credentialType: AuthCredential["type"];
-	/** True when this credential is currently sticky for options.sessionId. */
-	selected?: true;
+export interface ModelUsageHealth {
 	state: ModelUsageHealthState;
 	remainingFraction?: number;
 	resetsAt?: number;
 }
 
-/** Aggregate model usage health and account detail. */
-export interface ModelUsageHealth {
-	state: ModelUsageHealthState;
-	accounts: ModelUsageAccountHealth[];
-}
-
-/** Requested model, session, and reserve threshold for usage health. */
+/** Requested model and reserve threshold for usage health. */
 export interface ModelUsageHealthOptions {
 	modelId?: string;
-	sessionId?: string;
 	baseUrl?: string;
 	reserveFraction: number;
 	signal?: AbortSignal;
@@ -1073,45 +929,9 @@ export interface UsageApi {
 	replaceConfiguredProviders(providers: ReadonlyMap<Provider, UsageProvider>): void;
 }
 
-/** Credential and model-level health probes. */
+/** Read-only model usage preflight. */
 export interface HealthApi {
-	/**
-	 * Inspect the credential pool that {@link getApiKey} would use for one model
-	 * without changing session stickiness.
-	 *
-	 * Pool aggregation is deliberately conservative: one healthy sibling makes
-	 * the model healthy, while any unknown sibling prevents a depleted/reserve
-	 * conclusion. Static runtime/config/env credentials return unknown because
-	 * they bypass the managed account pool.
-	 */
 	model(provider: Provider, options: ModelUsageHealthOptions): Promise<ModelUsageHealth>;
-	/**
-	 * Probe each stored credential against its provider's auth-verifying usage
-	 * endpoint and report per-credential auth health.
-	 *
-	 * Surfaces the identity of failing credentials so callers running a
-	 * multi-account pool (e.g. a broker-backed auth-gateway) can tell which
-	 * row is producing 401s. The probe mirrors the per-credential fan-out
-	 * inside {@link AuthStorage.usage.reports} (OAuth refresh-on-expiry,
-	 * then `UsageProvider.fetchUsage`) but does NOT swallow errors — every
-	 * credential gets either `ok: true`, `ok: false` with `reason`, or
-	 * `ok: null` when no probe is configured for the provider.
-	 *
-	 * Iterates sequentially to avoid synchronized N-account fan-out that
-	 * upstream `/usage` rate limiters (per source IP) treat as a burst.
-	 *
-	 * Only inspects active rows from {@link AuthCredentialStore.listAuthCredentials};
-	 * soft-disabled rows are already known-bad and don't need a network probe.
-	 * Environment-variable API keys are not enumerated — the caller's intent
-	 * here is "which of my stored credentials is broken".
-	 *
-	 * Pass {@link CheckCredentialsOptions.completionProbe} to additionally
-	 * exercise each credential against the provider's chat-completion endpoint
-	 * (strict mode). The result lands on
-	 * {@link CredentialHealthResult.completion}; the usage `ok` field is
-	 * unchanged so callers can tell the two signals apart.
-	 */
-	check(options?: CheckCredentialsOptions): Promise<CredentialHealthResult[]>;
 }
 
 /** Usage limits, tier refusals and credential invalidation. */

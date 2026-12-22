@@ -134,7 +134,6 @@ function usageProviderView(provider: UsageProvider): UsageProvider {
 	const view: UsageProvider = {
 		id: provider.id,
 		cacheVersion: provider.cacheVersion,
-		validatesCredentials: provider.validatesCredentials,
 		retainLastGoodOnFailure: provider.retainLastGoodOnFailure,
 		failureBackoffMs: provider.failureBackoffMs,
 		usesRequestKey: provider.usesRequestKey,
@@ -244,11 +243,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 			storage.usage.replaceConfiguredProviders(new Map(providers)),
 
 		"health.model": (storage, provider, options) => storage.health.model(provider, options),
-		"health.check": (storage, options) => {
-			if (!options) return storage.health.check();
-			const { baseUrls, ...rest } = options;
-			return storage.health.check({ ...rest, baseUrlResolver: tableResolver(baseUrls) });
-		},
 
 		"limits.markReached": (storage, provider, sessionId, options) =>
 			storage.limits.markReached(provider, sessionId, options),
@@ -273,7 +267,6 @@ function hookOptions(wire: WireSlowModeHookOptions): AnthropicSlowModeHookOption
 	const notify = wire.notify;
 	return {
 		lowPriority: () => wire.lowPriority,
-		canAutoAccept: wire.canAutoAccept,
 		notify: notify ? (level, message) => settleQuietly(notify(level, message)) : undefined,
 	};
 }

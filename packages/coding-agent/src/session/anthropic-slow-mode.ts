@@ -27,10 +27,7 @@ import type {
 	AnthropicSlowModeHooks,
 	AnthropicSlowModeRetry,
 	AnthropicSlowModeSignal,
-	Model,
 } from "@oh-my-pi/pi-ai";
-import { logger } from "@oh-my-pi/pi-utils";
-import type { AuthStorage } from "./auth-storage";
 import type { UsageLimitState } from "./usage-limit";
 
 /** Why an active slow-mode window ended. */
@@ -60,11 +57,6 @@ export interface AnthropicSlowModeHookOptions {
 	 * offers still register. Omitted means enabled.
 	 */
 	lowPriority?: () => boolean;
-	/**
-	 * Final gate before auto-accepting (e.g. prefer rotating to a sibling
-	 * account with headroom). Omitted means always accept.
-	 */
-	canAutoAccept?: () => boolean | Promise<boolean>;
 	/** Surface a user-facing notice on the requesting session. */
 	notify?: (level: NoticeLevel, message: string) => void;
 }
@@ -472,9 +464,6 @@ export class AnthropicSlowModeController implements AnthropicSlowModeLane {
 			// An explicit `/slow off` stop holds for the rest of that window.
 			if (this.#stoppedResetsAtSec === signal.unifiedResetAtSec) return undefined;
 			if (this.availability(now).kind !== "available") return undefined;
-			if (options.canAutoAccept && !(await options.canAutoAccept())) return undefined;
-			// A concurrent request may have taken the lane during the await.
-			if (this.isActive()) return { delayMs: 0, capacityWait: false };
 			if (this.accept().kind !== "available") return undefined;
 			this.#applyTiming(signal);
 			const until = formatSlowModeResetClock(signal.unifiedResetAtSec, now);
@@ -581,34 +570,3 @@ export class AnthropicSlowModeLanes {
 
 /** The process-wide lane registry shared by every session in this process. */
 export const anthropicSlowModeLanes = new AnthropicSlowModeLanes();
-
-/**
- * Auto-accept gate: take the slow lane only when no sibling Claude OAuth
- * account has full-speed headroom. With one account there is nothing to
- * rotate to; with several, turn recovery's credential rotation wins while any
- * other account is still healthy. A failed health probe accepts — the user
- * opted in and the alternative is waiting for the reset.
- */
-export async function anthropicSlowModeHasNoSiblingHeadroom(
-	authStorage: AuthStorage,
-	model: Model,
-	sessionId: string | undefined,
-): Promise<boolean> {
-	const oauthAccounts = authStorage.credentials
-		.list(model.provider)
-		.filter(entry => entry.credential.type === "oauth").length;
-	if (oauthAccounts <= 1) return true;
-	try {
-		const health = await authStorage.health.model(model.provider, {
-			modelId: model.id,
-			sessionId,
-			baseUrl: model.baseUrl,
-			reserveFraction: 0,
-			signal: AbortSignal.timeout(5_000),
-		});
-		return !health.accounts.some(account => account.selected !== true && account.state === "healthy");
-	} catch (error) {
-		logger.debug("anthropic slow mode: sibling health probe failed", { error: String(error) });
-		return true;
-	}
-}

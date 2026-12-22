@@ -22,29 +22,6 @@ describe("abandoned OAuth refresh", () => {
 		dbPath = path.join(tempDir, "agent.db");
 		tokenExchange = undefined;
 		rotation = 0;
-		vi.spyOn(globalThis, "fetch").mockImplementation((async (input: Request | URL | string) => {
-			const url = new URL(input instanceof Request ? input.url : String(input));
-			if (url.pathname.endsWith("/oauth/token")) {
-				if (tokenExchange) {
-					tokenExchange.started.resolve();
-					await tokenExchange.release.promise;
-				}
-				rotation++;
-				return Response.json({
-					access_token: `acc-${rotation}`,
-					refresh_token: `ref-${rotation}`,
-					expires_in: 3600,
-				});
-			}
-			if (url.pathname === "/api/oauth/usage") {
-				const resetsAt = (hours: number) => new Date(Date.now() + hours * HOUR_MS).toISOString();
-				return Response.json({
-					five_hour: { utilization: 20, resets_at: resetsAt(2) },
-					seven_day: { utilization: 30, resets_at: resetsAt(72) },
-				});
-			}
-			return new Response("not found", { status: 404 });
-		}) as unknown as typeof fetch);
 	});
 
 	afterEach(async () => {
@@ -53,7 +30,26 @@ describe("abandoned OAuth refresh", () => {
 	});
 
 	async function openStorage(): Promise<AuthStorage> {
-		const storage = await AuthStorage.create(dbPath);
+		const storage = await AuthStorage.create(dbPath, {
+			async refreshOAuthCredential() {
+				if (tokenExchange) {
+					tokenExchange.started.resolve();
+					await tokenExchange.release.promise;
+				}
+				rotation++;
+				return { access: `acc-${rotation}`, refresh: `ref-${rotation}`, expires: Date.now() + HOUR_MS };
+			},
+			usageProviderResolver: provider => ({
+				id: provider,
+				async fetchUsage() {
+					return {
+						provider,
+						fetchedAt: Date.now(),
+						limits: [{ id: "weekly", label: "Weekly", scope: { provider }, amount: { unit: "percent", usedFraction: 0.3 } }],
+					};
+				},
+			}),
+		});
 		await storage.credentials.reload();
 		return storage;
 	}
@@ -94,7 +90,6 @@ describe("abandoned OAuth refresh", () => {
 		const storage = await openStorage();
 		await storage.credentials.set("anthropic", [
 			{ type: "oauth", access: "a1", refresh: "r1", expires: Date.now() - 60_000 },
-			{ type: "oauth", access: "a2", refresh: "r2", expires: Date.now() - 60_000 },
 		]);
 		const finishShutdown = await beginShutdown(storage);
 		expect(await storage.keys.get("anthropic", "s1", { modelId: MODEL })).toBeUndefined();

@@ -25,11 +25,9 @@ import type {
 	AuthStorageBackend,
 	AuthStorageData,
 	BlocksApi,
-	CheckCredentialsOptions,
 	ClientUsageReport,
 	ClientUsageSummary,
 	CredentialDisabledEvent,
-	CredentialHealthResult,
 	CredentialsApi,
 	DisabledCredentialSummary,
 	HealthApi,
@@ -441,23 +439,13 @@ function assertWorkerUsageProvider(provider: Provider, usageProvider: UsageProvi
 
 class RemoteHealth implements HealthApi {
 	readonly #remote: AuthRemote;
-	readonly #availability: RemoteAuthAvailability;
 
-	constructor(remote: AuthRemote, availability: RemoteAuthAvailability) {
+	constructor(remote: AuthRemote) {
 		this.#remote = remote;
-		this.#availability = availability;
 	}
 
 	model(provider: Provider, options: ModelUsageHealthOptions): Promise<ModelUsageHealth> {
 		return this.#remote.call("health.model", provider, options);
-	}
-	check(options?: CheckCredentialsOptions): Promise<CredentialHealthResult[]> {
-		if (!options) return this.#remote.call("health.check", undefined);
-		const { baseUrlResolver, ...rest } = options;
-		return this.#remote.call("health.check", {
-			...rest,
-			baseUrls: baseUrlTable(this.#availability, baseUrlResolver),
-		});
 	}
 }
 
@@ -534,7 +522,7 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 		this.keys = new RemoteKeys(remote, availability);
 		this.oauth = new RemoteOAuth(remote, availability);
 		this.usage = new RemoteUsage(remote, availability);
-		this.health = new RemoteHealth(remote, availability);
+		this.health = new RemoteHealth(remote);
 		this.limits = new RemoteLimits(remote);
 		this.blocks = new RemoteBlocks(remote);
 	}
@@ -577,7 +565,6 @@ export class RemoteSlowModeLanes {
 function wireHookOptions(options: AnthropicSlowModeHookOptions): WireSlowModeHookOptions {
 	return {
 		lowPriority: options.lowPriority?.() ?? true,
-		canAutoAccept: options.canAutoAccept,
 		notify: options.notify,
 	};
 }

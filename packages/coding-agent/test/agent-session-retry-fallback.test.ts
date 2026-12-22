@@ -1173,7 +1173,7 @@ describe("AgentSession retry fallback", () => {
 		expect(succeededFromExtension).toEqual(succeededFromSubscribe.map(({ model, role }) => ({ model, role })));
 	});
 
-	it("confirms before crossing models when every pooled account is inside reserve", async () => {
+	it("confirms before crossing models when the current login is inside reserve", async () => {
 		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled reserve fallback models");
@@ -1201,23 +1201,9 @@ describe("AgentSession retry fallback", () => {
 			provider === primaryModel.provider
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.08,
-							},
-							{
-								credentialId: 2,
-								credentialType: "oauth",
-								selected: true,
-								state: "reserve",
-								remainingFraction: 0.02,
-							},
-						],
+						remainingFraction: 0.02,
 					}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 		const confirmFallback = vi.fn(async () => true);
 		session = new AgentSession({
@@ -1263,17 +1249,9 @@ describe("AgentSession retry fallback", () => {
 			provider === primaryModel.provider
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								selected: true,
-								state: "reserve",
-								remainingFraction: 0.02,
-							},
-						],
+						remainingFraction: 0.02,
 					}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 		session = new AgentSession({ agent, sessionManager: SessionManager.inMemory(), settings, modelRegistry });
 		const owner = session.getEvalKernelOwnerId();
@@ -1306,7 +1284,7 @@ describe("AgentSession retry fallback", () => {
 		expect(releases).toEqual([1, 2]);
 	});
 
-	it("keeps a declined reserve fallback until the selected account recovers", async () => {
+	it("keeps a declined reserve fallback until the current login recovers", async () => {
 		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled reserve fallback models");
@@ -1324,21 +1302,8 @@ describe("AgentSession retry fallback", () => {
 		});
 		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
 		let health: "reserve" | "unknown" | "healthy" = "reserve";
-		let selectedHealth: "reserve" | "healthy" | undefined = "reserve";
 		vi.spyOn(modelRegistry.authStorage.health, "model").mockImplementation(async provider => ({
 			state: provider === primaryModel.provider ? health : "healthy",
-			accounts:
-				provider === primaryModel.provider
-					? [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								selected: selectedHealth === undefined ? undefined : true,
-								state: selectedHealth ?? "reserve",
-							},
-							{ credentialId: 2, credentialType: "oauth", state: health },
-						]
-					: [],
 		}));
 		const confirmFallback = vi.fn(async () => false);
 		session = new AgentSession({
@@ -1365,26 +1330,8 @@ describe("AgentSession retry fallback", () => {
 		expect(confirmFallback).toHaveBeenCalledTimes(1);
 		expect(session.model?.id).toBe(primaryModel.id);
 		health = "healthy";
-		await session.prompt("Continue while only another account is healthy");
-		await session.waitForIdle();
-		health = "reserve";
-		await session.prompt("Keep the refusal when the other account reaches reserve");
-		await session.waitForIdle();
-		expect(confirmFallback).toHaveBeenCalledTimes(1);
-		selectedHealth = undefined;
-		health = "healthy";
-		await session.prompt("Continue while account selection is temporarily unavailable");
-		await session.waitForIdle();
-		selectedHealth = "reserve";
-		health = "reserve";
-		await session.prompt("Keep the refusal when the same reserved account is selected again");
-		await session.waitForIdle();
-		expect(confirmFallback).toHaveBeenCalledTimes(1);
-		selectedHealth = "healthy";
-		health = "healthy";
 		await session.prompt("Continue after quota recovery");
 		await session.waitForIdle();
-		selectedHealth = "reserve";
 		health = "reserve";
 		await session.prompt("Ask again for a new reserve episode");
 		await session.waitForIdle();
@@ -1429,16 +1376,9 @@ describe("AgentSession retry fallback", () => {
 			provider === primaryModel.provider
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 		const confirmFallback = vi.fn(async () => false);
 		session = new AgentSession({
@@ -1525,16 +1465,9 @@ describe("AgentSession retry fallback", () => {
 			provider === primaryModel.provider
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 		const confirmationStarted = Promise.withResolvers<void>();
 		const pendingConfirmation = Promise.withResolvers<boolean>();
@@ -1599,27 +1532,13 @@ describe("AgentSession retry fallback", () => {
 				? useReserve
 					? {
 							state: "reserve",
-							accounts: [
-								{
-									credentialId: 1,
-									credentialType: "oauth",
-									state: "reserve",
-									remainingFraction: 0.05,
-								},
-							],
+							remainingFraction: 0.05,
 						}
 					: {
 							state: "healthy",
-							accounts: [
-								{
-									credentialId: 1,
-									credentialType: "oauth",
-									state: "healthy",
-									remainingFraction: 0.8,
-								},
-							],
+							remainingFraction: 0.8,
 						}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 		session = new AgentSession({
 			agent,
@@ -1675,7 +1594,7 @@ describe("AgentSession retry fallback", () => {
 				probeStarted.resolve();
 				await releaseProbe.promise;
 			}
-			return { state: "healthy", accounts: [] };
+			return { state: "healthy" };
 		});
 		session = new AgentSession({ agent, sessionManager: SessionManager.inMemory(), settings, modelRegistry });
 		const run = session.prompt("start");
@@ -1724,16 +1643,9 @@ describe("AgentSession retry fallback", () => {
 			provider === primaryModel.provider
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 		const confirmationStarted = Promise.withResolvers<void>();
 		const pendingConfirmation = Promise.withResolvers<boolean>();
@@ -1808,14 +1720,7 @@ describe("AgentSession retry fallback", () => {
 		});
 		vi.spyOn(modelRegistry.authStorage.health, "model").mockResolvedValue({
 			state: "reserve",
-			accounts: [
-				{
-					credentialId: 1,
-					credentialType: "oauth",
-					state: "reserve",
-					remainingFraction: 0.05,
-				},
-			],
+			remainingFraction: 0.05,
 		});
 		session = new AgentSession({
 			agent,
@@ -1865,25 +1770,11 @@ describe("AgentSession retry fallback", () => {
 			useReserve
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
 				: {
 						state: "healthy",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "healthy",
-								remainingFraction: 0.8,
-							},
-						],
+						remainingFraction: 0.8,
 					},
 		);
 		session = new AgentSession({
@@ -1939,25 +1830,11 @@ describe("AgentSession retry fallback", () => {
 			useReserve
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
 				: {
 						state: "healthy",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "healthy",
-								remainingFraction: 0.8,
-							},
-						],
+						remainingFraction: 0.8,
 					},
 		);
 		session = new AgentSession({
@@ -2014,25 +1891,11 @@ describe("AgentSession retry fallback", () => {
 			useReserve
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
 				: {
 						state: "healthy",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "healthy",
-								remainingFraction: 0.8,
-							},
-						],
+						remainingFraction: 0.8,
 					},
 		);
 		session = new AgentSession({
@@ -2076,14 +1939,7 @@ describe("AgentSession retry fallback", () => {
 				const reserve = options.modelId === setupTarget.id;
 				return {
 					state: reserve ? "reserve" : "healthy",
-					accounts: [
-						{
-							credentialId: 1,
-							credentialType: "oauth",
-							state: reserve ? "reserve" : "healthy",
-							remainingFraction: reserve ? 0.05 : 0.8,
-						},
-					],
+					remainingFraction: reserve ? 0.05 : 0.8,
 				};
 			});
 		const extensionRunner = {
@@ -2144,14 +2000,7 @@ describe("AgentSession retry fallback", () => {
 				const reserve = options.modelId === selectedModel.id;
 				return {
 					state: reserve ? "reserve" : "healthy",
-					accounts: [
-						{
-							credentialId: 1,
-							credentialType: "oauth",
-							state: reserve ? "reserve" : "healthy",
-							remainingFraction: reserve ? 0.05 : 0.8,
-						},
-					],
+					remainingFraction: reserve ? 0.05 : 0.8,
 				};
 			});
 		session = new AgentSession({
@@ -7066,8 +6915,8 @@ describe("AgentSession retry fallback", () => {
 		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
 		vi.spyOn(modelRegistry.authStorage.health, "model").mockImplementation(async (_provider, options) =>
 			options.modelId === primaryModel.id
-				? { state: "depleted", accounts: [{ credentialId: 1, credentialType: "oauth", state: "depleted" }] }
-				: { state: "healthy", accounts: [] },
+				? { state: "depleted" }
+				: { state: "healthy" },
 		);
 		session = new AgentSession({
 			agent,
@@ -7625,9 +7474,8 @@ describe("AgentSession retry fallback", () => {
 			return options.modelId === primaryModel.id
 				? {
 						state: "depleted",
-						accounts: [{ credentialId: 1, credentialType: "oauth", state: "depleted" }],
 					}
-				: { state: "healthy", accounts: [] };
+				: { state: "healthy" };
 		});
 		session = new AgentSession({
 			agent,
@@ -9271,16 +9119,9 @@ describe("AgentSession retry fallback", () => {
 			provider === primaryModel.provider
 				? {
 						state: "depleted",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "depleted",
-								resetsAt: Date.parse("2030-01-02T03:04:05Z"),
-							},
-						],
+						resetsAt: Date.parse("2030-01-02T03:04:05Z"),
 					}
-				: { state: "healthy", accounts: [] },
+				: { state: "healthy" },
 		);
 
 		const sessionManager = SessionManager.inMemory();

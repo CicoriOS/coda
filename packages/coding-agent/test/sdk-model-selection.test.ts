@@ -1226,8 +1226,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const options = buildSessionOptions("task");
 		vi.spyOn(options.authStorage.health, "model").mockImplementation(async (_provider, healthOptions) =>
 			healthOptions.modelId === "runtime-model"
-				? { state, accounts: [{ credentialId: 1, credentialType: "oauth", state }] }
-				: { state: "healthy", accounts: [{ credentialId: 2, credentialType: "oauth", state: "healthy" }] },
+				? { state }
+				: { state: "healthy" },
 		);
 		const { session, modelFallbackMessage } = await createAgentSession({
 			...options,
@@ -1257,7 +1257,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const options = buildSessionOptions("task");
 		const usageHealth = vi.spyOn(options.authStorage.health, "model").mockResolvedValue({
 			state: "depleted",
-			accounts: [{ credentialId: 1, credentialType: "oauth", state: "depleted" }],
 		});
 
 		const { session, modelFallbackMessage } = await createAgentSession({
@@ -1286,16 +1285,9 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			healthOptions.modelId === "runtime-model"
 				? {
 						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
+						remainingFraction: 0.05,
 					}
-				: { state: "healthy", accounts: [{ credentialId: 2, credentialType: "oauth", state: "healthy" }] },
+				: { state: "healthy" },
 		);
 		const { session } = await createAgentSession({
 			...options,
@@ -1320,7 +1312,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const options = buildSessionOptions("runtime-provider/runtime-model");
 		vi.spyOn(options.authStorage.health, "model").mockResolvedValue({
 			state: "reserve",
-			accounts: [{ credentialId: 1, credentialType: "oauth", state: "reserve", remainingFraction: 0.05 }],
+			remainingFraction: 0.05,
 		});
 
 		await expect(
@@ -1523,73 +1515,55 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test.each(["pending", "failed"])(
-		"selects the settings default model without waiting for %s usage prefetch or validating auth",
-		async prefetchState => {
-			const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-			if (!defaultModel) {
-				throw new Error("Expected bundled anthropic default model");
-			}
+	test("selects the settings default model without validating auth", async () => {
+		const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!defaultModel) {
+			throw new Error("Expected bundled anthropic default model");
+		}
 
-			const authStorage = createInMemoryAuthStorage();
-			authStorage.keys.setRuntime(defaultModel.provider, "test-key");
-			const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-			const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
-			settings.setModelRole("default", `${defaultModel.provider}/${defaultModel.id}`);
+		const authStorage = createInMemoryAuthStorage();
+		authStorage.keys.setRuntime(defaultModel.provider, "test-key");
+		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
+		settings.setModelRole("default", `${defaultModel.provider}/${defaultModel.id}`);
 
-			const getApiKeySpy = vi
-				.spyOn(modelRegistry, "getApiKey")
-				.mockRejectedValue(new Error("settings default model should not validate auth during startup"));
-			const pendingPrefetch = Promise.withResolvers<void>();
-			const prefetchSpy = vi
-				.spyOn(authStorage.keys, "prefetchUsage")
-				.mockImplementation(() =>
-					prefetchState === "pending"
-						? pendingPrefetch.promise
-						: Promise.reject(new Error("Usage prefetch unavailable")),
-				);
+		const getApiKeySpy = vi
+			.spyOn(modelRegistry, "getApiKey")
+			.mockRejectedValue(new Error("settings default model should not validate auth during startup"));
+
+		try {
+			const { session } = await createAgentSession({
+				cwd: tempDir,
+				agentDir: tempDir,
+				authStorage,
+				modelRegistry,
+				settings,
+				sessionManager: SessionManager.inMemory(),
+				disableExtensionDiscovery: true,
+				skills: [],
+				contextFiles: [],
+				promptTemplates: [],
+				slashCommands: [],
+				enableMCP: false,
+				enableLsp: false,
+				skipPythonPreflight: true,
+				rules: [],
+				preloadedCustomToolPaths: [],
+				toolNames: ["read"],
+			});
 
 			try {
-				const { session } = await createAgentSession({
-					cwd: tempDir,
-					agentDir: tempDir,
-					authStorage,
-					modelRegistry,
-					settings,
-					sessionManager: SessionManager.inMemory(),
-					disableExtensionDiscovery: true,
-					skills: [],
-					contextFiles: [],
-					promptTemplates: [],
-					slashCommands: [],
-					enableMCP: false,
-					enableLsp: false,
-					skipPythonPreflight: true,
-					rules: [],
-					preloadedCustomToolPaths: [],
-					toolNames: ["read"],
-				});
-
-				try {
-					expect(session.model?.provider).toBe(defaultModel.provider);
-					expect(session.model?.id).toBe(defaultModel.id);
-					expect(getApiKeySpy).not.toHaveBeenCalled();
-					expect(prefetchSpy).toHaveBeenCalledWith(defaultModel.provider, session.sessionId, {
-						baseUrl: defaultModel.baseUrl,
-						modelId: defaultModel.id,
-						accountIds: undefined,
-					});
-				} finally {
-					await session.dispose();
-				}
+				expect(session.model?.provider).toBe(defaultModel.provider);
+				expect(session.model?.id).toBe(defaultModel.id);
+				expect(getApiKeySpy).not.toHaveBeenCalled();
 			} finally {
-				pendingPrefetch.resolve();
-				prefetchSpy.mockRestore();
-				getApiKeySpy.mockRestore();
-				authStorage.close();
+				await session.dispose();
 			}
-		},
-	);
+		} finally {
+			getApiKeySpy.mockRestore();
+			authStorage.close();
+		}
+	});
 
 	test.each(["default role", "discovered default role", "default retry chain"] as const)(
 		"honors enabledModels pins when selecting from the %s",

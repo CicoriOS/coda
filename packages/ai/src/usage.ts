@@ -5,7 +5,7 @@
  * and shared quotas across providers.
  */
 import { type } from "@oh-my-pi/omptype";
-import type { FetchImpl, Provider, ServiceTier } from "./types";
+import type { FetchImpl, Provider } from "./types";
 export type UsageUnit = "percent" | "tokens" | "requests" | "credits" | "usd" | "currency" | "minutes" | "bytes" | "unknown";
 
 export type UsageStatus = "ok" | "warning" | "exhausted" | "unknown";
@@ -349,8 +349,6 @@ export interface UsageProvider {
 		context?: { responseStatus?: number },
 	): UsageReport | null;
 	supports?(params: UsageFetchParams): boolean;
-	/** True when fetchUsage contacts upstream and can authenticate the credential for health checks. */
-	validatesCredentials?: boolean;
 	/** Whether a failed refresh may serve the previous successful report. Defaults to true. */
 	retainLastGoodOnFailure?: boolean;
 	/** Provider-specific cool-down after a failed refresh. Defaults to the shared short backoff. */
@@ -362,46 +360,16 @@ export interface UsageProvider {
 	usesRequestKey?: boolean;
 }
 
-/** Request context used when ranking usage for a specific model. */
+/** Model context for quota limits and reset deadlines. */
 export interface CredentialRankingContext {
-	/** Provider model id, when the caller is selecting a credential for one model. */
 	modelId?: string;
-	/** Service tier the request will ask for, when selection should prefer accounts that offer it. */
-	serviceTier?: ServiceTier;
 }
 
-/** Classify an account report as eligible, ineligible, or unknown for a model's plan gate. */
-export type PlanGate = (report: UsageReport | null) => boolean | undefined;
-
-/** Strategy for usage-based credential ranking. Providers implement this to opt into smart credential selection. */
+/** Provider-specific usage windows and limit scopes. */
 export interface CredentialRankingStrategy {
 	/**
-	 * Account-plan gate for `context.modelId`: a classifier for the account behind a usage report —
-	 * eligible (`true`), ineligible (`false`), or unknown (`undefined`, plan not reported) — or
-	 * `undefined` when every plan may serve the model.
-	 */
-	planGate?(context: CredentialRankingContext): PlanGate | undefined;
-	/**
-	 * Account gate for `context.serviceTier`: a classifier for whether the account behind a usage
-	 * report offers that tier — yes (`true`), no (`false`), or unknown (`undefined`, not reported) —
-	 * or `undefined` when the provider cannot tell accounts apart for it. Unlike {@link planGate}
-	 * this only biases selection: an account without the tier still serves once those with it are
-	 * blocked or spent.
-	 */
-	tierGate?(context: CredentialRankingContext): PlanGate | undefined;
-	/** Idle window after which a session pin stops suppressing usage re-ranking because the provider's prompt cache cannot still be warm; omit for indefinite stickiness. */
-	stickyWarmMs?: number;
-	/** Extract the primary (short) and secondary (long) window limits from a usage report. */
-	findWindowLimits(
-		report: UsageReport,
-		context?: CredentialRankingContext,
-	): {
-		primary?: UsageLimit;
-		secondary?: UsageLimit;
-	};
-	/**
 	 * Restrict limits to the ones relevant for the requested model before
-	 * credential-wide exhaustion checks and ranking. Providers with shared
+	 * credential-wide exhaustion checks. Providers with shared
 	 * account-wide quotas can omit this and use all limits.
 	 */
 	scopeLimits?(report: UsageReport, context?: CredentialRankingContext): UsageLimit[];
@@ -451,19 +419,4 @@ export interface CredentialRankingStrategy {
 	}[];
 	/** Whether fresh reports can heal legacy account-wide quota backoffs. */
 	healsGlobalBlocks?: boolean;
-	/** Fallback window durations (ms) when limits don't specify durationMs. */
-	windowDefaults: {
-		primaryMs: number;
-		secondaryMs: number;
-	};
-	/**
-	 * Optional: priority boost for specific credential states (e.g., fresh 5h
-	 * ticker start). `primaryUncapped` is true only when the fetched report has
-	 * an applicable secondary window but no applicable primary window.
-	 */
-	hasPriorityBoost?(
-		primary: UsageLimit | undefined,
-		primaryUncapped?: boolean,
-		context?: CredentialRankingContext,
-	): boolean;
 }

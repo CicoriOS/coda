@@ -84,8 +84,8 @@ describe("/slow", () => {
 	it("maps Anthropic on/off to slowMode auto/off and enters or stops an offered window", async () => {
 		const session = createSession("anthropic", "anthropic-messages");
 		const resetsAtSec = Math.floor(Date.now() / 1000) + 3_600;
-		// Record an offer without taking it, as a declined auto-accept gate would.
-		await anthropicSlowModeLanes.hooks({ canAutoAccept: () => false }).onFailure({
+		// With /slow off the offer remains available for an explicit opt-in.
+		await anthropicSlowModeLanes.hooks({ lowPriority: () => false }).onFailure({
 			lane: LANE,
 			httpStatus: 429,
 			overloaded: false,

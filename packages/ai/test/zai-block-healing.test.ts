@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { type AuthCredentialStore, AuthStorage, type StoredAuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
 import type { UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { zaiRankingStrategy } from "@oh-my-pi/pi-ai/usage/zai";
 
 function creditLimit(windowId: string, fraction: number): UsageLimit {
 	return {
@@ -62,7 +61,14 @@ function makeStorage(usage: UsageReport, scope = ""): { storage: AuthStorage; bl
 	const usageProvider: UsageProvider = { id: "zai", fetchUsage: async () => usage };
 	const storage = new AuthStorage(store, {
 		usageProviderResolver: provider => (provider === "zai" ? usageProvider : undefined),
-		rankingStrategyResolver: provider => (provider === "zai" ? zaiRankingStrategy : undefined),
+		rankingStrategyResolver: () => ({
+			blockScope: () => "credits",
+			healsGlobalBlocks: true,
+			healableBlockScopes: current => {
+				const limits = current.limits.filter(limit => limit.scope.shared);
+				return [{ blockScope: "credits", limits }, { blockScope: "", limits }];
+			},
+		}),
 		configValueResolver: async value => value,
 	});
 	return { storage, blocks };
@@ -93,7 +99,7 @@ describe("ZAI usage-block healing", () => {
 
 		const health = await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 });
 
-		expect(health.accounts[0]?.state).toBe("healthy");
+		expect(health.state).toBe("healthy");
 		expect(blocks.has("")).toBe(false);
 	});
 
@@ -116,7 +122,7 @@ describe("ZAI usage-block healing", () => {
 		await storage.usage.reports();
 
 		expect(blocks.has("")).toBe(true);
-		expect((await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 })).accounts[0]?.state).toBe(
+		expect((await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 })).state).toBe(
 			"depleted",
 		);
 	});
@@ -137,7 +143,7 @@ describe("ZAI usage-block healing", () => {
 		await storage.usage.reports();
 
 		expect(blocks.has("")).toBe(true);
-		expect((await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 })).accounts[0]?.state).toBe(
+		expect((await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 })).state).toBe(
 			"depleted",
 		);
 	});
@@ -150,7 +156,7 @@ describe("ZAI usage-block healing", () => {
 		await storage.usage.reports();
 
 		expect(blocks.has("")).toBe(true);
-		expect((await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 })).accounts[0]?.state).toBe(
+		expect((await storage.health.model("zai", { modelId: "glm-5.3", reserveFraction: 0.1 })).state).toBe(
 			"depleted",
 		);
 	});

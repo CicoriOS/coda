@@ -41,8 +41,7 @@ describe("AnthropicSlowModeController", () => {
 		controller = lanes.lane(LANE);
 		notices = [];
 	});
-	const hooks = (canAutoAccept?: () => boolean | Promise<boolean>) =>
-		lanes.hooks({ canAutoAccept, notify: (_level, message) => notices.push(message) });
+	const hooks = () => lanes.hooks({ notify: (_level, message) => notices.push(message) });
 
 	it("auto-accepts a treatment offer at the session-limit wall and resends immediately", async () => {
 		const resetsAt = nowSec() + 3_600;
@@ -64,26 +63,21 @@ describe("AnthropicSlowModeController", () => {
 		expect(hooks().isActive(LANE)).toBe(true);
 	});
 
-	it("does not take the lane for a control-arm account or when the sibling gate declines", async () => {
+	it("does not take the lane for a control-arm account", async () => {
 		const resetsAt = nowSec() + 3_600;
 		const control = wall(resetsAt);
 		control.signal = signal({ offer: "control", unifiedResetAtSec: resetsAt, unifiedLimitClaim: true });
 		expect(await hooks().onFailure(control)).toBeUndefined();
-
-		expect(await hooks(() => false).onFailure(wall(resetsAt))).toBeUndefined();
 		expect(controller.isActive()).toBe(false);
-		// The declined offer is still remembered, so `/slow on` can take it right away.
-		expect(controller.accept()).toEqual({ kind: "available", resetsAtSec: resetsAt, resume: false });
-		expect(controller.isActive()).toBe(true);
 	});
 
-	it("resends with the slow header when a concurrent request wins the auto-accept race", async () => {
+	it("resends both requests when concurrent offers activate the same lane", async () => {
 		const resetsAt = nowSec() + 3_600;
-		const gate = Promise.withResolvers<boolean>();
-		const slow = hooks(() => gate.promise).onFailure(wall(resetsAt));
-		expect(await hooks().onFailure(wall(resetsAt))).toEqual({ delayMs: 0, capacityWait: false });
-		gate.resolve(true);
-		expect(await slow).toEqual({ delayMs: 0, capacityWait: false });
+		const first = hooks().onFailure(wall(resetsAt));
+		const second = hooks().onFailure(wall(resetsAt));
+		expect(await first).toEqual({ delayMs: 0, capacityWait: false });
+		expect(await second).toEqual({ delayMs: 0, capacityWait: false });
+		expect(notices).toHaveLength(1);
 	});
 
 	it("paces slot_busy retries on the server interval and ends the lane past max-wait", async () => {

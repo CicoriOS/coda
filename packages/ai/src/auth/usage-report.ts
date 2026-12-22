@@ -1,4 +1,3 @@
-import { resolveUsedFraction } from "../usage";
 import type {
 	CredentialRankingContext,
 	CredentialRankingStrategy,
@@ -200,15 +199,6 @@ export function windowResetAt(window: UsageLimit["window"]): number | undefined 
 	return undefined;
 }
 
-/** Normalize a window’s used fraction for ranking. */
-export function normalizeUsageFraction(limit: UsageLimit | undefined): number {
-	const usedFraction = limit?.amount.usedFraction;
-	if (typeof usedFraction !== "number" || !Number.isFinite(usedFraction)) {
-		return 0.5;
-	}
-	return Math.min(Math.max(usedFraction, 0), 1);
-}
-
 /** Select usage limits for account reserve evaluation. */
 export function reserveUsageLimits(
 	strategy: CredentialRankingStrategy | undefined,
@@ -224,45 +214,4 @@ export function reserveUsageLimits(
 		const modelId = limit.scope.modelId;
 		return modelId === undefined || rankingContext.modelId === undefined || modelId === rankingContext.modelId;
 	});
-}
-
-/** Measure currently available quota outside expired windows. */
-export function remainingUsageFraction(
-	strategy: CredentialRankingStrategy | undefined,
-	report: UsageReport | null,
-	rankingContext: CredentialRankingContext,
-	nowMs: number,
-): number | undefined {
-	if (!report) return undefined;
-	const usedFractions = reserveUsageLimits(strategy, report, rankingContext)
-		.filter(limit => {
-			const resetsAt = limit.window?.resetsAt;
-			return resetsAt === undefined || resetsAt > nowMs || report.fetchedAt >= resetsAt;
-		})
-		.map(resolveUsedFraction)
-		.filter((fraction): fraction is number => fraction !== undefined);
-	return usedFractions.length === 0 ? undefined : Math.max(0, 1 - Math.max(...usedFractions));
-}
-
-/**
- * Computes the required drain rate: `headroomFraction / remainingHours` —
- * how fast the window's remaining quota must be consumed to fully use it
- * before it resets and expires. Higher = more headroom at risk of expiring
- * unused = ranked first, so selection chases quota that is about to be
- * wasted ("use it or lose it"). Without a reset clock, the full window
- * duration is assumed to remain so clocked and clockless scores stay comparable.
- */
-export function windowRequiredDrain(limit: UsageLimit | undefined, nowMs: number, fallbackDurationMs: number): number {
-	const headroom = 1 - normalizeUsageFraction(limit);
-	if (headroom <= 0) return 0;
-	const resetAt = windowResetAt(limit?.window);
-	const durationMs = limit?.window?.durationMs ?? fallbackDurationMs;
-	let remainingMs = resetAt === undefined ? durationMs : resetAt - nowMs;
-	if (Number.isFinite(durationMs) && durationMs > 0) {
-		remainingMs = Math.min(remainingMs, durationMs);
-	}
-	// Floor at one minute: a stale report whose reset already passed must
-	// not produce an unbounded urgency score.
-	const remainingHours = Math.max(remainingMs, 60_000) / (60 * 60 * 1000);
-	return headroom / remainingHours;
 }

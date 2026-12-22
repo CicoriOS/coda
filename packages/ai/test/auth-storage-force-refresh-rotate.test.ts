@@ -340,10 +340,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 				return { provider: PROVIDER, fetchedAt: Date.now(), limits: [] };
 			},
 		};
-		const rankingStrategy: CredentialRankingStrategy = {
-			findWindowLimits: () => ({}),
-			windowDefaults: { primaryMs: 60_000, secondaryMs: 60_000 },
-		};
+		const rankingStrategy: CredentialRankingStrategy = { scopeLimits: report => report.limits };
 		const concurrentStorage = new AuthStorage(concurrentStore, {
 			usageProviderResolver: provider => (provider === PROVIDER ? usageProvider : undefined),
 			rankingStrategyResolver: provider => (provider === PROVIDER ? rankingStrategy : undefined),
