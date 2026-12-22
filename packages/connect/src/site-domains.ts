@@ -1,3 +1,5 @@
+import net from "node:net";
+import tls from "node:tls";
 import { proxyFor } from "./router/proxy.ts";
 import { DISCOVERED_SEEDS } from "./domains.generated.ts";
 import { HEALTH_PATH } from "./router/tunnel.ts";
@@ -13,7 +15,72 @@ export interface SiteDomains {
 type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 const LOOKUP_TIMEOUT_MS = 5_000;
+export const TLS_PROBE_TIMEOUT_MS = 5_000;
+const PRODUCTION_PANELS: Record<string, true> = {
+  "https://ai.cicori.com": true,
+  "https://ai.cubegarden.cn": true,
+};
 const HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+export interface TlsProbeOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export type TlsProbe = (origin: string, options?: TlsProbeOptions) => Promise<boolean>;
+
+/**
+ * True when the TCP connection and TLS handshake finish within the deadline (5 s by default). A timeout, an
+ * ECONNRESET/RST or any other handshake failure returns false so bootstrap immediately tries the next panel domain.
+ */
+export function probeTlsHandshake(origin: string, options: TlsProbeOptions = {}): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return Promise.resolve(false);
+  }
+  if (url.protocol === "http:") return Promise.resolve(true);
+  if (url.protocol !== "https:") return Promise.resolve(false);
+  if (options.signal?.aborted) return Promise.resolve(false);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const port = Number(url.port || 443);
+  const timeoutMs = options.timeoutMs ?? TLS_PROBE_TIMEOUT_MS;
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  let settled = false;
+  let socket: tls.TLSSocket | undefined;
+  const finish = (ok: boolean) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onAbort);
+    try {
+      socket?.destroy();
+    } catch {
+      /* already closed */
+    }
+    resolve(ok);
+  };
+  const timer = setTimeout(() => finish(false), timeoutMs);
+  timer.unref?.();
+  const onAbort = () => finish(false);
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    socket = tls.connect({
+      host,
+      port,
+      servername: net.isIP(host) ? undefined : host,
+      rejectUnauthorized: false,
+    });
+  } catch {
+    finish(false);
+    return promise;
+  }
+  socket.once("secureConnect", () => finish(true));
+  socket.once("error", () => finish(false));
+  socket.once("close", () => finish(false));
+  return promise;
+}
 
 function normalizePattern(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -120,6 +187,9 @@ export interface SelectDashboardOriginOptions extends LoginOriginOptions {
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Test seam for the TLS handshake reachability probe. */
+  tlsProbe?: TlsProbe;
+  tlsTimeoutMs?: number;
 }
 
 const PROBE_TIMEOUT_MS = 3_000;
@@ -177,18 +247,31 @@ export async function selectDashboardOrigin(
   candidates: readonly string[] = [],
   options: SelectDashboardOriginOptions = {},
 ): Promise<string> {
-  const panels = DISCOVERED_SEEDS.filter(origin => origin === "https://ai.cicori.com" || origin === "https://ai.cubegarden.cn");
+  const panels = DISCOVERED_SEEDS.filter(origin => Boolean(PRODUCTION_PANELS[origin]));
   const production = options.allowServerListed !== false && (panels.some(panel => domains?.dashboard.includes(new URL(panel).hostname))
     || DISCOVERED_SEEDS.some(origin => origin === trafficBase));
-  if (production && domains?.loginMainland !== undefined) return domains.loginMainland ? "https://ai.cubegarden.cn" : "https://ai.cicori.com";
-  const ordered = production ? panels : dashboardCandidates(trafficBase, domains, candidates, options);
+  const preferred = production && domains?.loginMainland !== undefined
+    ? domains.loginMainland ? "https://ai.cubegarden.cn" : "https://ai.cicori.com"
+    : undefined;
+  const ordered = production && panels.length > 0
+    ? preferred
+      ? [preferred, ...panels.filter(origin => origin !== preferred)]
+      : panels
+    : dashboardCandidates(trafficBase, domains, candidates, options);
   if (ordered.length <= 1) return ordered[0]!;
 
   const f = options.fetch ?? fetch;
   const env = options.env ?? process.env;
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
+  const tlsProbe = options.tlsProbe ?? probeTlsHandshake;
+  const tlsTimeoutMs = options.tlsTimeoutMs ?? TLS_PROBE_TIMEOUT_MS;
 
   for (const origin of ordered) {
+    if (options.signal?.aborted) break;
+    if (PRODUCTION_PANELS[origin]) {
+      const reachable = await tlsProbe(origin, { timeoutMs: tlsTimeoutMs, signal: options.signal }).catch(() => false);
+      if (!reachable) continue;
+    }
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const proxy = proxyFor(new URL(origin), env);

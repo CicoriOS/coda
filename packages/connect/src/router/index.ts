@@ -11,7 +11,7 @@ import { bootstrap } from "./bootstrap.ts";
 import { BUILTIN_RANGES, isCloudflareHeaders, isCloudflareHost, isIpInRanges, loadRanges, pinnedFetch, preferIps, probeIp, type CloudflarePreset, type PreferOptions } from "./cloudflare.ts";
 import { HOP, h2Request, http2Connection, openDirectConnection, type Connection } from "./connection.ts";
 import { proxyFor } from "./proxy.ts";
-import { fetchSiteDomains, selectDashboardOrigin } from "../site-domains.ts";
+import { fetchSiteDomains, probeTlsHandshake, selectDashboardOrigin, TLS_PROBE_TIMEOUT_MS, type TlsProbe } from "../site-domains.ts";
 
 export const CONTROL_PREFIX = "/_cgs-agent/";
 const MAX_REQUEST_BODY = 64 << 20;
@@ -53,6 +53,9 @@ export interface RouterOptions {
   socketOpenTimeoutMs?: number;
   /** Fetch `/cgi/domains` on startup, prefer a healthy dashboard origin, and prioritize Cloudflare-fronted API-only domains. */
   discoverDomains?: boolean;
+  /** Test seam for the TLS handshake reachability probe of the production dashboard panels. */
+  tlsProbe?: TlsProbe;
+  tlsTimeoutMs?: number;
 }
 
 /** The options Bun's WebSocket takes that the Router sets: headers, an http(s) proxy, or the name to verify when it connects to a pinned IP. */
@@ -557,11 +560,27 @@ export function createRouter(o: RouterOptions): RouterImpl {
   const plainFetch = (input: string | URL | Request, init?: RequestInit) => plainDirect(new Request(input, init));
 
   async function discoverAndPrioritize(): Promise<URL | null> {
+    const tlsProbes = new Map<string, Promise<boolean>>();
+    const cachedTlsProbe: TlsProbe = (origin, options) => {
+      let pending = tlsProbes.get(origin);
+      if (!pending) {
+        pending = Promise.resolve((o.tlsProbe ?? probeTlsHandshake)(origin, options)).catch(() => false);
+        tlsProbes.set(origin, pending);
+      }
+      return pending;
+    };
+    const selectOptions = {
+      fetch: plainFetch,
+      env,
+      timeoutMs: probeTimeout,
+      tlsProbe: cachedTlsProbe,
+      tlsTimeoutMs: o.tlsTimeoutMs ?? TLS_PROBE_TIMEOUT_MS,
+    };
     const seedStr = await selectDashboardOrigin(
       candidates[0]!.origin,
       null,
       candidates.map((c) => c.origin),
-      { fetch: plainFetch, env, timeoutMs: probeTimeout },
+      selectOptions,
     );
     const seed = new URL(seedStr);
     const domains = await fetchSiteDomains(plainFetch, seed.origin);
@@ -583,7 +602,7 @@ export function createRouter(o: RouterOptions): RouterImpl {
       seed.origin,
       domains,
       candidates.map((c) => c.origin),
-      { fetch: plainFetch, env, timeoutMs: probeTimeout },
+      selectOptions,
     );
     const dashUrls = dedupeUrls([
       new URL(preferredDash),
