@@ -1140,7 +1140,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("uses a default fallback whose provider authenticates only through a cross-provider env alias", async () => {
+	test("does not authenticate a fallback through an upstream environment alias", async () => {
 		const fallbackId = DEFAULT_MODEL_PER_PROVIDER["xai-oauth"];
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.modelFallback": true,
@@ -1152,12 +1152,10 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "alias-fallback-models.yml"));
 		const originalXaiApiKey = Bun.env.XAI_API_KEY;
 		const originalXaiOauthToken = Bun.env.XAI_OAUTH_TOKEN;
-		// XAI_API_KEY authenticates `xai-oauth` requests through an alias, but
-		// default availability ignores that alias and offers `xai` instead.
 		Bun.env.XAI_API_KEY = "xai-env-key";
 		delete Bun.env.XAI_OAUTH_TOKEN;
 		try {
-			const { session, modelFallbackMessage } = await createAgentSession({
+			const { session } = await createAgentSession({
 				cwd: tempDir,
 				agentDir: tempDir,
 				authStorage,
@@ -1177,9 +1175,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				toolNames: ["read"],
 			});
 			try {
-				expect(session.model?.provider).toBe("xai-oauth");
-				expect(session.model?.id).toBe(fallbackId);
-				expect(modelFallbackMessage).toBeUndefined();
+				expect(session.model).toBeUndefined();
 			} finally {
 				await session.dispose();
 			}
