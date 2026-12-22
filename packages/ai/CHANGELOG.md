@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed obsolete gateway request schemas, the OpenRouter generation lookup, the xAI endpoint default and local AWS profile discovery.
 - Image generation now uses only the configured Codex or Gemini CLI channel, without image model discovery or fallback to upstream hosts.
 - Removed direct embedding, reranking and video clients and their package entry points.
 - Removed the standard OpenAI Responses client, including its WebSocket sessions, resume polling and server-side response chains. Codex retains its own transport.
