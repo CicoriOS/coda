@@ -6,8 +6,7 @@ import * as AIError from "../error";
 import type { Api, Model } from "../types";
 import { isFoundryEnabled } from "../utils/foundry";
 import type { AnthropicFetchOptions } from "./anthropic-client";
-import { normalizeAnthropicBaseUrl, resolveDirectAnthropicBaseUrl } from "./anthropic-state";
-import { resolveGitHubCopilotBaseUrl } from "./github-copilot-headers";
+import { normalizeAnthropicBaseUrl } from "./anthropic-state";
 import { isAnthropicMessagesModel } from "./transform-messages";
 
 const CLAUDE_CODE_TLS_CIPHERS = tls.DEFAULT_CIPHERS;
@@ -44,12 +43,10 @@ function foundryTlsOptionsCacheKey(): string {
 	]);
 }
 
-export function resolveAnthropicBaseUrl(model: Model<"anthropic-messages">, apiKey?: string): string | undefined {
-	if (model.provider === "github-copilot") {
-		return normalizeAnthropicBaseUrl(resolveGitHubCopilotBaseUrl(model.baseUrl, apiKey) ?? model.baseUrl);
-	}
-	if (model.compat.firstPartyProvider) return resolveDirectAnthropicBaseUrl(model);
-	return normalizeAnthropicBaseUrl(model.baseUrl);
+export function resolveAnthropicBaseUrl(model: Model<"anthropic-messages">): string {
+	const baseUrl = normalizeAnthropicBaseUrl(model.baseUrl);
+	if (!baseUrl) throw new AIError.ConfigurationError("Missing Anthropic channel URL");
+	return baseUrl;
 }
 
 function looksLikeFilePath(value: string): boolean {
@@ -142,7 +139,8 @@ export function buildClaudeCodeTlsFetchOptions(
  */
 export function resolveAnthropicPrewarmTarget(model: Model<Api>): { url: string; init: RequestInit } | undefined {
 	if (!isAnthropicMessagesModel(model)) return undefined;
-	const baseUrl = resolveAnthropicBaseUrl(model) ?? "https://api.anthropic.com";
+	const baseUrl = normalizeAnthropicBaseUrl(model.baseUrl);
+	if (!baseUrl) return undefined;
 	if (!isOfficialAnthropicApiUrl(baseUrl)) return undefined;
 	return { url: baseUrl, init: { ...buildClaudeCodeTlsFetchOptions(model, baseUrl) } };
 }

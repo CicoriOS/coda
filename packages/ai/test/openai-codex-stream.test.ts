@@ -96,7 +96,7 @@ function createCodexTestModel(baseUrl?: string): Model<"openai-codex-responses">
 		name: "GPT-5.3 Codex Spark",
 		api: "openai-codex-responses",
 		provider: "openai-codex",
-		baseUrl: baseUrl ?? "",
+		baseUrl: baseUrl ?? "https://relay.example/channel",
 		reasoning: true,
 		preferWebsockets: true,
 		input: ["text"],
@@ -425,7 +425,7 @@ describe("openai-codex streaming", () => {
 		});
 
 		for (const baseUrl of [
-			undefined,
+			"https://relay.example/route/",
 			"https://chatgpt.com/backend-api",
 			"https://chatgpt.com/backend-api/codex",
 			"https://chatgpt.com/backend-api/codex/responses",
@@ -439,7 +439,7 @@ describe("openai-codex streaming", () => {
 		}
 
 		expect(requestedUrls).toEqual([
-			"https://chatgpt.com/backend-api/codex/responses",
+			"https://relay.example/route/codex/responses",
 			"https://chatgpt.com/backend-api/codex/responses",
 			"https://chatgpt.com/backend-api/codex/responses",
 			"https://chatgpt.com/backend-api/codex/responses",
@@ -7391,6 +7391,7 @@ describe("openai-codex streaming", () => {
 		const options = {
 			fetch: fetchMock as FetchImpl,
 			apiKey: token,
+			preferWebsockets: false,
 			sessionId: "turn-state-session",
 			providerSessionState,
 		};
@@ -7769,6 +7770,7 @@ describe("openai-codex streaming", () => {
 		const options = {
 			fetch: fetchMock as FetchImpl,
 			apiKey: createCodexTestToken(),
+			preferWebsockets: false,
 			sessionId: "metadata-turn-state-session",
 			providerSessionState,
 		};

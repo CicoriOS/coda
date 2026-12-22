@@ -2,7 +2,7 @@ import { isBedrockAnthropicRoute, isOfficialAnthropicApiUrl } from "@oh-my-pi/pi
 import { isBedrockRouteUrl } from "@oh-my-pi/pi-catalog/hosts";
 import type { Model } from "../types";
 import type { AnthropicMessagesClientLike } from "./anthropic-client";
-import { normalizeAnthropicBaseUrl, resolveDirectAnthropicBaseUrl } from "./anthropic-state";
+import { normalizeAnthropicBaseUrl } from "./anthropic-state";
 
 function isCompactionCapableModel(model: Model<"anthropic-messages">): boolean {
 	return model.compat.supportsServerCompaction === true && model.remoteCompaction?.enabled !== false;
@@ -27,9 +27,7 @@ function isSupportedCompactionEndpoint(baseUrl: string | undefined): boolean {
 
 /** Whether the model's effective first-party route is the official Anthropic API. */
 export function resolvesToOfficialAnthropicEndpoint(model: Model<"anthropic-messages">): boolean {
-	const baseUrl =
-		model.provider === "anthropic" ? resolveDirectAnthropicBaseUrl(model) : normalizeAnthropicBaseUrl(model.baseUrl);
-	return isOfficialAnthropicApiUrl(baseUrl);
+	return isOfficialAnthropicApiUrl(normalizeAnthropicBaseUrl(model.baseUrl));
 }
 
 /**
@@ -53,11 +51,7 @@ export function supportsAnthropicCompaction(model: Model<"anthropic-messages">, 
 	) {
 		return true;
 	}
-	const route =
-		effectiveBaseUrl ??
-		(model.provider === "anthropic"
-			? resolveDirectAnthropicBaseUrl(model)
-			: normalizeAnthropicBaseUrl(model.baseUrl));
+	const route = effectiveBaseUrl ?? normalizeAnthropicBaseUrl(model.baseUrl);
 	// Bedrock's Anthropic Messages API implements on-demand compaction. The flag is detected
 	// from a Bedrock `/anthropic` baseUrl, or set in models.yml for a proxy or a reroute; it
 	// applies to the model's own endpoint or a Bedrock `/anthropic` route it reaches.

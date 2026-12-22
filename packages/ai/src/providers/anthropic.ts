@@ -4,14 +4,13 @@ import {
 	isOfficialAnthropicApiUrl,
 	resolveAnthropicApiVersion,
 } from "@oh-my-pi/pi-catalog/compat/anthropic";
-import { hostMatchesUrl, isVertexRawPredictUrl, modelMatchesHost } from "@oh-my-pi/pi-catalog/hosts";
+import { isVertexRawPredictUrl, modelMatchesHost } from "@oh-my-pi/pi-catalog/hosts";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { mapEffortToAnthropicAdaptiveEffort } from "@oh-my-pi/pi-catalog/model-thinking";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { calculateCost, getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { isAnthropicOAuthToken } from "@oh-my-pi/pi-catalog/utils";
-import { parseGitHubCopilotApiKey } from "@oh-my-pi/pi-catalog/wire/github-copilot";
 import {
 	$env,
 	$flag,
@@ -26,7 +25,6 @@ import * as AIError from "../error";
 import { cgsReplayForbidden } from "../cgs-inference";
 import { parseToolCallArguments } from "../utils/tool-call-arguments";
 import { waitForRetry } from "../utils/retry-wait";
-import { getEnvApiKey } from "../env-api-key";
 import { OUTPUT_FALLBACK_BUFFER } from "../stream";
 import { wrapFetchForRequestCompression } from "../utils/request-compression";
 import type {
@@ -146,14 +144,6 @@ import {
 	claudeToolPrefix,
 	getClaudeCodeVersion,
 } from "./claude-code-fingerprint";
-import {
-	buildCopilotDynamicHeaders,
-	getCachedCopilotIntegrationId,
-	getCopilotIntegrationCacheKey,
-	hasCopilotVisionInput,
-	resolveCopilotRequestIdentity,
-	wrapFetchForCopilotFallback,
-} from "./github-copilot-headers";
 import { prepareAnthropicImageContext } from "./anthropic-images";
 import { isAnthropicNarrationSignature, servedModelFromAnthropicSignature } from "./anthropic-signature";
 import { getOpenAIPromptCacheKey } from "./openai-shared";
@@ -884,7 +874,6 @@ export type AnthropicClientOptionsArgs = {
 	stream?: boolean;
 	interleavedThinking?: boolean;
 	headers?: Record<string, string>;
-	dynamicHeaders?: Record<string, string>;
 	isOAuth?: boolean;
 	/** See {@link AnthropicOptions.omitClaudeCodeAppHeaders}. */
 	omitClaudeCodeAppHeaders?: boolean;
@@ -906,14 +895,6 @@ export type AnthropicClientOptionsArgs = {
 	sessionId?: string;
 	/** Parent conversation of a side request; routes OpenCode's `x-opencode-session` (see `applyInferenceHeaders`). */
 	parentSessionId?: string;
-	/** Working-identity cache key for this credential+host; undefined off the Copilot path. */
-	copilotCacheKey?: string;
-	/**
-	 * Build-time cache provenance for the wrapper: the cached value the
-	 * outgoing headers were built from, or `null` when the cache was empty at
-	 * build. `undefined` rereads the cache at dispatch.
-	 */
-	copilotCacheSnapshot?: string | null;
 };
 
 export type AnthropicClientOptionsResult = {
@@ -1375,14 +1356,13 @@ function fallbackCreditRequestBody(
 	return body;
 }
 
-function createEmptyUsage(premiumRequests?: number): Usage {
+function createEmptyUsage(): Usage {
 	return {
 		input: 0,
 		output: 0,
 		cacheRead: 0,
 		cacheWrite: 0,
 		totalTokens: 0,
-		...(premiumRequests === undefined ? {} : { premiumRequests }),
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	};
 }
@@ -1987,36 +1967,9 @@ const streamAnthropicOnce = (
 		};
 
 		try {
-			// Built inside the try so a copilot credential/header failure surfaces as
-			// an error event instead of an unhandled rejection that leaves the stream
-			// (and any consumer awaiting `result()`) hanging forever.
 			if (transport) options = transport.prepareOptions(options ?? {});
-			const apiKey = options?.apiKey ?? getEnvApiKey(model.provider) ?? "";
-			const copilotApiKey = model.provider === "github-copilot" ? parseGitHubCopilotApiKey(apiKey) : undefined;
-			const copilotBaseUrl =
-				model.provider === "github-copilot"
-					? (resolveAnthropicBaseUrl(model, apiKey) ?? "https://api.anthropic.com")
-					: undefined;
-			const copilotCacheKey =
-				model.provider === "github-copilot" ? getCopilotIntegrationCacheKey(apiKey, copilotBaseUrl) : undefined;
-			const copilotCached =
-				model.provider === "github-copilot" ? getCachedCopilotIntegrationId(copilotCacheKey) : undefined;
-			const copilotDynamicHeaders = copilotApiKey
-				? buildCopilotDynamicHeaders({
-						messages: context.messages,
-						hasImages: hasCopilotVisionInput(context.messages),
-						premiumMultiplier: model.premiumMultiplier,
-						headers: { ...model.headers, ...options?.headers },
-						integrationId: resolveCopilotRequestIdentity(options?.headers),
-						initiatorOverride: options?.initiatorOverride,
-						enterpriseUrl: copilotApiKey.enterpriseUrl,
-						cachedIntegrationId: copilotCached,
-					})
-				: undefined;
-			if (copilotDynamicHeaders?.premiumRequests !== undefined) {
-				output.usage.premiumRequests = copilotDynamicHeaders.premiumRequests;
-			}
-			const baseUrl = copilotBaseUrl ?? resolveAnthropicBaseUrl(model, apiKey) ?? "https://api.anthropic.com";
+			const apiKey = options?.apiKey ?? "";
+			const baseUrl = resolveAnthropicBaseUrl(model);
 			const supportsEagerToolInputStreaming = resolveEagerToolInputStreamingSupport(model, baseUrl);
 			// A caller-owned client decides the endpoint itself (its `baseURL`, or an
 			// explicit opt-in); it receives the compaction beta per request. A transport
@@ -2297,7 +2250,6 @@ const streamAnthropicOnce = (
 					stream: true,
 					interleavedThinking: options?.interleavedThinking ?? true,
 					headers: options?.headers,
-					dynamicHeaders: copilotDynamicHeaders?.headers,
 					isOAuth: options?.isOAuth,
 					omitClaudeCodeAppHeaders: options?.omitClaudeCodeAppHeaders,
 					hasTools: !!context.tools?.length,
@@ -2307,8 +2259,6 @@ const streamAnthropicOnce = (
 					thinkingDisplay: options?.thinkingDisplay,
 					fetch: options?.fetch,
 					maxRetryDelayMs: options?.maxRetryDelayMs,
-					copilotCacheKey,
-					copilotCacheSnapshot: copilotCached ?? null,
 					sessionId:
 						options?.sessionId ??
 						extractClaudeMetadataSessionId(options?.metadata?.user_id) ??
@@ -2596,7 +2546,7 @@ const streamAnthropicOnce = (
 				output.stopDetails = undefined;
 				output.inputTransformations = undefined;
 				output.providerPayload = undefined;
-				output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+				output.usage = createEmptyUsage();
 				output.stopReason = "stop";
 				firstTokenTime = undefined;
 			};
@@ -3546,7 +3496,7 @@ const streamAnthropicOnce = (
 						output.upstreamModel = undefined;
 						output.errorMessage = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3575,7 +3525,7 @@ const streamAnthropicOnce = (
 						output.errorMessage = undefined;
 						output.inputTransformations = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3618,7 +3568,7 @@ const streamAnthropicOnce = (
 							output.errorMessage = undefined;
 							output.inputTransformations = undefined;
 							output.providerPayload = undefined;
-							output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+							output.usage = createEmptyUsage();
 							output.stopReason = "stop";
 							firstTokenTime = undefined;
 							continue;
@@ -3652,7 +3602,7 @@ const streamAnthropicOnce = (
 						output.upstreamModel = undefined;
 						output.errorMessage = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3694,7 +3644,7 @@ const streamAnthropicOnce = (
 						output.errorMessage = undefined;
 						output.inputTransformations = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3721,7 +3671,7 @@ const streamAnthropicOnce = (
 						output.upstreamModel = undefined;
 						output.errorMessage = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3761,7 +3711,7 @@ const streamAnthropicOnce = (
 						output.responseId = undefined;
 						output.errorMessage = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3825,7 +3775,7 @@ const streamAnthropicOnce = (
 						output.responseId = undefined;
 						output.errorMessage = undefined;
 						output.providerPayload = undefined;
-						output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+						output.usage = createEmptyUsage();
 						output.stopReason = "stop";
 						firstTokenTime = undefined;
 						continue;
@@ -3879,7 +3829,7 @@ const streamAnthropicOnce = (
 					output.errorMessage = undefined;
 					output.stopDetails = undefined;
 					output.providerPayload = undefined;
-					output.usage = createEmptyUsage(copilotDynamicHeaders?.premiumRequests);
+					output.usage = createEmptyUsage();
 					output.stopReason = "stop";
 					firstTokenTime = undefined;
 				}
@@ -4153,7 +4103,6 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 		stream = true,
 		interleavedThinking = true,
 		headers,
-		dynamicHeaders,
 		hasTools = false,
 		hasBufferedInputTools = false,
 		thinkingEnabled = false,
@@ -4164,12 +4113,10 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 		parentSessionId,
 		disableStrictTools: disableStrictToolsOverride,
 		dropPromptCacheBetas = false,
-		copilotCacheKey,
-		copilotCacheSnapshot,
 	} = args;
 	const compat = model.compat;
 	const disableStrictTools = disableStrictToolsOverride ?? compat.disableStrictTools;
-	const baseUrl = resolveAnthropicBaseUrl(model, apiKey);
+	const baseUrl = resolveAnthropicBaseUrl(model);
 	// Adaptive models (`supportsDisplay`) get native interleaved thinking on the
 	// official API, so only non-official signing routes need the beta (#6717).
 	// Two classifications feed the predicate: the effective URL, because Foundry
@@ -4180,20 +4127,12 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 	// Stale-official compat never qualifies: a canonical model rerouted to an
 	// unrecognized proxy keeps `officialEndpoint: true` (see
 	// resolveEagerToolInputStreamingSupport), and signing there is unknowable.
-	// Two signing routes still can't take the beta as this `anthropic-beta` HTTP
-	// header, so they're excluded: Vertex rawPredict accepts betas only in the
-	// JSON body (`anthropic_beta`) and 400s on the header (#5614), and GitHub
-	// Copilot rejects Anthropic betas outright — the `github-copilot` provider
-	// branch below strips them, but a custom provider id or a canonical model
-	// rerouted to `api.githubcopilot.com` / `copilot-api.*` reaches the generic
-	// header builder instead, so exclude those effective URLs here too.
 	const needsInterleavedBeta =
 		interleavedThinking &&
 		(!model.thinking?.supportsDisplay ||
 			(!isOfficialAnthropicApiUrl(baseUrl) &&
 				(isAnthropicSigningProxyUrl(baseUrl) || (compat.signingEndpoint && !compat.officialEndpoint)) &&
-				!isVertexRawPredictUrl(baseUrl ?? "") &&
-				!hostMatchesUrl(baseUrl, "githubCopilot")));
+				!isVertexRawPredictUrl(baseUrl)));
 	const oauthToken = isOAuth ?? isAnthropicOAuthToken(apiKey);
 	const supportsEagerToolInputStreaming = resolveEagerToolInputStreamingSupport(model, baseUrl);
 	// The beta streams every tool eagerly, so it is skipped when a tool needs buffered input.
@@ -4213,57 +4152,6 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 	// Only OAuth requests inject the CC billing header; no API-key request can ever
 	// contain it, so there is no need to install the rewriter for those.
 	const cchFetch = oauthToken ? wrapFetchForCch(baseFetch) : baseFetch;
-	if (model.provider === "github-copilot") {
-		const copilotApiKey = parseGitHubCopilotApiKey(apiKey).accessToken;
-		// The GitHub Copilot Anthropic proxy doesn't accept Anthropic beta
-		// features. Forward only caller-supplied betas.
-		const betaFeatures = [...extraBetas];
-		const mergedCopilotHeaders = mergeHeaders(
-			{
-				Accept: stream ? "text/event-stream" : "application/json",
-				"Content-Type": "application/json",
-				"anthropic-version": resolveAnthropicApiVersion(baseUrl),
-				"Anthropic-Dangerous-Direct-Browser-Access": "true",
-				Authorization: `Bearer ${copilotApiKey}`,
-				...(betaFeatures.length > 0 ? { "anthropic-beta": buildBetaHeader([], betaFeatures) } : {}),
-			},
-			model.headers,
-			dynamicHeaders,
-			headers,
-		);
-		// Unlike the generic builder below, this branch has no enforced-key
-		// filter: a caller-supplied `anthropic-beta` lands in the default
-		// headers verbatim, cache betas included.
-		const defaultHeaders = dropPromptCacheBetas
-			? stripHeaderBetas(mergedCopilotHeaders, promptCacheBetas)
-			: mergedCopilotHeaders;
-		applyInferenceHeaders(defaultHeaders, {
-			provider: model.provider,
-			providerType: model.providerType,
-			protocol: "anthropic",
-			sessionId,
-			parentSessionId,
-		});
-
-		return {
-			isOAuthToken: false,
-			apiKey: null,
-			authToken: copilotApiKey,
-			baseURL: baseUrl,
-			maxRetries: 5,
-			maxRetryDelayMs,
-			defaultHeaders,
-			fetch: wrapFetchForCopilotFallback(
-				cchFetch,
-				true,
-				resolveCopilotRequestIdentity(headers),
-				copilotCacheKey ?? getCopilotIntegrationCacheKey(apiKey, baseUrl),
-				copilotCacheSnapshot,
-			),
-			fetchOptions,
-		};
-	}
-
 	const betaFeatures = [...extraBetas];
 	if (needsFineGrainedToolStreamingBeta) {
 		betaFeatures.push(fineGrainedToolStreamingBeta);
@@ -4277,7 +4165,6 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 		foundryCustomHeaders,
 		getUmansWebSearchHeader(model, mergeHeaders(model.headers, headers)),
 		headers,
-		dynamicHeaders,
 	);
 	// `anthropic-beta` is an enforced key, so most endpoints drop a caller's
 	// value outright — but `allowAnthropicHeaderOverrides` lets it replace our
@@ -4323,25 +4210,6 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 		return {
 			isOAuthToken: false,
 			apiKey: null,
-			authToken: null,
-			baseURL: baseUrl,
-			maxRetries: 5,
-			maxRetryDelayMs,
-			defaultHeaders,
-			fetch: cchFetch,
-			fetchOptions,
-		};
-	}
-
-	// OpenCode Go/Zen and Umans validate Anthropic-compatible API-key auth
-	// through `X-Api-Key`; bearer-only requests reach the endpoint but fail auth
-	// with `401 Missing API key` (#6510). Drop the auto-built `Authorization`
-	// header and keep `apiKey` so the client emits `X-Api-Key`.
-	if (model.provider === "opencode-go" || model.provider === "opencode-zen" || model.provider === "umans") {
-		delete defaultHeaders.Authorization;
-		return {
-			isOAuthToken: false,
-			apiKey,
 			authToken: null,
 			baseURL: baseUrl,
 			maxRetries: 5,

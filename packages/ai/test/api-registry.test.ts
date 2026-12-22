@@ -16,9 +16,9 @@ describe("custom API registry", () => {
 	const streamSimple: CustomStreamSimpleFn = () => ({}) as unknown as AssistantMessageEventStream;
 
 	test("rejects registrations that collide with built-in API names", () => {
-		expect(() => registerCustomApi("openai-responses", streamSimple)).toThrow(
-			'Cannot register custom API "openai-responses": built-in API names are reserved.',
-		);
+		for (const api of ["anthropic-messages", "google-gemini-cli", "openai-codex-responses", "openai-completions"]) {
+			expect(() => registerCustomApi(api, streamSimple)).toThrow(/reserved/);
+		}
 	});
 
 	test("unregisterCustomApis removes only matching source registrations", () => {

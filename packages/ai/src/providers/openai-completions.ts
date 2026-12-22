@@ -3,9 +3,7 @@ import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { resolveWireModelId } from "@oh-my-pi/pi-catalog/model-thinking";
 import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
-import { clinePassClientHeaders } from "@oh-my-pi/pi-catalog/wire/cline-pass";
 import {
-	$env,
 	isRecord,
 	logger,
 	parseStreamingJson,
@@ -25,13 +23,10 @@ import {
 	reasoningDetailsWithoutThinkingText,
 	signatureReasoningField,
 } from "../utils/reasoning-source";
-import { getKimiCommonHeaders } from "../registry/oauth/kimi";
-import { getEnvApiKey } from "../env-api-key";
 import type {
 	AssistantMessage,
 	Context,
 	Message,
-	MessageAttribution,
 	Model,
 	ProviderSessionState,
 	ServiceTier,
@@ -104,7 +99,6 @@ import {
 	resolveOpenAIReasoningEffortFallback,
 } from "./openai-reasoning-fallback";
 import { servedModelFromOpenRouterReasoning } from "./anthropic-signature";
-import { resolveCopilotRequestIdentity, wrapFetchForCopilotFallback } from "./github-copilot-headers";
 import { getNativeFinishReasonError } from "./native-finish-reason";
 import {
 	applyChatCompletionsReasoningParams,
@@ -126,9 +120,7 @@ import {
 	type OpenAICompatPolicy,
 	type OpenAICompletionsParams,
 	type OpenAIPromptCacheOptions,
-	type OpenAIRequestSetup,
 	type OpenAIStrictToolsState,
-	parseAzureDeploymentNameMap,
 	readOpenRouterRawMetadata,
 	resolveOpenAICompatPolicy,
 	resolveOpenAICompletionsOutputClamp,
@@ -989,7 +981,7 @@ const streamOpenAICompletionsOnce = (
 
 		try {
 			const policy = resolveOpenAICompatForRequest(model, options, Boolean(context.tools?.length));
-			const apiKey = options?.apiKey || getEnvApiKey(model.provider) || "";
+			const apiKey = options?.apiKey ?? "";
 			const idleTimeoutFallbackMs = model.compat.streamIdleTimeoutMs;
 			const idleTimeoutMs = options?.streamIdleTimeoutMs ?? getOpenAIStreamIdleTimeoutMs(idleTimeoutFallbackMs);
 			const firstEventTimeoutMs =
@@ -998,28 +990,15 @@ const streamOpenAICompletionsOnce = (
 			const requestTimeoutMs =
 				firstEventTimeoutMs !== undefined && firstEventTimeoutMs > 0 ? firstEventTimeoutMs : undefined;
 			const promptCacheSessionId = getOpenAIPromptCacheKey(options);
-			const {
-				copilotPremiumRequests,
-				baseUrl,
-				headers,
-				query,
-				requestHeaders,
-				copilotCacheKey,
-				copilotCacheSnapshot,
-			} = createRequestSetup(
-				model,
-				context,
+			const { baseUrl, headers, requestHeaders } = resolveOpenAIRequestSetup(model, {
 				apiKey,
-				options?.headers,
-				options?.initiatorOverride,
+				extraHeaders: options?.headers,
+				messages: context.messages,
 				promptCacheSessionId,
-				options?.sessionId,
-				// The family affinity key rides only an explicit prompt-cache
-				// identity; the sessionId-derived cache-id fallback never does.
-				options?.promptCacheKey ? promptCacheSessionId : undefined,
-				options?.parentSessionId,
-			);
-			const premiumRequestsTotal = copilotPremiumRequests;
+				sessionId: options?.sessionId,
+				promptCacheAffinityKey: options?.promptCacheKey ? promptCacheSessionId : undefined,
+				parentSessionId: options?.parentSessionId,
+			});
 			let appliedStrictTools = false;
 			const requestReasoningEffortFallbacks = new Map<string, OpenAIReasoningEffortFallback>();
 			const attemptedReasoningEffortFallbacks = new Set<string>();
@@ -1033,9 +1012,7 @@ const streamOpenAICompletionsOnce = (
 			const strictToolsScope = getOpenAIStrictToolsScope(model, baseUrl);
 			let disableStrictTools = isStrictToolsDisabledForScope(providerSessionState, strictToolsScope);
 			const trimmedBaseUrl = baseUrl.replace(/\/+$/, "");
-			const completionsUrl = query
-				? `${trimmedBaseUrl}/chat/completions?${new URLSearchParams(query)}`
-				: `${trimmedBaseUrl}/chat/completions`;
+			const completionsUrl = `${trimmedBaseUrl}/chat/completions`;
 			const createCompletionsStream = async (toolStrictModeOverride?: ToolStrictModeOverride) => {
 				const effectiveToolStrictModeOverride = disableStrictTools ? "none" : toolStrictModeOverride;
 				const builtParams = buildParams(model, context, options, effectiveToolStrictModeOverride);
@@ -1091,13 +1068,7 @@ const streamOpenAICompletionsOnce = (
 						signal: requestSignal,
 						maxAttempts: options?.maxHttpAttempts,
 						shouldRetryResponse: model.capabilities?.instant ? () => false : undefined,
-						fetch: wrapFetchForCopilotFallback(
-							wrapFetchForRequestCompression(options?.fetch ?? fetch, model),
-							model.provider === "github-copilot",
-							resolveCopilotRequestIdentity(options?.headers),
-							copilotCacheKey,
-							copilotCacheSnapshot,
-						),
+						fetch: wrapFetchForRequestCompression(options?.fetch ?? fetch, model),
 						// Transient 408/429/5xx get Retry-After-aware transport retries.
 						// The first-event watchdog above aborts `requestSignal`, which
 						// bounds every attempt and backoff sleep — retries cannot
@@ -1179,9 +1150,6 @@ const streamOpenAICompletionsOnce = (
 					disableStrictTools = true;
 					openaiStream = await createCompletionsStream("none");
 				}
-			}
-			if (premiumRequestsTotal !== undefined) {
-				output.usage.premiumRequests = premiumRequestsTotal;
 			}
 			stream.push({ type: "start", partial: output });
 
@@ -1493,7 +1461,6 @@ const streamOpenAICompletionsOnce = (
 				output.usage = parseChunkUsage(
 					rawUsage,
 					model,
-					premiumRequestsTotal,
 					output.timestamp,
 					parseFireworksCachedPromptTokens(responseHeaders),
 				);
@@ -2099,48 +2066,6 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions"> = (mo
 	});
 };
 
-function createRequestSetup(
-	model: Model<"openai-completions">,
-	context: Context,
-	apiKey?: string,
-	extraHeaders?: Record<string, string>,
-	initiatorOverride?: MessageAttribution,
-	promptCacheSessionId?: string,
-	sessionId?: string,
-	promptCacheAffinityKey?: string,
-	parentSessionId?: string,
-): OpenAIRequestSetup & { baseUrl: string } {
-	const apiVersion = $env.AZURE_OPENAI_API_VERSION || "2024-10-21";
-	const deploymentName = parseAzureDeploymentNameMap($env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP).get(model.id) ?? model.id;
-	const setup = resolveOpenAIRequestSetup(model, {
-		apiKey,
-		extraHeaders,
-		initiatorOverride,
-		promptCacheSessionId,
-		sessionId,
-		promptCacheAffinityKey,
-		parentSessionId,
-		messages: context.messages,
-		defaultBaseUrl: "https://api.openai.com/v1",
-		// Provider auth/header overlay: Kimi-code hosts require shared client
-		// attribution headers prepended before caller headers. Kept here (not in
-		// the shared helper) because it is provider-specific request setup.
-		// ClinePass sends the mirrored Cline CLI identity; documented in wire/cline-pass.ts.
-		prependHeaders:
-			model.provider === "kimi-code"
-				? getKimiCommonHeaders
-				: model.provider === "cline-pass"
-					? () => clinePassClientHeaders(promptCacheSessionId)
-					: undefined,
-		alibabaCodingPlanAuth: true,
-		azureChatCompletions: { apiVersion, deploymentName },
-	});
-	if (!setup.baseUrl) {
-		throw new AIError.ConfigurationError("OpenAI request setup did not resolve a base URL");
-	}
-	return setup as OpenAIRequestSetup & { baseUrl: string };
-}
-
 function resolveOpenAICompatForRequest(
 	model: Model<"openai-completions">,
 	options: OpenAICompletionsOptions | undefined,
@@ -2476,7 +2401,6 @@ function parseFireworksCachedPromptTokens(headers: Headers | undefined): number 
 export function parseChunkUsage(
 	rawUsage: object,
 	model: Model<"openai-completions">,
-	premiumRequests: number | undefined,
 	timestamp?: number,
 	cachedTokensHeader?: number,
 ): AssistantMessage["usage"] {
@@ -2533,7 +2457,6 @@ export function parseChunkUsage(
 	const usage: AssistantMessage["usage"] = {
 		...accounting,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		...(premiumRequests !== undefined ? { premiumRequests } : {}),
 	};
 	calculateCost(model, usage, timestamp);
 	applyProviderReportedCost(model, usage, rawUsage);

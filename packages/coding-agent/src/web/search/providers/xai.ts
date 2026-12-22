@@ -1,5 +1,5 @@
 import { type Api, type AuthStorage, type Model, withAuth } from "@oh-my-pi/pi-ai";
-import { resolveXaiBaseUrl, XAI_DEFAULT_BASE_URL } from "@oh-my-pi/pi-ai/providers/xai-base-url";
+import { XAI_DEFAULT_BASE_URL } from "@oh-my-pi/pi-ai/providers/xai-base-url";
 import { buildModelProviderPriorityRank } from "@oh-my-pi/pi-catalog/identity";
 import type { ModelRegistry } from "../../../config/model-registry";
 import { pickDefaultAvailableModel, resolveRoleChain } from "../../../config/model-resolver";
@@ -559,11 +559,7 @@ export async function requestXAIResponses(
 		modelRegistry.resolver(model, request.sessionId),
 		async key => {
 			const transport: XAIHttpTransport = {
-				// XAI_BASE_URL never receives official OAuth credentials: neither an OAuth-origin
-				// credential nor an OAuth access-token bearer leaves the bundled endpoint.
-				baseURL: officialOAuthCredential
-					? model.baseUrl
-					: (resolveXaiBaseUrl(model.provider, model.baseUrl, key) ?? model.baseUrl),
+				baseURL: model.baseUrl,
 				headers: await modelRegistry.resolveModelHeaders(model, request.signal),
 			};
 			return callXAIResponses(key, request, body, transport);

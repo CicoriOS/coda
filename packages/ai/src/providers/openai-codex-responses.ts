@@ -4,7 +4,6 @@ import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import {
 	applyCodexResidencyHeader,
-	CODEX_BASE_URL,
 	codexRoutingHint,
 	getCodexAccountId,
 	OPENAI_HEADER_VALUES,
@@ -28,7 +27,6 @@ import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import * as AIError from "../error";
 import { cgsReplayForbidden } from "../cgs-inference";
 import { parseToolCallArguments, replayableToolCallArguments } from "../utils/tool-call-arguments";
-import { getEnvApiKey } from "../env-api-key";
 import type {
 	Api,
 	AssistantMessage,
@@ -1283,7 +1281,7 @@ function createCodexRequestContext(
 		turnStartedAtUnixMs?: number;
 	},
 ): CodexRequestContext {
-	const apiKey = options?.apiKey || getEnvApiKey(model.provider) || "";
+	const apiKey = options?.apiKey ?? "";
 	if (!apiKey) {
 		throw new AIError.MissingApiKeyError(model.provider);
 	}
@@ -1291,7 +1289,7 @@ function createCodexRequestContext(
 	const accountId = getCodexAccountId(apiKey);
 	applyCodexAccessPrograms(transformedBody, model, accountId, options?.codexAccessPrograms);
 	dropUnofferedServiceTier(transformedBody, model, accountId);
-	const baseUrl = model.baseUrl || CODEX_BASE_URL;
+	const baseUrl = model.baseUrl;
 	const url = resolveCodexResponsesUrl(baseUrl);
 
 	const transportSessionId = normalizeOpenAIPromptCacheKey(options?.sessionId);
@@ -3297,7 +3295,7 @@ export const streamOpenAICodexResponses: StreamFunction<"openai-codex-responses"
 					requestContext: requestContext ?? {
 						apiKey: "",
 						accountId: "",
-						baseUrl: model.baseUrl || CODEX_BASE_URL,
+						baseUrl: model.baseUrl,
 						url: "",
 						requestHeaders: {},
 						codexClientVersion: getCodexClientVersion(),
@@ -3351,10 +3349,10 @@ export async function prewarmOpenAICodexResponses(
 		| "serviceTier"
 	>,
 ): Promise<void> {
-	const apiKey = options?.apiKey || getEnvApiKey(model.provider) || "";
+	const apiKey = options?.apiKey ?? "";
 	if (!apiKey) return;
 	const accountId = getCodexAccountId(apiKey);
-	const baseUrl = model.baseUrl || CODEX_BASE_URL;
+	const baseUrl = model.baseUrl;
 	const url = resolveCodexResponsesUrl(baseUrl);
 	const transportSessionId = normalizeOpenAIPromptCacheKey(options?.sessionId);
 	const promptCacheKey = transportSessionId;
@@ -4342,8 +4340,8 @@ function redactHeaders(headers: Headers): Record<string, string> {
 
 /** Resolve a Codex Responses endpoint exactly as the chat and compaction transports do. */
 export function resolveCodexResponsesUrl(baseUrl: string | undefined): string {
-	const raw = baseUrl && baseUrl.trim().length > 0 ? baseUrl : CODEX_BASE_URL;
-	const normalized = raw.replace(/\/+$/, "");
+	if (!baseUrl?.trim()) throw new AIError.ConfigurationError("Missing Codex channel URL");
+	const normalized = baseUrl.replace(/\/+$/, "");
 	if (normalized.endsWith("/codex/responses")) return normalized;
 	if (normalized.endsWith("/codex")) return `${normalized}/responses`;
 	return `${normalized}/codex/responses`;

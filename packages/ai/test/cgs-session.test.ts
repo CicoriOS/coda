@@ -112,18 +112,18 @@ describe("CGS session identity switch (cgscli patch P9)", () => {
 		expect(withCgsSessionIdentity("cgs-codex", options).sessionId).toBe("s1");
 	});
 
-	it("a new identity clears what the old one left: Claude threads and Antigravity ids, never the endpoint", () => {
+	it("a new identity clears what the old one left: Claude threads and Antigravity ids", () => {
 		const states: States = new Map();
 		const threads = claudeThreads(states);
 		const agy = getAntigravityProviderSessionState(states)!;
-		Object.assign(agy, { lastGoodEndpoint: "http://e", agentId: "a", trajectoryId: "t", sessionId: "7", stepIndex: 4, requestCount: 2, lastExecutionId: "x" });
+		Object.assign(agy, { agentId: "a", trajectoryId: "t", sessionId: "7", stepIndex: 4, requestCount: 2, lastExecutionId: "x" });
 		install({});
 		withCgsSessionIdentity("cgs-claude", { sessionId: "s1", providerSessionState: states });
 		expect(threads.size).toBe(1); // a first sighting only records
 		install({ "cgs-claude": 1 });
 		withCgsSessionIdentity("cgs-claude", { sessionId: "s1", providerSessionState: states });
 		expect(threads.size).toBe(0);
-		expect(agy).toMatchObject({ lastGoodEndpoint: "http://e", agentId: undefined, trajectoryId: undefined, sessionId: undefined, stepIndex: undefined, requestCount: undefined, lastExecutionId: undefined });
+		expect(agy).toMatchObject({ agentId: undefined, trajectoryId: undefined, sessionId: undefined, stepIndex: undefined, requestCount: undefined, lastExecutionId: undefined });
 		// later calls in the same epoch do not clear again
 		threads.set("t2", {});
 		withCgsSessionIdentity("cgs-claude", { sessionId: "s1", providerSessionState: states });

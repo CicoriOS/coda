@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import * as BedrockProvider from "@oh-my-pi/pi-ai/providers/amazon-bedrock";
-import { setBedrockProviderModule, streamBedrock } from "@oh-my-pi/pi-ai/providers/register-builtins";
+import * as Gemini from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
+import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/register-builtins";
 import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai/types";
 import type { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
-// The transport override is process-global: put the built-in back so later files stream for real.
-afterEach(() => setBedrockProviderModule(BedrockProvider));
+afterEach(() => vi.restoreAllMocks());
 
 async function drainMicrotasksUntil(predicate: () => boolean, errorMessage: string): Promise<void> {
 	for (let i = 0; i < 1000; i++) {
@@ -19,20 +18,20 @@ async function drainMicrotasksUntil(predicate: () => boolean, errorMessage: stri
 
 function createModel(
 	overrides: { reasoning?: boolean; compat?: { streamIdleTimeoutMs?: number } } = {},
-): Model<"bedrock-converse-stream"> {
-	return buildModel({
-		id: "mock-bedrock",
-		name: "Mock Bedrock",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
+): Model<"google-gemini-cli"> {
+	const model = buildModel({
+		id: "mock-gemini",
+		name: "Mock Gemini",
+		api: "google-gemini-cli",
+		provider: "cgs-antigravity",
 		baseUrl: "https://example.invalid",
 		reasoning: overrides.reasoning ?? false,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 8192,
 		maxTokens: 2048,
-		compat: overrides.compat,
 	});
+	return { ...model, compat: { ...model.compat, ...overrides.compat } };
 }
 
 function createAssistantMessage(
@@ -42,9 +41,9 @@ function createAssistantMessage(
 	return {
 		role: "assistant",
 		content: [{ type: "text", text: errorMessage ? `error: ${errorMessage}` : "ok" }],
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		model: "mock-bedrock",
+		api: "google-gemini-cli",
+		provider: "cgs-antigravity",
+		model: "mock-gemini",
 		usage: {
 			input: 0,
 			output: 0,
@@ -72,11 +71,9 @@ describe("register-builtins lazy streams", () => {
 			result: async () => finalMessage,
 		} as unknown as AssistantMessageEventStream;
 
-		setBedrockProviderModule({
-			streamBedrock: () => source,
-		});
+		vi.spyOn(Gemini, "streamGoogleGeminiCli").mockReturnValue(source);
 
-		const stream = streamBedrock(createModel(), baseContext, {});
+		const stream = streamGoogleGeminiCli(createModel(), baseContext, {});
 		const result = await Promise.race([stream.result(), Bun.sleep(100).then(() => "timeout" as const)]);
 
 		expect(result).not.toBe("timeout");
@@ -91,15 +88,13 @@ describe("register-builtins lazy streams", () => {
 		const source = {
 			async *[Symbol.asyncIterator]() {
 				yield { type: "start", partial: partialMessage } as const;
-				throw new Error("bedrock exploded");
+				throw new Error("gemini exploded");
 			},
 		} as unknown as AssistantMessageEventStream;
 
-		setBedrockProviderModule({
-			streamBedrock: () => source,
-		});
+		vi.spyOn(Gemini, "streamGoogleGeminiCli").mockReturnValue(source);
 
-		const stream = streamBedrock(createModel(), baseContext, {});
+		const stream = streamGoogleGeminiCli(createModel(), baseContext, {});
 		const result = await Promise.race([stream.result(), Bun.sleep(100).then(() => "timeout" as const)]);
 
 		expect(result).not.toBe("timeout");
@@ -107,7 +102,7 @@ describe("register-builtins lazy streams", () => {
 			throw new Error("Timed out waiting for forwarded error result");
 		}
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toContain("bedrock exploded");
+		expect(result.errorMessage).toContain("gemini exploded");
 	});
 
 	it("turns idle lazy provider streams into retryable terminal errors", async () => {
@@ -128,14 +123,12 @@ describe("register-builtins lazy streams", () => {
 			},
 		} as unknown as AssistantMessageEventStream;
 
-		setBedrockProviderModule({
-			streamBedrock: (_model, _context, options) => {
-				providerSignal = options.signal;
-				return source;
-			},
+		vi.spyOn(Gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+			providerSignal = options.signal;
+			return source;
 		});
 
-		const stream = streamBedrock(createModel(), baseContext, { streamIdleTimeoutMs: 10 });
+		const stream = streamGoogleGeminiCli(createModel(), baseContext, { streamIdleTimeoutMs: 10 });
 		const result = await Promise.race([stream.result(), Bun.sleep(500).then(() => "timeout" as const)]);
 
 		expect(result).not.toBe("timeout");
@@ -170,19 +163,17 @@ describe("register-builtins lazy streams", () => {
 			},
 		} as unknown as AssistantMessageEventStream;
 
-		setBedrockProviderModule({
-			streamBedrock: (_model, _context, options) => {
-				providerSignal = options.signal;
-				return source;
-			},
+		vi.spyOn(Gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+			providerSignal = options.signal;
+			return source;
 		});
 
 		// No per-call option: the catalog compat override must reach the lazy
-		// watchdog (a stalled Bedrock stream previously waited the generic 300s
+		// watchdog (a stalled Gemini stream previously waited the generic 300s
 		// default because model.compat was ignored on this path).
 		const model = createModel({ reasoning: true, compat: { streamIdleTimeoutMs: 20 } });
 		expect(model.compat.streamIdleTimeoutMs).toBe(20);
-		const stream = streamBedrock(model, baseContext, {});
+		const stream = streamGoogleGeminiCli(model, baseContext, {});
 		// Real-clock race guard (matching this file's other lazy-stream tests):
 		// the lazy watchdog runs on the platform clock, so fake timers cannot
 		// drive it; the 20ms compat deadline settles the result long before the
@@ -221,11 +212,9 @@ describe("register-builtins lazy streams", () => {
 				},
 			} as unknown as AssistantMessageEventStream;
 
-			setBedrockProviderModule({
-				streamBedrock: (_model, _context, options) => {
-					providerSignal = options.signal;
-					return source;
-				},
+			vi.spyOn(Gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+				providerSignal = options.signal;
+				return source;
 			});
 
 			// reasoning:true would floor the watchdog at 600s for this id — the
@@ -237,7 +226,7 @@ describe("register-builtins lazy streams", () => {
 			// First-event watchdog stays out of this case's scope (mirrors the
 			// direct-Anthropic 0-disable test): fake-timer advancement could
 			// otherwise outrun the microtask that consumes the first event.
-			const resultPromise = streamBedrock(model, baseContext, {
+			const resultPromise = streamGoogleGeminiCli(model, baseContext, {
 				signal: abortController.signal,
 				streamFirstEventTimeoutMs: 0,
 			}).result();
@@ -252,7 +241,7 @@ describe("register-builtins lazy streams", () => {
 
 			await drainMicrotasksUntil(
 				() => steadyState,
-				"Bedrock mock stream did not reach steady-state idle for the compat-disabled watchdog test",
+				"Gemini mock stream did not reach steady-state idle for the compat-disabled watchdog test",
 			);
 			// Well past the generic 300s idle budget: the disabled watchdog must
 			// not classify the post-first-event silence as a stall.
@@ -291,14 +280,12 @@ describe("register-builtins lazy streams", () => {
 			},
 		} as unknown as AssistantMessageEventStream;
 
-		setBedrockProviderModule({
-			streamBedrock: (_model, _context, options) => {
-				providerSignal = options.signal;
-				return source;
-			},
+		vi.spyOn(Gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+			providerSignal = options.signal;
+			return source;
 		});
 
-		const stream = streamBedrock(createModel(), baseContext, {
+		const stream = streamGoogleGeminiCli(createModel(), baseContext, {
 			signal: abortController.signal,
 			streamIdleTimeoutMs: 500,
 		});

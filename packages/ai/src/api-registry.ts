@@ -18,30 +18,10 @@ import type {
 
 const BUILTIN_API_IDS = [
 	"openai-completions",
-	"openai-responses",
-	"openrouter",
 	"openai-codex-responses",
-	"azure-openai-responses",
 	"anthropic-messages",
-	"bedrock-converse-stream",
-	"google-generative-ai",
 	"google-gemini-cli",
-	"google-vertex",
-	"kiro-api",
-	"ollama-chat",
-	"cursor-agent",
-	"factory-droid-agent",
-	"gitlab-duo-agent",
-	"devin-agent",
-	"antigravity-acp",
-	"apple-foundation-models",
 ] as const satisfies readonly KnownApi[];
-
-type _MissingBuiltinApis = Exclude<KnownApi, (typeof BUILTIN_API_IDS)[number]>;
-type _CheckBuiltinApis = _MissingBuiltinApis extends never
-	? true
-	: ["BUILTIN_APIS is missing KnownApi values", _MissingBuiltinApis];
-true satisfies _CheckBuiltinApis;
 
 const BUILTIN_APIS = new Set<KnownApi>(BUILTIN_API_IDS);
 

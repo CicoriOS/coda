@@ -5,7 +5,6 @@ import {
 	shouldRefreshGeminiCliCredentials,
 	streamGoogleGeminiCli,
 } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
-import { getOAuthApiKey } from "@oh-my-pi/pi-ai/registry/oauth";
 import type {
 	AssistantMessageEvent,
 	Context,
@@ -80,36 +79,6 @@ const validationRequiredBody = JSON.stringify({
 });
 
 describe("Google Gemini CLI alignment", () => {
-	it("encodes enriched OAuth JSON while preserving token + projectId", async () => {
-		const expiresAt = Date.now() + 60 * 60 * 1000;
-		const result = await getOAuthApiKey("google-antigravity", {
-			"google-antigravity": {
-				access: "access-token",
-				refresh: "refresh-token",
-				expires: expiresAt,
-				projectId: "proj-123",
-				email: "dev@example.com",
-				accountId: "acct-1",
-			},
-		});
-
-		expect(result).not.toBeNull();
-		const payload = JSON.parse(result!.apiKey) as {
-			token?: string;
-			projectId?: string;
-			refreshToken?: string;
-			expiresAt?: number;
-			email?: string;
-			accountId?: string;
-		};
-		expect(payload.token).toBe("access-token");
-		expect(payload.projectId).toBe("proj-123");
-		expect(payload.refreshToken).toBe("refresh-token");
-		expect(payload.expiresAt).toBe(expiresAt);
-		expect(payload.email).toBe("dev@example.com");
-		expect(payload.accountId).toBe("acct-1");
-	});
-
 	it("accepts legacy, alias, and enriched OAuth JSON payloads", () => {
 		const legacy = parseGeminiCliCredentials(JSON.stringify({ token: "legacy-token", projectId: "proj-legacy" }));
 		expect(legacy).toEqual({

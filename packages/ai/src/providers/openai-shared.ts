@@ -14,18 +14,7 @@ import type {
 	ResolvedOpenAISharedCompat,
 	VercelGatewayRouting,
 } from "@oh-my-pi/pi-catalog/types";
-import { parseAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
-import { parseOtariCredential } from "@oh-my-pi/pi-catalog/wire/otari";
-import { resolveXiaomiRequestBaseUrl } from "../registry/oauth/xiaomi";
 import {
-	COREWEAVE_PROJECT_HEADER,
-	coreWeaveProjectHeaders,
-	hasCoreWeaveProjectHeader,
-	removeBlankCoreWeaveProjectHeaders,
-} from "@oh-my-pi/pi-catalog/wire/coreweave";
-import { parseGitHubCopilotApiKey } from "@oh-my-pi/pi-catalog/wire/github-copilot";
-import {
-	$env,
 	classifyJsonPrefix,
 	cloneJsonTree,
 	extractHttpStatusFromError,
@@ -34,9 +23,7 @@ import {
 	parseImageMetadata,
 	parseStreamingJsonThrottled,
 	stringifyJson,
-	USER_AGENT,
 } from "@oh-my-pi/pi-utils";
-import { NO_AUTH_SENTINEL } from "../auth-retry";
 import * as AIError from "../error";
 import { parseToolCallArguments, replayableToolCallArguments } from "../utils/tool-call-arguments";
 import {
@@ -48,7 +35,6 @@ import {
 	type Context,
 	type ImageContent,
 	type Message,
-	type MessageAttribution,
 	type Model,
 	OPENAI_MAX_OUTPUT_TOKENS,
 	getPremiumServiceTierRequests,
@@ -67,8 +53,6 @@ import {
 	type Usage,
 } from "../types";
 import { mergeHeaders } from "./anthropic-headers";
-import { resolveCopilotRequestIdentity } from "./github-copilot-headers";
-import { resolveXaiBaseUrl } from "./xai-base-url";
 
 export type { OpenAIPromptCacheOptions } from "../types";
 
@@ -100,15 +84,7 @@ import {
 	isHarmonyDialectModel,
 } from "../utils/harmony-leak";
 import type { CapturedHttpErrorResponse } from "../utils/http-inspector";
-import { getOpenRouterHeaders } from "../utils/openrouter-headers";
 import { isForcedToolChoice } from "../utils/tool-choice";
-import {
-	buildCopilotDynamicHeaders,
-	getCachedCopilotIntegrationId,
-	getCopilotIntegrationCacheKey,
-	hasCopilotVisionInput,
-	resolveGitHubCopilotBaseUrl,
-} from "./github-copilot-headers";
 import { servedModelFromOpenRouterReasoning } from "./anthropic-signature";
 import { getNativeFinishReasonError } from "./native-finish-reason";
 import { isOpenAIRequestValidationError } from "./openai-request-error";
@@ -184,15 +160,7 @@ export interface OpenAICacheOptions {
 export interface OpenAIRequestSetupOptions {
 	apiKey?: string;
 	extraHeaders?: Record<string, string>;
-	initiatorOverride?: MessageAttribution;
 	messages: Message[];
-	defaultBaseUrl?: string;
-	prependHeaders?: () => Record<string, string>;
-	alibabaCodingPlanAuth?: boolean;
-	azureChatCompletions?: {
-		apiVersion: string;
-		deploymentName: string;
-	};
 	sessionId?: string;
 	promptCacheSessionId?: string;
 	/** Parent conversation of a side request; routes OpenCode's `x-opencode-session` (see `applyInferenceHeaders`). */
@@ -209,158 +177,18 @@ export interface OpenAIRequestSetupOptions {
 }
 
 export interface OpenAIRequestSetup {
-	copilotPremiumRequests: number | undefined;
-	baseUrl: string | undefined;
+	baseUrl: string;
 	headers: Record<string, string>;
-	query: Record<string, string> | undefined;
 	requestHeaders: Record<string, string>;
-	/** Working-identity cache key for this credential+host; undefined off the Copilot path. */
-	copilotCacheKey: string | undefined;
-	/**
-	 * Build-time cache provenance for the wrapper: the cached value the
-	 * outgoing headers were built from, or `null` when the cache was empty at
-	 * build. `undefined` off the Copilot path (wrapper rereads at dispatch).
-	 */
-	copilotCacheSnapshot: string | null | undefined;
-}
-
-function normalizeSakanaRequestBaseUrl(baseUrl: string | undefined): string | undefined {
-	const value = baseUrl?.trim();
-	if (!value) return undefined;
-	const normalized = value.replace(/\/+$/, "");
-	return normalized.endsWith("/v1") ? normalized : `${normalized}/v1`;
-}
-
-function resolveSakanaRequestBaseUrl(): string | undefined {
-	return normalizeSakanaRequestBaseUrl($env.SAKANA_BASE_URL) ?? normalizeSakanaRequestBaseUrl($env.FUGU_BASE_URL);
-}
-
-function applyCoreWeaveProjectHeader(headers: Record<string, string>): void {
-	removeBlankCoreWeaveProjectHeaders(headers);
-	if (hasCoreWeaveProjectHeader(headers)) {
-		return;
-	}
-	const projectHeaders = coreWeaveProjectHeaders($env);
-	if (projectHeaders) {
-		headers[COREWEAVE_PROJECT_HEADER] = projectHeaders[COREWEAVE_PROJECT_HEADER];
-	}
 }
 
 export function resolveOpenAIRequestSetup(
 	model: OpenAIRequestSetupModel,
 	options: OpenAIRequestSetupOptions,
 ): OpenAIRequestSetup {
-	let apiKey = options.apiKey;
-	if (!apiKey) {
-		if (!$env.OPENAI_API_KEY) {
-			throw new AIError.MissingApiKeyError(
-				undefined,
-				"OpenAI API key is required. Set OPENAI_API_KEY environment variable or pass it as an argument.",
-			);
-		}
-		apiKey = $env.OPENAI_API_KEY;
-	}
-	const rawApiKey = apiKey;
-	let headers = mergeHeaders(
-		model.headers,
-		model.provider === "openrouter" ? getOpenRouterHeaders() : undefined,
-		options.extraHeaders,
-	);
-	if (model.provider === "coreweave") {
-		applyCoreWeaveProjectHeader(headers);
-	}
-	if (options.prependHeaders) {
-		headers = { ...options.prependHeaders(), ...headers };
-	}
-
-	let copilotPremiumRequests: number | undefined;
-	let copilotCacheKey: string | undefined;
-	let copilotCacheSnapshot: string | null | undefined;
-	let baseUrl = model.baseUrl;
-	if (model.provider === "moonshot") {
-		// Bundled `moonshot` catalog models hardcode the international endpoint
-		// (`api.moonshot.ai`). MOONSHOT_BASE_URL lets users redirect the provider
-		// at the China platform (`api.moonshot.cn`), which only accepts China keys
-		// and rejects the international host. (#2883)
-		const moonshotBaseUrl = $env.MOONSHOT_BASE_URL?.trim();
-		if (moonshotBaseUrl) {
-			baseUrl = moonshotBaseUrl;
-		}
-	}
-	baseUrl = resolveXiaomiRequestBaseUrl({ provider: model.provider, baseUrl }, rawApiKey);
-	if (model.provider === "sakana") {
-		const sakanaBaseUrl = resolveSakanaRequestBaseUrl();
-		if (sakanaBaseUrl) {
-			baseUrl = sakanaBaseUrl;
-		}
-	}
-	if (model.provider === "xai" || model.provider === "xai-oauth") {
-		baseUrl = resolveXaiBaseUrl(model.provider, baseUrl, rawApiKey);
-	}
-	if (model.provider === "github-copilot") {
-		const copilotApiKey = parseGitHubCopilotApiKey(rawApiKey);
-		apiKey = copilotApiKey.accessToken;
-		const copilotBaseUrl = resolveGitHubCopilotBaseUrl(model.baseUrl, rawApiKey) ?? model.baseUrl;
-		copilotCacheKey = getCopilotIntegrationCacheKey(rawApiKey, copilotBaseUrl);
-		const copilotCached = getCachedCopilotIntegrationId(copilotCacheKey);
-		const copilot = buildCopilotDynamicHeaders({
-			messages: options.messages,
-			hasImages: hasCopilotVisionInput(options.messages),
-			premiumMultiplier: model.premiumMultiplier,
-			headers,
-			initiatorOverride: options.initiatorOverride,
-			enterpriseUrl: copilotApiKey.enterpriseUrl,
-			integrationId: resolveCopilotRequestIdentity(options.extraHeaders),
-			cachedIntegrationId: copilotCached,
-		});
-		Object.assign(headers, copilot.headers);
-		copilotPremiumRequests = copilot.premiumRequests;
-		baseUrl = copilotBaseUrl;
-		copilotCacheSnapshot = copilotCached ?? null;
-	}
-
-	if (model.provider === "alibaba-token-plan") {
-		// Require an explicitly resolved Token Plan credential. The generic
-		// `$env.OPENAI_API_KEY` fallback above matches the broad `sk-*` token
-		// grammar and would otherwise be sent to QwenCloud as bearer material.
-		if (!options.apiKey) {
-			throw new AIError.MissingApiKeyError("alibaba-token-plan");
-		}
-		const credential = parseAlibabaTokenPlanCredential(rawApiKey);
-		if (!credential) throw new AIError.ConfigurationError("Invalid QwenCloud Token Plan credential");
-		apiKey = credential.token;
-		if (credential.baseUrl) baseUrl = credential.baseUrl;
-	}
-
-	if (model.provider === "otari" && options.apiKey) {
-		const credential = parseOtariCredential(rawApiKey);
-		if (!credential) throw new AIError.ConfigurationError("Invalid Otari credential");
-		apiKey = credential.token;
-		if (credential.baseUrl) baseUrl = credential.baseUrl;
-	}
-
-	if (options.alibabaCodingPlanAuth && model.provider === "alibaba-coding-plan") {
-		try {
-			const parsed = JSON.parse(rawApiKey);
-			if (typeof parsed?.token === "string") {
-				apiKey = parsed.token;
-			}
-			if (typeof parsed?.enterpriseUrl === "string") {
-				baseUrl = parsed.enterpriseUrl;
-			}
-		} catch {
-			// Not JSON — use raw apiKey and catalog baseUrl.
-		}
-	}
-
-	let query: Record<string, string> | undefined;
-	if (options.azureChatCompletions && baseUrl?.includes(".openai.azure.com")) {
-		if (!baseUrl.includes("/deployments/")) {
-			baseUrl = `${baseUrl}/deployments/${options.azureChatCompletions.deploymentName}`;
-		}
-		query = { "api-version": options.azureChatCompletions.apiVersion };
-	}
-
+	if (!options.apiKey) throw new AIError.MissingApiKeyError(model.provider);
+	if (!model.baseUrl?.trim()) throw new AIError.ConfigurationError("Missing OpenAI channel URL");
+	const headers = mergeHeaders(model.headers, options.extraHeaders);
 	// The conversation id stays authoritative for every native session header.
 	// On Go lanes opted into KDL `shared-prompt-cache`, `x-opencode-session`
 	// carries the explicit shared cache key instead (see
@@ -380,24 +208,13 @@ export function resolveOpenAIRequestSetup(
 	}
 	applySessionHeader(headers, model.compat, options.sessionId);
 
-	if (options.defaultBaseUrl !== undefined) {
-		baseUrl = baseUrl ?? ($env.OPENAI_BASE_URL?.trim() || options.defaultBaseUrl);
-	}
-	// Attribute xAI traffic as omp unless a User-Agent is already set.
-	if (model.provider === "xai" || model.provider === "xai-oauth") {
-		setHeaderIfAbsent(headers, "User-Agent", USER_AGENT);
-	}
 	const requestHeaders = { ...headers };
-	// A keyless provider (`auth: none` in models.yml) resolves to the `N/A`
-	// sentinel rather than a real key. Injecting `Authorization: Bearer N/A`
-	// breaks custom endpoints that authenticate via their own headers (e.g.
-	// `headers.x-api-key`) and reject the bogus bearer — mirror the sentinel
-	// guards in google-vertex / amazon-bedrock and send no Authorization here
-	// (#6188). A caller-supplied Authorization in `model.headers` still wins.
-	if (apiKey !== NO_AUTH_SENTINEL) {
-		headers.Authorization ??= `Bearer ${apiKey}`;
-	}
-	return { copilotPremiumRequests, baseUrl, headers, query, requestHeaders, copilotCacheKey, copilotCacheSnapshot };
+	headers.Authorization ??= `Bearer ${options.apiKey}`;
+	return {
+		baseUrl: model.baseUrl,
+		headers,
+		requestHeaders,
+	};
 }
 
 export function applyOpenAIServiceTier(

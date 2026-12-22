@@ -40,7 +40,7 @@ const openRouterModel = imageModel(
 	"openrouter-images",
 	"https://openrouter.test/api/v1",
 );
-const openAICompatibleModel = imageModel("xai", "grok-imagine-image", "openai-images", "https://xai.test/v1");
+const openAICompatibleModel = imageModel("cgs-openai", "image", "openai-images", "https://relay.example/v1");
 const openAIMultipartModel = imageModel("openai", "gpt-image-1", "openai-images", "https://openai.test/v1");
 const geminiModel = imageModel(
 	"google",
@@ -119,8 +119,8 @@ const clients: ImageClientCase[] = [
 			),
 		imageRequest: calls => calls.find(call => call.url.endsWith("/images/edits")),
 		assertPayload: (call, input) => {
-			const body = jsonBody(call) as { image?: { type?: string; url?: string } };
-			expect(body.image).toEqual({ type: "image_url", url: `${DATA_URL_PREFIX}${input.data}` });
+			const body = jsonBody(call) as { images?: { image_url: string }[] };
+			expect(body.images).toEqual([{ image_url: `${DATA_URL_PREFIX}${input.data}` }]);
 		},
 	},
 	{

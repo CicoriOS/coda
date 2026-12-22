@@ -10,7 +10,6 @@ import {
 	structuredCloneJSON,
 } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
-import { getEnvApiKey } from "../env-api-key";
 import type {
 	AssistantMessage,
 	CacheRetention,
@@ -79,7 +78,6 @@ import {
 	rememberOpenAIReasoningEffortFallback,
 	resolveOpenAIReasoningEffortFallback,
 } from "./openai-reasoning-fallback";
-import { resolveCopilotRequestIdentity, wrapFetchForCopilotFallback } from "./github-copilot-headers";
 import { OpenAIResponsesRequestRejection } from "./openai-request-error";
 import type {
 	Tool as OpenAITool,
@@ -791,23 +789,20 @@ const streamOpenAIResponsesOnce = (
 			// avoid perturbing provider conversation state without cold-starting the cache.
 			const routingSessionId = getOpenAIResponsesRoutingSessionId(options);
 			const promptCacheSessionId = getOpenAIPromptCacheKey(options);
-			const apiKey = options?.apiKey || getEnvApiKey(model.provider) || "";
-			const { headers, copilotPremiumRequests, baseUrl, copilotCacheKey, copilotCacheSnapshot } =
-				resolveOpenAIRequestSetup(model, {
-					apiKey,
-					extraHeaders: options?.headers,
-					initiatorOverride: options?.initiatorOverride,
-					messages: context.messages,
-					sessionId: options?.sessionId ?? routingSessionId,
-					promptCacheSessionId,
-					// The family affinity key rides only an explicit prompt-cache
-					// identity; the sessionId-derived cache-id fallback never does.
-					promptCacheAffinityKey: options?.promptCacheKey ? promptCacheSessionId : undefined,
-					parentSessionId: options?.parentSessionId,
-				});
-			const premiumRequestsTotal = copilotPremiumRequests;
+			const apiKey = options?.apiKey ?? "";
+			const { headers, baseUrl } = resolveOpenAIRequestSetup(model, {
+				apiKey,
+				extraHeaders: options?.headers,
+				messages: context.messages,
+				sessionId: options?.sessionId ?? routingSessionId,
+				promptCacheSessionId,
+				// The family affinity key rides only an explicit prompt-cache
+				// identity; the sessionId-derived cache-id fallback never does.
+				promptCacheAffinityKey: options?.promptCacheKey ? promptCacheSessionId : undefined,
+				parentSessionId: options?.parentSessionId,
+			});
 			const providerSessionState = getOpenAIResponsesProviderSessionState(model, options?.providerSessionState);
-			const resolvedBaseUrl = (baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
+			const resolvedBaseUrl = baseUrl.replace(/\/+$/, "");
 			const requestUrl = `${resolvedBaseUrl}/responses`;
 			let transportSessions = providerSessionState?.transports;
 			attemptContext.mode ??= resolveResponsesWebSocketPreference(model, options?.preferWebsockets)
@@ -1016,13 +1011,7 @@ const streamOpenAIResponsesOnce = (
 						headers: headersWithTimeout,
 						body: requestParams,
 						signal: requestSignal,
-						fetch: wrapFetchForCopilotFallback(
-							wrapFetchForRequestCompression(options?.fetch ?? fetch, model),
-							model.provider === "github-copilot",
-							resolveCopilotRequestIdentity(options?.headers),
-							copilotCacheKey,
-							copilotCacheSnapshot,
-						),
+						fetch: wrapFetchForRequestCompression(options?.fetch ?? fetch, model),
 						shouldRetryResponse: (response, bodyText) =>
 							!AIError.isRequestBodyReadTimeout(response.status, bodyText) ||
 							lastSubmittedRequestWasFullReplay !== true,
@@ -1233,7 +1222,6 @@ const streamOpenAIResponsesOnce = (
 				return openaiStream;
 			};
 			let openaiStream = await openResponsesStreamWithFallbacks();
-			if (premiumRequestsTotal !== undefined) output.usage.premiumRequests = premiumRequestsTotal;
 			stream.push({ type: "start", partial: output });
 
 			const nativeOutputItems: Array<Record<string, unknown>> = [];
@@ -1371,13 +1359,7 @@ const streamOpenAIResponsesOnce = (
 						})
 					) {
 						const resumedResponse = await pollOpenAIResponsesResultForCompletion({
-							fetchImpl: wrapFetchForCopilotFallback(
-								options?.fetch,
-								model.provider === "github-copilot",
-								resolveCopilotRequestIdentity(options?.headers),
-								copilotCacheKey,
-								copilotCacheSnapshot,
-							),
+							fetchImpl: options?.fetch,
 							url: `${resolvedBaseUrl}/responses/${resumeId}`,
 							headers,
 							responseId: resumeId,
@@ -1498,7 +1480,6 @@ const streamOpenAIResponsesOnce = (
 					output.stopDetails = undefined;
 					output.providerPayload = undefined;
 					output.usage = retryOutput.usage;
-					if (premiumRequestsTotal !== undefined) output.usage.premiumRequests = premiumRequestsTotal;
 					output.stopReason = "stop";
 					output.duration = undefined;
 					output.ttft = undefined;

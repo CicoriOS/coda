@@ -27,8 +27,7 @@ interface IdentityOptions {
 /**
  * What a channel remembers about the previous identity and must not carry into the next one: Claude's message-thread
  * chains and the other account-scoped records omp itself forgets on an account switch, and the Antigravity
- * agent/trajectory/session ids (conversation-scoped to omp, identity to the relay). `lastGoodEndpoint` is endpoint
- * state and stays.
+ * agent/trajectory/session ids (conversation-scoped to omp, identity to the relay).
  */
 function forgetPreviousIdentity(states: Map<string, ProviderSessionState>): void {
 	resetAccountScopedProviderSessionState(states);

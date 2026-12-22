@@ -9,14 +9,12 @@ import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import { isReviewedTierVariantWireId } from "@oh-my-pi/pi-catalog/compat/collapse";
 import { isAntigravityProvider } from "@oh-my-pi/pi-catalog/compat/cgs-style";
 import {
-	ensureAntigravityVersion,
 	getAntigravityHeaders,
 	getAntigravityModelWireProfile,
 } from "@oh-my-pi/pi-catalog/wire/gemini-headers";
-import { extractHttpStatusFromError, fetchWithRetry, readSseJson, type SseEventObserver } from "@oh-my-pi/pi-utils";
+import { fetchWithRetry, readSseJson, type SseEventObserver } from "@oh-my-pi/pi-utils";
 import { cgsReplayForbidden } from "../cgs-inference";
 import * as AIError from "../error";
-import { oauthAccountKey } from "../auth/types";
 import type {
 	AntigravityModelWireProfile,
 	Api,
@@ -281,13 +279,10 @@ export interface GoogleGeminiCliOptions extends StreamOptions {
 	 */
 	requestModelId?: string;
 	projectId?: string;
-	/** Antigravity endpoint routing mode: "auto" (default with failover), "production", "sandbox". */
-	antigravityEndpointMode?: "auto" | "production" | "sandbox";
 	providerSessionState?: Map<string, ProviderSessionState>;
 }
 
 export interface AntigravityProviderSessionState extends ProviderSessionState {
-	lastGoodEndpoint?: string;
 	/**
 	 * Per-conversation request-envelope identity that mirrors the real
 	 * Antigravity client. `sessionId` is the signed-decimal session id;
@@ -322,11 +317,6 @@ export function getAntigravityProviderSessionState(
 	}
 	return existing;
 }
-
-const DEFAULT_ENDPOINT = "https://cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_DAILY_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_SANDBOX_ENDPOINT = "https://daily-cloudcode-pa.sandbox.googleapis.com";
-const ANTIGRAVITY_ENDPOINT_FALLBACKS = [ANTIGRAVITY_DAILY_ENDPOINT, ANTIGRAVITY_SANDBOX_ENDPOINT] as const;
 
 // Retry configuration
 const MAX_RETRIES = 3;
@@ -523,11 +513,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 
 		try {
 			const apiKeyRaw = options?.apiKey;
-			if (!apiKeyRaw) {
-				throw new AIError.ConfigurationError(
-					"Google Cloud Code Assist requires OAuth authentication. Use /login to authenticate.",
-				);
-			}
+			if (!apiKeyRaw) throw new AIError.MissingApiKeyError(model.provider);
 
 			const isAntigravity = isAntigravityProvider(model.provider);
 			const parsedCredentials = parseGeminiCliCredentials(apiKeyRaw);
@@ -547,49 +533,11 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 					{ kind: "token-refresh", provider: model.provider },
 				);
 			}
-			const baseUrl = model.baseUrl?.trim();
-			let endpoints: string[];
+			const endpoint = model.baseUrl?.trim().replace(/\/+$/, "");
+			if (!endpoint) throw new AIError.ConfigurationError("Missing Gemini channel URL");
 			const providerState = isAntigravity
 				? getAntigravityProviderSessionState(options?.providerSessionState)
 				: undefined;
-
-			if (isAntigravity) {
-				const mode = options?.antigravityEndpointMode ?? "auto";
-				if (mode === "sandbox") {
-					endpoints = [ANTIGRAVITY_SANDBOX_ENDPOINT];
-					if (providerState) providerState.lastGoodEndpoint = undefined;
-				} else if (mode === "production") {
-					endpoints = [ANTIGRAVITY_DAILY_ENDPOINT];
-					if (providerState) providerState.lastGoodEndpoint = undefined;
-				} else {
-					// auto mode
-					if (baseUrl) {
-						const cleanUrl = baseUrl.replace(/\/+$/, "");
-						if (cleanUrl !== ANTIGRAVITY_DAILY_ENDPOINT && cleanUrl !== ANTIGRAVITY_SANDBOX_ENDPOINT) {
-							endpoints = [baseUrl];
-							if (providerState) providerState.lastGoodEndpoint = undefined;
-						} else {
-							const defaultFallbacks = [...ANTIGRAVITY_ENDPOINT_FALLBACKS] as string[];
-							const lastGood = providerState?.lastGoodEndpoint;
-							if (lastGood && defaultFallbacks.includes(lastGood)) {
-								endpoints = [lastGood, ...defaultFallbacks.filter(e => e !== lastGood)];
-							} else {
-								endpoints = defaultFallbacks;
-							}
-						}
-					} else {
-						const defaultFallbacks = [...ANTIGRAVITY_ENDPOINT_FALLBACKS] as string[];
-						const lastGood = providerState?.lastGoodEndpoint;
-						if (lastGood && defaultFallbacks.includes(lastGood)) {
-							endpoints = [lastGood, ...defaultFallbacks.filter(e => e !== lastGood)];
-						} else {
-							endpoints = defaultFallbacks;
-						}
-					}
-				}
-			} else {
-				endpoints = baseUrl ? [baseUrl] : [DEFAULT_ENDPOINT];
-			}
 
 			// A host that declares an image contract (Claude behind Antigravity)
 			// rejects oversized images, and a rejected image stays in context, so
@@ -600,22 +548,12 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				model.compat.maxImageDimension !== undefined || model.compat.maxImagePayloadBytes !== undefined
 					? await prepareAnthropicImageContext(context, model)
 					: context;
-			// Multi-account discovery keys per-account request constants by this
-			// credential's identity; see `Model.accountAccess`.
-			const accountKey = isAntigravity
-				? oauthAccountKey({ accountId: parsedCredentials.accountId, email: parsedCredentials.email, projectId })
-				: undefined;
 			const preparePayload = async () => {
-				const body = buildRequest(model, requestContext, projectId, options, isAntigravity, accountKey);
+				const body = buildRequest(model, requestContext, projectId, options, isAntigravity);
 				const replacement = await options?.onPayload?.(body, model);
 				return replacement === undefined ? body : (replacement as typeof body);
 			};
 			let requestBody = await preparePayload();
-			// The backend gates newer models on the client version; a process that
-			// skipped discovery (fresh model cache) must still send the current one.
-			// Only the official host asks Google's updater for the client version: a relay-bound channel keeps the
-			// pinned fallback instead of reaching past its gateway.
-			if (model.provider === "google-antigravity") await ensureAntigravityVersion(options?.fetch ?? fetch, options?.signal);
 			// Antigravity mirrors the native Go client: no `Accept`, gzip only, and
 			// no Claude-thinking beta on Claude 5.x (the compat flag scopes it).
 			const requestHeaders = {
@@ -655,10 +593,6 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				return true;
 			};
 
-			// The provider owns the first-event watchdog so a silent successful
-			// response can fail over to the alternate Antigravity endpoint before
-			// anything user-visible has streamed. Flash should not inherit the
-			// five-minute allowance reserved for cold Pro reasoning starts.
 			const firstEventTimeoutMs =
 				options?.streamFirstEventTimeoutMs ??
 				getStreamFirstEventTimeoutMs(
@@ -670,8 +604,6 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 			const isFlashLeakModel = model.compat.flashStreamLeakWorkaround;
 
 			let started = false;
-			// Once any stream event starts, the endpoint is committed downstream.
-			// Failover remains safe only while `started` is false.
 			let sawFinishReason = false;
 			let lastResponseId: string | undefined;
 			const ensureStarted = () => {
@@ -983,196 +915,146 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 						block.type === "thinking" && (block.thinking.trim().length > 0 || Boolean(block.thinkingSignature)),
 				);
 
-			endpointLoop: for (let i = 0; i < endpoints.length; i++) {
-				const endpoint = endpoints[i];
-				const streamUrl = `${endpoint}/v1internal:streamGenerateContent?alt=sse`;
-				const isLastEndpoint = i === endpoints.length - 1;
+			const streamUrl = `${endpoint}/v1internal:streamGenerateContent?alt=sse`;
+			requestLoop: for (;;) {
+				started = false;
+				resetOutput();
+
+				// Per attempt: arm a pre-response (TTFT) timer, cleared the instant
+				// headers arrive so it never aborts the actively streaming body —
+				// an absolute `AbortSignal.timeout` would (issue #2422).
+				const watchdog = armPreResponseTimeout(callerSignal, firstEventTimeoutMs);
+				let response: Response;
 				try {
-					started = false;
-					resetOutput();
+					response = await fetchWithRetry(() => streamUrl, {
+						method: "POST",
+						headers: requestHeaders,
+						body: requestBodyJson,
+						signal: watchdog.signal,
+						maxAttempts: MAX_RETRIES + 1,
+						defaultDelayMs: attempt => BASE_DELAY_MS * 2 ** attempt,
+						maxDelayMs: options?.maxRetryDelayMs ?? RATE_LIMIT_BUDGET_MS,
+						// A retry of the serialized body would still send the old identity.
+						shouldRetryResponse: refreshCgsSessionId ? response => !isRotation(response) : undefined,
+						fetch: options?.fetch,
+						timeout: false,
+					});
+				} finally {
+					watchdog.clear();
+				}
 
-					// Per attempt: arm a pre-response (TTFT) timer, cleared the instant
-					// headers arrive so it never aborts the actively streaming body —
-					// an absolute `AbortSignal.timeout` would (issue #2422).
-					const watchdog = armPreResponseTimeout(callerSignal, firstEventTimeoutMs);
-					let response: Response;
-					try {
-						response = await fetchWithRetry(() => streamUrl, {
-							method: "POST",
-							headers: requestHeaders,
-							body: requestBodyJson,
-							signal: watchdog.signal,
-							maxAttempts: isLastEndpoint ? MAX_RETRIES + 1 : 1,
-							defaultDelayMs: attempt => BASE_DELAY_MS * 2 ** attempt,
-							maxDelayMs: options?.maxRetryDelayMs ?? RATE_LIMIT_BUDGET_MS,
-							// A retry of the serialized body would still send the old identity.
-							shouldRetryResponse: refreshCgsSessionId ? response => !isRotation(response) : undefined,
-							fetch: options?.fetch,
-							timeout: false,
-						});
-					} finally {
-						watchdog.clear();
+				if (!response.ok) {
+					if (isRotation(response) && (await rebuildAfterRotation(response))) {
+						continue;
 					}
+					const errorText = await response.text();
+					const validationUrl = extractGoogleValidationUrl(errorText);
+					const errorMessage = validationUrl
+						? formatGoogleValidationRequiredMessage(
+								validationUrl,
+								"retry your request",
+								parsedCredentials.email,
+							)
+						: errorText;
+					throw new AIError.GeminiCliApiError(
+						`Cloud Code Assist API error (${response.status}): ${errorMessage}`,
+						response.status,
+						{ headers: response.headers },
+					);
+				}
 
-					if (!response.ok) {
-						if (isRotation(response) && (await rebuildAfterRotation(response))) {
-							i--;
-							continue;
-						}
-						if (!isRotation(response) && AIError.isTransientStatus(response.status)) {
-							if (!isLastEndpoint) {
-								continue;
-							}
-						}
-						const errorText = await response.text();
-						const validationUrl = extractGoogleValidationUrl(errorText);
-						const errorMessage = validationUrl
-							? formatGoogleValidationRequiredMessage(
-									validationUrl,
-									"retry your request",
-									parsedCredentials.email,
-								)
-							: errorText;
-						throw new AIError.GeminiCliApiError(
-							`Cloud Code Assist API error (${response.status}): ${errorMessage}`,
-							response.status,
-							{ headers: response.headers },
-						);
-					}
+				let currentResponse = response;
 
-					const requestUrl = response.url;
-					let currentResponse = response;
-
-					for (let emptyAttempt = 0; emptyAttempt <= MAX_EMPTY_STREAM_RETRIES; emptyAttempt++) {
-						if (options?.signal?.aborted) {
-							throw new AIError.AbortError("Request was aborted");
-						}
-
-						if (emptyAttempt > 0) {
-							const backoffMs = EMPTY_STREAM_BASE_DELAY_MS * 2 ** (emptyAttempt - 1);
-							try {
-								await scheduler.wait(backoffMs, { signal: options?.signal });
-							} catch {
-								throw new AIError.AbortError("Request was aborted");
-							}
-
-							if (!requestUrl) {
-								throw new AIError.ConfigurationError("Missing request URL");
-							}
-
-							currentResponse = await (options?.fetch ?? fetch)(requestUrl, {
-								method: "POST",
-								headers: requestHeaders,
-								body: requestBodyJson,
-								signal: options?.signal,
-							});
-
-							if (!currentResponse.ok) {
-								if (isRotation(currentResponse) && (await rebuildAfterRotation(currentResponse))) {
-									i--;
-									continue endpointLoop;
-								}
-								const retryErrorText = await currentResponse.text();
-								throw new AIError.GeminiCliApiError(
-									`Cloud Code Assist API error (${currentResponse.status}): ${retryErrorText}`,
-									currentResponse.status,
-									{ headers: currentResponse.headers },
-								);
-							}
-						}
-
-						const streamed = await streamResponse(currentResponse, streamUrl);
-						// Eventless silence may fail over to the alternate Antigravity
-						// endpoint. Once thinking has streamed, the endpoint is already
-						// committed downstream; Advisor mode may accept that silence,
-						// while normal sessions surface it to final-output recovery.
-						const thoughtOnly = hasThinkingOutput();
-						const acceptedSilence =
-							options?.acceptEmptyResponse === true &&
-							!streamed.strippedPlanningLeak &&
-							(isLastEndpoint || thoughtOnly);
-						if (output.stopReason !== "stop" || streamed.meaningful || acceptedSilence) {
-							receivedContent = streamed.meaningful || acceptedSilence;
-							break;
-						}
-
-						// A thought-only STOP is a complete provider response, not a
-						// transiently empty transport. Replaying the identical request
-						// burns another full reasoning pass; let session recovery add
-						// an explicit final-output reminder instead.
-						if (thoughtOnly) break;
-
-						if (emptyAttempt < MAX_EMPTY_STREAM_RETRIES) {
-							resetOutput();
-						}
-					}
-
-					if (output.stopReason === "aborted" || output.stopReason === "error") {
-						throw new AIError.ProviderResponseError(output.errorMessage ?? "An unknown error occurred", {
-							provider: model.provider,
-							kind: "output",
-						});
-					}
-
-					if (!receivedContent) {
-						const thoughtOnly = hasThinkingOutput();
-						throw new AIError.ProviderResponseError(
-							thoughtOnly
-								? "Cloud Code Assist API returned a thought-only response without final output"
-								: "Cloud Code Assist API returned an empty response",
-							{
-								provider: model.provider,
-								kind: thoughtOnly ? "empty-output" : "empty-body",
-							},
-						);
-					}
-
+				for (let emptyAttempt = 0; emptyAttempt <= MAX_EMPTY_STREAM_RETRIES; emptyAttempt++) {
 					if (options?.signal?.aborted) {
 						throw new AIError.AbortError("Request was aborted");
 					}
 
-					if (!sawFinishReason) {
-						throw new AIError.ProviderResponseError(
-							"Cloud Code Assist stream ended without a finish reason (connection dropped or response truncated)",
-							{ provider: model.provider, kind: "incomplete-stream" },
-						);
+					if (emptyAttempt > 0) {
+						const backoffMs = EMPTY_STREAM_BASE_DELAY_MS * 2 ** (emptyAttempt - 1);
+						try {
+							await scheduler.wait(backoffMs, { signal: options?.signal });
+						} catch {
+							throw new AIError.AbortError("Request was aborted");
+						}
+
+						currentResponse = await (options?.fetch ?? fetch)(streamUrl, {
+							method: "POST",
+							headers: requestHeaders,
+							body: requestBodyJson,
+							signal: options?.signal,
+						});
+
+						if (!currentResponse.ok) {
+							if (isRotation(currentResponse) && (await rebuildAfterRotation(currentResponse))) {
+								continue requestLoop;
+							}
+							const retryErrorText = await currentResponse.text();
+							throw new AIError.GeminiCliApiError(
+								`Cloud Code Assist API error (${currentResponse.status}): ${retryErrorText}`,
+								currentResponse.status,
+								{ headers: currentResponse.headers },
+							);
+						}
 					}
 
-					// Succeeded! Break the endpoints loop.
-					if (
-						providerState &&
-						(options?.antigravityEndpointMode === "auto" || !options?.antigravityEndpointMode)
-					) {
-						providerState.lastGoodEndpoint = endpoint;
+					const streamed = await streamResponse(currentResponse, streamUrl);
+					const thoughtOnly = hasThinkingOutput();
+					const acceptedSilence = options?.acceptEmptyResponse === true && !streamed.strippedPlanningLeak;
+					if (output.stopReason !== "stop" || streamed.meaningful || acceptedSilence) {
+						receivedContent = streamed.meaningful || acceptedSilence;
+						break;
 					}
-					// Commit after a fully successful attempt (content + finish reason);
-					// used as the next request's last_execution_id. Overwrite even when
-					// undefined so a response without an id can't leave a stale value.
-					if (providerState) {
-						providerState.lastExecutionId = lastResponseId;
+
+					// A thought-only STOP is a complete provider response, not a
+					// transiently empty transport. Replaying the identical request
+					// burns another full reasoning pass; let session recovery add
+					// an explicit final-output reminder instead.
+					if (thoughtOnly) break;
+
+					if (emptyAttempt < MAX_EMPTY_STREAM_RETRIES) {
+						resetOutput();
 					}
-					break;
-				} catch (error) {
-					const status = extractHttpStatusFromError(error);
-					if (
-						!isLastEndpoint &&
-						!started &&
-						(AIError.isTransientStatus(status) ||
-							(status === undefined &&
-								!(error instanceof AIError.ProviderResponseError && error.kind === "output") &&
-								AIError.retriable(AIError.classify(error))))
-					) {
-						continue;
-					}
-					throw error;
 				}
-			}
 
-			if (output.stopReason === "aborted" || output.stopReason === "error") {
-				throw new AIError.ProviderResponseError(output.errorMessage ?? "An unknown error occurred", {
-					provider: model.provider,
-					kind: "output",
-				});
+				if (output.stopReason === "aborted" || output.stopReason === "error") {
+					throw new AIError.ProviderResponseError(output.errorMessage ?? "An unknown error occurred", {
+						provider: model.provider,
+						kind: "output",
+					});
+				}
+
+				if (!receivedContent) {
+					const thoughtOnly = hasThinkingOutput();
+					throw new AIError.ProviderResponseError(
+						thoughtOnly
+							? "Cloud Code Assist API returned a thought-only response without final output"
+							: "Cloud Code Assist API returned an empty response",
+						{
+							provider: model.provider,
+							kind: thoughtOnly ? "empty-output" : "empty-body",
+						},
+					);
+				}
+
+				if (options?.signal?.aborted) {
+					throw new AIError.AbortError("Request was aborted");
+				}
+
+				if (!sawFinishReason) {
+					throw new AIError.ProviderResponseError(
+						"Cloud Code Assist stream ended without a finish reason (connection dropped or response truncated)",
+						{ provider: model.provider, kind: "incomplete-stream" },
+					);
+				}
+
+				// Commit after a fully successful attempt (content + finish reason);
+				// used as the next request's last_execution_id. Overwrite even when
+				// undefined so a response without an id can't leave a stale value.
+				if (providerState) {
+					providerState.lastExecutionId = lastResponseId;
+				}
+				break;
 			}
 
 			output.duration = performance.now() - startTime;
@@ -1340,8 +1222,6 @@ export function buildRequest(
 	projectId: string,
 	options: GoogleGeminiCliOptions = {},
 	isAntigravity = false,
-	/** Serving credential's account key; selects its discovered Antigravity request constants. */
-	accountKey?: string,
 ): CloudCodeAssistRequest {
 	const systemPrompts = normalizeSystemPrompts(context.systemPrompt);
 	const contents = convertMessages(model, context);
@@ -1453,15 +1333,7 @@ export function buildRequest(
 	const wireModelId = options.requestModelId ?? model.requestModelId ?? model.id;
 
 	if (isAntigravity) {
-		// The native client sends each SKU's own constants from the account's
-		// roster: a fixed output cap independent of the thinking budget
-		// (reassigned so it keeps its slot ahead of thinkingConfig) and the
-		// `model_enum` label.
-		const profile = getAntigravityModelWireProfile(
-			wireModelId,
-			accountKey === undefined ? undefined : model.accountAccess?.[accountKey]?.antigravityWireProfiles,
-			model.antigravityWireProfiles,
-		);
+		const profile = getAntigravityModelWireProfile(wireModelId, model.antigravityWireProfiles);
 		if (profile?.maxOutputTokens !== undefined) {
 			generationConfig.maxOutputTokens = profile.maxOutputTokens;
 		}

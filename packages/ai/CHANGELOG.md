@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Built-in chat now uses only the four Chorus transports. Requests no longer fall back to upstream credentials or alternate Antigravity endpoints.
+
 ## [19.2.1] - 2026-11-25
 
 ### Added

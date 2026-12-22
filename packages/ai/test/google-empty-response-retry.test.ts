@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
 import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
@@ -108,15 +108,14 @@ const cliModel: Model<"google-gemini-cli"> = buildModel({
 	maxTokens: 32_000,
 });
 
-const ANTIGRAVITY_DAILY_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_SANDBOX_ENDPOINT = "https://daily-cloudcode-pa.sandbox.googleapis.com";
+const ENDPOINT = "https://relay.example";
 
 const antigravityModel: Model<"google-gemini-cli"> = buildModel({
 	id: "gemini-3-flash",
 	name: "Gemini 3 Flash (Antigravity)",
 	api: "google-gemini-cli",
-	provider: "google-antigravity",
-	baseUrl: ANTIGRAVITY_DAILY_ENDPOINT,
+	provider: "cgs-antigravity",
+	baseUrl: ENDPOINT,
 	reasoning: true,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -131,7 +130,7 @@ function withResponseUrl(response: Response, endpoint: string): Response {
 
 function endpointFromInput(input: Parameters<FetchImpl>[0]): string {
 	const url = input instanceof Request ? input.url : input.toString();
-	return url.startsWith(ANTIGRAVITY_SANDBOX_ENDPOINT) ? ANTIGRAVITY_SANDBOX_ENDPOINT : ANTIGRAVITY_DAILY_ENDPOINT;
+	return new URL(url).origin;
 }
 
 describe("Google empty-response retry (public + Vertex path)", () => {
@@ -293,17 +292,6 @@ describe("Google empty-response retry (public + Vertex path)", () => {
 });
 
 describe("Google empty-response retry (Cloud Code Assist path)", () => {
-	// Endpoint-counting mocks model CCA only; pinning the client version keeps
-	// the Antigravity manifest lookup off the injected fetch.
-	const savedAntigravityVersion = process.env.PI_AI_ANTIGRAVITY_VERSION;
-	beforeEach(() => {
-		process.env.PI_AI_ANTIGRAVITY_VERSION = "2.19.1";
-	});
-	afterEach(() => {
-		if (savedAntigravityVersion === undefined) delete process.env.PI_AI_ANTIGRAVITY_VERSION;
-		else process.env.PI_AI_ANTIGRAVITY_VERSION = savedAntigravityVersion;
-	});
-
 	it("retries a STOP-with-empty-text response (the reported gemini-3-flash hang)", async () => {
 		let calls = 0;
 		const fetchMock: FetchImpl = async () => {
@@ -434,35 +422,7 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 		expect(events.filter(e => e.type === "toolcall_start")).toHaveLength(1);
 	});
 
-	it("fails over to the sandbox endpoint after daily returns only empty successful streams", async () => {
-		const requestedEndpoints: string[] = [];
-		const fetchMock: FetchImpl = async input => {
-			const endpoint = endpointFromInput(input);
-			requestedEndpoints.push(endpoint);
-			const response = endpoint === ANTIGRAVITY_SANDBOX_ENDPOINT ? sse(ccaChunk("Recovered.")) : sse(ccaChunk(""));
-			return withResponseUrl(response, endpoint);
-		};
-
-		const stream = streamGoogleGeminiCli(antigravityModel, context, {
-			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-			antigravityEndpointMode: "auto",
-			fetch: fetchMock,
-		});
-		const { starts } = await drain(stream);
-		const result = await stream.result();
-
-		expect(requestedEndpoints).toEqual([
-			ANTIGRAVITY_DAILY_ENDPOINT,
-			ANTIGRAVITY_DAILY_ENDPOINT,
-			ANTIGRAVITY_DAILY_ENDPOINT,
-			ANTIGRAVITY_SANDBOX_ENDPOINT,
-		]);
-		expect(starts).toBe(1);
-		expect(result.stopReason).toBe("stop");
-		expect(textOf(result)).toBe("Recovered.");
-	});
-
-	it("exhausts Antigravity auto failover before accepting silence", async () => {
+	it("accepts an empty Advisor response on the configured channel without a retry", async () => {
 		const requestedEndpoints: string[] = [];
 		const fetchMock: FetchImpl = async input => {
 			const endpoint = endpointFromInput(input);
@@ -472,20 +432,12 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 
 		const stream = streamGoogleGeminiCli(antigravityModel, context, {
 			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-			antigravityEndpointMode: "auto",
 			acceptEmptyResponse: true,
 			fetch: fetchMock,
 		});
 		const result = await stream.result();
 
-		// Daily still burns its empty-response budget and fails over; only the
-		// last (sandbox) endpoint records the empty STOP as valid silence.
-		expect(requestedEndpoints).toEqual([
-			ANTIGRAVITY_DAILY_ENDPOINT,
-			ANTIGRAVITY_DAILY_ENDPOINT,
-			ANTIGRAVITY_DAILY_ENDPOINT,
-			ANTIGRAVITY_SANDBOX_ENDPOINT,
-		]);
+		expect(requestedEndpoints).toEqual([ENDPOINT]);
 		expect(result.stopReason).toBe("stop");
 		expect(result.errorMessage).toBeUndefined();
 	});
@@ -495,23 +447,19 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 		const fetchMock: FetchImpl = async input => {
 			const endpoint = endpointFromInput(input);
 			requestedEndpoints.push(endpoint);
-			const response =
-				endpoint === ANTIGRAVITY_SANDBOX_ENDPOINT
-					? sse(ccaChunk("Recovered."))
-					: sse(ccaThinkingOnlyChunk("No concrete risk. I will stay silent."));
+			const response = sse(ccaThinkingOnlyChunk("No concrete risk. I will stay silent."));
 			return withResponseUrl(response, endpoint);
 		};
 
 		const stream = streamGoogleGeminiCli(antigravityModel, context, {
 			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-			antigravityEndpointMode: "auto",
 			acceptEmptyResponse: true,
 			fetch: fetchMock,
 		});
 		const { events, starts } = await drain(stream);
 		const result = await stream.result();
 
-		expect(requestedEndpoints).toEqual([ANTIGRAVITY_DAILY_ENDPOINT]);
+		expect(requestedEndpoints).toEqual([ENDPOINT]);
 		expect(starts).toBe(1);
 		expect(events.filter(event => event.type === "thinking_start")).toHaveLength(1);
 		expect(events.filter(event => event.type === "thinking_delta")).toHaveLength(1);
@@ -526,22 +474,18 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 		const fetchMock: FetchImpl = async input => {
 			const endpoint = endpointFromInput(input);
 			requestedEndpoints.push(endpoint);
-			const response =
-				endpoint === ANTIGRAVITY_SANDBOX_ENDPOINT
-					? sse(ccaChunk("Recovered."))
-					: sse(ccaThinkingOnlyChunk("I reasoned but omitted the final answer."));
+			const response = sse(ccaThinkingOnlyChunk("I reasoned but omitted the final answer."));
 			return withResponseUrl(response, endpoint);
 		};
 
 		const stream = streamGoogleGeminiCli(antigravityModel, context, {
 			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-			antigravityEndpointMode: "auto",
 			fetch: fetchMock,
 		});
 		const { events, starts } = await drain(stream);
 		const result = await stream.result();
 
-		expect(requestedEndpoints).toEqual([ANTIGRAVITY_DAILY_ENDPOINT]);
+		expect(requestedEndpoints).toEqual([ENDPOINT]);
 		expect(starts).toBe(1);
 		expect(events.filter(event => event.type === "thinking_start")).toHaveLength(1);
 		expect(events.filter(event => event.type === "thinking_delta")).toHaveLength(1);
@@ -556,30 +500,24 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 		]);
 	});
 
-	for (const { mode, endpoint } of [
-		{ mode: "production", endpoint: ANTIGRAVITY_DAILY_ENDPOINT },
-		{ mode: "sandbox", endpoint: ANTIGRAVITY_SANDBOX_ENDPOINT },
-	] as const) {
-		it(`keeps empty-response retries on the selected ${mode} endpoint`, async () => {
-			const requestedEndpoints: string[] = [];
-			const fetchMock: FetchImpl = async input => {
-				const requestedEndpoint = endpointFromInput(input);
-				requestedEndpoints.push(requestedEndpoint);
-				return withResponseUrl(sse(ccaChunk("")), requestedEndpoint);
-			};
+	it("keeps empty-response retries on the configured channel", async () => {
+		const requestedEndpoints: string[] = [];
+		const fetchMock: FetchImpl = async input => {
+			const requestedEndpoint = endpointFromInput(input);
+			requestedEndpoints.push(requestedEndpoint);
+			return withResponseUrl(sse(ccaChunk("")), requestedEndpoint);
+		};
 
-			const stream = streamGoogleGeminiCli(antigravityModel, context, {
-				apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-				antigravityEndpointMode: mode,
-				fetch: fetchMock,
-			});
-			const result = await stream.result();
-
-			expect(requestedEndpoints).toEqual([endpoint, endpoint, endpoint]);
-			expect(result.stopReason).toBe("error");
-			expect(result.errorMessage).toContain("empty response");
+		const stream = streamGoogleGeminiCli(antigravityModel, context, {
+			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
+			fetch: fetchMock,
 		});
-	}
+		const result = await stream.result();
+
+		expect(requestedEndpoints).toEqual([ENDPOINT, ENDPOINT, ENDPOINT]);
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toContain("empty response");
+	});
 
 	for (const { name, chunk, errorText } of [
 		{
@@ -615,12 +553,11 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 
 			const stream = streamGoogleGeminiCli(antigravityModel, context, {
 				apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-				antigravityEndpointMode: "auto",
 				fetch: fetchMock,
 			});
 			const result = await stream.result();
 
-			expect(requestedEndpoints).toEqual([ANTIGRAVITY_DAILY_ENDPOINT]);
+			expect(requestedEndpoints).toEqual([ENDPOINT]);
 			expect(result.stopReason).toBe("error");
 			expect(result.errorMessage).toContain(errorText);
 		});
@@ -651,12 +588,11 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 
 		const stream = streamGoogleGeminiCli(antigravityModel, context, {
 			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-			antigravityEndpointMode: "auto",
 			fetch: fetchMock,
 		});
 		const result = await stream.result();
 
-		expect(requestedEndpoints).toEqual([ANTIGRAVITY_DAILY_ENDPOINT]);
+		expect(requestedEndpoints).toEqual([ENDPOINT]);
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).toContain("Account verification required");
 	});
@@ -674,13 +610,12 @@ describe("Google empty-response retry (Cloud Code Assist path)", () => {
 
 		const stream = streamGoogleGeminiCli(antigravityModel, context, {
 			apiKey: JSON.stringify({ token: "token", projectId: "proj-123" }),
-			antigravityEndpointMode: "auto",
 			fetch: fetchMock,
 		});
 		const { starts } = await drain(stream);
 		const result = await stream.result();
 
-		expect(requestedEndpoints).toEqual([ANTIGRAVITY_DAILY_ENDPOINT]);
+		expect(requestedEndpoints).toEqual([ENDPOINT]);
 		expect(starts).toBe(1);
 		expect(result.stopReason).toBe("error");
 		expect(textOf(result)).toBe("partial");
