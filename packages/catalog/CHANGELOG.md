@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed Cursor discovery-based routing and Factory account credit schedules.
 - Removed per-account model discovery data and remote Antigravity version lookup.
 - Removed Fireworks discovery and fallback ID helpers. Wire formatting remains available.
 - Removed local model backends, provider seed lists, API-key environment mappings and discovery settings from the compatibility rules.

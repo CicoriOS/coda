@@ -1,6 +1,5 @@
 import type { ModelIdentity } from "./compat/types";
 import type { Effort } from "./effort";
-import type { DatedCostCard } from "./pricing";
 
 // Re-exported from @oh-my-pi/pi-utils so the whole workspace shares one
 // `fetch`-compatible signature (tls-fetch's wrappers produce/accept it).
@@ -1548,19 +1547,6 @@ export type ModelTokenizer =
 	| "cl100k"
 	| "o200k";
 
-/** One Cursor `RequestedModel.parameters` entry recovered from rich discovery. */
-export interface CursorModelParameter {
-	id: string;
-	value: string;
-}
-
-/** Cursor wire target selected after local effort/variant routing. */
-export interface CursorModelRoute {
-	modelId: string;
-	parameters: readonly CursorModelParameter[];
-	maxMode?: boolean;
-}
-
 /**
  * Antigravity Cloud Code Assist request constants for one upstream SKU, as the
  * native client sends them; see {@link Model.antigravityWireProfiles}.
@@ -1688,47 +1674,8 @@ export interface Model<TApi extends Api = Api> {
 	supportsComputerUse?: boolean;
 	/** Verbatim explicit computer-use support from the spec; undefined when `buildModel` inferred the runtime value. */
 	supportsComputerUseConfig?: boolean;
-	/** Cursor `max_mode` request flag returned by `GetUsableModels` for premium models that require max mode. */
-	cursorMaxMode?: boolean;
-	/**
-	 * Per-wire-id `max_mode` markers for the members a collapsed Cursor row
-	 * routes to, recorded by `collapseVariants` from live `GetUsableModels`
-	 * rows. {@link cursorMaxMode} on a collapsed row is an OR across members,
-	 * so it cannot tell a `-low` route that needs no max mode from an Opus
-	 * `-fast` route that does; transports look the routed wire id up here
-	 * first. Absent on raw rows (their own `cursorMaxMode` already describes
-	 * their single wire id) and on bundled snapshots that predate discovery.
-	 */
-	cursorMaxModeRoutes?: Readonly<Record<string, boolean>>;
 	/** Antigravity request constants keyed by upstream SKU id. */
 	antigravityWireProfiles?: Readonly<Record<string, AntigravityModelWireProfile>>;
-	/** Cursor `RequestedModel.parameters` for this model's default variant. */
-	cursorModelParameters?: readonly CursorModelParameter[];
-	/**
-	 * Per-wire-id Cursor routes recovered from `AvailableModels`. Generic effort
-	 * collapse retains these while routing selects one key at request time.
-	 */
-	cursorModelRoutes?: Readonly<Record<string, CursorModelRoute>>;
-	/** Cursor's account-relative model price/multiplier; not a per-token USD rate. */
-	cursorPrice?: number;
-	/** Cursor requires data retention to invoke this model. */
-	cursorRequiresDataRetention?: boolean;
-	/** Cursor explicitly reports support for its Agent surface. */
-	cursorSupportsAgent?: boolean;
-	/** Cursor explicitly reports support for sandboxed execution. */
-	cursorSupportsSandboxing?: boolean;
-	/** Factory Droid: account-resolved upstream rotation (first entry is the default `x-api-provider`). */
-	factoryDroidApiProviders?: string[];
-	/** Factory Droid: `configured_order` when live routing chose the rotation; absent means registry order. */
-	factoryDroidRoutingSource?: "configured_order";
-	/** Factory Droid: server-side refusal fallbacks the account can run; absent when none are named. */
-	factoryDroidRefusalFallbacks?: string[];
-	/** Factory Droid Standard Credits base rate (relative per-token weight, not dollars). */
-	factoryDroidCredits?: number;
-	/** Factory Droid dated `credit-rates` cards, ascending; `getFactoryDroidCreditRate` picks the one due now. */
-	factoryDroidCreditCards?: readonly DatedCostCard[];
-	/** Canonical organization resolved during Factory discovery. */
-	factoryDroidOrgId?: string;
 	cost: ModelCost;
 	/**
 	 * Prompt-cache entry lifetime per retention tier, in seconds. Populated only

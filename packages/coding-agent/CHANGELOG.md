@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Model previews and free-model searches use the registered prices without Factory credit badges.
 - Removed the account-dependent Codex Daybreak option from sessions and advisors.
 - Removed Ollama Cloud concurrency settings and Fireworks-specific tiers and automatic model switches. Explicit fallback chains still apply.
 - Removed standalone HTML exports (`/export`, `--export`, RPC). `/report` includes an offline, redacted HTML transcript when a session is attached.

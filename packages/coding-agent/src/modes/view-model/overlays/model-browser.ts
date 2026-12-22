@@ -7,7 +7,6 @@ import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import {
 	getEffectiveTokenCost,
-	getFactoryDroidCreditRate,
 	getModelPricingStatus,
 	modelsAreEqual,
 } from "@oh-my-pi/pi-catalog/models";
@@ -797,7 +796,7 @@ export class ModelSearchIndex {
 		const raw = modelSearchText(item);
 		if (entry?.dynamicText === raw) return entry;
 		const fresh: ModelSearchEntry = { text: new FuzzyText(raw) };
-		if (item.model.cost?.timeBased || item.model.factoryDroidCreditCards?.length) fresh.dynamicText = raw;
+		if (item.model.cost?.timeBased) fresh.dynamicText = raw;
 		this.#entries.set(item, fresh);
 		return fresh;
 	}
@@ -961,13 +960,12 @@ function declaredPricingStatus(model: Model): Exclude<ModelPricingStatus, "fixed
 	return status === "fixed" ? undefined : status;
 }
 
-/** No token price and no subscription-credit charge (unless a pricing state is declared). */
+/** Follow declared pricing before falling back to the effective token rate. */
 export function isFreeModel(model: Model): boolean {
 	const declared = declaredPricingStatus(model);
 	if (declared !== undefined) return declared === "free";
 	const cost = model.cost ? getEffectiveTokenCost(model.cost) : undefined;
-	const credits = getFactoryDroidCreditRate(model)?.rate;
-	return (!cost || (cost.input === 0 && cost.output === 0)) && (credits === undefined || credits === 0);
+	return !cost || (cost.input === 0 && cost.output === 0);
 }
 
 /** One per-million price leg: `3`, `0.25`, `12.5`; `?` when unknown. */
@@ -976,21 +974,6 @@ export function formatCostLeg(n: number): string {
 	if (n > 0 && n < 0.01) return n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
 	const s = n >= 100 ? String(Math.round(n)) : n >= 10 ? n.toFixed(1) : n.toFixed(2);
 	return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
-}
-
-/** `2× from 2026-11-22` when a dated credit card changes the rate in force now. */
-export function nextCreditRateNote(model: Model): string | undefined {
-	const next = getFactoryDroidCreditRate(model)?.next;
-	return next ? `${formatCostLeg(next.rate)}× from ${new Date(next.at).toISOString().slice(0, 10)}` : undefined;
-}
-
-/** A dollar price with the credit rate in force now (`$3/15 2×`); the badge alone without a dollar reference. */
-function withCreditBadge(model: Model, price: string): string {
-	const credits = getFactoryDroidCreditRate(model);
-	if (credits === undefined) return price;
-	const badge = `${formatCostLeg(credits.rate)}×`;
-	const cost = getEffectiveTokenCost(model.cost);
-	return cost.input !== 0 || cost.output !== 0 ? `${price} ${badge}` : badge;
 }
 
 const PRICING_LABELS: Record<Exclude<ModelPricingStatus, "fixed">, { short: string; detail: string }> = {
@@ -1008,7 +991,7 @@ function priceWith(model: Model, sep: string): string {
 	const cost = getEffectiveTokenCost(model.cost);
 	// CGS channels are priced in the relay's currency; every other provider in dollars.
 	const symbol = currencyPrefixFor(model.provider);
-	return withCreditBadge(model, `${symbol}${formatCostLeg(cost.input)}${sep}${formatCostLeg(cost.output)}`);
+	return `${symbol}${formatCostLeg(cost.input)}${sep}${formatCostLeg(cost.output)}`;
 }
 
 /** `$3/15` per-million price column. */
@@ -1022,20 +1005,13 @@ export function formatCostDetail(model: Model): string {
 	return declared !== undefined ? PRICING_LABELS[declared].detail : `${formatCostPair(model)} per M`;
 }
 
-/**
- * When the price facts of `model` (its price, `free`, the credit badge) may
- * next change: the earliest dated rate or credit card still ahead; infinity
- * when none is pending. Reads the clock only for rows with dated cards.
- */
+/** Earliest future token rate change, or infinity for static prices. */
 export function nextPriceChange(model: Model): number {
 	const rates = model.cost?.timeBased?.effectiveRates;
-	const credits = model.factoryDroidCreditCards;
-	if (!rates?.length && !credits?.length) return Number.POSITIVE_INFINITY;
+	if (!rates?.length) return Number.POSITIVE_INFINITY;
 	const now = Date.now();
 	let next = Number.POSITIVE_INFINITY;
-	for (const card of rates ?? []) if (card.effectiveFrom > now && card.effectiveFrom < next) next = card.effectiveFrom;
-	for (const card of credits ?? [])
-		if (card.effectiveFrom > now && card.effectiveFrom < next) next = card.effectiveFrom;
+	for (const card of rates) if (card.effectiveFrom > now && card.effectiveFrom < next) next = card.effectiveFrom;
 	return next;
 }
 
@@ -1051,9 +1027,7 @@ export function previewPrice(model: Model): string {
 	const cost = getEffectiveTokenCost(model.cost);
 	const parts = [`$${formatCostLeg(cost.input)} in`, `$${formatCostLeg(cost.output)} out`];
 	if (cost.cacheRead > 0) parts.push(`$${formatCostLeg(cost.cacheRead)} cache`);
-	const priced = withCreditBadge(model, parts.join(" · "));
-	const note = nextCreditRateNote(model);
-	return note ? `${priced} (${note})` : priced;
+	return parts.join(" · ");
 }
 
 /** Fact columns of a model picker; the lowest priority hides first. */
