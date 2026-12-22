@@ -10,7 +10,7 @@ import type {
 	ToolResultMessage,
 	Usage,
 } from "@oh-my-pi/pi-ai";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
+import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { ResponseInput, ResponseOutputItem } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
@@ -97,13 +97,13 @@ const ZERO_USAGE: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function googleInteractionsModel(): Model<"google-generative-ai"> {
+function geminiCliModel(): Model<"google-gemini-cli"> {
 	return buildModel({
 		id: "gemini-3.5-flash",
 		name: "Gemini 3.5 Flash",
-		api: "google-generative-ai",
-		provider: "google",
-		baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+		api: "google-gemini-cli",
+		provider: "google-gemini-cli",
+		baseUrl: "https://relay.example",
 		reasoning: true,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -115,8 +115,8 @@ function googleInteractionsModel(): Model<"google-generative-ai"> {
 function storedAssistant(responseId: string): AssistantMessage {
 	return {
 		role: "assistant",
-		api: "google-generative-ai",
-		provider: "google",
+		api: "google-gemini-cli",
+		provider: "google-gemini-cli",
 		model: "gemini-3.5-flash",
 		content: [{ type: "text", text: "Primary answer" }],
 		usage: ZERO_USAGE,
@@ -127,22 +127,9 @@ function storedAssistant(responseId: string): AssistantMessage {
 	};
 }
 
-function interactionsResponse(): Response {
-	const events = [
-		{ event_type: "interaction.created", interaction: { id: "capture-interaction", status: "in_progress" } },
-		{ event_type: "step.start", index: 0, step: { type: "model_output" } },
-		{ event_type: "step.delta", index: 0, delta: { type: "text", text: "Captured." } },
-		{ event_type: "step.stop", index: 0 },
-		{
-			event_type: "interaction.completed",
-			interaction: {
-				id: "capture-interaction",
-				status: "completed",
-				usage: { total_input_tokens: 10, total_output_tokens: 2, total_tokens: 12 },
-			},
-		},
-	];
-	return new Response(`${events.map(event => `data: ${JSON.stringify(event)}`).join("\n\n")}\n\n`, {
+function geminiResponse(): Response {
+	const response = { candidates: [{ content: { parts: [{ text: "Captured." }] }, finishReason: "STOP" }] };
+	return new Response(`data: ${JSON.stringify({ response })}\n\n`, {
 		status: 200,
 		headers: { "content-type": "text/event-stream" },
 	});
@@ -626,7 +613,7 @@ describe("isolated auto-learn capture", () => {
 	}
 
 	it("advertises the primary tools and sends full Google context without the primary anchor", async () => {
-		const model = googleInteractionsModel();
+		const model = geminiCliModel();
 		const manageSkillTool = captureTool("manage_skill", "Manage reusable skills");
 		const readTool = captureTool("read", "Read files");
 		const primaryAssistant = storedAssistant("primary-interaction");
@@ -652,7 +639,7 @@ describe("isolated auto-learn capture", () => {
 		let requestBody = "";
 		const fetchMock: FetchImpl = async (_input, init) => {
 			requestBody = String(init?.body ?? "");
-			return interactionsResponse();
+			return geminiResponse();
 		};
 		Object.assign(fetchMock, { preconnect: fetch.preconnect });
 		let captureMessages: AgentMessage[] = [];
@@ -670,9 +657,9 @@ describe("isolated auto-learn capture", () => {
 					...options,
 					convertToLlm,
 					streamFn: (_requestModel, context, streamOptions) =>
-						streamGoogle(model, context, {
+						streamGoogleGeminiCli(model, context, {
 							...streamOptions,
-							apiKey: "test-key",
+							apiKey: JSON.stringify({ token: "token", projectId: "project" }),
 							fetch: fetchMock,
 						}),
 				});
@@ -689,7 +676,7 @@ describe("isolated auto-learn capture", () => {
 		);
 		expect(detachedAssistant?.responseId).toBeUndefined();
 		expect(detachedAssistant?.providerPayload).toBeUndefined();
-		expect(requestBody).not.toContain("previous_interaction_id");
+		expect(requestBody).not.toContain("primary-interaction");
 		expect(requestBody).toContain("Earlier task");
 		expect(requestBody).toContain("Automated capture prompt");
 		expect(requestBody).toContain("manage_skill");
@@ -752,7 +739,7 @@ describe("isolated auto-learn capture", () => {
 	});
 
 	it("aborts a blocked detached capture and closes its provider state", async () => {
-		const model = googleInteractionsModel();
+		const model = geminiCliModel();
 		const manageSkillTool = captureTool("manage_skill", "Manage reusable skills");
 		const sourceAgent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools: [manageSkillTool] },

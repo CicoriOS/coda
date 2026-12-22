@@ -1,15 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import { renderDemotedThinking } from "@oh-my-pi/pi-ai/dialect";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
+import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
-const model: Model<"google-generative-ai"> = buildModel({
+const model: Model<"google-gemini-cli"> = buildModel({
 	id: "gemini-3-pro-preview",
 	name: "Gemini 3 Pro Preview",
-	api: "google-generative-ai",
-	provider: "google",
-	baseUrl: "",
+	api: "google-gemini-cli",
+	provider: "google-gemini-cli",
+	baseUrl: "https://relay.example",
 	reasoning: true,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -17,23 +17,17 @@ const model: Model<"google-generative-ai"> = buildModel({
 	maxTokens: 32_000,
 });
 
-async function captureGooglePayload(
-	context: Context,
-): Promise<{ config: { systemInstruction?: unknown }; contents: unknown[] }> {
-	let captured: { config: { systemInstruction?: unknown }; contents: unknown[] } | undefined;
-	const fetchMock: FetchImpl = async () =>
-		new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
-
-	await streamGoogle(model, context, {
-		apiKey: "test-key",
-		onPayload: payload => {
-			captured = payload as { config: { systemInstruction?: unknown }; contents: unknown[] };
-		},
-		fetch: fetchMock,
-	}).result();
-
-	expect(captured).toBeDefined();
-	return captured!;
+async function captureGooglePayload(context: Context) {
+	type Request = { systemInstruction?: unknown; contents: unknown[] };
+	let captured: Request | undefined;
+	const fetch: FetchImpl = async (_url, init) => {
+		captured = JSON.parse(String(init?.body)).request;
+		const response = { candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }] };
+		return new Response(`data: ${JSON.stringify({ response })}\n\n`, { headers: { "content-type": "text/event-stream" } });
+	};
+	await streamGoogleGeminiCli(model, context, { apiKey: JSON.stringify({ token: "token", projectId: "project" }), fetch }).result();
+	if (!captured) throw new Error("Missing Gemini CLI request");
+	return captured;
 }
 
 describe("Google provider system prompts", () => {
@@ -43,7 +37,7 @@ describe("Google provider system prompts", () => {
 			messages: [{ role: "user", content: "hello", timestamp: 1 }],
 		});
 
-		expect(payload.config.systemInstruction).toEqual({
+		expect(payload.systemInstruction).toEqual({
 			parts: [{ text: "primary instruction" }, { text: "secondary instruction" }],
 		});
 		expect(payload.contents).toEqual([{ role: "user", parts: [{ text: "hello" }] }]);
@@ -55,8 +49,8 @@ describe("Google provider system prompts", () => {
 			messages: [
 				{
 					role: "assistant",
-					api: "google-generative-ai",
-					provider: "google",
+					api: "google-gemini-cli",
+					provider: "google-gemini-cli",
 					model: model.id,
 					content: [{ type: "thinking", thinking: "prior thought", thinkingSignature: "QUJDRA==" }],
 					usage: {
@@ -85,8 +79,8 @@ describe("Google provider system prompts", () => {
 			messages: [
 				{
 					role: "assistant",
-					api: "google-generative-ai",
-					provider: "google",
+					api: "google-gemini-cli",
+					provider: "google-gemini-cli",
 					model: model.id,
 					content: [
 						{ type: "thinking", thinking: "unsigned prior thought" },
@@ -132,15 +126,15 @@ describe("Google provider system prompts", () => {
 			],
 		};
 		const sse: FetchImpl = async () =>
-			new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+			new Response(`data: ${JSON.stringify({ response: frame })}\n\n`, {
 				status: 200,
 				headers: { "content-type": "text/event-stream" },
 			});
-		const reply = await streamGoogle(
+		const reply = await streamGoogleGeminiCli(
 			model,
 			{ messages: [{ role: "user", content: "hi", timestamp: 1 }] },
 			{
-				apiKey: "test-key",
+				apiKey: JSON.stringify({ token: "token", projectId: "project" }),
 				fetch: sse,
 			},
 		).result();
@@ -162,8 +156,8 @@ describe("Google provider system prompts", () => {
 			messages: [
 				{
 					role: "assistant",
-					api: "google-generative-ai",
-					provider: "google",
+					api: "google-gemini-cli",
+					provider: "google-gemini-cli",
 					model: "gemini-2.5-pro",
 					content: [
 						{ type: "thinking", thinking: "other model's thought", thinkingSignature: "QUJDRA==" },

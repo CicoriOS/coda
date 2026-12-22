@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed direct Gemini and Vertex AI connections, including local Google credentials and caller-managed context caches.
 - Removed the standalone Factory Droid and Ollama chat clients.
 - Removed Cursor execution callbacks from stream options.
 - Removed the standalone Bedrock, Apple Foundation Models, Antigravity CLI, Cursor, Devin, GitLab Duo, Kiro, Kimi, Synthetic and pi-native clients.

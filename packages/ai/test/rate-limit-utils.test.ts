@@ -12,7 +12,6 @@ import {
 	matchesUsageLimitText,
 	parseRateLimitReason,
 } from "@oh-my-pi/pi-ai/error/rate-limit";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
 import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -476,12 +475,12 @@ describe("parseRateLimitReason", () => {
 		expect(isUsageLimitOutcome(429, longBody)).toBe(true);
 	});
 
-	it("preserves structured Google 429 details through streamGoogle error extraction and classification", async () => {
-		const googleModel: Model<"google-generative-ai"> = buildModel({
+	it("preserves structured Google 429 details through streamGoogleGeminiCli error extraction and classification", async () => {
+		const googleModel: Model<"google-gemini-cli"> = buildModel({
 			id: "gemini-3-flash",
 			name: "Gemini 3 Flash",
-			api: "google-generative-ai",
-			provider: "google",
+			api: "google-gemini-cli",
+			provider: "google-gemini-cli",
 			baseUrl: "https://generativelanguage.example/v1beta",
 			reasoning: false,
 			input: ["text"],
@@ -500,7 +499,7 @@ describe("parseRateLimitReason", () => {
 					}),
 				{ preconnect: globalThis.fetch.preconnect },
 			);
-			return streamGoogle(googleModel, context, { apiKey: "test-key", fetch: fetchImpl }).result();
+			return streamGoogleGeminiCli(googleModel, context, { apiKey: JSON.stringify({ token: "token", projectId: "project" }), maxRetryDelayMs: 0, fetch: fetchImpl }).result();
 		};
 
 		const transientCapacity = await runWith429({
@@ -555,7 +554,7 @@ describe("parseRateLimitReason", () => {
 		expect(is(zeroEntitlement.errorId ?? 0, Flag.UsageLimit)).toBe(true);
 		expect(isUsageLimitOutcome(zeroEntitlement.errorStatus, zeroEntitlement.errorMessage)).toBe(true);
 	});
-	it("preserves in-band SSE error chunk details on streamGoogle and streamGoogleGeminiCli", async () => {
+	it("preserves in-band SSE error chunk details on streamGoogleGeminiCli", async () => {
 		const sseErrorPayload =
 			'data: {"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"MODEL_CAPACITY_EXHAUSTED","domain":"googleapis.com"}]}}\n\n';
 
@@ -570,26 +569,6 @@ describe("parseRateLimitReason", () => {
 			{ preconnect: globalThis.fetch.preconnect },
 		);
 
-		// 1. Test streamGoogle
-		const googleModel: Model<"google-generative-ai"> = buildModel({
-			id: "gemini-3-flash",
-			name: "Gemini 3 Flash",
-			api: "google-generative-ai",
-			provider: "google",
-			baseUrl: "https://generativelanguage.example/v1beta",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 200_000,
-			maxTokens: 32_000,
-		});
-		const googleStream = streamGoogle(googleModel, context, { apiKey: "test-key", fetch: sseFetch });
-		const googleResult = await googleStream.result();
-		expect(googleResult.stopReason).toBe("error");
-		expect(parseRateLimitReason(googleResult.errorMessage ?? "")).toBe("MODEL_CAPACITY_EXHAUSTED");
-		expect(isUsageLimitOutcome(googleResult.errorStatus, googleResult.errorMessage)).toBe(false);
-
-		// 2. Test streamGoogleGeminiCli
 		const cliModel: Model<"google-gemini-cli"> = buildModel({
 			id: "gemini-2.5-flash",
 			name: "Gemini 2.5 Flash",

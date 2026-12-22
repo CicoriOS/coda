@@ -827,12 +827,6 @@ export interface SimpleStreamOptions extends Omit<StreamOptions, "apiKey"> {
 	 */
 	openrouterVariant?: string;
 	/**
-	 * Caller-owned Google context-cache resource name. Forwarded only to the
-	 * direct Gemini GenerateContent and Vertex GenerateContent APIs; all other
-	 * providers ignore it. Callers own the cache lifecycle and compatibility.
-	 */
-	cachedContent?: string;
-	/**
 	 * Anthropic `server-side-fallback-2026-06-01` fallback chain (top-level
 	 * `fallbacks` request field). Opt-in ONLY — leaving this undefined is
 	 * the default and preserves the pre-fallback behavior on every

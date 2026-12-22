@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
 import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import { CONTINUATION_MAX_ATTEMPTS } from "@oh-my-pi/pi-ai/providers/google-shared";
 import type { AssistantMessage, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
@@ -51,19 +50,6 @@ const tokenlessContinuation = {
 };
 
 const context: Context = { messages: [{ role: "user", content: "How many?", timestamp: 1 }] };
-
-const genaiModel: Model<"google-generative-ai"> = buildModel({
-	id: "gemini-4-hydrogen",
-	name: "Gemini 4 Hydrogen",
-	api: "google-generative-ai",
-	provider: "google",
-	baseUrl: "",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 1_048_576,
-	maxTokens: 65_536,
-});
 
 const cliModel: Model<"google-gemini-cli"> = buildModel({
 	id: "gemini-4-hydrogen",
@@ -130,50 +116,6 @@ function expectOneGeneration(result: AssistantMessage): void {
 		contextTokens: 165,
 	});
 }
-
-describe("Google output continuation (Gemini API path)", () => {
-	it("resends the request with the continuation token and streams both segments as one message", async () => {
-		const { fetch, bodies } = recordingFetch([sse(...firstSegment), sse(...secondSegment)]);
-		const result = await streamGoogle(genaiModel, context, { apiKey: "k", fetch }).result();
-
-		expectOneGeneration(result);
-		expect(bodies).toHaveLength(2);
-		expect(bodies[0].continuationToken).toBeUndefined();
-		expect(bodies[1]).toEqual({ ...bodies[0], continuationToken: "tok-1" });
-	});
-
-	it("ends a CONTINUATION without a token as cut short, not as a failure", async () => {
-		const { fetch, bodies } = recordingFetch([sse(tokenlessContinuation)]);
-		const result = await streamGoogle(genaiModel, context, { apiKey: "k", fetch }).result();
-
-		expect(bodies).toHaveLength(1);
-		expect(result.stopReason).toBe("length");
-		expect(result.content.filter(block => block.type === "text").map(block => block.text)).toEqual(["Partial"]);
-	});
-
-	it("retries a resume that fails transiently instead of discarding the streamed segment", async () => {
-		const { fetch, bodies } = recordingFetch([sse(...firstSegment), overloaded(), sse(...secondSegment)]);
-		const result = await streamGoogle(genaiModel, context, { apiKey: "k", fetch, maxRetryDelayMs: 0 }).result();
-
-		expectOneGeneration(result);
-		expect(bodies).toHaveLength(3);
-		expect(bodies[2]).toEqual(bodies[1]);
-	});
-
-	it("ends with a timeout error when a resume request never returns headers", async () => {
-		const { fetch, resumeInits } = stalledResumeFetch(sse(...firstSegment));
-		const result = await streamGoogle(genaiModel, context, {
-			apiKey: "k",
-			fetch,
-			streamFirstEventTimeoutMs: 50,
-			maxRetryDelayMs: 0,
-		}).result();
-
-		expect(resumeInits).toHaveLength(CONTINUATION_MAX_ATTEMPTS);
-		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toContain("timed out");
-	});
-});
 
 describe("Google output continuation (Cloud Code Assist path)", () => {
 	it("resends the request with the token inside `request` and streams both segments as one message", async () => {

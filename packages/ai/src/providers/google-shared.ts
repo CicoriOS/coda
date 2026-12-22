@@ -1,46 +1,26 @@
-/**
- * Shared utilities for Google Generative AI and Google Cloud Code Assist providers.
- */
+/** Gemini message conversion and Cloud Code Assist streaming helpers. */
 
-import { scheduler } from "node:timers/promises";
-import { calculateCost } from "@oh-my-pi/pi-catalog/models";
-import { fetchWithRetry, readSseJson, type SseEventObserver } from "@oh-my-pi/pi-utils";
 import { renderDemotedThinking } from "../dialect/demotion";
 import { ThinkingFenceStripper } from "../dialect/thinking-fence-strip";
-import * as AIError from "../error";
 import type {
-	Api,
 	AssistantMessage,
 	Context,
-	FetchImpl,
 	ImageContent,
 	Model,
-	ServiceTier,
 	StopReason,
-	StreamOptions,
 	TextContent,
 	ThinkingContent,
 	Tool,
 	ToolCall,
 	Usage,
 } from "../types";
-import { shouldSendServiceTier } from "../types";
-import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
-import { AssistantMessageEventStream } from "../utils/event-stream";
-import type { RawHttpRequestDump } from "../utils/http-inspector";
-import { armPreResponseTimeout, getStreamFirstEventTimeoutMs, getStreamIdleTimeoutMs } from "../utils/idle-iterator";
-import { notifyProviderResponse } from "../utils/provider-response";
+import { normalizeToolCallId } from "../utils";
+import type { AssistantMessageEventStream } from "../utils/event-stream";
 import { normalizeSchemaForCCA, normalizeSchemaForGoogle, toolWireSchema } from "../utils/schema";
 import type {
 	Content,
-	FinishReason,
 	FunctionCallingConfigMode,
-	GenerateContentConfig,
-	GenerateContentParameters,
-	GenerateContentResponse,
 	Part,
-	ThinkingConfig,
-	ThinkingLevel,
 	UsageMetadata,
 } from "./google-types";
 import { transformMessages } from "./transform-messages";
@@ -49,8 +29,6 @@ import { NON_VISION_IMAGE_PLACEHOLDER } from "./vision-guard";
 export type {
 	Content,
 	FunctionCallingConfigMode,
-	GenerateContentParameters,
-	GenerateContentResponse,
 	ThinkingConfig,
 } from "./google-types";
 export { normalizeSchemaForGoogle };
@@ -73,39 +51,6 @@ function convertGoogleImagePart(image: ImageContent): Part {
  * without inducing a circular dependency.
  */
 export type GoogleThinkingLevel = "THINKING_LEVEL_UNSPECIFIED" | "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | "xhigh";
-
-/**
- * Sampling/thinking options shared by `streamGoogle` and `streamGoogleVertex`.
- * `google-gemini-cli` uses a different transport and request shape — do not extend this for it.
- */
-export interface GoogleSharedStreamOptions extends StreamOptions {
-	/**
-	 * Tool selection mode. String forms map directly to Gemini
-	 * `FunctionCallingConfigMode`. The object form forces a single named tool
-	 * — `mode: "ANY"` is wire-required when `allowedFunctionNames` is set.
-	 */
-	toolChoice?: "auto" | "none" | "any" | { mode: "ANY"; allowedFunctionNames: [string, ...string[]] };
-	thinking?: {
-		enabled: boolean;
-		budgetTokens?: number;
-		level?: GoogleThinkingLevel;
-	};
-	/** Request that Google omit human-readable thought summaries while still allowing internal reasoning. */
-	hideThinkingSummary?: boolean;
-	/** Gemini/Vertex serving tier (`flex`/`priority`); other values are omitted. */
-	serviceTier?: ServiceTier;
-	/**
-	 * Caller-owned Google context-cache resource name for GenerateContent.
-	 * Passed through opaquely as the wire `cachedContent` field on
-	 * `google-generative-ai` and `google-vertex` only. OMP does not create,
-	 * refresh, validate model/project/location compatibility, or delete the
-	 * resource — callers own that lifecycle.
-	 *
-	 * @see https://ai.google.dev/api/generate-content
-	 * @see `@google/genai` `GenerateContentConfig.cachedContent`
-	 */
-	cachedContent?: string;
-}
 
 /**
  * Determines whether a streamed Gemini `Part` should be treated as "thinking".
@@ -451,40 +396,6 @@ export function mapToolChoice(choice: string): FunctionCallingConfigMode {
 }
 
 /**
- * Map Gemini FinishReason to our StopReason.
- */
-export function mapStopReason(reason: FinishReason): StopReason {
-	switch (reason) {
-		case "STOP":
-			return "stop";
-		case "MAX_TOKENS":
-		// Only reached when a segment ends without a token to resume from: the output was cut short.
-		case "CONTINUATION":
-			return "length";
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-		case "SAFETY":
-		case "IMAGE_SAFETY":
-		case "IMAGE_PROHIBITED_CONTENT":
-		case "IMAGE_RECITATION":
-		case "IMAGE_OTHER":
-		case "RECITATION":
-		case "FINISH_REASON_UNSPECIFIED":
-		case "OTHER":
-		case "LANGUAGE":
-		case "MALFORMED_FUNCTION_CALL":
-		case "MALFORMED_RESPONSE":
-		case "UNEXPECTED_TOOL_CALL":
-		case "NO_IMAGE":
-			return "error";
-		default: {
-			throw new AIError.ConfigurationError(`Unhandled stop reason: ${reason satisfies never}`);
-		}
-	}
-}
-
-/**
  * Map string finish reason to our StopReason (for raw API responses).
  */
 export function mapStopReasonString(reason: string): StopReason {
@@ -502,8 +413,6 @@ export function mapStopReasonString(reason: string): StopReason {
 /**
  * Bounded retries for the well-known Gemini "empty response" failure: a benign
  * `finishReason: STOP` carrying only an empty/whitespace text part and no tool call.
- * Shared by the public/Vertex `streamGoogleGenAI` path and the Cloud Code Assist
- * (`google-gemini-cli`/`google-antigravity`) provider so both apply the same policy.
  */
 export const MAX_EMPTY_STREAM_RETRIES = 2;
 export const EMPTY_STREAM_BASE_DELAY_MS = 500;
@@ -530,22 +439,6 @@ export function hasMeaningfulGoogleContent(output: AssistantMessage): boolean {
 		if (block.type === "text" && block.text.trim().length > 0) return true;
 	}
 	return false;
-}
-
-/** Wipe a streamed message between empty-response retries so the next attempt starts clean. */
-function resetGoogleStreamOutputForRetry(output: AssistantMessage): void {
-	output.content = [];
-	output.usage = {
-		input: 0,
-		output: 0,
-		cacheRead: 0,
-		cacheWrite: 0,
-		totalTokens: 0,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-	};
-	output.stopReason = "stop";
-	output.errorMessage = undefined;
-	output.timestamp = Date.now();
 }
 
 /** `usageMetadata` of a generation Google split into segments, as `followGoogleContinuations` passes it on. */
@@ -884,271 +777,6 @@ export function startTextOrThinkingBlock(
 	return block;
 }
 
-/**
- * Error for an in-band `error` frame in a 200 generateContent stream. Keeps the
- * RPC status alongside the message: an in-band quota failure is classified
- * from this text, and `RESOURCE_EXHAUSTED` is the only account-exhaustion
- * signal some of these chunks carry (#13090).
- */
-export function googleStreamChunkError(error: NonNullable<GenerateContentResponse["error"]>, provider: string): Error {
-	const detail =
-		error.message && error.status
-			? `${error.message} (${error.status})`
-			: error.message || error.status || "unknown error";
-	const residue =
-		Array.isArray(error.details) && error.details.length > 0
-			? ` ${JSON.stringify({ error: { status: error.status, details: error.details } })}`
-			: "";
-	const message = `Google API stream error: ${detail}${residue}`;
-	return typeof error.code === "number" && error.code >= 400
-		? new AIError.GoogleApiError(message, error.code)
-		: new AIError.ProviderResponseError(message, { provider, kind: "output" });
-}
-/**
- * Drives the chunked `generateContentStream` iterator into an `AssistantMessage` and
- * the corresponding `AssistantMessageEventStream`. Shared between `streamGoogle` and
- * `streamGoogleVertex` — every observable event order and stop-reason rule is preserved.
- *
- * The caller still owns: `output` construction, timing fields (`duration`/`ttft`),
- * `rawRequestDump`, the `client.models.generateContentStream(params)` call itself,
- * pushing `start`/`done`/`error` events, and the surrounding try/catch that translates
- * thrown errors into `output.stopReason`/`errorMessage`.
- *
- * This helper handles: the chunk loop, text/thinking blocks ({@link GoogleTextBlocks}), usage metadata
- * decoding (`calculateCost` included), tool-call id collision avoidance, finish-reason
- * mapping, and the abort/stop-reason post-checks that re-throw to bubble into the
- * caller's catch.
- */
-export async function consumeGoogleStream<T extends GoogleApiType>(args: {
-	googleStream: AsyncIterable<GenerateContentResponse>;
-	output: AssistantMessage;
-	stream: AssistantMessageEventStream;
-	model: Model<T>;
-	options: { signal?: AbortSignal } | undefined;
-	onFirstToken?: () => void;
-}): Promise<void> {
-	const { googleStream, output, stream, model, options, onFirstToken } = args;
-	const blocks = output.content;
-	const blockIndex = () => blocks.length - 1;
-	const textBlocks = new GoogleTextBlocks(output, stream, "healed");
-	let firstTokenSeen = false;
-	let sawFinishReason = false;
-
-	for await (const chunk of googleStream) {
-		if (chunk.error) throw googleStreamChunkError(chunk.error, model.provider);
-		if (!chunk.candidates?.length && chunk.promptFeedback?.blockReason) {
-			const detail = chunk.promptFeedback.blockReasonMessage;
-			throw new AIError.ProviderResponseError(
-				`Request blocked by Google (${chunk.promptFeedback.blockReason})${detail ? `: ${detail}` : ""}`,
-				{ provider: model.provider, kind: "content-blocked" },
-			);
-		}
-		const candidate = chunk.candidates?.[0];
-		if (candidate?.content?.parts) {
-			for (const part of candidate.content.parts) {
-				if (part.text && !firstTokenSeen) {
-					firstTokenSeen = true;
-					onFirstToken?.();
-				}
-				textBlocks.push(part);
-
-				if (part.functionCall) {
-					textBlocks.close();
-
-					// Generate unique ID if not provided or if it's a duplicate
-					const providedId = part.functionCall.id;
-					const needsNewId = !providedId || output.content.some(b => b.type === "toolCall" && b.id === providedId);
-					const toolCallId = needsNewId ? nextToolCallId(part.functionCall.name || "tool") : providedId;
-
-					const toolCall: ToolCall = {
-						type: "toolCall",
-						id: toolCallId,
-						name: part.functionCall.name || "",
-						arguments: (part.functionCall.args ?? {}) as Record<string, any>,
-						...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature }),
-					};
-
-					output.content.push(toolCall);
-					pushToolCallEvents(toolCall, blockIndex(), output, stream);
-				}
-			}
-		}
-
-		if (candidate?.finishReason) {
-			sawFinishReason = true;
-			const mapped = mapStopReason(candidate.finishReason);
-			// Only let a trailing tool call upgrade benign finishes; SAFETY/MALFORMED_FUNCTION_CALL
-			// and friends must surface as errors even when earlier chunks carried valid tool calls.
-			if ((mapped === "stop" || mapped === "length") && output.content.some(b => b.type === "toolCall")) {
-				output.stopReason = "toolUse";
-			} else {
-				output.stopReason = mapped;
-				if (mapped === "error") {
-					output.errorMessage = `Generation failed with finish reason: ${candidate.finishReason}`;
-				}
-			}
-		}
-
-		if (chunk.usageMetadata) {
-			output.usage = mapGoogleUsage(chunk.usageMetadata);
-			calculateCost(model, output.usage, output.timestamp);
-		}
-	}
-
-	textBlocks.close();
-
-	if (options?.signal?.aborted) {
-		throw new AIError.AbortError();
-	}
-
-	if (!sawFinishReason) {
-		throw new AIError.ProviderResponseError(
-			"Google API stream ended without a finish reason (connection dropped or response truncated)",
-			{ provider: model.provider, kind: "incomplete-stream" },
-		);
-	}
-
-	if (output.stopReason === "aborted" || output.stopReason === "error") {
-		throw new AIError.ProviderResponseError(output.errorMessage ?? "An unknown error occurred", {
-			provider: model.provider,
-			kind: "output",
-		});
-	}
-}
-
-/**
- * Build the `GenerateContentParameters` payload for the public Gemini API and Vertex AI.
- * Both surfaces accept the same `GenerateContentConfig` shape — every numeric/string knob,
- * tool-config, thinking-config, and system-instruction conversion is identical.
- *
- * `google-gemini-cli` is NOT routed through here: its `CloudCodeAssistRequest` body has a
- * distinct top-level shape (project/request/requestType) and a different thinking-config
- * placement on `generationConfig`.
- */
-export function buildGoogleGenerateContentParams<T extends "google-generative-ai" | "google-vertex">(
-	model: Model<T>,
-	context: Context,
-	options: GoogleSharedStreamOptions,
-): GenerateContentParameters {
-	const systemPrompts = normalizeSystemPrompts(context.systemPrompt);
-	const contents = convertMessages(model, context);
-
-	const generationConfig: GenerateContentConfig = {};
-	if (options.temperature !== undefined) generationConfig.temperature = options.temperature;
-	if (options.maxTokens !== undefined) generationConfig.maxOutputTokens = options.maxTokens;
-	if (options.topP !== undefined) generationConfig.topP = options.topP;
-	if (options.topK !== undefined) generationConfig.topK = options.topK;
-	if (options.presencePenalty !== undefined) generationConfig.presencePenalty = options.presencePenalty;
-
-	const config: GenerateContentConfig = {
-		...(Object.keys(generationConfig).length > 0 && generationConfig),
-		...(systemPrompts.length > 0 && { systemInstruction: { parts: systemPrompts.map(text => ({ text })) } }),
-		...(context.tools && context.tools.length > 0 && { tools: convertTools(context.tools, model) }),
-	};
-
-	// Gemini API (google-generative-ai) reads the tier from the request body;
-	// Vertex AI ignores a body field and requires the
-	// `X-Vertex-AI-LLM-Shared-Request-Type` header instead (added in
-	// streamGoogleVertex), so only emit the body field for the direct API.
-	const serviceTier = options.serviceTier;
-	// `!== "ultrafast"` narrows to the Gemini wire type; `shouldSendServiceTier` already rejects it for Google.
-	if (
-		model.provider === "google" &&
-		serviceTier !== "ultrafast" &&
-		shouldSendServiceTier(serviceTier, model.provider)
-	) {
-		config.serviceTier = serviceTier;
-	}
-
-	if (context.tools && context.tools.length > 0 && options.toolChoice) {
-		const choice = options.toolChoice;
-		if (typeof choice === "string") {
-			const mode = mapToolChoice(choice);
-			if (mode !== "AUTO") {
-				config.toolConfig = {
-					functionCallingConfig: { mode },
-				};
-			}
-		} else {
-			// Named-tool routing — `mode: "ANY"` plus an explicit allow-list. The
-			// caller is responsible for ensuring the names exist in `context.tools`.
-			config.toolConfig = {
-				functionCallingConfig: {
-					mode: "ANY",
-					allowedFunctionNames: [...choice.allowedFunctionNames],
-				},
-			};
-		}
-	} else {
-		config.toolConfig = undefined;
-	}
-
-	const thinking = options.thinking;
-	if (
-		thinking &&
-		model.reasoning &&
-		(thinking.enabled || thinking.level !== undefined || thinking.budgetTokens !== undefined)
-	) {
-		const cfg: ThinkingConfig = { includeThoughts: thinking.enabled && !options.hideThinkingSummary };
-		if (thinking.level !== undefined) {
-			// GoogleThinkingLevel mirrors the SDK's ThinkingLevel string enum values 1:1.
-			cfg.thinkingLevel = thinking.level as ThinkingLevel;
-		} else if (thinking.budgetTokens !== undefined) {
-			cfg.thinkingBudget = thinking.budgetTokens;
-		}
-		config.thinkingConfig = cfg;
-	}
-
-	if (options.signal) {
-		if (options.signal.aborted) {
-			throw new AIError.AbortError("Request aborted");
-		}
-		config.abortSignal = options.signal;
-	}
-
-	if (options.cachedContent !== undefined) {
-		// Blank names are never valid resource references; anything else stays
-		// opaque so we do not invent format/model/project checks here.
-		if (options.cachedContent.trim().length === 0) {
-			throw new AIError.ValidationError("cachedContent must not be blank");
-		}
-		const incompatibleFields = [
-			config.systemInstruction !== undefined && "systemInstruction",
-			config.tools !== undefined && "tools",
-			config.toolConfig !== undefined && "toolConfig",
-		].filter((field): field is string => Boolean(field));
-		if (incompatibleFields.length > 0) {
-			throw new AIError.ValidationError(
-				`cachedContent cannot be combined with request-level ${incompatibleFields.join(", ")}`,
-			);
-		}
-		config.cachedContent = options.cachedContent;
-	}
-
-	return {
-		model: model.id,
-		contents,
-		config,
-	};
-}
-
-/**
- * Drive the `streamGoogle` / `streamGoogleVertex` event flow: build the assistant message,
- * push start/done/error events, run `consumeGoogleStream`, and translate thrown errors into
- * the canonical `error` event shape.
- *
- * Caller-supplied `prepare()` runs inside the try-block so any failure (missing project,
- * bad auth, etc.) is funneled through the same error path as a streaming failure.
- */
-export interface GoogleGenAIRequestPlan {
-	params: GenerateContentParameters;
-	url: string;
-	headers: Record<string, string>;
-	fetch?: FetchImpl;
-	/** Optional URL retried once when {@link url} returns 404 (regional Vertex endpoint missing a global-only model). */
-	fallbackUrl?: string;
-}
-
 /** Request id from a Google or Vertex HTTP response, if the host sent one. */
 export function googleStreamRequestId(response: Response): string | null {
 	return (
@@ -1156,276 +784,4 @@ export function googleStreamRequestId(response: Response): string | null {
 		response.headers.get("x-request-id") ??
 		response.headers.get("request-id")
 	);
-}
-
-export function streamGoogleGenAI<T extends "google-generative-ai" | "google-vertex">(args: {
-	model: Model<T>;
-	options: GoogleSharedStreamOptions | undefined;
-	api: T;
-	prepare: () => GoogleGenAIRequestPlan | Promise<GoogleGenAIRequestPlan>;
-}): AssistantMessageEventStream {
-	const { model, options, api, prepare } = args;
-	const stream = new AssistantMessageEventStream();
-
-	(async () => {
-		const startTime = performance.now();
-		let firstTokenTime: number | undefined;
-
-		const output: AssistantMessage = {
-			role: "assistant",
-			content: [],
-			api: api as Api,
-			provider: model.provider,
-			model: model.id,
-			usage: {
-				input: 0,
-				output: 0,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			},
-			stopReason: "stop",
-			timestamp: Date.now(),
-		};
-		let rawRequestDump: RawHttpRequestDump | undefined;
-
-		try {
-			const plan = await prepare();
-			let params = plan.params;
-			const replacement = await options?.onPayload?.(params, model);
-			if (replacement !== undefined) {
-				params = replacement as GenerateContentParameters;
-			}
-			rawRequestDump = {
-				provider: model.provider,
-				api: output.api,
-				model: model.id,
-				method: "POST",
-				url: plan.url,
-				body: params,
-				headers: plan.headers,
-			};
-
-			const wireBody = paramsToWireBody(params);
-			const bodyJson = JSON.stringify(wireBody);
-			const fetchImpl = plan.fetch ?? options?.fetch ?? (globalThis.fetch.bind(globalThis) as FetchImpl);
-			// Bun's native fetch ceiling is disabled (`timeout: false`) so configurable
-			// watchdogs govern slow-prefill streams (issues #2422, #16991). Direct callers
-			// that bypass `register-builtins` (which installs the iterator-level
-			// first-event watchdog) still need this pre-response timer, otherwise an
-			// endpoint that accepts the POST and never sends headers would hang forever.
-			const firstEventTimeoutMs =
-				options?.streamFirstEventTimeoutMs ??
-				getStreamFirstEventTimeoutMs(options?.streamIdleTimeoutMs ?? getStreamIdleTimeoutMs());
-			// Each attempt arms its own pre-response watchdog, cleared once headers (or a finite
-			// error body) arrive: an absolute deadline would keep aborting an actively streaming
-			// body. Stream liveness belongs to the event iterator's idle watchdog.
-			const openStreamAt = async (
-				requestUrl: string,
-				requestBody: string,
-				maxAttempts: number,
-			): Promise<ReadableStream<Uint8Array>> => {
-				let clearWatchdog: (() => void) | undefined;
-				let response: Response;
-				try {
-					response = await fetchWithRetry(requestUrl, {
-						method: "POST",
-						headers: { ...plan.headers, "Content-Type": "application/json", Accept: "text/event-stream" },
-						body: requestBody,
-						signal: options?.signal,
-						prepareInit: () => {
-							clearWatchdog?.();
-							const watchdog = armPreResponseTimeout(options?.signal, firstEventTimeoutMs);
-							clearWatchdog = watchdog.clear;
-							return { signal: watchdog.signal };
-						},
-						maxAttempts,
-						maxDelayMs: options?.maxRetryDelayMs,
-						fetch: fetchImpl,
-						timeout: false,
-					});
-					if (!response.ok) {
-						const errorText = await response.text().catch(() => "");
-						throw new AIError.GoogleApiError(
-							`Google API error (${response.status}): ${extractGoogleErrorMessage(errorText, response.status)}`,
-							response.status,
-							{ headers: response.headers },
-						);
-					}
-				} finally {
-					clearWatchdog?.();
-				}
-				// Accepted headers are in and the pre-response watchdog is already cleared,
-				// so a slow observer cannot abort the connected stream. Notify before the
-				// body is read. Rejections throw above and are not reported here. Initial,
-				// regional-fallback, empty-retry, and continuation requests all enter here.
-				await notifyProviderResponse(options, response, model, googleStreamRequestId(response));
-				if (!response.body) {
-					throw new AIError.ProviderResponseError("Google API returned an empty response body", {
-						provider: model.provider,
-						kind: "empty-body",
-					});
-				}
-				return response.body as ReadableStream<Uint8Array>;
-			};
-			// A regional Vertex endpoint 404s for models published only on the
-			// global endpoint; retry global once so a stale/ambient region never
-			// breaks a request that worked before regional routing existed.
-			// The initial request makes one attempt (its caller owns retries); a continuation
-			// resume retries transient failures itself (`CONTINUATION_MAX_ATTEMPTS`).
-			const openStream = async (requestBody = bodyJson, maxAttempts = 1): Promise<ReadableStream<Uint8Array>> => {
-				if (!plan.fallbackUrl) return openStreamAt(plan.url, requestBody, maxAttempts);
-				try {
-					return await openStreamAt(plan.url, requestBody, maxAttempts);
-				} catch (error) {
-					if (error instanceof AIError.GoogleApiError && error.status === 404) {
-						return openStreamAt(plan.fallbackUrl, requestBody, maxAttempts);
-					}
-					throw error;
-				}
-			};
-
-			let body = await openStream();
-			stream.push({ type: "start", partial: output });
-
-			// Attach the observer only when a diagnostic listener exists: any
-			// observer turns on per-line raw capture in `readSseJson`.
-			const onSseEvent = options?.onSseEvent;
-			const sseObserver: SseEventObserver | undefined = onSseEvent
-				? event => onSseEvent({ event: event.event, data: event.data, raw: [...event.raw] }, model)
-				: undefined;
-			// Gemini occasionally finishes with `finishReason: STOP` while emitting only an empty
-			// text part and no tool call. Delivered as-is the agent receives a blank message and
-			// silently halts mid-task, so retry a bounded number of times before giving up.
-			for (let emptyAttempt = 0; ; emptyAttempt++) {
-				const googleStream = followGoogleContinuations(
-					readSseJson<GenerateContentResponse>(body, options?.signal, sseObserver),
-					chunk => chunk,
-					async continuationToken =>
-						readSseJson<GenerateContentResponse>(
-							await openStream(JSON.stringify({ ...wireBody, continuationToken }), CONTINUATION_MAX_ATTEMPTS),
-							options?.signal,
-							sseObserver,
-						),
-				);
-				await consumeGoogleStream({
-					googleStream,
-					output,
-					stream,
-					model,
-					options,
-					onFirstToken: () => {
-						firstTokenTime = performance.now();
-					},
-				});
-
-				if (
-					output.stopReason !== "stop" ||
-					hasMeaningfulGoogleContent(output) ||
-					options?.acceptEmptyResponse === true
-				) {
-					break;
-				}
-				if (emptyAttempt >= MAX_EMPTY_STREAM_RETRIES) {
-					throw new AIError.ProviderResponseError(
-						`Google API returned an empty response (finishReason STOP with no content) after ${MAX_EMPTY_STREAM_RETRIES + 1} attempts`,
-						{ provider: model.provider, kind: "empty-body" },
-					);
-				}
-				try {
-					await scheduler.wait(EMPTY_STREAM_BASE_DELAY_MS * 2 ** emptyAttempt, { signal: options?.signal });
-				} catch {
-					throw new AIError.AbortError();
-				}
-				resetGoogleStreamOutputForRetry(output);
-				body = await openStream();
-			}
-
-			output.duration = performance.now() - startTime;
-			if (firstTokenTime) output.ttft = firstTokenTime - startTime;
-			stream.push({ type: "done", reason: output.stopReason as "length" | "stop" | "toolUse", message: output });
-			stream.end();
-		} catch (error) {
-			const result = await AIError.finalize(error, { api: model.api, signal: options?.signal, rawRequestDump });
-			output.stopReason = result.stopReason;
-			output.errorStatus = result.status;
-			output.errorId = result.id;
-			output.errorMessage = result.message;
-			output.duration = performance.now() - startTime;
-			if (firstTokenTime) output.ttft = firstTokenTime - startTime;
-			stream.push({ type: "error", reason: output.stopReason, error: output });
-			stream.end();
-		}
-	})();
-
-	return stream;
-}
-
-/**
- * Lift the SDK's `params.config` fields out of `config` and place them where the
- * Gemini / Vertex AI REST API expects them on the request body. Mirrors the
- * generateContentParametersTo{Mldev,Vertex} transformation in @google/genai
- * for the subset of fields this codebase actually sets.
- *
- * `abortSignal` is intentionally dropped — the SDK propagates it via `fetch.signal`,
- * which our caller already wires up through `options.signal`.
- */
-function paramsToWireBody(params: GenerateContentParameters): Record<string, unknown> {
-	const body: Record<string, unknown> = { contents: params.contents };
-	const config = params.config;
-	if (!config) return body;
-
-	if (config.systemInstruction !== undefined) body.systemInstruction = config.systemInstruction;
-	if (config.tools !== undefined) body.tools = config.tools;
-	if (config.toolConfig !== undefined) body.toolConfig = config.toolConfig;
-	if (config.safetySettings !== undefined) body.safetySettings = config.safetySettings;
-	if (config.cachedContent !== undefined) body.cachedContent = config.cachedContent;
-	if (config.serviceTier !== undefined) body.serviceTier = config.serviceTier;
-
-	const gen: Record<string, unknown> = {};
-	if (config.temperature !== undefined) gen.temperature = config.temperature;
-	if (config.maxOutputTokens !== undefined) gen.maxOutputTokens = config.maxOutputTokens;
-	if (config.topP !== undefined) gen.topP = config.topP;
-	if (config.topK !== undefined) gen.topK = config.topK;
-	if (config.candidateCount !== undefined) gen.candidateCount = config.candidateCount;
-	if (config.stopSequences !== undefined) gen.stopSequences = config.stopSequences;
-	if (config.presencePenalty !== undefined) gen.presencePenalty = config.presencePenalty;
-	if (config.frequencyPenalty !== undefined) gen.frequencyPenalty = config.frequencyPenalty;
-	if (config.seed !== undefined) gen.seed = config.seed;
-	if (config.responseMimeType !== undefined) gen.responseMimeType = config.responseMimeType;
-	if (config.responseSchema !== undefined) gen.responseSchema = config.responseSchema;
-	if (config.responseJsonSchema !== undefined) gen.responseJsonSchema = config.responseJsonSchema;
-	if (config.responseModalities !== undefined) gen.responseModalities = config.responseModalities;
-	if (config.thinkingConfig !== undefined) gen.thinkingConfig = config.thinkingConfig;
-	if (Object.keys(gen).length > 0) body.generationConfig = gen;
-	return body;
-}
-
-/**
- * Human-readable message for a non-2xx Google response.
- *
- * On a usage-limit status the RPC `status`/`details` residue is kept after the
- * message: `parseGoogleRpcRateLimitReason` reads `RESOURCE_EXHAUSTED` plus the
- * `google.rpc.ErrorInfo` reason to tell an account billing cap (terminal) from
- * a per-minute throttle (retryable), and reducing the body to `error.message`
- * hid both, so every billing 429 replayed as a transient rate limit (#13090).
- * The Cloud Code Assist path keeps the whole raw body for the same reason.
- */
-export function extractGoogleErrorMessage(errorText: string, status: number): string {
-	if (!errorText) return "Unknown error";
-	try {
-		const parsed = JSON.parse(errorText) as {
-			error?: { message?: string; status?: string; details?: unknown[] };
-		};
-		const error = parsed.error;
-		if (!error?.message) return errorText;
-		if (!AIError.isUsageLimitStatus(status)) return error.message;
-		const residue = { error: { status: error.status, details: error.details } };
-		return error.status === undefined && error.details === undefined
-			? error.message
-			: `${error.message} ${JSON.stringify(residue)}`;
-	} catch {
-		return errorText;
-	}
 }
