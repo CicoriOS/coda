@@ -22,7 +22,6 @@ import type {
 import {
 	getOpenAIPromptCacheKey,
 	getOpenAIResponsesRoutingSessionId,
-	parseAzureDeploymentNameMap,
 	resolveOpenAIRequestSetup,
 } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { captureOpenAIHttpError } from "@oh-my-pi/pi-ai/utils/openai-http";
@@ -36,8 +35,7 @@ import {
 	OPENAI_HEADER_VALUES,
 	OPENAI_HEADERS,
 } from "@oh-my-pi/pi-catalog/wire/codex";
-import { $env, isUnexpectedSocketCloseMessage, logger, ptree, stringifyJson, toError } from "@oh-my-pi/pi-utils";
-import { appendAzureApiVersion, resolveAzureOpenAiBaseUrl } from "./azure-openai-endpoint";
+import { isUnexpectedSocketCloseMessage, logger, ptree, stringifyJson, toError } from "@oh-my-pi/pi-utils";
 
 // ============================================================================
 // Types & Configuration
@@ -110,9 +108,6 @@ export function getCompactionV2Endpoint(model: Model): string | undefined {
 	if (configuredEndpoint && configuredEndpoint.length > 0) return configuredEndpoint;
 
 	const api = compactionV2Api(model);
-	if (api === "azure-openai-responses") {
-		return appendAzureApiVersion(`${resolveAzureOpenAiBaseUrl(model)}/responses`);
-	}
 	if (api === "openai-codex-responses" || model.provider === "openai-codex") {
 		return resolveOpenAiCodexResponsesEndpoint(model.baseUrl);
 	}
@@ -122,7 +117,7 @@ export function getCompactionV2Endpoint(model: Model): string | undefined {
 /** Check whether a model can use streaming V2 compaction. */
 export function shouldUseCompactionV2Streaming(
 	model: Model,
-): model is Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses"> {
+): model is Model<"openai-responses" | "openai-codex-responses"> {
 	return model.remoteCompaction?.v2StreamingEnabled === true && getCompactionV2Endpoint(model) !== undefined;
 }
 
@@ -133,7 +128,7 @@ function compactionV2Api(model: Model): Api {
 
 /** APIs that speak the OpenAI Responses compaction protocol (V1 `/responses/compact` and V2 streaming). */
 export function isOpenAiRemoteCompactionApi(api: Api | undefined): boolean {
-	return api === "openai-responses" || api === "azure-openai-responses" || api === "openai-codex-responses";
+	return api === "openai-responses" || api === "openai-codex-responses";
 }
 
 function shouldUseCodexProviderTransport(model: Model): model is Model<"openai-codex-responses"> {
@@ -161,10 +156,7 @@ function resolveOpenAiCodexResponsesEndpoint(baseUrl: string | undefined): strin
 }
 
 function resolveCompactionV2Model(model: Model): string {
-	const requestModel = model.remoteCompaction?.model ?? model.requestModelId ?? model.id;
-	if (compactionV2Api(model) !== "azure-openai-responses") return requestModel;
-	const mappedDeployment = parseAzureDeploymentNameMap($env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP).get(requestModel);
-	return mappedDeployment ?? requestModel;
+	return model.remoteCompaction?.model ?? model.requestModelId ?? model.id;
 }
 
 /**
@@ -420,39 +412,32 @@ function buildCompactionV2Headers(
 	const cacheOptions = { sessionId: request.sessionId, promptCacheKey: request.promptCacheKey };
 	const routingSessionId = getOpenAIResponsesRoutingSessionId(cacheOptions);
 	const promptCacheSessionId = getOpenAIPromptCacheKey(cacheOptions);
-	const headers: Record<string, string> =
-		api === "azure-openai-responses"
-			? {
-					"content-type": "application/json",
-					"api-key": apiKey,
-					...model.headers,
-				}
-			: {
-					"content-type": "application/json",
-					...resolveOpenAIRequestSetup(
-						{
-							// `on-api` scoped cache policy must see the request this
-							// compaction actually sends, not the active lane.
-							...remoteCompactionPolicyModel(model),
-							baseUrl: model.baseUrl,
-							headers: model.headers,
-							compat: {
-								sessionHeader:
-									model.compat && "sessionHeader" in model.compat ? model.compat.sessionHeader : undefined,
-							},
-						},
-						{
-							apiKey,
-							messages: [],
-							sessionId: request.sessionId ?? routingSessionId,
-							promptCacheSessionId,
-							// The family affinity key rides only an explicit
-							// prompt-cache identity; the sessionId-derived cache-id
-							// fallback never does.
-							promptCacheAffinityKey: request.promptCacheKey ? promptCacheSessionId : undefined,
-						},
-					).headers,
-				};
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+		...resolveOpenAIRequestSetup(
+			{
+				// `on-api` scoped cache policy must see the request this
+				// compaction actually sends, not the active lane.
+				...remoteCompactionPolicyModel(model),
+				baseUrl: model.baseUrl,
+				headers: model.headers,
+				compat: {
+					sessionHeader:
+						model.compat && "sessionHeader" in model.compat ? model.compat.sessionHeader : undefined,
+				},
+			},
+			{
+				apiKey,
+				messages: [],
+				sessionId: request.sessionId ?? routingSessionId,
+				promptCacheSessionId,
+				// The family affinity key rides only an explicit
+				// prompt-cache identity; the sessionId-derived cache-id
+				// fallback never does.
+				promptCacheAffinityKey: request.promptCacheKey ? promptCacheSessionId : undefined,
+			},
+		).headers,
+	};
 	if (api === "openai-codex-responses" || model.provider === "openai-codex") {
 		const accountId = getCodexAccountId(apiKey);
 		if (accountId) {

@@ -1738,7 +1738,7 @@ function openAiCompatSupportsImageDetailOriginal(model: Model): boolean {
 
 function buildOpenAiResponsesCompactionInput(
 	messages: Message[],
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+	model: Model<"openai-responses" | "openai-codex-responses">,
 	previousReplacementHistory: Array<Record<string, unknown>> | undefined,
 ): Array<Record<string, unknown>> {
 	const input = buildResponsesInput({
@@ -1770,7 +1770,7 @@ function buildOpenAiResponsesCompactionInput(
  * user selected `Off` (matching the normal-turn omission, not a fabricated shape).
  */
 function buildCompactionV2Reasoning(
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+	model: Model<"openai-responses" | "openai-codex-responses">,
 	thinkingLevel: ThinkingLevel | undefined,
 ): { effort: string; summary: string } | undefined {
 	const policy = resolveOpenAICompatPolicy(model, {

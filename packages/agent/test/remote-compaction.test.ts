@@ -85,22 +85,6 @@ function makeOpenAiModel(overrides: Partial<ModelSpec<"openai-responses">> = {})
 	});
 }
 
-function makeAzureModel(overrides: Partial<ModelSpec<"azure-openai-responses">> = {}): Model<"azure-openai-responses"> {
-	return buildModel({
-		id: "gpt-5",
-		name: "GPT-5 Azure",
-		api: "azure-openai-responses",
-		provider: "azure-openai",
-		baseUrl: "https://example-resource.openai.azure.com/openai/v1",
-		reasoning: true,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 400000,
-		maxTokens: 128000,
-		...overrides,
-	});
-}
-
 function sseResponse(events: Array<Record<string, unknown>>): Response {
 	const encoder = new TextEncoder();
 	const body = new ReadableStream<Uint8Array>({
@@ -2428,63 +2412,6 @@ test("sends a registered model's resolved headers on V1 and V2 compaction", asyn
 	);
 
 	expect(tokens).toEqual(["minted", "minted"]);
-});
-
-test("uses Azure request shape for Azure Responses remote compaction", async () => {
-	const previousDeploymentMap = Bun.env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP;
-	Bun.env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP = "gpt-5-compact=azure-gpt-5-compact";
-	const model = makeAzureModel({
-		headers: { "x-custom-header": "custom" },
-		remoteCompaction: {
-			enabled: true,
-			api: "azure-openai-responses",
-			model: "gpt-5-compact",
-		},
-	});
-	let requestBody: unknown;
-	let requestApiKey: string | undefined;
-	let requestAuthorization: string | undefined;
-	let requestContentType: string | undefined;
-	let requestCustomHeader: string | undefined;
-	const stringHeader = (value: string | readonly string[] | undefined): string | undefined =>
-		typeof value === "string" ? value : undefined;
-	const fetchMock: FetchImpl = async (input, init) => {
-		expect(String(input)).toBe(
-			"https://example-resource.openai.azure.com/openai/v1/responses/compact?api-version=v1",
-		);
-		if (!init?.headers || init.headers instanceof Headers || Array.isArray(init.headers)) {
-			throw new Error("Expected remote compaction to send headers as a plain object");
-		}
-		requestApiKey = stringHeader(init.headers["api-key"]);
-		requestAuthorization = stringHeader(init.headers.Authorization);
-		requestContentType = stringHeader(init.headers["content-type"]);
-		requestCustomHeader = stringHeader(init.headers["x-custom-header"]);
-		requestBody = JSON.parse(String(init.body));
-		return Response.json({
-			output: [{ type: "compaction_summary", summary: "azure compacted" }],
-		});
-	};
-
-	expect(shouldUseOpenAiRemoteCompaction(model)).toBe(true);
-	await requestOpenAiRemoteCompaction(
-		model,
-		"azure-key",
-		[{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }],
-		"instructions",
-		undefined,
-		{ fetch: fetchMock },
-	);
-
-	expect(requestApiKey).toBe("azure-key");
-	expect(requestAuthorization).toBeUndefined();
-	expect(requestContentType).toBe("application/json");
-	expect(requestCustomHeader).toBe("custom");
-	expect(requestBody).toMatchObject({ model: "azure-gpt-5-compact" });
-	if (previousDeploymentMap === undefined) {
-		delete Bun.env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP;
-	} else {
-		Bun.env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP = previousDeploymentMap;
-	}
 });
 
 describe("requestOpenAiRemoteCompaction abort", () => {

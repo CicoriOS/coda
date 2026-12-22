@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
-import { streamAzureOpenAIResponses } from "@oh-my-pi/pi-ai/providers/azure-openai-responses";
 import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { Context, Model, Tool, ToolChoice } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import * as piUtils from "@oh-my-pi/pi-utils";
@@ -29,32 +27,6 @@ const completionsModel: Model<"openai-completions"> = buildModel({
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 128000,
 	maxTokens: 4096,
-});
-
-const responsesModel: Model<"openai-responses"> = buildModel({
-	id: "gpt-5-mini-test",
-	name: "GPT-5 Mini Test",
-	api: "openai-responses",
-	provider: "openai",
-	baseUrl: "https://api.openai.com/v1",
-	reasoning: false,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 400000,
-	maxTokens: 128000,
-});
-
-const azureModel: Model<"azure-openai-responses"> = buildModel({
-	id: "gpt-5-mini-test",
-	name: "GPT-5 Mini Test",
-	api: "azure-openai-responses",
-	provider: "azure",
-	baseUrl: "https://example.openai.azure.com/openai/v1",
-	reasoning: false,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 400000,
-	maxTokens: 128000,
 });
 
 const codexModel: Model<"openai-codex-responses"> = buildModel({
@@ -125,30 +97,6 @@ function captureCompletionsPayload(context: Context): Promise<Record<string, unk
 	return promise;
 }
 
-function captureResponsesPayload(context: Context): Promise<Record<string, unknown>> {
-	const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>();
-	streamOpenAIResponses(responsesModel, context, {
-		apiKey: "test-key",
-		toolChoice: forcedTodoChoice,
-		signal: createAbortedSignal(),
-		onPayload: payload => resolve(payload as Record<string, unknown>),
-	});
-	return promise;
-}
-
-function captureAzurePayload(context: Context): Promise<Record<string, unknown>> {
-	const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>();
-	streamAzureOpenAIResponses(azureModel, context, {
-		apiKey: "test-key",
-		azureBaseUrl: azureModel.baseUrl,
-		azureApiVersion: "v1",
-		toolChoice: forcedTodoChoice,
-		signal: createAbortedSignal(),
-		onPayload: payload => resolve(payload as Record<string, unknown>),
-	});
-	return promise;
-}
-
 function captureCodexPayload(context: Context): Promise<Record<string, unknown>> {
 	const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>();
 	streamOpenAICodexResponses(codexModel, context, {
@@ -183,27 +131,6 @@ describe("issue #1701 forced tool_choice guards", () => {
 
 		expect(completionToolNames(payload)).toEqual(["fork_agent", "todo"]);
 		expect(payload.tool_choice).toEqual({ type: "function", function: { name: "todo" } });
-	});
-
-	it("drops OpenAI Responses forced tool_choice when the named tool is absent", async () => {
-		const payload = await captureResponsesPayload(absentTodoContext);
-
-		expect(responsesToolNames(payload)).toEqual(["fork_agent", "dataforseo_search"]);
-		expect(payload.tool_choice).toBeUndefined();
-	});
-
-	it("keeps OpenAI Responses forced tool_choice when the named tool is present", async () => {
-		const payload = await captureResponsesPayload(presentTodoContext);
-
-		expect(responsesToolNames(payload)).toEqual(["fork_agent", "todo"]);
-		expect(payload.tool_choice).toEqual({ type: "function", name: "todo" });
-	});
-
-	it("drops Azure Responses forced tool_choice when the named tool is absent", async () => {
-		const payload = await captureAzurePayload(absentTodoContext);
-
-		expect(responsesToolNames(payload)).toEqual(["fork_agent", "dataforseo_search"]);
-		expect(payload.tool_choice).toBeUndefined();
 	});
 
 	it("drops Codex Responses forced tool_choice when the named tool is absent", async () => {

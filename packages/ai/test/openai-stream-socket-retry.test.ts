@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { scheduler } from "node:timers/promises";
-import { streamAzureOpenAIResponses } from "@oh-my-pi/pi-ai/providers/azure-openai-responses";
 import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { Context, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
@@ -28,20 +26,6 @@ const completionsModel: Model<"openai-completions"> = buildModel({
 	api: "openai-completions",
 	provider: "openai",
 	baseUrl: "https://api.openai.test/v1",
-});
-
-const responsesModel: Model<"openai-responses"> = buildModel({
-	...modelDefaults,
-	api: "openai-responses",
-	provider: "openai",
-	baseUrl: "https://api.openai.test/v1",
-});
-
-const azureModel: Model<"azure-openai-responses"> = buildModel({
-	...modelDefaults,
-	api: "azure-openai-responses",
-	provider: "azure",
-	baseUrl: "https://example.openai.azure.com/openai/v1",
 });
 
 const codexModel: Model<"openai-codex-responses"> = buildModel({
@@ -80,37 +64,6 @@ function createSocketCloseResponse(events: unknown[]): Response {
 		),
 		{ status: 200, headers: { "content-type": "text/event-stream" } },
 	);
-}
-
-function completedResponsesSse(text: string): Response {
-	return createSseResponse([
-		{ type: "response.created", response: { id: "resp_recovered", status: "in_progress" } },
-		{
-			type: "response.output_item.added",
-			output_index: 0,
-			item: { type: "message", id: "msg_recovered", role: "assistant", status: "in_progress", content: [] },
-		},
-		{ type: "response.output_text.delta", output_index: 0, item_id: "msg_recovered", delta: text },
-		{
-			type: "response.output_item.done",
-			output_index: 0,
-			item: {
-				type: "message",
-				id: "msg_recovered",
-				role: "assistant",
-				status: "completed",
-				content: [{ type: "output_text", text }],
-			},
-		},
-		{
-			type: "response.completed",
-			response: {
-				id: "resp_recovered",
-				status: "completed",
-				usage: { input_tokens: 5, output_tokens: 2, total_tokens: 7, input_tokens_details: { cached_tokens: 0 } },
-			},
-		},
-	]);
 }
 
 function completedCompletionsSse(text: string): Response {
@@ -160,28 +113,6 @@ afterEach(() => {
 });
 
 describe("OpenAI-family mid-stream socket-close retry", () => {
-	it("retries OpenAI Responses before replay-unsafe output", async () => {
-		let requests = 0;
-		const fetchMock: FetchImpl = vi.fn(async () => {
-			requests++;
-			return requests === 1
-				? createSocketCloseResponse([
-						{ type: "response.created", response: { id: "resp_failed", status: "in_progress" } },
-					])
-				: completedResponsesSse("responses recovered");
-		});
-
-		const result = await streamOpenAIResponses(responsesModel, context, {
-			apiKey: "test-key",
-			fetch: fetchMock,
-			providerRetryWait: async () => {},
-		}).result();
-
-		expect(requests).toBe(2);
-		expect(result.stopReason).toBe("stop");
-		expect(result.content.find(block => block.type === "text")?.text).toBe("responses recovered");
-	});
-
 	it("retries OpenAI Completions before replay-unsafe output", async () => {
 		let requests = 0;
 		const fetchMock: FetchImpl = vi.fn(async () => {
@@ -202,30 +133,6 @@ describe("OpenAI-family mid-stream socket-close retry", () => {
 		expect(requests).toBe(2);
 		expect(result.stopReason).toBe("stop");
 		expect(result.content.find(block => block.type === "text")?.text).toBe("completions recovered");
-	});
-
-	it("retries Azure OpenAI Responses before replay-unsafe output", async () => {
-		let requests = 0;
-		const fetchMock: FetchImpl = vi.fn(async () => {
-			requests++;
-			return requests === 1
-				? createSocketCloseResponse([
-						{ type: "response.created", response: { id: "resp_failed", status: "in_progress" } },
-					])
-				: completedResponsesSse("azure recovered");
-		});
-
-		const result = await streamAzureOpenAIResponses(azureModel, context, {
-			apiKey: "test-key",
-			azureBaseUrl: azureModel.baseUrl,
-			azureApiVersion: "v1",
-			fetch: fetchMock,
-			providerRetryWait: async () => {},
-		}).result();
-
-		expect(requests).toBe(2);
-		expect(result.stopReason).toBe("stop");
-		expect(result.content.find(block => block.type === "text")?.text).toBe("azure recovered");
 	});
 
 	it("retries Codex SSE before replay-unsafe output", async () => {

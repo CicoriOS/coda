@@ -23,7 +23,6 @@ export * from "./providers/anthropic-state";
 export type * from "./providers/anthropic-client";
 export * from "./providers/anthropic-user-profiles";
 export * from "./providers/anthropic-slow-mode";
-export type * from "./providers/azure-openai-responses";
 export type * from "./providers/google-gemini-cli";
 export type * from "./providers/mock";
 export type * from "./providers/openai-codex-responses";
