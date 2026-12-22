@@ -71,24 +71,15 @@ class MemoryAuthCredentialStore implements AuthCredentialStore {
 		return true;
 	}
 
-	async replaceAuthCredentials(provider: string, credentials: AuthCredential[]): Promise<StoredAuthCredential[]> {
+	async upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential> {
 		for (const row of this.#rows) {
 			if (row.provider === provider && row.disabledCause === null) {
 				row.disabledCause = "replaced by newer credential";
 			}
 		}
-		const rows = credentials.map((credential): StoredAuthCredential => ({
-			id: this.#nextId++,
-			provider,
-			credential,
-			disabledCause: null,
-		}));
-		this.#rows.push(...rows);
-		return rows;
-	}
-
-	async upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential[]> {
-		return await this.replaceAuthCredentials(provider, [credential]);
+		const row = { id: this.#nextId++, provider, credential, disabledCause: null };
+		this.#rows.push(row);
+		return row;
 	}
 
 	async deleteAuthCredentials(provider: string, disabledCause: string): Promise<void> {
@@ -160,7 +151,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 					events.push(event);
 				},
 			});
-			await authStorage.credentials.set("anthropic", [expiredOAuthFor("alice@example.com")]);
+			await authStorage.credentials.set("anthropic", expiredOAuthFor("alice@example.com"));
 			failOAuthRefresh();
 
 			await authStorage.keys.get("anthropic", "session-disabled-identity");
@@ -183,7 +174,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 					events.push(event);
 				},
 			});
-			await authStorage.credentials.set("anthropic", [expiredOAuthFor("bob@example.com")]);
+			await authStorage.credentials.set("anthropic", expiredOAuthFor("bob@example.com"));
 
 			await disableCredential(authStorage, 1);
 
@@ -204,7 +195,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 					events.push(event);
 				},
 			});
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			failOAuthRefresh("fetch failed: ECONNRESET");
 
 			await expect(authStorage.keys.getWithCredential("anthropic", "session-transient-failure")).rejects.toThrow(
@@ -219,7 +210,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 					throw new Error("subscriber exploded");
 				},
 			});
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			await disableCredential(authStorage, 1);
 		});
 
@@ -233,7 +224,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 					throw new Error("async subscriber exploded");
 				},
 			});
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 
 			const unhandled: unknown[] = [];
 			const onUnhandled = (reason: unknown): void => {
@@ -264,7 +255,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 				runtimeEvents.push(event);
 			});
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			await disableCredential(authStorage, 1);
 			expect(constructorEvents).toHaveLength(1);
 			expect(runtimeEvents).toHaveLength(1);
@@ -283,8 +274,8 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 				bEvents.push(event);
 			});
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
-			await authStorage.credentials.set("openai", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
+			await authStorage.credentials.set("openai", expiredOAuth());
 
 			await disableCredential(authStorage, 1);
 			expect(aEvents).toHaveLength(1);
@@ -311,7 +302,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 			unsubscribeA();
 			unsubscribeA();
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			await disableCredential(authStorage, 1);
 
 			expect(aEvents).toHaveLength(0);
@@ -328,7 +319,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 				tailEvents.push(event);
 			});
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 
 			await disableCredential(authStorage, 1);
 			expect(tailEvents).toHaveLength(1);
@@ -347,7 +338,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 				tailEvents.push(event);
 			});
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 
 			const unhandled: unknown[] = [];
 			const onUnhandled = (reason: unknown): void => {
@@ -370,7 +361,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 		test("replays buffered events to the first subscriber that triggers the empty→non-empty transition", async () => {
 			const authStorage = openStorage();
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			await disableCredential(authStorage, 1);
 
 			const replayed: CredentialDisabledEvent[] = [];
@@ -388,7 +379,7 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 		test("drains once: a later subscriber attached after the first does not re-receive past events", async () => {
 			const authStorage = openStorage();
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			await disableCredential(authStorage, 1);
 
 			const firstEvents: CredentialDisabledEvent[] = [];
@@ -414,13 +405,13 @@ describe("AuthStorage credential_disabled subscriptions", () => {
 				events.push(event);
 			});
 
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			await disableCredential(authStorage, 1);
 			expect(events).toHaveLength(1);
 
 			unsubscribe();
 			// No subscribers; the next disable goes to the buffer.
-			await authStorage.credentials.set("openai", [expiredOAuth()]);
+			await authStorage.credentials.set("openai", expiredOAuth());
 			await disableCredential(authStorage, 2, "openai");
 			expect(events).toHaveLength(1);
 

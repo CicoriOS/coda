@@ -8,7 +8,7 @@ if (!db || !release) throw new Error("Expected database and response-release pat
 postmortem.installProcessHandlers();
 await AgentStorage.open(db);
 const auth = new AuthStorage(await SqliteAuthCredentialStore.open(db));
-await auth.credentials.set("anthropic", [{ type: "oauth", access: "old", refresh: "old-refresh", expires: 0 }]);
+await auth.credentials.set("anthropic", { type: "oauth", access: "old", refresh: "old-refresh", expires: 0 });
 await auth.oauth.refreshStored("anthropic", {
 	forceRefresh: true,
 	credentialFromRow: credential => credential,

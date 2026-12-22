@@ -89,7 +89,7 @@ async function withTempDir(prefix: string, fn: (dir: string) => Promise<void>): 
 	}
 }
 
-describe("AuthStorage openai-codex email dedupe", () => {
+describe("AuthStorage login identity and migrations", () => {
 	let db: Database | null = null;
 	let store: SqliteAuthCredentialStore | null = null;
 	let authStorage: AuthStorage | null = null;
@@ -107,112 +107,42 @@ describe("AuthStorage openai-codex email dedupe", () => {
 		db = null;
 	});
 
-	it("keeps both openai-codex credentials when accountId matches but emails differ", async () => {
-		if (!authStorage || !store || !db) throw new Error("test setup failed");
-
-		await authStorage.credentials.set("openai-codex", [
-			createCredential({ suffix: "first", accountId: "shared-team", email: "first.user@example.com" }),
-			createCredential({ suffix: "second", accountId: "shared-team", email: "second.user@example.com" }),
-		]);
-
-		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(2);
-		expect(readDisabledCauses(db, "openai-codex")).toEqual([]);
-	});
-
-	it("dedupes openai-codex credentials when email matches but accountId differs", async () => {
-		if (!authStorage || !store) throw new Error("test setup failed");
-
-		await authStorage.credentials.set("openai-codex", [
-			createCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }),
-			createCredential({ suffix: "second", accountId: "account-b", email: "shared.user@example.com" }),
-		]);
-
-		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(1);
-		const [remaining] = credentials;
-		expect(remaining?.credential.type).toBe("oauth");
-		if (remaining?.credential.type !== "oauth") throw new Error("expected oauth credential");
-		expect(remaining.credential.accountId).toBe("account-b");
-		expect(remaining.credential.email).toBe("shared.user@example.com");
-	});
-
-	it("dedupes openai-codex credentials when matching email exists only in JWT profile claim but accountId differs", async () => {
-		if (!authStorage || !store) throw new Error("test setup failed");
-
-		await authStorage.credentials.set("openai-codex", [
-			createJwtOnlyCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }),
-			createJwtOnlyCredential({ suffix: "second", accountId: "account-b", email: "shared.user@example.com" }),
-		]);
-
-		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(1);
-		const [remaining] = credentials;
-		expect(remaining?.credential.type).toBe("oauth");
-		if (remaining?.credential.type !== "oauth") throw new Error("expected oauth credential");
-		expect(remaining.credential.accountId).toBe("account-b");
-	});
-
-	it("updates in-place when a codex credential with matching email replaces another account", async () => {
+	it("keeps the same durable row when the account renews its token", async () => {
 		if (!store || !db) throw new Error("test setup failed");
 
-		await store.replaceAuthCredentials("openai-codex", [
-			createJwtOnlyCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }),
-		]);
-		await store.replaceAuthCredentials("openai-codex", [
-			createJwtOnlyCredential({ suffix: "second", accountId: "account-b", email: "shared.user@example.com" }),
-		]);
+		await store.upsertAuthCredential("openai-codex", createJwtOnlyCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }));
+		await store.upsertAuthCredential("openai-codex", createJwtOnlyCredential({ suffix: "second", accountId: "account-a", email: "shared.user@example.com" }));
 
-		// Same email identity key → existing row is updated, not disabled+reinserted
 		expect(countCredentialRows(db, "openai-codex")).toBe(1);
 		const credentials = store.listAuthCredentials("openai-codex");
 		expect(credentials).toHaveLength(1);
 		expect(readDisabledCauses(db, "openai-codex")).toEqual([]);
 	});
 
-	it("updates in-place via AuthStorage.set when email matches across accounts", async () => {
+	it("does not reuse a previous account’s row when a different account shares its email", async () => {
 		if (!authStorage || !store || !db) throw new Error("test setup failed");
 
 		await authStorage.credentials.set(
 			"openai-codex",
 			createCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }),
 		);
+		const [first] = store.listAuthCredentials("openai-codex");
 		await authStorage.credentials.set(
 			"openai-codex",
 			createCredential({ suffix: "second", accountId: "account-b", email: "shared.user@example.com" }),
 		);
 
-		// Same email identity key → updated in-place, no disabled rows
-		expect(countCredentialRows(db, "openai-codex")).toBe(1);
 		const credentials = store.listAuthCredentials("openai-codex");
 		expect(credentials).toHaveLength(1);
 		const [remaining] = credentials;
-		expect(remaining?.credential.type).toBe("oauth");
+		expect(remaining?.id).not.toBe(first?.id);
 		if (remaining?.credential.type !== "oauth") throw new Error("expected oauth credential");
 		expect(remaining.credential.accountId).toBe("account-b");
 		expect(remaining.credential.email).toBe("shared.user@example.com");
-		expect(readDisabledCauses(db, "openai-codex")).toEqual([]);
+		expect(readDisabledCauses(db, "openai-codex")).toEqual(["replaced by newer credential"]);
 	});
 
-	it("does not disable credentials for different accounts with different emails", async () => {
-		if (!authStorage || !store || !db) throw new Error("test setup failed");
-
-		const credA = createCredential({ suffix: "first", accountId: "account-a", email: "user-a@example.com" });
-		const credB = createCredential({ suffix: "second", accountId: "account-b", email: "user-b@example.com" });
-		const credC = createCredential({ suffix: "third", accountId: "account-c", email: "user-c@example.com" });
-
-		// Simulate login flow: each login merges existing + new
-		await authStorage.credentials.set("openai-codex", credA);
-		await authStorage.credentials.set("openai-codex", [credA, credB]);
-		await authStorage.credentials.set("openai-codex", [credA, credB, credC]);
-
-		// All three accounts should remain active — no credential was replaced
-		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(3);
-		expect(readDisabledCauses(db, "openai-codex")).toEqual([]);
-	});
-
-	it("saveOAuth preserves unrelated codex accounts across reauth", async () => {
+	it("saveOAuth replaces a different account instead of retaining it as a fallback", async () => {
 		if (!store || !db) throw new Error("test setup failed");
 
 		await store.saveOAuth(
@@ -229,121 +159,31 @@ describe("AuthStorage openai-codex email dedupe", () => {
 		);
 
 		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(3);
-		expect(readDisabledCauses(db, "openai-codex")).toEqual([]);
+		expect(credentials.map(row => row.credential)).toMatchObject([{ email: "user-c@example.com" }]);
 	});
 
-	it("saveOAuth does not delete accounts missing from stale AuthStorage cache", async () => {
-		// File-backed: two stores on one path model separate processes sharing the db.
-		await withTempDir("pi-ai-auth-email-dedupe-", async tempDir => {
-			const dbPath = path.join(tempDir, "agent.db");
-			const staleStore = await SqliteAuthCredentialStore.open(dbPath);
-			const freshStore = await SqliteAuthCredentialStore.open(dbPath);
-			const staleAuthStorage = new AuthStorage(staleStore);
-			try {
-				await staleStore.saveOAuth(
-					"openai-codex",
-					createCredential({ suffix: "first", accountId: "account-a", email: "user-a@example.com" }),
-				);
-				await staleAuthStorage.credentials.reload();
-
-				// Another writer adds a second account after staleAuthStorage has already cached provider state.
-				await freshStore.saveOAuth(
-					"openai-codex",
-					createCredential({ suffix: "second", accountId: "account-b", email: "user-b@example.com" }),
-				);
-
-				// Reauth from the stale process should update only account A, not disable account B.
-				await staleStore.saveOAuth(
-					"openai-codex",
-					createCredential({ suffix: "reauth", accountId: "account-a", email: "user-a@example.com" }),
-				);
-
-				expect(staleStore.listAuthCredentials("openai-codex")).toHaveLength(2);
-				const inspect = new Database(dbPath, { readonly: true });
-				try {
-					expect(readDisabledCauses(inspect, "openai-codex")).toEqual([]);
-				} finally {
-					inspect.close();
-				}
-			} finally {
-				staleStore.close();
-				freshStore.close();
-			}
-		});
+	it("upgrading a legacy database cannot reactivate a second account after logout", () => {
+		const legacy = new Database(":memory:");
+		legacy.run(`CREATE TABLE auth_schema_version (id INTEGER PRIMARY KEY, version INTEGER NOT NULL);
+			INSERT INTO auth_schema_version VALUES (1, 8);
+			CREATE TABLE auth_credentials (id INTEGER PRIMARY KEY, provider TEXT, credential_type TEXT, data TEXT,
+				disabled_cause TEXT, identity_key TEXT, created_at INTEGER, updated_at INTEGER);
+			INSERT INTO auth_credentials VALUES
+				(1, 'unit', 'api_key', '{"key":"first"}', NULL, NULL, 1, 1),
+				(2, 'unit', 'api_key', '{"key":"second"}', NULL, NULL, 1, 1),
+				(3, 'other', 'api_key', '{"key":"other"}', NULL, NULL, 1, 1);`);
+		const migrated = new SqliteAuthCredentialStore(legacy);
+		try {
+			expect(migrated.listAuthCredentials().map(row => row.id)).toEqual([1, 3]);
+			expect(migrated.tryDisableAuthCredentialIfMatches(1, '{"key":"first"}', "revoked")).toBe(true);
+			expect(migrated.listAuthCredentials("unit")).toEqual([]);
+		} finally {
+			migrated.close();
+		}
 	});
 
-	it("prunes existing JWT-only codex duplicates on reload when email matches", async () => {
-		if (!store) throw new Error("test setup failed");
-
-		await store.replaceAuthCredentials("openai-codex", [
-			createJwtOnlyCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }),
-			createJwtOnlyCredential({ suffix: "second", accountId: "account-b", email: "shared.user@example.com" }),
-		]);
-
-		const reloaded = new AuthStorage(store);
-		await reloaded.credentials.reload();
-
-		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(1);
-		const [remaining] = credentials;
-		expect(remaining?.credential.type).toBe("oauth");
-		if (remaining?.credential.type !== "oauth") throw new Error("expected oauth credential");
-		expect(remaining.credential.accountId).toBe("account-b");
-	});
-
-	it("dedupes openai-codex credentials after reload when email matches even if accountId differs", async () => {
-		if (!store) throw new Error("test setup failed");
-
-		await store.replaceAuthCredentials("openai-codex", [
-			createCredential({ suffix: "first", accountId: "account-a", email: "shared.user@example.com" }),
-			createCredential({ suffix: "second", accountId: "account-b", email: "shared.user@example.com" }),
-		]);
-
-		const reloaded = new AuthStorage(store);
-		await reloaded.credentials.reload();
-
-		const credentials = store.listAuthCredentials("openai-codex");
-		expect(credentials).toHaveLength(1);
-		const [remaining] = credentials;
-		expect(remaining?.credential.type).toBe("oauth");
-		if (remaining?.credential.type !== "oauth") throw new Error("expected oauth credential");
-		expect(remaining.credential.accountId).toBe("account-b");
-		expect(remaining.credential.email).toBe("shared.user@example.com");
-	});
-
-	describe("AuthStorage anthropic email identity", () => {
-		it("keeps both anthropic credentials when accountId matches but emails differ", async () => {
-			if (!authStorage || !store || !db) throw new Error("test setup failed");
-
-			await authStorage.credentials.set("anthropic", [
-				createCredential({ suffix: "first", accountId: "shared-org", email: "first.user@example.com" }),
-				createCredential({ suffix: "second", accountId: "shared-org", email: "second.user@example.com" }),
-			]);
-
-			const credentials = store.listAuthCredentials("anthropic");
-			expect(credentials).toHaveLength(2);
-			expect(readDisabledCauses(db, "anthropic")).toEqual([]);
-		});
-
-		it("dedupes anthropic credentials when email matches but accountId differs", async () => {
-			if (!authStorage || !store) throw new Error("test setup failed");
-
-			await authStorage.credentials.set("anthropic", [
-				createCredential({ suffix: "first", accountId: "org-a", email: "shared.user@example.com" }),
-				createCredential({ suffix: "second", accountId: "org-b", email: "shared.user@example.com" }),
-			]);
-
-			const credentials = store.listAuthCredentials("anthropic");
-			expect(credentials).toHaveLength(1);
-			const [remaining] = credentials;
-			expect(remaining?.credential.type).toBe("oauth");
-			if (remaining?.credential.type !== "oauth") throw new Error("expected oauth credential");
-			expect(remaining.credential.accountId).toBe("org-b");
-			expect(remaining.credential.email).toBe("shared.user@example.com");
-		});
-
-		it("backfills anthropic identity_key from email when migrating v1 auth schema", async () => {
+	describe("unscoped OAuth identity", () => {
+		it("backfills the account identity when migrating a v1 auth schema", async () => {
 			const legacyDb = new Database(":memory:");
 			legacyDb.run(`
 				CREATE TABLE auth_schema_version (
@@ -383,7 +223,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 			const migratedStore = new SqliteAuthCredentialStore(legacyDb);
 			try {
 				expect(readStoredIdentityRows(legacyDb, "anthropic")).toEqual([
-					{ identity_key: "email:legacy-anthropic@example.com", disabled_cause: null },
+					{ identity_key: "account:legacy-org", disabled_cause: null },
 				]);
 			} finally {
 				migratedStore.close();
@@ -393,9 +233,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 	it("stores the disable cause when a credential is soft-disabled", async () => {
 		if (!store || !db) throw new Error("test setup failed");
 
-		await store.replaceAuthCredentials("openai-codex", [
-			createCredential({ suffix: "only", accountId: "account-a", email: "only@example.com" }),
-		]);
+		await store.upsertAuthCredential("openai-codex", createCredential({ suffix: "only", accountId: "account-a", email: "only@example.com" }));
 
 		const [credential] = store.listAuthCredentials("openai-codex");
 		if (!credential) throw new Error("expected stored credential");
@@ -463,7 +301,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 
 		const migratedStore = new SqliteAuthCredentialStore(legacyDb);
 		try {
-			expect(readAuthSchemaVersion(legacyDb)).toBe(8);
+			expect(readAuthSchemaVersion(legacyDb)).toBe(9);
 			const readKeys = (provider: string): string[] => {
 				// Rows were inserted by this test above; the cast names their shape.
 				const rows = legacyDb
@@ -504,7 +342,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 		const freshDb = new Database(":memory:");
 		const freshStore = new SqliteAuthCredentialStore(freshDb);
 		try {
-			expect(readAuthSchemaVersion(freshDb)).toBe(8);
+			expect(readAuthSchemaVersion(freshDb)).toBe(9);
 			expect(readTableSql(freshDb, "auth_credentials")).not.toContain("unixepoch(");
 			expect(readTableSql(freshDb, "auth_credentials")).toContain("strftime('%s','now')");
 		} finally {
@@ -519,7 +357,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 				id INTEGER PRIMARY KEY CHECK (id = 1),
 				version INTEGER NOT NULL
 			);
-			INSERT INTO auth_schema_version(id, version) VALUES (1, 9);
+			INSERT INTO auth_schema_version(id, version) VALUES (1, 10);
 			CREATE TABLE auth_credentials (
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				provider TEXT NOT NULL,
@@ -534,7 +372,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 
 		const reopenedStore = new SqliteAuthCredentialStore(futureDb);
 		try {
-			expect(readAuthSchemaVersion(futureDb)).toBe(9);
+			expect(readAuthSchemaVersion(futureDb)).toBe(10);
 		} finally {
 			reopenedStore.close();
 		}
@@ -560,7 +398,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 				const reopened = await SqliteAuthCredentialStore.open(reopenDbPath);
 				try {
 					expect(reopened.listAuthCredentials("openai")).toHaveLength(1);
-					expect(readAuthSchemaVersion(observer)).toBe(8);
+					expect(readAuthSchemaVersion(observer)).toBe(9);
 				} finally {
 					reopened.close();
 				}
@@ -613,7 +451,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 
 		const migratedStore = new SqliteAuthCredentialStore(legacyDb);
 		try {
-			expect(readAuthSchemaVersion(legacyDb)).toBe(8);
+			expect(readAuthSchemaVersion(legacyDb)).toBe(9);
 			expect(readTableSql(legacyDb, "auth_credentials")).not.toContain("unixepoch(");
 			expect(readTableSql(legacyDb, "auth_credentials")).toContain("strftime('%s','now')");
 			expect(readStoredIdentityRows(legacyDb, "openai-codex")).toEqual([
@@ -664,7 +502,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 		const migratedStore = new SqliteAuthCredentialStore(legacyDb);
 		try {
 			expect(readStoredIdentityRows(legacyDb, "openai-codex")).toEqual([
-				{ identity_key: "email:legacy-v1@example.com", disabled_cause: null },
+				{ identity_key: "account:legacy-v1-account", disabled_cause: null },
 			]);
 		} finally {
 			migratedStore.close();
@@ -703,7 +541,7 @@ describe("AuthStorage openai-codex email dedupe", () => {
 		try {
 			expect(migratedStore.listAuthCredentials("openai-codex")).toHaveLength(0);
 			expect(readStoredIdentityRows(legacyDb, "openai-codex")).toEqual([
-				{ identity_key: "email:legacy@example.com", disabled_cause: "disabled" },
+				{ identity_key: "account:legacy-account", disabled_cause: "disabled" },
 			]);
 		} finally {
 			migratedStore.close();

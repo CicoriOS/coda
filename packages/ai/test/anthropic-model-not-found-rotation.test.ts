@@ -59,18 +59,15 @@ describe("Anthropic model denials", () => {
 		dir = await fs.mkdtemp(path.join(os.tmpdir(), "pi-ai-anthropic-model-404-"));
 		store = await SqliteAuthCredentialStore.open(path.join(dir, "auth.db"));
 		storage = new AuthStorage(store, { usageProviderResolver: () => undefined });
-		await storage.credentials.set(
-			"anthropic",
-			TOKENS.map((access, index) => ({
-				type: "oauth" as const,
-				access,
-				refresh: `test-refresh-${index}`,
-				expires: Date.now() + 3_600_000,
-				accountId: `test-account-${index}`,
-				orgId: `test-org-${index}`,
-				email: `account-${index}@example.test`,
-			})),
-		);
+		await storage.credentials.set("anthropic", {
+			type: "oauth",
+			access: TOKENS[0],
+			refresh: "test-refresh-0",
+			expires: Date.now() + 3_600_000,
+			accountId: "test-account-0",
+			orgId: "test-org-0",
+			email: "account-0@example.test",
+		});
 		requests = [];
 	});
 
@@ -143,7 +140,7 @@ describe("Anthropic model denials", () => {
 		expect(result.stopReason).toBe("error");
 		expect(result.errorStatus).toBe(status);
 		expect(result.errorMessage?.startsWith(`${status} ${body}`)).toBe(true);
-		for (let index = 0; index < TOKENS.length; index++) expect(blocks(index)).toEqual([]);
+		expect(blocks(0)).toEqual([]);
 	});
 
 	it("does not block or send a sibling request when the caller aborts the denied attempt", async () => {
@@ -158,7 +155,7 @@ describe("Anthropic model denials", () => {
 		);
 		expect(result.stopReason).toBe("aborted");
 		expect(bearers()).toEqual([`Bearer ${TOKENS[0]}`]);
-		for (let index = 0; index < TOKENS.length; index++) expect(blocks(index)).toEqual([]);
+		expect(blocks(0)).toEqual([]);
 	});
 });
 

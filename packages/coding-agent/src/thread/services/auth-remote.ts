@@ -15,7 +15,6 @@ import type {
 	ApiKeyResolver,
 	AuthApiKeyOptions,
 	AuthCredential,
-	AuthCredentialEntry,
 	AuthCredentialSnapshotEntry,
 	AuthCredentialStore,
 	AuthPeekOptions,
@@ -224,7 +223,7 @@ class RemoteCredentials implements CredentialsApi {
 	getOAuth(provider: string): OAuthCredential | undefined {
 		return this.#remote.callSync("credentials.getOAuth", provider);
 	}
-	set(provider: string, credential: AuthCredentialEntry): Promise<void> {
+	set(provider: string, credential: AuthCredential): Promise<void> {
 		return this.#remote.call("credentials.set", provider, credential);
 	}
 	remove(provider: string): Promise<void> {

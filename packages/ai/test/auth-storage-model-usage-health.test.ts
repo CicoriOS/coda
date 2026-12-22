@@ -27,8 +27,7 @@ function makeStore(rows: StoredAuthCredential[], blocked = new Map<number, numbe
 			return false;
 		},
 		tryDisableAuthCredentialIfMatches: () => false,
-		replaceAuthCredentials: async () => rows,
-		upsertAuthCredential: async () => rows,
+		upsertAuthCredential: async () => rows[0]!,
 		async deleteAuthCredentials() {},
 		getCredentialBlock: credentialId => blocked.get(credentialId),
 		getCache(key) {
@@ -155,7 +154,7 @@ describe("AuthStorage model usage health", () => {
 		try {
 			const { credential } = oauthRow(1);
 			if (credential.type !== "oauth") throw new Error("expected OAuth credential");
-			await auth.credentials.set("anthropic", [{ ...credential, expires: Date.now() - 60_000 }]);
+			await auth.credentials.set("anthropic", { ...credential, expires: Date.now() - 60_000 });
 			expect(await auth.keys.get("anthropic", "offline", model)).toBeUndefined();
 			expect((await auth.health.model("anthropic", model)).state).toBe("depleted");
 

@@ -44,8 +44,7 @@ function makeStorage(usage: UsageReport, scope = ""): { storage: AuthStorage; bl
 			return false;
 		},
 		tryDisableAuthCredentialIfMatches: () => false,
-		replaceAuthCredentials: async () => [row],
-		upsertAuthCredential: async () => [row],
+		upsertAuthCredential: async () => row,
 		async deleteAuthCredentials() {},
 		getCredentialBlock: (_id, _providerKey, blockScope) => blocks.get(blockScope),
 		upsertCredentialBlock: block => {

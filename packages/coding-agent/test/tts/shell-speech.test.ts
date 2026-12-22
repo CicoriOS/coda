@@ -217,7 +217,7 @@ describe("say through the session's speech setup", () => {
 	});
 
 	test("plays a configured cloud model's WAV with a voice that model has", async () => {
-		await authStorage.credentials.set("xai", [{ type: "api_key", key: "xai-test-key" }]);
+		await authStorage.credentials.set("xai", { type: "api_key", key: "xai-test-key" });
 		const settings = Settings.isolated({
 			modelRoles: { speech: `${xai.provider}/${xai.id}` },
 			"retry.fallbackChains": { speech: [] },
@@ -246,7 +246,7 @@ describe("say through the session's speech setup", () => {
 	});
 
 	test("moves to the next speech candidate when a cloud model has no credentials", async () => {
-		await authStorage.credentials.set("deepinfra", [{ type: "api_key", key: "deepinfra-test-key" }]);
+		await authStorage.credentials.set("deepinfra", { type: "api_key", key: "deepinfra-test-key" });
 		const settings = Settings.isolated({
 			modelRoles: { speech: `${deepInfra.provider}/${deepInfra.id}` },
 			"retry.fallbackChains": { speech: ["local/phonon-31m"] },

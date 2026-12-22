@@ -37,17 +37,15 @@ describe("AuthStorage.oauth.identity", () => {
 
 	test("carries accountId, email, and projectId from the active credential", async () => {
 		if (!authStorage) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, [
-			{
-				type: "oauth",
-				access: "access-a",
-				refresh: "refresh-a",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "acc-a",
-				email: "a@example.com",
-				projectId: "gcp-project-a",
-			},
-		]);
+		await authStorage.credentials.set(PROVIDER, {
+			type: "oauth",
+			access: "access-a",
+			refresh: "refresh-a",
+			expires: Date.now() + 60 * 60_000,
+			accountId: "acc-a",
+			email: "a@example.com",
+			projectId: "gcp-project-a",
+		});
 		expect(authStorage.oauth.identity(PROVIDER)).toEqual({
 			accountId: "acc-a",
 			email: "a@example.com",
@@ -57,16 +55,14 @@ describe("AuthStorage.oauth.identity", () => {
 
 	test("drops empty-string fields and returns undefined when no field survives", async () => {
 		if (!authStorage) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, [
-			{
-				type: "oauth",
-				access: "access-a",
-				refresh: "refresh-a",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "",
-				email: "",
-			},
-		]);
+		await authStorage.credentials.set(PROVIDER, {
+			type: "oauth",
+			access: "access-a",
+			refresh: "refresh-a",
+			expires: Date.now() + 60 * 60_000,
+			accountId: "",
+			email: "",
+		});
 		expect(authStorage.oauth.identity(PROVIDER)).toBeUndefined();
 	});
 
@@ -74,24 +70,14 @@ describe("AuthStorage.oauth.identity", () => {
 		if (!authStorage) throw new Error("test setup failed");
 		const storage = authStorage;
 		const sessionId = "session-identity-test";
-		await storage.credentials.set(PROVIDER, [
-			{
-				type: "oauth",
-				access: "access-a",
-				refresh: "refresh-a",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "acc-a",
-				email: "a@example.com",
-			},
-			{
-				type: "oauth",
-				access: "access-b",
-				refresh: "refresh-b",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "acc-b",
-				email: "b@example.com",
-			},
-		]);
+		await storage.credentials.set(PROVIDER, {
+			type: "oauth",
+			access: "access-a",
+			refresh: "refresh-a",
+			expires: Date.now() + 60 * 60_000,
+			accountId: "acc-a",
+			email: "a@example.com",
+		});
 		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (provider, credentials) => {
 			const credential = credentials[provider];
 			if (!credential) return null;
@@ -112,53 +98,19 @@ describe("AuthStorage.oauth.identity", () => {
 
 	test("config override suppresses OAuth identity attribution", async () => {
 		if (!authStorage) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, [
-			{
-				type: "oauth",
-				access: "access-a",
-				refresh: "refresh-a",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "acc-a",
-				email: "a@example.com",
-			},
-		]);
+		await authStorage.credentials.set(PROVIDER, {
+			type: "oauth",
+			access: "access-a",
+			refresh: "refresh-a",
+			expires: Date.now() + 60 * 60_000,
+			accountId: "acc-a",
+			email: "a@example.com",
+		});
 		expect(authStorage.oauth.identity(PROVIDER)?.accountId).toBe("acc-a");
 
 		authStorage.keys.setConfig(PROVIDER, "gateway-bearer");
 		// With an explicit bearer in play the session is not using OAuth, so no
 		// account may be reported as "in use".
 		expect(authStorage.oauth.identity(PROVIDER)).toBeUndefined();
-	});
-
-	test("removes one stored OAuth credential without clearing sibling accounts", async () => {
-		if (!authStorage) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, [
-			{
-				type: "oauth",
-				access: "access-a",
-				refresh: "refresh-a",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "acc-a",
-				email: "a@example.com",
-			},
-			{
-				type: "oauth",
-				access: "access-b",
-				refresh: "refresh-b",
-				expires: Date.now() + 60 * 60_000,
-				accountId: "acc-b",
-				email: "b@example.com",
-			},
-		]);
-		const before = authStorage.credentials.list(PROVIDER);
-		const target = before.find(row => row.credential.type === "oauth" && row.credential.accountId === "acc-a");
-		if (!target) throw new Error("missing target credential");
-
-		const removed = await authStorage.credentials.removeById(PROVIDER, target.id);
-
-		expect(removed).toBe(true);
-		const after = authStorage.credentials.list(PROVIDER);
-		expect(after.map(row => (row.credential.type === "oauth" ? row.credential.accountId : ""))).toEqual(["acc-b"]);
-		expect(await authStorage.credentials.removeById(PROVIDER, target.id)).toBe(false);
 	});
 });

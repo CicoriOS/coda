@@ -67,20 +67,9 @@ export interface CredentialRowStore {
 		credential: AuthCredential,
 		lease?: CredentialRefreshLeaseFence,
 	): boolean;
-	/**
-	 * Replace all active rows for a provider (e.g. API-key login replacing an
-	 * older key). Remote stores forward the writes to the broker rather than
-	 * mutating broker state locally. Update the local snapshot before returning.
-	 */
-	replaceAuthCredentials(provider: string, credentials: AuthCredential[]): Promise<StoredAuthCredential[]>;
-	/**
-	 * Upsert a credential through the authoritative writer and return the
-	 * provider's active rows. Remote stores send `POST /v1/credential` to the
-	 * broker. Implementations MUST update their local snapshot before returning
-	 * so subsequent reads see the persisted result.
-	 */
-	upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential[]>;
-	/** Disable all active rows for a provider (logout), forwarding remote writes to the broker before returning. */
+	/** Replace the provider login atomically, retaining the row id only for the same identity. */
+	upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential>;
+	/** Disable the stored login on logout. */
 	deleteAuthCredentials(provider: string, disabledCause: string): Promise<void>;
 }
 

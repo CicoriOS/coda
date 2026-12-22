@@ -66,7 +66,7 @@ describe("abandoned OAuth refresh", () => {
 
 	/** Begin shutdown while one unrelated refresh keeps the store open, as the exit drain does. */
 	async function beginShutdown(storage: AuthStorage): Promise<() => Promise<void>> {
-		await storage.credentials.set("unit-oauth-drain", [{ type: "oauth", access: "d", refresh: "d", expires: 0 }]);
+		await storage.credentials.set("unit-oauth-drain", { type: "oauth", access: "d", refresh: "d", expires: 0 });
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const pending = storage.oauth.refreshStored("unit-oauth-drain", {
@@ -88,9 +88,7 @@ describe("abandoned OAuth refresh", () => {
 
 	test("refreshes refused during shutdown leave peers healthy", async () => {
 		const storage = await openStorage();
-		await storage.credentials.set("anthropic", [
-			{ type: "oauth", access: "a1", refresh: "r1", expires: Date.now() - 60_000 },
-		]);
+		await storage.credentials.set("anthropic", { type: "oauth", access: "a1", refresh: "r1", expires: Date.now() - 60_000 });
 		const finishShutdown = await beginShutdown(storage);
 		expect(await storage.keys.get("anthropic", "s1", { modelId: MODEL })).toBeUndefined();
 		await finishShutdown();
@@ -100,9 +98,7 @@ describe("abandoned OAuth refresh", () => {
 
 	test("a still-valid token is served during shutdown", async () => {
 		const storage = await openStorage();
-		await storage.credentials.set("anthropic", [
-			{ type: "oauth", access: "fresh", refresh: "r1", expires: Date.now() + HOUR_MS },
-		]);
+		await storage.credentials.set("anthropic", { type: "oauth", access: "fresh", refresh: "r1", expires: Date.now() + HOUR_MS });
 		const finishShutdown = await beginShutdown(storage);
 		expect(await storage.keys.get("anthropic", "s1", { modelId: MODEL })).toBe("fresh");
 		await finishShutdown();
@@ -112,9 +108,7 @@ describe("abandoned OAuth refresh", () => {
 
 	test("a refresh the caller cancelled leaves peers healthy", async () => {
 		const storage = await openStorage();
-		await storage.credentials.set("anthropic", [
-			{ type: "oauth", access: "a1", refresh: "r1", expires: Date.now() - 60_000 },
-		]);
+		await storage.credentials.set("anthropic", { type: "oauth", access: "a1", refresh: "r1", expires: Date.now() - 60_000 });
 		tokenExchange = { started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
 		const controller = new AbortController();
 		const key = storage.keys.get("anthropic", "s1", { modelId: MODEL, signal: controller.signal });
@@ -130,9 +124,7 @@ describe("abandoned OAuth refresh", () => {
 
 	test("cancelling a request that joined another's refresh leaves peers healthy", async () => {
 		const storage = await openStorage();
-		await storage.credentials.set("anthropic", [
-			{ type: "oauth", access: "a1", refresh: "r1", expires: Date.now() + HOUR_MS },
-		]);
+		await storage.credentials.set("anthropic", { type: "oauth", access: "a1", refresh: "r1", expires: Date.now() + HOUR_MS });
 		tokenExchange = { started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
 		// An auth-retry re-mints the still-valid token; its exchange is held open.
 		const forced = storage.keys.get("anthropic", "s1", { modelId: MODEL, forceRefresh: true });

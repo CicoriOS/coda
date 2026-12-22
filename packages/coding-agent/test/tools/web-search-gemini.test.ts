@@ -146,44 +146,6 @@ describe("searchGemini tools serialization", () => {
 		});
 	});
 
-	it("rotates credentials for the selected developer model without changing its wire id", async () => {
-		const authorizationHeaders: string[] = [];
-		const requestUrls: string[] = [];
-		let requestCount = 0;
-		vi.spyOn(apiKeyRegistry, "getApiKeyWithCredentialForProvider")
-			.mockResolvedValueOnce({ apiKey: "initial-gemini-key" })
-			.mockResolvedValueOnce({ apiKey: "refreshed-gemini-key" })
-			.mockResolvedValueOnce({ apiKey: "rotated-gemini-key" });
-		const rotateSpy = vi.spyOn(apiKeyAuthStorage.limits, "rotate").mockResolvedValue({ switched: true });
-		const fetchMock: FetchImpl = (url, init) => {
-			requestCount += 1;
-			requestUrls.push(String(url));
-			authorizationHeaders.push(new Headers(init?.headers).get("x-goog-api-key") ?? "");
-			if (requestCount < 3) return Promise.resolve(new Response("unauthorized", { status: 401 }));
-			return Promise.resolve(
-				new Response(DEVELOPER_SSE_RESPONSE, {
-					status: 200,
-					headers: { "Content-Type": "text/event-stream" },
-				}),
-			);
-		};
-		const selectedModel = geminiDeveloperModel("gemini-selected");
-
-		const response = await searchGemini({
-			...makeParams("credential rotation", selectedModel, apiKeyRegistry),
-			fetch: fetchMock,
-		});
-
-		expect(authorizationHeaders).toEqual(["initial-gemini-key", "refreshed-gemini-key", "rotated-gemini-key"]);
-		expect(requestUrls).toEqual([
-			"https://generativelanguage.googleapis.com/v1beta/models/gemini-selected:streamGenerateContent?alt=sse",
-			"https://generativelanguage.googleapis.com/v1beta/models/gemini-selected:streamGenerateContent?alt=sse",
-			"https://generativelanguage.googleapis.com/v1beta/models/gemini-selected:streamGenerateContent?alt=sse",
-		]);
-		expect(rotateSpy).toHaveBeenCalledTimes(1);
-		expect(response.answer).toBe("Developer answer");
-	});
-
 	it("routes Cloudflare AI Gateway auth through AuthStorage without leaking a Google API key", async () => {
 		const gatewayAuthStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
 		gatewayAuthStorage.keys.setRuntime(
@@ -532,15 +494,13 @@ describe("Gemini through web_search", () => {
 	});
 
 	it("refreshes rejected native OAuth and resends the grounded request with the new bearer", async () => {
-		await authStorage.credentials.set(nativeProvider, [
-			{
-				type: "oauth",
-				access: "first-bearer",
-				refresh: "fixture-refresh",
-				expires: Date.now() + 60_000,
-				projectId: "first-project",
-			},
-		]);
+		await authStorage.credentials.set(nativeProvider, {
+			type: "oauth",
+			access: "first-bearer",
+			refresh: "fixture-refresh",
+			expires: Date.now() + 60_000,
+			projectId: "first-project",
+		});
 		const { tool, sessionManager } = toolSession(nativeProvider, nativeModel);
 		const access = vi
 			.spyOn(authStorage.oauth, "access")

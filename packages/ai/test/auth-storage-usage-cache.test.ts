@@ -107,12 +107,7 @@ function makeStore(rows: StoredAuthCredential[]): ObservableStore {
 		tryDisableAuthCredentialIfMatches() {
 			return false;
 		},
-		async replaceAuthCredentials() {
-			return rows;
-		},
-		async upsertAuthCredential() {
-			return rows;
-		},
+		upsertAuthCredential: async () => rows[0]!,
 		async deleteAuthCredentials() {},
 		getCache(key) {
 			const entry = cache.get(key);
@@ -920,8 +915,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 				disableCalls += 1;
 				return true;
 			},
-			replaceAuthCredentials: async () => rows,
-			upsertAuthCredential: async () => rows,
+			upsertAuthCredential: async () => rows[0]!,
 			async deleteAuthCredentials() {},
 			getCache(key: string, options?: { includeExpired?: boolean }) {
 				const entry = cache.get(key);
@@ -1053,8 +1047,7 @@ describe("AuthStorage usage cache: terminal refresh failure", () => {
 			tryDisableAuthCredentialIfMatches() {
 				return true;
 			},
-			replaceAuthCredentials: async () => rows,
-			upsertAuthCredential: async () => rows,
+			upsertAuthCredential: async () => rows[0]!,
 			async deleteAuthCredentials() {},
 			getCache(key: string, options?: { includeExpired?: boolean }) {
 				const entry = cache.get(key);

@@ -62,14 +62,12 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		// Seed the shared DB with one expired OAuth credential; this simulates the
 		// state two cooperating omp processes both load from the persisted row.
-		await authStorage.credentials.set("unit-refresh-race", [
-			{
-				type: "oauth",
-				access: "stale-access",
-				refresh: "stale-refresh",
-				expires: Date.now() - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-refresh-race", {
+			type: "oauth",
+			access: "stale-access",
+			refresh: "stale-refresh",
+			expires: Date.now() - 60_000,
+		});
 		const storedBefore = store.listAuthCredentials("unit-refresh-race");
 		expect(storedBefore).toHaveLength(1);
 		const credentialId = storedBefore[0]!.id;
@@ -111,14 +109,12 @@ describe("AuthStorage OAuth refresh race", () => {
 	test("does not disable when peer rotates between pre-check and CAS disable", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
-		await authStorage.credentials.set("unit-refresh-race", [
-			{
-				type: "oauth",
-				access: "stale-access",
-				refresh: "stale-refresh",
-				expires: Date.now() - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-refresh-race", {
+			type: "oauth",
+			access: "stale-access",
+			refresh: "stale-refresh",
+			expires: Date.now() - 60_000,
+		});
 		const storedBefore = store.listAuthCredentials("unit-refresh-race");
 		expect(storedBefore).toHaveLength(1);
 		const credentialId = storedBefore[0]!.id;
@@ -170,14 +166,12 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		// Single-process scenario: refresh genuinely fails and no peer updated the
 		// row. The credential should still be soft-deleted.
-		await authStorage.credentials.set("unit-refresh-race", [
-			{
-				type: "oauth",
-				access: "expired-access",
-				refresh: "stale-refresh",
-				expires: Date.now() - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-refresh-race", {
+			type: "oauth",
+			access: "expired-access",
+			refresh: "stale-refresh",
+			expires: Date.now() - 60_000,
+		});
 
 
 		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
@@ -188,7 +182,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			expect(events[0]?.disabledCause).toContain("invalid_grant");
 		});
 	});
-	test("refreshes only the first login, leaving other refresh tokens untouched", async () => {
+	test("persists the rotated refresh token on first access", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
 		const expires = Date.now() - 60_000;
@@ -213,18 +207,13 @@ describe("AuthStorage OAuth refresh race", () => {
 			},
 		});
 
-		await authStorage.credentials.set("unit-oauth-preflight", [
-			{ type: "oauth", access: "access-a", refresh: "refresh-a", expires },
-			{ type: "oauth", access: "access-b", refresh: "refresh-b", expires },
-		]);
+		await authStorage.credentials.set("unit-oauth-preflight", { type: "oauth", access: "access-a", refresh: "refresh-a", expires });
 
 		const apiKey = await authStorage.keys.get("unit-oauth-preflight");
 		expect(apiKey).toBe("access-a-rotated");
 
 		const stored = store.listAuthCredentials("unit-oauth-preflight");
-		expect(stored).toHaveLength(2);
-		const oauth = stored.map(entry => entry.credential).filter(credential => credential.type === "oauth");
-		expect(oauth.map(credential => credential.refresh).sort()).toEqual(["refresh-a-rotated", "refresh-b"]);
+		expect(stored.map(row => row.credential)).toMatchObject([{ refresh: "refresh-a-rotated" }]);
 	});
 
 	test("preflight retries a peer-rotated credential instead of stranding it", async () => {
@@ -260,12 +249,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			tryDisableAuthCredentialIfMatches() {
 				return false;
 			},
-			async replaceAuthCredentials() {
-				return rows;
-			},
-			async upsertAuthCredential() {
-				return rows;
-			},
+			upsertAuthCredential: async () => rows[0]!,
 			async deleteAuthCredentials() {},
 			getCache(key) {
 				const entry = cache.get(key);
@@ -366,9 +350,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			},
 		});
 
-		await authStorage.credentials.set("unit-oauth-mutex", [
-			{ type: "oauth", access: "access-old", refresh: "refresh-old", expires },
-		]);
+		await authStorage.credentials.set("unit-oauth-mutex", { type: "oauth", access: "access-old", refresh: "refresh-old", expires });
 
 		const first = authStorage.keys.get("unit-oauth-mutex", "same-session");
 		const second = authStorage.keys.get("unit-oauth-mutex", "same-session");
@@ -415,9 +397,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			},
 		});
 
-		await authStorage.credentials.set("unit-oauth-post-lease-race", [
-			{ type: "oauth", access: "access-old", refresh: "refresh-old", expires },
-		]);
+		await authStorage.credentials.set("unit-oauth-post-lease-race", { type: "oauth", access: "access-old", refresh: "refresh-old", expires });
 		const credentialId = store.listAuthCredentials("unit-oauth-post-lease-race")[0]?.id;
 		expect(credentialId).toBeDefined();
 
@@ -435,11 +415,8 @@ describe("AuthStorage OAuth refresh race", () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
 		const expires = Date.now() - 60_000;
-		await authStorage.credentials.set("unit-oauth-cas-loss", [
-			{ type: "oauth", access: "access-first", refresh: "refresh-first", expires },
-			{ type: "oauth", access: "access-target", refresh: "refresh-target", expires },
-		]);
-		const credentialId = store.listAuthCredentials("unit-oauth-cas-loss")[1]?.id;
+		await authStorage.credentials.set("unit-oauth-cas-loss", { type: "oauth", access: "access-target", refresh: "refresh-target", expires });
+		const credentialId = store.listAuthCredentials("unit-oauth-cas-loss")[0]?.id;
 		expect(credentialId).toBeDefined();
 		if (credentialId === undefined) return;
 
@@ -460,8 +437,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		expect(result.refreshed).toBe(false);
 		expect(result.credential).toMatchObject({ access: "access-from-peer", refresh: "refresh-from-peer" });
 		const rows = store.listAuthCredentials("unit-oauth-cas-loss");
-		expect(rows[0]?.credential).toMatchObject({ type: "oauth", access: "access-first" });
-		expect(rows[1]?.credential).toMatchObject({ type: "oauth", access: "access-from-peer" });
+		expect(rows[0]?.credential).toMatchObject({ type: "oauth", access: "access-from-peer" });
 	});
 
 	test("syncs peer-updated SQLite OAuth rows before returning access tokens", async () => {
@@ -490,9 +466,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			},
 		});
 
-		await authStorage.credentials.set("unit-oauth-peer-sync", [
-			{ type: "oauth", access: "access-old", refresh: "refresh-old", expires },
-		]);
+		await authStorage.credentials.set("unit-oauth-peer-sync", { type: "oauth", access: "access-old", refresh: "refresh-old", expires });
 		const storedBefore = store.listAuthCredentials("unit-oauth-peer-sync");
 		expect(storedBefore).toHaveLength(1);
 		const credentialId = storedBefore[0]!.id;
@@ -520,23 +494,15 @@ describe("AuthStorage OAuth refresh race", () => {
 		expect(refreshCalls).toBe(0);
 	});
 
-	test("invalidating a bearer does not select a different stored login", async () => {
+	test("invalidating a bearer keeps the stored login", async () => {
 		if (!authStorage) throw new Error("test setup failed");
 		const sessionId = "session-auth-retry";
-		await authStorage.credentials.set("unit-oauth-rotation", [
-			{
-				type: "oauth",
-				access: "access-a",
-				refresh: "refresh-a",
-				expires: Date.now() + 60 * 60_000,
-			},
-			{
-				type: "oauth",
-				access: "access-b",
-				refresh: "refresh-b",
-				expires: Date.now() + 60 * 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-rotation", {
+			type: "oauth",
+			access: "access-a",
+			refresh: "refresh-a",
+			expires: Date.now() + 60 * 60_000,
+		});
 
 		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (provider, credentials) => {
 			const credential = credentials[provider];
@@ -556,64 +522,15 @@ describe("AuthStorage OAuth refresh race", () => {
 		expect(retryKey).toBe("access-a");
 	});
 
-	test("persists a refreshed token by id when a concurrent disable shifts indices", async () => {
-		if (!authStorage || !store) throw new Error("test setup failed");
-		const now = Date.now();
-		// Three distinct expired accounts → index order A, B, C by id ascending.
-		await authStorage.credentials.set("anthropic", [
-			{ type: "oauth", access: "a-acc", refresh: "a-ref", expires: now - 60_000, accountId: "acc-a", email: "a@x" },
-			{ type: "oauth", access: "b-acc", refresh: "b-ref", expires: now - 60_000, accountId: "acc-b", email: "b@x" },
-			{ type: "oauth", access: "c-acc", refresh: "c-ref", expires: now - 60_000, accountId: "acc-c", email: "c@x" },
-		]);
-		const seeded = store.listAuthCredentials("anthropic");
-		expect(seeded).toHaveLength(3);
-		const idA = seeded[0]!.id;
-		const idB = seeded[1]!.id;
-		const idC = seeded[2]!.id;
-
-		// While B refreshes, a definitive failure disables A — removing index 0 and
-		// shifting B from index 1 to index 0. A pre-await positional write would
-		// land B's rotated token on C; the id-addressed write must hit B and leave
-		// C untouched.
-		vi.spyOn(oauthUtils, "refreshOAuthToken").mockImplementation(async (_provider, credential) => {
-			if (credential.refresh === "b-ref") {
-				await authStorage!.credentials.disable(idA, "test: concurrent disable");
-				return {
-					access: "b-fresh",
-					refresh: "b-fresh-ref",
-					expires: now + 60 * 60_000,
-					accountId: "acc-b",
-					email: "b@x",
-				};
-			}
-			return { ...credential, expires: now + 60 * 60_000 };
-		});
-
-		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
-			const refreshed = await authStorage!.oauth.refresh(idB);
-			expect(refreshed.id).toBe(idB);
-		});
-
-		const after = store.listAuthCredentials("anthropic");
-		const bRow = after.find(row => row.id === idB);
-		const cRow = after.find(row => row.id === idC);
-		expect(bRow?.credential.type).toBe("oauth");
-		if (bRow?.credential.type === "oauth") expect(bRow.credential.refresh).toBe("b-fresh-ref");
-		expect(cRow?.credential.type).toBe("oauth");
-		if (cRow?.credential.type === "oauth") expect(cRow.credential.refresh).toBe("c-ref");
-	});
-
 	test("propagates CAS update storage errors instead of treating them as peer refresh wins", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
-		await authStorage.credentials.set("unit-oauth-cas-update-error", [
-			{
-				type: "oauth",
-				access: "access-old",
-				refresh: "refresh-old",
-				expires: Date.now() - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-cas-update-error", {
+			type: "oauth",
+			access: "access-old",
+			refresh: "refresh-old",
+			expires: Date.now() - 60_000,
+		});
 
 		const failure = new Error("sqlite update failed");
 		vi.spyOn(store, "tryUpdateAuthCredentialIfMatches").mockImplementation(() => {
@@ -645,14 +562,12 @@ describe("AuthStorage OAuth refresh race", () => {
 	test("propagates CAS disable storage errors instead of treating them as peer rotations", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
-		await authStorage.credentials.set("unit-oauth-cas-disable-error", [
-			{
-				type: "oauth",
-				access: "access-old",
-				refresh: "refresh-old",
-				expires: Date.now() - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-cas-disable-error", {
+			type: "oauth",
+			access: "access-old",
+			refresh: "refresh-old",
+			expires: Date.now() - 60_000,
+		});
 
 		const failure = new Error("sqlite disable failed");
 		vi.spyOn(store, "tryDisableAuthCredentialIfMatches").mockImplementation(() => {
@@ -686,14 +601,12 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		const now = Date.parse("2026-07-10T12:30:00.000Z");
 		setSystemTime(new Date(now));
-		await authStorage.credentials.set("unit-oauth-lease-disable", [
-			{
-				type: "oauth",
-				access: "access-old",
-				refresh: "refresh-old",
-				expires: now - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-lease-disable", {
+			type: "oauth",
+			access: "access-old",
+			refresh: "refresh-old",
+			expires: now - 60_000,
+		});
 		const storedBefore = store.listAuthCredentials("unit-oauth-lease-disable");
 		expect(storedBefore).toHaveLength(1);
 		const credentialId = storedBefore[0]!.id;
@@ -738,14 +651,12 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		const now = Date.parse("2026-07-10T13:00:00.000Z");
 		setSystemTime(new Date(now));
-		await authStorage.credentials.set("unit-oauth-observed-mismatch-expired", [
-			{
-				type: "oauth",
-				access: "stored-access-expired",
-				refresh: "stored-refresh",
-				expires: now - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-observed-mismatch-expired", {
+			type: "oauth",
+			access: "stored-access-expired",
+			refresh: "stored-refresh",
+			expires: now - 60_000,
+		});
 
 		// The caller observed a different (also stale) copy of the credential — the
 		// exact state the finalize path hits when a concurrent usage-fetch cycle
@@ -789,14 +700,12 @@ describe("AuthStorage OAuth refresh race", () => {
 
 		const now = Date.parse("2026-07-10T13:30:00.000Z");
 		setSystemTime(new Date(now));
-		await authStorage.credentials.set("unit-oauth-observed-mismatch-fresh", [
-			{
-				type: "oauth",
-				access: "peer-rotated-access",
-				refresh: "peer-rotated-refresh",
-				expires: now + 60 * 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-observed-mismatch-fresh", {
+			type: "oauth",
+			access: "peer-rotated-access",
+			refresh: "peer-rotated-refresh",
+			expires: now + 60 * 60_000,
+		});
 
 		// A peer already rotated the row to a fresh token; the caller's observed
 		// copy is stale. The fresh stored copy must be adopted without a redundant
@@ -828,14 +737,12 @@ describe("AuthStorage OAuth refresh race", () => {
 	test("stops after a definitive refresh failure loses its disable CAS", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
-		await authStorage.credentials.set("unit-oauth-definitive-cas-loss", [
-			{
-				type: "oauth",
-				access: "access-old",
-				refresh: "refresh-old",
-				expires: Date.now() - 60_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-definitive-cas-loss", {
+			type: "oauth",
+			access: "access-old",
+			refresh: "refresh-old",
+			expires: Date.now() - 60_000,
+		});
 		const controller = new AbortController();
 		let refreshCalls = 0;
 		oauthUtils.registerOAuthProvider({
@@ -883,9 +790,7 @@ describe("AuthStorage OAuth refresh race", () => {
 				return current.access;
 			},
 		});
-		await authStorage.credentials.set("unit-oauth-caller-abort", [
-			{ type: "oauth", access: "old-access", refresh: "old-refresh", expires: 0 },
-		]);
+		await authStorage.credentials.set("unit-oauth-caller-abort", { type: "oauth", access: "old-access", refresh: "old-refresh", expires: 0 });
 		const credentialId = store.listAuthCredentials("unit-oauth-caller-abort")[0]?.id;
 		if (credentialId === undefined) throw new Error("missing stored credential");
 		const controller = new AbortController();
@@ -906,9 +811,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		const provider = "unit-oauth-abort-during-lease";
 		const exchanges = registerSingleUseProvider(provider);
-		await authStorage.credentials.set(provider, [
-			{ type: "oauth", access: "access-0", refresh: "refresh-0", expires: 0 },
-		]);
+		await authStorage.credentials.set(provider, { type: "oauth", access: "access-0", refresh: "refresh-0", expires: 0 });
 		const controller = new AbortController();
 		const acquire = store.tryAcquireCredentialRefreshLease?.bind(store);
 		if (!acquire) throw new Error("test store does not support refresh leases");
@@ -940,9 +843,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		const provider = "unit-oauth-cancelled-owner";
 		const exchanges = registerSingleUseProvider(provider);
-		await authStorage.credentials.set(provider, [
-			{ type: "oauth", access: "access-0", refresh: "refresh-0", expires: 0 },
-		]);
+		await authStorage.credentials.set(provider, { type: "oauth", access: "access-0", refresh: "refresh-0", expires: 0 });
 		const credentialId = store.listAuthCredentials(provider)[0]?.id;
 		if (credentialId === undefined) throw new Error("missing stored credential");
 		const cancelled = authStorage.oauth.refresh(credentialId, AbortSignal.abort());
@@ -986,9 +887,7 @@ describe("AuthStorage OAuth refresh race", () => {
 	/** Store a login with a fresh access token, and return its row id. */
 	async function seedLogin(provider: string): Promise<number> {
 		if (!authStorage || !store) throw new Error("test setup failed");
-		await authStorage.credentials.set(provider, [
-			{ type: "oauth", access: "access-0", refresh: "refresh-0", expires: Date.now() + 3_600_000 },
-		]);
+		await authStorage.credentials.set(provider, { type: "oauth", access: "access-0", refresh: "refresh-0", expires: Date.now() + 3_600_000 });
 		const credentialId = store.listAuthCredentials(provider)[0]?.id;
 		if (credentialId === undefined) throw new Error("missing stored credential");
 		return credentialId;
@@ -1070,9 +969,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		const provider = "unit-oauth-busy-save";
 		const busy = registerSingleUseProvider(provider);
-		await authStorage.credentials.set(provider, [
-			{ type: "oauth", access: "access-0", refresh: "refresh-0", expires: Date.now() - 60_000 },
-		]);
+		await authStorage.credentials.set(provider, { type: "oauth", access: "access-0", refresh: "refresh-0", expires: Date.now() - 60_000 });
 		const original = store.tryUpdateAuthCredentialIfMatches?.bind(store);
 		if (!original) throw new Error("test store does not support compare-and-set updates");
 		let busyWrites = 0;
@@ -1135,9 +1032,7 @@ describe("AuthStorage OAuth refresh race", () => {
 				if (!store || !tempDir) throw new Error("test setup failed");
 				const dbPath = path.join(tempDir, "agent.db");
 				const marker = path.join(tempDir, "exchanged");
-				await authStorage!.credentials.set("anthropic", [
-					{ type: "oauth", access: "old", refresh: "old-refresh", expires: 0 },
-				]);
+				await authStorage!.credentials.set("anthropic", { type: "oauth", access: "old", refresh: "old-refresh", expires: 0 });
 				// `during-pass`: the refresh starts in another owner's cleanup; `after-pass`: just before the real exit.
 				const child = Bun.spawn(
 					[

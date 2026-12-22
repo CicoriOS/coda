@@ -52,15 +52,13 @@ describe("AuthStorage broker sentinel refresh", () => {
 	test("getOAuthAccess refreshes expired broker credentials through the store hook only", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 
-		await authStorage.credentials.set("anthropic", [
-			{
-				type: "oauth",
-				access: "broker-access-stale",
-				refresh: REMOTE_REFRESH_SENTINEL,
-				expires: Date.now() - 60_000,
-				accountId: "broker-account-old",
-			},
-		]);
+		await authStorage.credentials.set("anthropic", {
+			type: "oauth",
+			access: "broker-access-stale",
+			refresh: REMOTE_REFRESH_SENTINEL,
+			expires: Date.now() - 60_000,
+			accountId: "broker-account-old",
+		});
 
 		const providerRefresh = vi.spyOn(oauthUtils, "refreshOAuthToken").mockImplementation(async () => {
 			throw new Error("provider-direct refresh must not be called");

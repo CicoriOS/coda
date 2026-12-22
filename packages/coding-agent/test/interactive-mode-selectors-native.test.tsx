@@ -165,20 +165,15 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(has(ui, "editor")).toBe(true);
 	});
 
-	it("/logout lists the signed-in provider, then its accounts, each as a hoisted picker", async () => {
+	it("/logout offers the signed-in provider and its stored credential", async () => {
 		registerTestLogin();
-		await authStorage.credentials.set(
-			"native-login",
-			["org-a", "org-b"].map(orgId => ({
-				type: "oauth" as const,
-				access: `token-${orgId}`,
-				refresh: `refresh-${orgId}`,
-				expires: Date.now() + 3_600_000,
-				accountId: `account-${orgId}`,
-				email: `${orgId}@example.test`,
-				orgId,
-			})),
-		);
+		await authStorage.credentials.set("native-login", {
+			type: "oauth",
+			access: "token-a",
+			refresh: "refresh-a",
+			expires: Date.now() + 3_600_000,
+			email: "org-a@example.test",
+		});
 		await using ui = await nativeShell(mode.shell);
 		await mode.showOAuthSelector("logout");
 		const providers = sheet(ui);
@@ -187,7 +182,7 @@ describe("inline selectors in a Tern terminal", () => {
 
 		await mode.showOAuthSelector("logout", "native-login");
 		const accounts = sheet(ui);
-		expect(accounts.items).toHaveLength(2);
+		expect(accounts.items).toHaveLength(1);
 		ui.type(ESCAPE);
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(true);

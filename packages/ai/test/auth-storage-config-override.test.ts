@@ -34,14 +34,12 @@ describe("AuthStorage config-override apiKey", () => {
 
 	async function seedOAuth(provider: string, access: string): Promise<void> {
 		if (!authStorage) throw new Error("test setup failed");
-		await authStorage.credentials.set(provider, [
-			{
-				type: "oauth",
-				access,
-				refresh: `${access}-refresh`,
-				expires: Date.now() + 60 * 60_000,
-			},
-		]);
+		await authStorage.credentials.set(provider, {
+			type: "oauth",
+			access,
+			refresh: `${access}-refresh`,
+			expires: Date.now() + 60 * 60_000,
+		});
 	}
 
 	test("setConfigApiKey beats OAuth access token for getApiKey", async () => {
@@ -96,15 +94,13 @@ describe("AuthStorage config-override apiKey", () => {
 	test("setConfigApiKey suppresses OAuth account_uuid attribution", async () => {
 		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
 			if (!authStorage) throw new Error("test setup failed");
-			await authStorage.credentials.set("anthropic", [
-				{
-					type: "oauth",
-					access: "oauth-with-account",
-					refresh: "r",
-					expires: Date.now() + 60 * 60_000,
-					accountId: "acc-123",
-				},
-			]);
+			await authStorage.credentials.set("anthropic", {
+				type: "oauth",
+				access: "oauth-with-account",
+				refresh: "r",
+				expires: Date.now() + 60 * 60_000,
+				accountId: "acc-123",
+			});
 			// Sanity: without override, accountId is exposed.
 			expect(authStorage.oauth.identity("anthropic")?.accountId).toBe("acc-123");
 

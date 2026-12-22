@@ -133,8 +133,6 @@ describe("AuthStorage credential block persistence", () => {
 	it("retains scoped and unscoped blocks written by a previous AuthStorage instance", async () => {
 		const firstStore = await SqliteAuthCredentialStore.open(dbPath);
 		await firstStore.saveOAuth(PROVIDER, oauthCredential("1"));
-		await firstStore.saveOAuth(PROVIDER, oauthCredential("2"));
-		await firstStore.saveOAuth(PROVIDER, oauthCredential("3"));
 		const rows = firstStore.listAuthCredentials(PROVIDER);
 		const firstStorage = new AuthStorage(firstStore);
 		await firstStorage.credentials.reload();
@@ -146,7 +144,7 @@ describe("AuthStorage credential block persistence", () => {
 				blockedUntilMs: FUTURE_BLOCK_MS,
 			});
 			firstStorage.blocks.upsert({
-				credentialId: rows[1]!.id,
+				credentialId: rows[0]!.id,
 				providerKey: PROVIDER_KEY,
 				blockScope: "",
 				blockedUntilMs: FUTURE_BLOCK_MS,
@@ -160,7 +158,7 @@ describe("AuthStorage credential block persistence", () => {
 		await reopenedStorage.credentials.reload();
 		try {
 			expect(reopenedStore.getCredentialBlock(rows[0]!.id, PROVIDER_KEY, "tier:fable")).toBe(FUTURE_BLOCK_MS);
-			expect(reopenedStore.getCredentialBlock(rows[1]!.id, PROVIDER_KEY, "")).toBe(FUTURE_BLOCK_MS);
+			expect(reopenedStore.getCredentialBlock(rows[0]!.id, PROVIDER_KEY, "")).toBe(FUTURE_BLOCK_MS);
 			expect(await reopenedStorage.keys.get(PROVIDER, "session-3", { modelId: "claude-fable-5" })).toBe("access-1");
 		} finally {
 			reopenedStorage.close();
@@ -323,41 +321,6 @@ describe("AuthStorage credential block persistence", () => {
 		}
 	});
 
-	it("keeps a block attached to the same credential row after a sibling is disabled", async () => {
-		const store = await SqliteAuthCredentialStore.open(dbPath);
-		await store.saveOAuth(PROVIDER, oauthCredential("1"));
-		await store.saveOAuth(PROVIDER, oauthCredential("2"));
-		await store.saveOAuth(PROVIDER, oauthCredential("3"));
-		const rows = store.listAuthCredentials(PROVIDER);
-		const storage = new AuthStorage(store);
-		await storage.credentials.reload();
-		try {
-			storage.blocks.upsert({
-				credentialId: rows[1]!.id,
-				providerKey: PROVIDER_KEY,
-				blockScope: "",
-				blockedUntilMs: FUTURE_BLOCK_MS,
-			});
-		} finally {
-			storage.close();
-		}
-
-		const disablingStore = await SqliteAuthCredentialStore.open(dbPath);
-		await disablingStore.deleteAuthCredential(rows[0]!.id, "disabled for test");
-		disablingStore.close();
-
-		const reopenedStore = await SqliteAuthCredentialStore.open(dbPath);
-		const reopenedStorage = new AuthStorage(reopenedStore);
-		await reopenedStorage.credentials.reload();
-		try {
-			expect(reopenedStore.getCredentialBlock(rows[1]!.id, PROVIDER_KEY, "")).toBe(FUTURE_BLOCK_MS);
-			expect(reopenedStore.getCredentialBlock(rows[2]!.id, PROVIDER_KEY, "")).toBeUndefined();
-			expect(await reopenedStorage.keys.get(PROVIDER, "a")).toBe("access-2");
-		} finally {
-			reopenedStorage.close();
-		}
-	});
-
 	it("migrates v6 Codex shared blocks to meter rows while retaining a legacy mirror", async () => {
 		const setupStore = await SqliteAuthCredentialStore.open(dbPath);
 		await setupStore.saveOAuth(CODEX_PROVIDER, oauthCredential("codex"));
@@ -495,12 +458,12 @@ describe("AuthStorage credential block persistence", () => {
 		firstReopen.close();
 		expect(readCredentialBlockRows(dbPath)).toEqual(expectedRows);
 		expect(readLegacyCodexSharedBlock(dbPath, codexRow.id)?.blocked_until_ms).toBe(chatExpiryMs);
-		expect(readAuthSchemaVersion(dbPath)).toBe(8);
+		expect(readAuthSchemaVersion(dbPath)).toBe(9);
 
 		const secondReopen = await SqliteAuthCredentialStore.open(dbPath);
 		secondReopen.close();
 		expect(readCredentialBlockRows(dbPath)).toEqual(expectedRows);
-		expect(readAuthSchemaVersion(dbPath)).toBe(8);
+		expect(readAuthSchemaVersion(dbPath)).toBe(9);
 	});
 
 	it("mirrors a legacy Codex shared insert into meter rows while hiding shared from current APIs", async () => {
@@ -815,7 +778,7 @@ describe("AuthStorage credential block persistence", () => {
 			const expiresAtMs = Date.now() + 3_600_000;
 			expect(migratedStore.tryAcquireCredentialRefreshLease(1, "test-owner", expiresAtMs)).toBe(true);
 			expect(migratedStore.getCredentialRefreshLeaseExpiresAt(1)).toBe(expiresAtMs);
-			expect(readAuthSchemaVersion(dbPath)).toBe(8);
+			expect(readAuthSchemaVersion(dbPath)).toBe(9);
 		} finally {
 			migratedStore.close();
 		}
@@ -866,7 +829,7 @@ describe("AuthStorage credential block persistence", () => {
 			const rows = migratedStore.listAuthCredentials(PROVIDER);
 			expect(rows).toHaveLength(1);
 			expect(rows[0]!.credential).toMatchObject({ type: "oauth", access: "legacy-access" });
-			expect(readAuthSchemaVersion(dbPath)).toBe(8);
+			expect(readAuthSchemaVersion(dbPath)).toBe(9);
 			expect(tableExists(dbPath, "auth_credential_blocks")).toBe(true);
 		} finally {
 			migratedStore.close();

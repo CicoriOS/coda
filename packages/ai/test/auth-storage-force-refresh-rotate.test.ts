@@ -78,9 +78,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 		registerProvider(() => {
 			refreshCalls += 1;
 		});
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "cached-access", refresh: "cached-refresh", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "cached-access", refresh: "cached-refresh", expires: farExpiry() });
 
 		const cached = await authStorage.keys.get(PROVIDER, "s-control");
 		expect(cached).toBe("cached-access");
@@ -98,16 +96,13 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 	test("cached refresh never rebinds to a different login after row removal", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		registerProvider();
-		await authStorage.credentials.set(
-			PROVIDER,
-			["A", "B"].map(accountId => ({
-				type: "oauth" as const,
-				access: `cached-${accountId}`,
-				refresh: `refresh-${accountId}`,
-				accountId,
-				expires: farExpiry(),
-			})),
-		);
+		await authStorage.credentials.set(PROVIDER, {
+			type: "oauth",
+			access: "cached-A",
+			refresh: "refresh-A",
+			accountId: "A",
+			expires: farExpiry(),
+		});
 		const [target] = store.listAuthCredentials(PROVIDER);
 		if (target?.credential.type !== "oauth") throw new Error("expected account A");
 
@@ -156,9 +151,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 	test("getOAuthAccess includes a stable credentialId across cached and forced refresh resolves", async () => {
 		if (!authStorage) throw new Error("test setup failed");
 		registerProvider();
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "cached-access", refresh: "cached-refresh", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "cached-access", refresh: "cached-refresh", expires: farExpiry() });
 
 		const cached = await authStorage.oauth.access(PROVIDER, "oauth-identity");
 		expect(cached?.accessToken).toBe("cached-access");
@@ -187,10 +180,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 	test("resolver re-resolves a peer-refreshed OAuth bearer after a stale 401", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		registerProvider();
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "auth-A", refresh: "ref-A", expires: farExpiry() },
-			{ type: "oauth", access: "auth-B", refresh: "ref-B", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "auth-A", refresh: "ref-A", expires: farExpiry() });
 
 		const sessionId = "resolver-stale-auth";
 		const resolver = authStorage.keys.resolver(PROVIDER, { sessionId });
@@ -242,20 +232,14 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 	test("usage marking keeps a stale OAuth bearer bound to its original row", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		registerProvider();
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "quota-A", refresh: "ref-A", expires: farExpiry() },
-			{ type: "oauth", access: "quota-B", refresh: "ref-B", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "quota-A", refresh: "ref-A", expires: farExpiry() });
 
 		const sessionId = "usage-concurrent-refresh";
 		const previousKey = await authStorage.keys.get(PROVIDER, sessionId);
 		if (!previousKey) throw new Error("expected initial OAuth bearer");
 		const rows = store.listAuthCredentials(PROVIDER);
 		const target = rows.find(row => row.credential.type === "oauth" && row.credential.access === previousKey);
-		const sibling = rows.find(row => row.id !== target?.id);
-		if (target?.credential.type !== "oauth" || sibling?.credential.type !== "oauth") {
-			throw new Error("expected target and sibling OAuth rows");
-		}
+		if (target?.credential.type !== "oauth") throw new Error("expected stored OAuth login");
 		store.updateAuthCredential(target.id, {
 			...target.credential,
 			access: `${previousKey}-refreshed`,
@@ -273,7 +257,6 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 		});
 
 		expect(delayedMark.blockedUntilMs).toBeGreaterThan(Date.now());
-		expect(store.getCredentialBlock(sibling.id, `${PROVIDER}:oauth`, "")).toBeUndefined();
 		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(`${previousKey}-refreshed`);
 	});
 
@@ -281,20 +264,14 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		let refreshCount = 0;
 		registerProvider(undefined, () => `bounded-${++refreshCount}`);
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "bounded-A", refresh: "ref-A", expires: farExpiry() },
-			{ type: "oauth", access: "bounded-B", refresh: "ref-B", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "bounded-A", refresh: "ref-A", expires: farExpiry() });
 
 		const sessionId = "bounded-bearer-history";
 		const initialKey = await authStorage.keys.get(PROVIDER, sessionId);
 		if (!initialKey) throw new Error("expected initial OAuth bearer");
 		const initialRows = store.listAuthCredentials(PROVIDER);
 		const target = initialRows.find(row => row.credential.type === "oauth" && row.credential.access === initialKey);
-		const sibling = initialRows.find(row => row.id !== target?.id);
-		if (target?.credential.type !== "oauth" || sibling?.credential.type !== "oauth") {
-			throw new Error("expected target and sibling OAuth rows");
-		}
+		if (target?.credential.type !== "oauth") throw new Error("expected stored OAuth login");
 
 		const resolvedKeys = [initialKey];
 		const start = Date.now();
@@ -318,11 +295,10 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 			apiKey: recentDelayedKey,
 		});
 		expect(retainedMark.blockedUntilMs).toBeGreaterThan(Date.now());
-		expect(store.getCredentialBlock(sibling.id, `${PROVIDER}:oauth`, "")).toBeUndefined();
 		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(resolvedKeys.at(-1));
 	});
 
-	test("usage marking does not block a sibling when its target disappears during usage lookup", async () => {
+	test("usage marking does not block a replacement login when its target disappears during usage lookup", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
 		authStorage.close();
 		const concurrentStore = await SqliteAuthCredentialStore.open(path.join(tempDir, "agent.db"));
@@ -335,7 +311,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 				if (!targetRemoved) {
 					targetRemoved = true;
 					await concurrentStore.deleteAuthCredential(targetCredentialId, "concurrent test removal");
-					await concurrentStorage.credentials.reload();
+					await concurrentStorage.credentials.set(PROVIDER, { type: "oauth", access: "new", refresh: "new", expires: farExpiry() });
 				}
 				return { provider: PROVIDER, fetchedAt: Date.now(), limits: [] };
 			},
@@ -347,35 +323,26 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 		});
 		authStorage = concurrentStorage;
 		registerProvider();
-		await concurrentStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "removed-A", refresh: "ref-A", expires: farExpiry() },
-			{ type: "oauth", access: "survivor-B", refresh: "ref-B", expires: farExpiry() },
-			{ type: "oauth", access: "survivor-C", refresh: "ref-C", expires: farExpiry() },
-		]);
+		await concurrentStorage.credentials.set(PROVIDER, { type: "oauth", access: "removed-A", refresh: "ref-A", expires: farExpiry() });
 
 		const rows = concurrentStore.listAuthCredentials(PROVIDER);
 		const target = rows[0];
 		if (!target) throw new Error("expected target credential");
 		const targetCredentialId = target.id;
-		const siblings = rows.slice(1);
 
 		const marked = await concurrentStorage.limits.markReached(PROVIDER, undefined, {
 			credentialId: target.id,
 		});
 
 			expect(marked.blockedUntilMs).toBeUndefined();
-		for (const sibling of siblings) {
-			expect(concurrentStore.getCredentialBlock?.(sibling.id, `${PROVIDER}:oauth`, "")).toBeUndefined();
-		}
+		const [replacement] = concurrentStore.listAuthCredentials(PROVIDER);
+		expect(replacement!.id).not.toBe(target.id);
+		expect(concurrentStore.getCredentialBlock?.(replacement!.id, `${PROVIDER}:oauth`, "")).toBeUndefined();
 	});
 
 	test("missing usage targets do not block the current login", async () => {
 		if (!authStorage || !store) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "api_key", key: "acc-A" },
-			{ type: "api_key", key: "acc-B" },
-			{ type: "api_key", key: "acc-C" },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "api_key", key: "acc-A" });
 
 		const sessionId = "explicit-missing-target";
 		const sticky = await authStorage.keys.get(PROVIDER, sessionId);
@@ -399,9 +366,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 	test("reports the provider deadline for a single credential", async () => {
 		if (!authStorage) throw new Error("test setup failed");
 		registerProvider();
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "only-access", refresh: "only-refresh", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "only-access", refresh: "only-refresh", expires: farExpiry() });
 
 		await authStorage.keys.get(PROVIDER, "sess");
 		const blockedBefore = Date.now();
@@ -422,9 +387,7 @@ describe("AuthStorage force refresh and usage deadlines", () => {
 		// before the credential is actually usable.
 		if (!authStorage) throw new Error("test setup failed");
 		registerProvider();
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "only-access", refresh: "only-refresh", expires: farExpiry() },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "only-access", refresh: "only-refresh", expires: farExpiry() });
 
 		await authStorage.keys.get(PROVIDER, "sess-a");
 		await authStorage.keys.get(PROVIDER, "sess-b");

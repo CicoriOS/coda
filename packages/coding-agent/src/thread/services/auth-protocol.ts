@@ -19,7 +19,6 @@ import type {
 	AssistantMessageEvent,
 	AuthApiKeyOptions,
 	AuthCredential,
-	AuthCredentialEntry,
 	AuthCredentialSnapshotEntry,
 	AuthPeekOptions,
 	AuthSource,
@@ -131,7 +130,7 @@ export type AuthStorageProtocol = {
 	"credentials.hasOAuth": RpcMethod<[provider: string], boolean>;
 	"credentials.hasSubscription": RpcMethod<[provider: string], boolean>;
 	"credentials.getOAuth": RpcMethod<[provider: string], OAuthCredential | undefined>;
-	"credentials.set": RpcMethod<[provider: string, credential: AuthCredentialEntry], void>;
+	"credentials.set": RpcMethod<[provider: string, credential: AuthCredential], void>;
 	"credentials.remove": RpcMethod<[provider: string], void>;
 	"credentials.removeById": RpcMethod<[provider: string, credentialId: number], boolean>;
 	"credentials.disable": RpcMethod<[id: number, disabledCause: string], boolean>;

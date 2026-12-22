@@ -35,12 +35,7 @@ function makeStore(rows: StoredAuthCredential[]): AuthCredentialStore & { cache:
 		tryDisableAuthCredentialIfMatches() {
 			return false;
 		},
-		async replaceAuthCredentials() {
-			return rows;
-		},
-		async upsertAuthCredential() {
-			return rows;
-		},
+		upsertAuthCredential: async () => rows[0]!,
 		async deleteAuthCredentials() {},
 		getCache(key) {
 			const entry = cache.get(key);

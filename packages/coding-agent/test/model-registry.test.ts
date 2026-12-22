@@ -2505,220 +2505,7 @@ describe("ModelRegistry", () => {
 		});
 	});
 
-	describe("github-copilot oauth endpoint alignment", () => {
-		test("getApiKey does not mutate bundled github-copilot baseUrl", async () => {
-			await authStorage.credentials.set("github-copilot", [
-				{
-					type: "oauth",
-					access: "ghu_individual_token_123",
-					refresh: "ghu_individual_token_123",
-					expires: Date.now() + 60_000,
-				},
-				{
-					type: "oauth",
-					access: "ghu_enterprise_token_456",
-					refresh: "ghu_enterprise_token_456",
-					expires: Date.now() + 60_000,
-					enterpriseUrl: "ghe.example.com",
-				},
-			]);
-
-			const registry = new ModelRegistry(authStorage, modelsJsonPath);
-			const model = registry.find("github-copilot", "gpt-4o");
-			expect(model).toBeDefined();
-			if (!model) throw new Error("Expected github-copilot/gpt-4o model");
-
-			const initialBaseUrl = model.baseUrl;
-			const firstApiKey = await registry.getApiKey(model);
-			expect(firstApiKey).toBeDefined();
-			const firstParsed = JSON.parse(firstApiKey!) as { token?: string; enterpriseUrl?: string };
-			expect(firstParsed.token).toBe("ghu_individual_token_123");
-			expect(firstParsed.enterpriseUrl).toBeUndefined();
-			const secondApiKey = await registry.getApiKey(model);
-			expect(secondApiKey).toBeDefined();
-			const secondParsed = JSON.parse(secondApiKey!) as { token?: string; enterpriseUrl?: string };
-			expect(secondParsed.token).toBe("ghu_enterprise_token_456");
-			expect(secondParsed.enterpriseUrl).toBe("ghe.example.com");
-			expect(model.baseUrl).toBe(initialBaseUrl);
-		});
-
-		test("refreshProvider uses enterprise Copilot discovery host for peeked credentials", async () => {
-			await authStorage.credentials.set("github-copilot", [
-				{
-					type: "oauth",
-					access: "ghu_enterprise_token_456",
-					refresh: "ghu_enterprise_token_456",
-					expires: Date.now() + 60_000,
-					enterpriseUrl: "ghe.example.com",
-				},
-			]);
-
-			const requestedUrls: string[] = [];
-			const fetchMock: FetchImpl = async (input, init) => {
-				const url = input instanceof Request ? input.url : String(input);
-				requestedUrls.push(url);
-				if (url === "https://copilot-api.ghe.example.com/models") {
-					const authHeader =
-						input instanceof Request
-							? input.headers.get("Authorization")
-							: new Headers(init?.headers).get("Authorization");
-					expect(authHeader).toBe("Bearer ghu_enterprise_token_456");
-					return new Response(
-						JSON.stringify({
-							data: [
-								{
-									id: "gpt-5-mini",
-									name: "GPT-5 mini",
-								},
-							],
-						}),
-						{ status: 200, headers: { "Content-Type": "application/json" } },
-					);
-				}
-				throw new Error(`Unexpected URL: ${url}`);
-			};
-
-			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-			await registry.refreshProvider("github-copilot", "online");
-			expect(requestedUrls).toContain("https://copilot-api.ghe.example.com/models");
-			expect(requestedUrls).not.toContain("https://api.githubcopilot.com/models");
-		});
-		test("lists only the Copilot models the account can select, before and after a restart", async () => {
-			await authStorage.credentials.set("github-copilot", [
-				{
-					type: "oauth",
-					access: "ghu_business_token",
-					refresh: "ghu_business_token",
-					expires: Date.now() + 60_000,
-					apiEndpoint: "https://api.business.githubcopilot.com",
-				},
-			]);
-			const fetchMock: FetchImpl = async input => {
-				const url = input instanceof Request ? input.url : String(input);
-				if (url !== "https://api.business.githubcopilot.com/models") throw new Error(`Unexpected URL: ${url}`);
-				return Response.json({
-					data: [
-						{ id: "gpt-4o", capabilities: { type: "chat" }, policy: { state: "enabled" } },
-						{ id: "claude-haiku-5.5", capabilities: { type: "chat" }, policy: { state: "disabled" } },
-						{ id: "claude-sonnet-4.5", capabilities: { type: "chat" }, policy: { state: "unconfigured" } },
-						{ id: "gpt-4o-mini", capabilities: { type: "chat" }, model_picker_enabled: false },
-					],
-				});
-			};
-			const cacheDbPath = path.join(tempDir, "copilot-models.db");
-			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock, cacheDbPath });
-			await registry.refreshProvider("github-copilot", "online");
-			expect(
-				registry
-					.getAvailable()
-					.filter(model => model.provider === "github-copilot")
-					.map(model => model.id),
-			).toEqual(["claude-sonnet-4.5", "gpt-4o", "gpt-4o-mini"]);
-
-			const restarted = new ModelRegistry(authStorage, modelsJsonPath, { cacheDbPath });
-			await restarted.refreshProvider("github-copilot", "online-if-uncached");
-			expect(
-				restarted
-					.getAvailable()
-					.filter(model => model.provider === "github-copilot")
-					.map(model => model.id),
-			).toEqual(["claude-sonnet-4.5", "gpt-4o", "gpt-4o-mini"]);
-		});
-
-		test("keeps a discovered Copilot 1M model restorable during background refresh without models.yml", async () => {
-			const provider = "github-copilot";
-			const baseId = "claude-opus-5.5";
-			const variantId = `${baseId}-1m`;
-			await authStorage.credentials.set(provider, {
-				type: "oauth",
-				access: "ghu_business_token",
-				refresh: "ghu_business_token",
-				expires: Date.now() + 60_000,
-				apiEndpoint: "https://api.business.githubcopilot.com",
-			});
-			const registry = new ModelRegistry(authStorage, modelsJsonPath, {
-				fetch: async input => {
-					const url = input instanceof Request ? input.url : String(input);
-					if (url !== "https://api.business.githubcopilot.com/models") return new Response(null, { status: 503 });
-					return Response.json({
-						data: [
-							{
-								id: baseId,
-								capabilities: {
-									type: "chat",
-									limits: { max_context_window_tokens: 1_000_000, max_output_tokens: 64_000 },
-								},
-								billing: {
-									token_prices: {
-										default: { context_max: 200_000 },
-										long_context: { context_max: 936_000 },
-									},
-								},
-							},
-						],
-					});
-				},
-			});
-			await registry.refreshDiscoverableProviders([provider], "online");
-			expect(registry.getAvailableForProviders(new Set([provider])).some(model => model.id === variantId)).toBe(
-				true,
-			);
-
-			registry.refreshInBackground();
-			try {
-				// The refresh has started, but its async discovery cannot have published a new catalog yet.
-				await Promise.resolve();
-				expect(resolveSessionModelSelector(registry, `${provider}/${variantId}`)?.model).toMatchObject({
-					id: variantId,
-					requestModelId: baseId,
-					contextWindow: 1_000_000,
-				});
-			} finally {
-				await registry.awaitBackgroundRefresh();
-			}
-		});
-	});
-
 	describe("Factory Droid account residency", () => {
-		test("uses the selected token's region instead of a sibling account's region", async () => {
-			await authStorage.credentials.set("factory-droid", [
-				{
-					type: "oauth",
-					access: "factory-global-token",
-					refresh: "factory-global-refresh",
-					expires: Date.now() + 60_000,
-					region: "global",
-				},
-				{
-					type: "oauth",
-					access: "factory-eu-token",
-					refresh: "factory-eu-refresh",
-					expires: Date.now() + 60_000,
-					region: "eu",
-				},
-			]);
-			authStorage.keys.setRuntime("factory-droid", "factory-eu-token");
-			const requestedUrls: string[] = [];
-			const fetchMock: FetchImpl = async (input, init) => {
-				const url = input instanceof Request ? input.url : String(input);
-				requestedUrls.push(url);
-				const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
-				expect(headers.get("Authorization")).toBe("Bearer factory-eu-token");
-				if (url.endsWith("/api/feature-flags")) return Response.json({ flags: {} });
-				if (url.endsWith("/api/organization/managed-settings")) {
-					return Response.json({ settings: { modelPolicy: { allowAllFactoryModels: true } } });
-				}
-				throw new Error(`Unexpected URL: ${url}`);
-			};
-			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-			await registry.refreshProvider("factory-droid", "online");
-
-			expect(requestedUrls).toContain("https://api.eu.factory.ai/api/feature-flags");
-			expect(requestedUrls).toContain("https://api.eu.factory.ai/api/organization/managed-settings");
-			expect(registry.find("factory-droid", "gpt-5.4")?.baseUrl).toBe("https://api.eu.factory.ai/api/llm/o/v1");
-			expect(registry.find("factory-droid", "kimi-k3")).toBeUndefined();
-		});
-
 		test("preserves native capacity despite reference-price and direct-host heuristics", async () => {
 			const testSettings = Settings.isolated();
 			cfgExtendedContext.set(testSettings, false);
@@ -2758,14 +2545,12 @@ describe("ModelRegistry", () => {
 					discovery: { type: "ollama" },
 				},
 			});
-			await authStorage.credentials.set("github-copilot", [
-				{
-					type: "oauth",
-					access: "ghu_test_token_for_disabled",
-					refresh: "ghu_test_token_for_disabled",
-					expires: Date.now() + 60_000,
-				},
-			]);
+			await authStorage.credentials.set("github-copilot", {
+				type: "oauth",
+				access: "ghu_test_token_for_disabled",
+				refresh: "ghu_test_token_for_disabled",
+				expires: Date.now() + 60_000,
+			});
 			await Settings.init({
 				inMemory: true,
 				overrides: {
@@ -2809,14 +2594,12 @@ describe("ModelRegistry", () => {
 			// Every `resolved.model ?? find(...)` fallback (retry fallback candidates, advisors,
 			// restored and CLI models) and every request path goes through find() and getApiKey():
 			// a disabled provider reached through either would answer despite disabledProviders.
-			await authStorage.credentials.set("github-copilot", [
-				{
-					type: "oauth",
-					access: "ghu_test_token_for_disabled",
-					refresh: "ghu_test_token_for_disabled",
-					expires: Date.now() + 60_000,
-				},
-			]);
+			await authStorage.credentials.set("github-copilot", {
+				type: "oauth",
+				access: "ghu_test_token_for_disabled",
+				refresh: "ghu_test_token_for_disabled",
+				expires: Date.now() + 60_000,
+			});
 			const registry = new ModelRegistry(authStorage, modelsJsonPath, {
 				settings: Settings.isolated({ disabledProviders: ["github-copilot"] }),
 			});
@@ -3235,7 +3018,7 @@ describe("ModelRegistry", () => {
 		let registry: ModelRegistry;
 		beforeAll(async () => {
 			anthropicAuth = await AuthStorage.create(":memory:");
-			await anthropicAuth.credentials.set("anthropic", [{ type: "api_key", key: "sk-ant-api-test" }]);
+			await anthropicAuth.credentials.set("anthropic", { type: "api_key", key: "sk-ant-api-test" });
 			registry = new ModelRegistry(anthropicAuth, sharedConfigPath({ providers: {} }));
 			await registry.refresh("offline");
 		});

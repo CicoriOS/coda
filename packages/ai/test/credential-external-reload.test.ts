@@ -40,8 +40,7 @@ function makeExternallyMutableStore(rows: StoredAuthCredential[]): ExternalStore
 			return false;
 		},
 		tryDisableAuthCredentialIfMatches: () => false,
-		replaceAuthCredentials: async () => rows,
-		upsertAuthCredential: async () => rows,
+		upsertAuthCredential: async () => rows[0]!,
 		async deleteAuthCredentials() {},
 		getCredentialBlock: (credentialId: number, _providerKey: string, blockScope: string) =>
 			blocks.get(`${credentialId}:${blockScope}`),

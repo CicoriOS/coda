@@ -2186,17 +2186,14 @@ describe("AgentSession retry delay cap", () => {
 			if (!primaryModel || !fallbackModel) {
 				throw new Error("Expected bundled primary and fallback test models to exist");
 			}
-			const keys = ["codex-policy-A", "codex-policy-B"];
-			await authStorage.credentials.set(
-				"openai-codex",
-				keys.map((access, index) => ({
-					type: "oauth" as const,
-					access,
-					refresh: `policy-refresh-${index}`,
-					expires: Date.now() + 3_600_000,
-					accountId: `policy-account-${index}`,
-				})),
-			);
+		const keys = ["codex-policy-A"];
+		await authStorage.credentials.set("openai-codex", {
+			type: "oauth",
+			access: keys[0],
+			refresh: "policy-refresh-0",
+			expires: Date.now() + 3_600_000,
+			accountId: "policy-account-0",
+		});
 			authStorage.keys.setRuntime("openai", "openai-fallback-key");
 			registerMockApi(RETRY_CAP_MOCK_API_SOURCE);
 
@@ -2279,11 +2276,7 @@ describe("AgentSession retry delay cap", () => {
 
 		registerMockApi(RETRY_CAP_MOCK_API_SOURCE);
 		authStorage.keys.setRuntime("openai", "openai-fallback-key");
-		await authStorage.credentials.set("openai-codex", [
-			{ type: "api_key", key: "advisor-codex-key-A" },
-			{ type: "api_key", key: "advisor-codex-key-B" },
-			{ type: "api_key", key: "advisor-codex-key-C" },
-		]);
+		await authStorage.credentials.set("openai-codex", { type: "api_key", key: "advisor-codex-key-A" });
 
 		const mainMock = createMockModel({ responses: [{ content: ["Primary complete"] }] });
 		const requestedAdvisorKeys: string[] = [];

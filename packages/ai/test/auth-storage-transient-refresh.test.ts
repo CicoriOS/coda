@@ -39,7 +39,7 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 	it("rejects request resolution with a retryable error and keeps the credential", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth()]);
+		await auth.credentials.set("anthropic", expiredOAuth());
 		const refresh = vi
 			.spyOn(oauthUtils, "refreshOAuthToken")
 			.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"))
@@ -56,7 +56,7 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 	it("keeps serving an unexpired token while its renewal fails transiently", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [unexpiredOAuth()]);
+		await auth.credentials.set("anthropic", unexpiredOAuth());
 		const refresh = vi
 			.spyOn(oauthUtils, "refreshOAuthToken")
 			.mockRejectedValue(new Error("fetch failed: ECONNRESET"));
@@ -70,7 +70,7 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 	it("does not keep an unexpired token whose renewal proves the grant dead", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [unexpiredOAuth()]);
+		await auth.credentials.set("anthropic", unexpiredOAuth());
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(
 			new Error('HTTP 400 invalid_grant {"error":"invalid_grant"}'),
 		);
@@ -81,24 +81,16 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 	it("lets availability probes treat a transient refresh failure as unavailable", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth()]);
+		await auth.credentials.set("anthropic", expiredOAuth());
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(new Error("fetch failed: ECONNRESET"));
 
 		expect(await auth.keys.get("anthropic", "session")).toBeUndefined();
 		expect(auth.credentials.has("anthropic")).toBe(true);
 	});
 
-	it("still falls back to a stored API key when OAuth refresh fails transiently", async () => {
-		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth(), { type: "api_key", key: "sk-fallback" }]);
-		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(new Error("fetch failed: ECONNRESET"));
-
-		expect((await auth.keys.getWithCredential("anthropic", "session"))?.apiKey).toBe("sk-fallback");
-	});
-
 	it("reports no key after a definitive refresh failure disables the only credential", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth()]);
+		await auth.credentials.set("anthropic", expiredOAuth());
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(
 			new Error('HTTP 400 invalid_grant {"error":"invalid_grant"}'),
 		);

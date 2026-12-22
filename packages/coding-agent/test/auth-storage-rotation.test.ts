@@ -34,9 +34,7 @@ describe("AuthStorage resolver refresh", () => {
 			},
 			getApiKey: credential => credential.access,
 		});
-		await authStorage.credentials.set(targetProvider, [
-			{ type: "oauth", access: "initial", refresh: "refresh", expires: Date.now() + 3_600_000 },
-		]);
+		await authStorage.credentials.set(targetProvider, { type: "oauth", access: "initial", refresh: "refresh", expires: Date.now() + 3_600_000 });
 		const registry = new ModelRegistry(authStorage, undefined, { ignoreLocalModelConfig: true });
 		const resolver = registry.resolver(targetProvider, { sessionId: "intent" });
 		expect(await registry.getApiKeyForProvider(targetProvider, "intent", { forceRefresh: true })).toBe("mint-1");

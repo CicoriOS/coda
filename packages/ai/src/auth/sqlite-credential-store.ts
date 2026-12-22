@@ -104,7 +104,7 @@ function storesSerializedCredential(row: CredentialStateRow, serialized: Seriali
 	);
 }
 
-const AUTH_SCHEMA_VERSION = 8;
+const AUTH_SCHEMA_VERSION = 9;
 const SQLITE_NOW_EPOCH = "CAST(strftime('%s','now') AS INTEGER)";
 const LEGACY_CODEX_BLOCK_PROVIDER_KEY = "openai-codex:oauth";
 const LEGACY_CODEX_BLOCK_SCOPE = "shared";
@@ -668,6 +668,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 			// The replacement is already at the current schema, so rows from an older
 			// store never pass through the migration that renamed their provider.
 			if (rows.some(row => row.provider === "singularityapi")) this.#migrateAuthSchemaV7ToV8();
+			this.#migrateAuthSchemaV8ToV9();
 			const log = restored > 0 ? logger.warn : logger.error;
 			log("Restored credentials from the quarantined auth database", {
 				quarantinedPath: backupPath,
@@ -1131,6 +1132,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 		if (fromVersion < 8) {
 			this.#migrateAuthSchemaV7ToV8();
 		}
+		if (fromVersion < 9) this.#migrateAuthSchemaV8ToV9();
 	}
 
 	#migrateAuthSchemaV0ToV1(): void {
@@ -1342,6 +1344,19 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 		migrate.immediate();
 	}
 
+	#migrateAuthSchemaV8ToV9(): void {
+		// Keep the login that requests already used (lowest active id). Retire
+		// the rest so a failed refresh or logout cannot activate another login.
+		this.#db.transaction(() => {
+			this.#db.run(`UPDATE auth_credentials
+				SET disabled_cause = 'superseded login', updated_at = ${SQLITE_NOW_EPOCH}
+				WHERE disabled_cause IS NULL AND id NOT IN (
+					SELECT MIN(id) FROM auth_credentials WHERE disabled_cause IS NULL GROUP BY provider
+				)`);
+			this.#writeAuthSchemaVersion(9);
+		}).immediate();
+	}
+
 	#backfillCredentialIdentityKeys(): void {
 		const selectRowsStmt = this.#db.prepare(
 			"SELECT id, provider, credential_type, data, disabled_cause, identity_key FROM auth_credentials WHERE identity_key IS NULL ORDER BY id ASC",
@@ -1414,110 +1429,29 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 		return results;
 	}
 
-	async replaceAuthCredentials(provider: string, credentials: AuthCredential[]): Promise<StoredAuthCredential[]> {
-		const replace = this.#db.transaction((providerName: string, items: AuthCredential[]) => {
-			const existingRows = this.#listActiveByProviderStmt.all(providerName) as AuthRow[];
-			const existing = existingRows.map(row => ({
-				id: row.id,
-				credential: deserializeCredential(row),
-				identityKey: resolveRowCredentialIdentityKey(row),
-			}));
-
-			const result: StoredAuthCredential[] = [];
-			const matchedExistingIds = new Set<number>();
-
-			for (const credential of items) {
-				const serialized = serializeCredential(credential);
-				if (!serialized) continue;
-				const match = existing.find(
-					entry =>
-						!matchedExistingIds.has(entry.id) &&
-						matchesReplacementCredential(entry.credential, entry.identityKey, credential),
-				);
-				if (match) {
-					matchedExistingIds.add(match.id);
-					this.#updateStmt.run(serialized.credentialType, serialized.data, serialized.identityKey, match.id);
-					result.push({ id: match.id, provider: providerName, credential, disabledCause: null });
+	async upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential> {
+		const serialized = serializeCredential(credential);
+		if (!serialized) throw new TypeError("Invalid credential");
+		const { credentialType, data, identityKey } = serialized;
+		const stored = this.#db.transaction(() => {
+			const rows = this.#listActiveByProviderStmt.all(provider) as AuthRow[];
+			let id: number | undefined;
+			for (const row of rows) {
+				if (id === undefined && matchesReplacementCredential(deserializeCredential(row), resolveRowCredentialIdentityKey(row), credential)) {
+					id = row.id;
+					this.#updateStmt.run(credentialType, data, identityKey, id);
 				} else {
-					const row = this.#insertStmt.get(
-						providerName,
-						serialized.credentialType,
-						serialized.data,
-						serialized.identityKey,
-					) as { id?: number } | undefined;
-					if (row?.id) {
-						result.push({ id: row.id, provider: providerName, credential, disabledCause: null });
-					}
-				}
-			}
-
-			for (const row of existing) {
-				if (!matchedExistingIds.has(row.id)) {
 					this.#deleteStmt.run("replaced by newer credential", row.id);
 				}
 			}
-
-			return result;
-		});
-
-		const result = replace(provider, credentials);
-		this.#purgeSupersededDisabledRows(provider, result);
-		return result;
-	}
-
-	async upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential[]> {
-		const upsert = this.#db.transaction((providerName: string, item: AuthCredential) => {
-			const serialized = serializeCredential(item);
-			if (!serialized) return this.listAuthCredentials(providerName);
-			const existingRows = this.#listActiveByProviderStmt.all(providerName) as AuthRow[];
-			const existing = existingRows.map(row => ({
-				id: row.id,
-				credential: deserializeCredential(row),
-				identityKey: resolveRowCredentialIdentityKey(row),
-			}));
-
-			if (item.type === "oauth") {
-				for (const row of existing) {
-					if (row.credential && row.credential.type === "api_key") {
-						this.#deleteStmt.run("replaced by oauth login", row.id);
-					}
-				}
+			if (id === undefined) {
+				const row = this.#insertStmt.get(provider, credentialType, data, identityKey) as { id: number };
+				id = row.id;
 			}
-
-			let targetId: number | null = null;
-			for (const row of existing) {
-				if (!matchesReplacementCredential(row.credential, row.identityKey, item)) continue;
-				if (targetId === null) {
-					targetId = row.id;
-					this.#updateStmt.run(serialized.credentialType, serialized.data, serialized.identityKey, row.id);
-					continue;
-				}
-				this.#deleteStmt.run("replaced by newer credential", row.id);
-			}
-
-			if (targetId === null) {
-				const row = this.#insertStmt.get(
-					providerName,
-					serialized.credentialType,
-					serialized.data,
-					serialized.identityKey,
-				) as { id?: number } | undefined;
-				targetId = row?.id ?? null;
-			}
-
-			const activeRows = this.#listActiveByProviderStmt.all(providerName) as AuthRow[];
-			const result: StoredAuthCredential[] = [];
-			for (const row of activeRows) {
-				const activeCredential = deserializeCredential(row);
-				if (!activeCredential) continue;
-				result.push(toStoredAuthCredential(row, activeCredential));
-			}
-			return result;
-		});
-
-		const result = upsert(provider, credential);
-		this.#purgeSupersededDisabledRows(provider, result);
-		return result;
+			return { id, provider, credential, disabledCause: null };
+		}).immediate();
+		this.#purgeSupersededDisabledRows(provider, [stored]);
+		return stored;
 	}
 
 	/**
@@ -2103,7 +2037,6 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 
 	/**
 	 * Save OAuth credentials for a provider.
-	 * Preserves unrelated identities and replaces only the matching credential.
 	 */
 	async saveOAuth(provider: string, credentials: OAuthCredentials): Promise<void> {
 		const credential: AuthCredential = { type: "oauth", ...credentials };
@@ -2130,7 +2063,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 	 */
 	async saveApiKey(provider: string, apiKey: string): Promise<void> {
 		const credential: AuthCredential = { type: "api_key", key: apiKey };
-		await this.replaceAuthCredentials(provider, [credential]);
+		await this.upsertAuthCredential(provider, credential);
 	}
 
 	/**

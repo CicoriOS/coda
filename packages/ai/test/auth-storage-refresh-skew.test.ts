@@ -54,14 +54,12 @@ describe("AuthStorage OAuth refresh skew", () => {
 			},
 		});
 
-		await authStorage.credentials.set("unit-oauth-skew", [
-			{
-				type: "oauth",
-				access: "access-before-skew-refresh",
-				refresh: "refresh-before-skew-refresh",
-				expires: Date.now() + 30_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-skew", {
+			type: "oauth",
+			access: "access-before-skew-refresh",
+			refresh: "refresh-before-skew-refresh",
+			expires: Date.now() + 30_000,
+		});
 
 		const apiKey = await authStorage.keys.get("unit-oauth-skew", "skew-session");
 
@@ -107,14 +105,12 @@ describe("AuthStorage OAuth refresh skew", () => {
 			},
 		});
 
-		await authStorage.credentials.set("unit-oauth-skew-mutex", [
-			{
-				type: "oauth",
-				access: "access-before-shared-skew-refresh",
-				refresh: "refresh-before-shared-skew-refresh",
-				expires: Date.now() + 30_000,
-			},
-		]);
+		await authStorage.credentials.set("unit-oauth-skew-mutex", {
+			type: "oauth",
+			access: "access-before-shared-skew-refresh",
+			refresh: "refresh-before-shared-skew-refresh",
+			expires: Date.now() + 30_000,
+		});
 
 		const first = authStorage.keys.get("unit-oauth-skew-mutex", "same-session");
 		const second = authStorage.keys.get("unit-oauth-skew-mutex", "same-session");

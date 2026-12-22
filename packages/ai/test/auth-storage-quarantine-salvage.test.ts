@@ -37,9 +37,9 @@ const KEYS: Record<string, string> = {
 async function seedStore(): Promise<void> {
 	const store = await SqliteAuthCredentialStore.open(dbPath);
 	for (const [provider, key] of Object.entries(KEYS)) {
-		await store.replaceAuthCredentials(provider, [{ type: "api_key", key }]);
+		await store.upsertAuthCredential(provider, { type: "api_key", key });
 	}
-	await store.replaceAuthCredentials("disabled", [{ type: "api_key", key: "sk-disabled" }]);
+	await store.upsertAuthCredential("disabled", { type: "api_key", key: "sk-disabled" });
 	await store.deleteAuthCredentials("disabled", "user-disabled");
 	const db = new Database(dbPath);
 	// Grow the file so tail pages exist, then fold the WAL into the main file.

@@ -1,12 +1,11 @@
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { logger } from "@oh-my-pi/pi-utils";
-import { resolveCredentialIdentityKey, serializeCredential } from "./sqlite-credential-store";
+import { serializeCredential } from "./sqlite-credential-store";
 import type { BlockStoreHealth } from "./blocks";
 import type { AuthCredentialStore } from "./store";
 import { REMOTE_REFRESH_SENTINEL } from "./types";
 import type {
 	AuthCredential,
-	AuthCredentialEntry,
 	CredentialDisabledEvent,
 	CredentialsApi,
 	DisabledCredentialSummary,
@@ -282,25 +281,13 @@ export class CredentialPool implements CredentialsApi {
 			this.#options.blockHealth.handle(err);
 			throw err;
 		}
-		const grouped = new Map<string, StoredCredential[]>();
-		for (const record of records) {
-			const list = grouped.get(record.provider) ?? [];
-			list.push({ id: record.id, credential: record.credential });
-			grouped.set(record.provider, list);
-		}
-
-		const dedupedGrouped = new Map<string, StoredCredential[]>();
-		for (const [provider, entries] of grouped.entries()) {
-			const deduped = await this.pruneDuplicates(provider, entries);
-			if (deduped.length > 0) {
-				dedupedGrouped.set(provider, deduped);
-			}
-		}
-
 		const removedProviders = new Set(this.#data.keys());
-		for (const [provider, entries] of dedupedGrouped) {
-			this.replace(provider, entries);
-			removedProviders.delete(provider);
+		const loaded = new Set<string>();
+		for (const record of records) {
+			if (loaded.has(record.provider)) continue;
+			loaded.add(record.provider);
+			this.replace(record.provider, [record]);
+			removedProviders.delete(record.provider);
 		}
 		for (const provider of removedProviders) {
 			this.replace(provider, []);
@@ -359,61 +346,6 @@ export class CredentialPool implements CredentialsApi {
 			if (history.includes(fingerprint)) return credentialId;
 		}
 		return undefined;
-	}
-
-	dedupe(credentials: AuthCredential[]): AuthCredential[] {
-		const seen = new Set<string>();
-		const deduped: AuthCredential[] = [];
-		for (let index = credentials.length - 1; index >= 0; index -= 1) {
-			const credential = credentials[index];
-			if (credential.type !== "oauth") {
-				deduped.push(credential);
-				continue;
-			}
-			const identityKey = resolveCredentialIdentityKey(credential);
-			if (!identityKey) {
-				deduped.push(credential);
-				continue;
-			}
-			if (seen.has(identityKey)) {
-				continue;
-			}
-			seen.add(identityKey);
-			deduped.push(credential);
-		}
-		return deduped.reverse();
-	}
-
-	async pruneDuplicates(provider: string, entries: StoredCredential[]): Promise<StoredCredential[]> {
-		const seen = new Set<string>();
-		const kept: StoredCredential[] = [];
-		const removed: StoredCredential[] = [];
-		for (let index = entries.length - 1; index >= 0; index -= 1) {
-			const entry = entries[index];
-			const credential = entry.credential;
-			if (credential.type !== "oauth") {
-				kept.push(entry);
-				continue;
-			}
-			const identityKey = resolveCredentialIdentityKey(credential);
-			if (!identityKey) {
-				kept.push(entry);
-				continue;
-			}
-			if (seen.has(identityKey)) {
-				removed.push(entry);
-				continue;
-			}
-			seen.add(identityKey);
-			kept.push(entry);
-		}
-		if (removed.length > 0) {
-			for (const entry of removed) {
-				await this.#store.deleteAuthCredential(entry.id, "deduplicated duplicate credential");
-			}
-			this.reset(provider);
-		}
-		return kept.reverse();
 	}
 
 	/** Returns all credentials for a provider as an array. */
@@ -550,17 +482,9 @@ export class CredentialPool implements CredentialsApi {
 	/**
 	 * Set credential for a provider.
 	 */
-	async set(provider: string, credential: AuthCredentialEntry): Promise<void> {
-		const normalized = Array.isArray(credential) ? credential : [credential];
-		const deduped = this.dedupe(normalized);
-		const stored = await this.#store.replaceAuthCredentials(provider, deduped);
-		this.replace(
-			provider,
-			stored.map(record => ({
-				id: record.id,
-				credential: record.credential,
-			})),
-		);
+	async set(provider: string, credential: AuthCredential): Promise<void> {
+		const stored = await this.#store.upsertAuthCredential(provider, credential);
+		this.replace(provider, [stored]);
 		this.reset(provider);
 	}
 

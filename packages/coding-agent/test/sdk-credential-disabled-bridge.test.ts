@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, type CredentialDisabledEvent, getOAuthProviders } from "@oh-my-pi/pi-ai";
+import { AuthStorage, type CredentialDisabledEvent } from "@oh-my-pi/pi-ai";
 import * as oauthUtils from "@oh-my-pi/pi-ai/oauth";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -191,7 +191,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		failOAuthRefresh();
 
 		// All three sessions + embedder receive the first event.
-		await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+		await authStorage.credentials.set("anthropic", expiredOAuth());
 		const wait1All = Promise.all([ext1.next(), ext2.next(), ext3.next()]);
 		await authStorage.keys.get("anthropic", "concurrent-1");
 		await wait1All;
@@ -203,7 +203,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		// Dispose session1; sessions 2 and 3 + embedder still receive.
 		await session1.session.dispose();
 
-		await authStorage.credentials.set("openai", [expiredOAuth()]);
+		await authStorage.credentials.set("openai", expiredOAuth());
 		const wait2 = Promise.all([ext2.next(), ext3.next()]);
 		await authStorage.keys.get("openai", "concurrent-2");
 		await wait2;
@@ -216,7 +216,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		// Dispose session2; only session3 + embedder receive.
 		await session2.session.dispose();
 
-		await authStorage.credentials.set("google", [expiredOAuth()]);
+		await authStorage.credentials.set("google", expiredOAuth());
 		const wait3 = ext3.next();
 		await authStorage.keys.get("google", "concurrent-3");
 		await wait3;
@@ -229,7 +229,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		// Dispose the last session; only the embedder receives.
 		await session3.session.dispose();
 
-		await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+		await authStorage.credentials.set("anthropic", expiredOAuth());
 		await authStorage.keys.get("anthropic", "concurrent-final");
 		await drainCredentialDisabledDispatch();
 		expect(embedderEvents.map(e => e.provider)).toEqual(["anthropic", "openai", "google", "anthropic"]);
@@ -253,7 +253,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 			// Fire the event BEFORE initializing. Extension must NOT see it yet — the runner
 			// would otherwise emit with `hasUI=false`, an unset model, and no-op runtime
 			// actions, defeating the headline re-login flow.
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			failOAuthRefresh();
 			await authStorage.keys.get("anthropic", "pre-init");
 			await drainCredentialDisabledDispatch();
@@ -292,7 +292,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		try {
 			// Fire BEFORE initialize — simulates an OAuth invalid_grant during startup model
 			// probes when the embedder constructor handler is set.
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			failOAuthRefresh();
 			await authStorage.keys.get("anthropic", "startup-with-embedder");
 			await drainCredentialDisabledDispatch();
@@ -343,7 +343,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		// Now fire a real disable. Only the embedder must observe it — no leftover listener
 		// from either failed startup attempt.
 		failOAuthRefresh();
-		await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+		await authStorage.credentials.set("anthropic", expiredOAuth());
 		await authStorage.keys.get("anthropic", "post-failure");
 		await drainCredentialDisabledDispatch();
 
@@ -384,7 +384,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		initializeRunnerForTest(session.extensionRunner);
 
 		try {
-			await authStorage.credentials.set("anthropic", [expiredOAuth()]);
+			await authStorage.credentials.set("anthropic", expiredOAuth());
 			failOAuthRefresh();
 
 			const observed = ext.next();
@@ -538,23 +538,24 @@ describe("createAgentSession credential_disabled subscription", () => {
 		const authStorage = await createAuthStorage(path.join(dirs.agentDir, "agent.db"));
 		const { session } = await createAgentSession(baseOptions(dirs, authStorage));
 		const notices = recordNotices(session);
+		const provider = "unit-disabled-notice";
+		oauthUtils.registerOAuthProvider({ id: provider, name: "Test login", login: async () => expiredOAuth() });
 		try {
-			await authStorage.credentials.set("anthropic", [{ ...expiredOAuth(), email: "alice@example.com" }]);
+			await authStorage.credentials.set(provider, { ...expiredOAuth(), email: "alice@example.com" });
 			failOAuthRefresh();
 
-			await authStorage.keys.get("anthropic", "session-notice");
+			await authStorage.keys.get(provider, "session-notice");
 
-			const name = getOAuthProviders().find(provider => provider.id === "anthropic")?.name;
-			expect(name).toBeDefined();
 			expect(notices).toEqual([
 				{
 					type: "notice",
 					level: "warning",
 					source: CREDENTIAL_DISABLED_NOTICE_SOURCE,
-					message: `${name} account alice@example.com was signed out automatically. Run /login to sign in again.`,
+					message: `Test login account alice@example.com was signed out automatically. Run /login to sign in again.`,
 				},
 			]);
 		} finally {
+			oauthUtils.unregisterOAuthProvider(provider);
 			await session.dispose();
 		}
 	});
@@ -571,7 +572,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 		const notices = recordNotices(session);
 		try {
 			const provider = "mcp_oauth:https://mcp.example.test/sse";
-			await authStorage.credentials.set(provider, [expiredOAuth()]);
+			await authStorage.credentials.set(provider, expiredOAuth());
 			const [row] = authStorage.credentials.list(provider);
 
 			expect(await authStorage.credentials.disable(row!.id, "oauth refresh failed: invalid_grant")).toBe(true);

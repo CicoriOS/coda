@@ -5,7 +5,6 @@ import { resolveConfigValue } from "../config/resolve-config-value";
 export type {
 	ApiKeyCredential,
 	AuthCredential,
-	AuthCredentialEntry,
 	AuthCredentialStore,
 	AuthStorageOptions,
 	CredentialOrigin,

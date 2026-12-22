@@ -98,7 +98,7 @@ describe("renderHtmlToText: jina stall does not starve local fallbacks (#1449)",
 });
 
 describe("renderHtmlToText: Jina response validation", () => {
-	it("sends JINA_API_KEY as optional bearer authentication", async () => {
+	it("does not forward a local JINA_API_KEY to the reader", async () => {
 		const originalApiKey = process.env.JINA_API_KEY;
 		process.env.JINA_API_KEY = "env-jina-key";
 		try {
@@ -121,7 +121,7 @@ describe("renderHtmlToText: Jina response validation", () => {
 			);
 
 			expect(result.method).toBe("jina");
-			expect(requestHeaders?.get("authorization")).toBe("Bearer env-jina-key");
+			expect(requestHeaders?.get("authorization")).toBeNull();
 		} finally {
 			if (originalApiKey === undefined) delete process.env.JINA_API_KEY;
 			else process.env.JINA_API_KEY = originalApiKey;
@@ -134,7 +134,7 @@ describe("renderHtmlToText: Jina response validation", () => {
 		const tempDir = TempDir.createSync("@omp-jina-reader-auth-");
 		try {
 			const storage = await AgentStorage.open(path.join(tempDir.path(), "agent.db"));
-			await storage.replaceAuthCredentials("jina", [{ type: "api_key", key: "stored-jina-key" }]);
+			await storage.upsertAuthCredential("jina", { type: "api_key", key: "stored-jina-key" });
 			const settings = Settings.isolated({ "providers.fetch": "jina" });
 			let requestHeaders: Headers | undefined;
 			const markdown = `# Authenticated article\n\n${"Substantive reader content. ".repeat(8)}`.trim();

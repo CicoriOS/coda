@@ -66,9 +66,7 @@ describe("OAuth refresh budget", () => {
 			),
 		);
 
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 });
 		const credentialId = store.listAuthCredentials(PROVIDER)[0]!.id;
 		const leaseReleased = Promise.withResolvers<void>();
 		const release = store.releaseCredentialRefreshLease.bind(store);
@@ -134,9 +132,7 @@ describe("OAuth refresh budget", () => {
 	test("a peer waiting on a held lease gives up at its budget", async () => {
 		if (!store) throw new Error("test setup failed");
 		const authStorage = new AuthStorage(store, {});
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 });
 		const credentialId = store.listAuthCredentials(PROVIDER)[0]!.id;
 		const hung = Promise.withResolvers<never>();
 		const first = authStorage.oauth.refreshStored(PROVIDER, {
@@ -170,7 +166,7 @@ describe("OAuth refresh budget", () => {
 	test("closing auth storage mid-exchange still saves the rotated token and refuses new refreshes", async () => {
 		if (!store) throw new Error("test setup failed");
 		const authStorage = new AuthStorage(store, {});
-		await authStorage.credentials.set(PROVIDER, [{ type: "oauth", access: "access-r0", refresh: "r0", expires: 0 }]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "access-r0", refresh: "r0", expires: 0 });
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const refresh = authStorage.oauth.refreshStored(PROVIDER, {
@@ -226,7 +222,7 @@ describe("OAuth refresh budget", () => {
 				return { access: "access-r1", refresh: "r1", expires: Date.now() + 3_600_000 };
 			},
 		});
-		await authStorage.credentials.set(PROVIDER, [{ type: "oauth", access: "access-r0", refresh: "r0", expires: 0 }]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "access-r0", refresh: "r0", expires: 0 });
 		const credentialId = sqlite.listAuthCredentials(PROVIDER)[0]!.id;
 		const refresh = authStorage.oauth.refresh(credentialId);
 		await started.promise;
@@ -246,66 +242,10 @@ describe("OAuth refresh budget", () => {
 		}
 	});
 
-	test("a credential removed while the exchange ran is not restored to the pool", async () => {
-		if (!store) throw new Error("test setup failed");
-		const authStorage = new AuthStorage(store, {});
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "access-a", refresh: "a0", expires: Date.now() - 60_000 },
-			{ type: "oauth", access: "access-b", refresh: "b0", expires: Date.now() + 3_600_000 },
-		]);
-		const [target, sibling] = store.listAuthCredentials(PROVIDER);
-		const gate = Promise.withResolvers<void>();
-		const refresh = authStorage.oauth.refreshStored(PROVIDER, {
-			credentialId: target!.id,
-			credentialFromRow: row => row,
-			forceRefresh: true,
-			refresh: async () => {
-				await gate.promise;
-				return { access: "access-a1", refresh: "a1", expires: Date.now() + 3_600_000 };
-			},
-		});
-		await Bun.sleep(0);
-		await store.deleteAuthCredential(sibling!.id, "deleted by user");
-		gate.resolve();
-		await expect(refresh).resolves.toMatchObject({ refreshed: true });
-		const pooled = authStorage.credentials.list(PROVIDER).map(entry => entry.id);
-		expect(pooled).toEqual([target!.id]);
-	});
-
-	test("a credential removed while a failing exchange ran is not restored to the pool", async () => {
-		if (!store) throw new Error("test setup failed");
-		const authStorage = new AuthStorage(store, {});
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "access-a", refresh: "a0", expires: Date.now() - 60_000 },
-			{ type: "oauth", access: "access-b", refresh: "b0", expires: Date.now() + 3_600_000 },
-			{ type: "oauth", access: "access-c", refresh: "c0", expires: Date.now() + 3_600_000 },
-		]);
-		const [target, sibling, kept] = store.listAuthCredentials(PROVIDER);
-		const gate = Promise.withResolvers<void>();
-		const refresh = authStorage.oauth.refreshStored(PROVIDER, {
-			credentialId: target!.id,
-			credentialFromRow: row => row,
-			forceRefresh: true,
-			isDefinitiveFailure: () => true,
-			refresh: async () => {
-				await gate.promise;
-				throw new Error("invalid_grant");
-			},
-		});
-		await Bun.sleep(0);
-		await store.deleteAuthCredential(sibling!.id, "deleted by user");
-		gate.resolve();
-		await expect(refresh).resolves.toMatchObject({ removed: true });
-		const pooled = authStorage.credentials.list(PROVIDER).map(entry => entry.id);
-		expect(pooled).toEqual([kept!.id]);
-	});
-
 	test("a waiter whose budget ran out does not take a lease that frees up", async () => {
 		if (!store) throw new Error("test setup failed");
 		const authStorage = new AuthStorage(store, {});
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 });
 		const credentialId = store.listAuthCredentials(PROVIDER)[0]!.id;
 		expect(store.tryAcquireCredentialRefreshLease(credentialId, "peer", Date.now() + 15_000)).toBe(true);
 		// The peer lets go exactly when the waiter's budget has run out.
@@ -336,9 +276,7 @@ describe("OAuth refresh budget", () => {
 	test("a caller whose lease acquisition outlasts its budget does not start the exchange", async () => {
 		if (!store) throw new Error("test setup failed");
 		const authStorage = new AuthStorage(store, {});
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 },
-		]);
+		await authStorage.credentials.set(PROVIDER, { type: "oauth", access: "access-r0", refresh: "r0", expires: Date.now() - 60_000 });
 		const credentialId = store.listAuthCredentials(PROVIDER)[0]!.id;
 		// Acquisition succeeds, but only after a SQLite busy wait longer than the budget.
 		const acquire = store.tryAcquireCredentialRefreshLease.bind(store);

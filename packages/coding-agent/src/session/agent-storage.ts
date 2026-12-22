@@ -898,15 +898,8 @@ ON CONFLICT(model_key) DO UPDATE SET
 		return results;
 	}
 
-	/**
-	 * Atomically replaces all credentials for a provider.
-	 * Useful for OAuth token refresh where old tokens should be discarded.
-	 * @param provider - Provider name (e.g., "anthropic", "openai")
-	 * @param credentials - New credentials to store
-	 * @returns Array of newly stored credentials with their database IDs
-	 */
-	replaceAuthCredentials(provider: string, credentials: AuthCredential[]): Promise<StoredAuthCredential[]> {
-		return this.#authStore.replaceAuthCredentials(provider, credentials);
+	upsertAuthCredential(provider: string, credential: AuthCredential): Promise<StoredAuthCredential> {
+		return this.#authStore.upsertAuthCredential(provider, credential);
 	}
 
 	/**

@@ -311,18 +311,15 @@ describe("interactive /usage account visibility", () => {
 				throw new Error("The dashboard must use the session's usage snapshot");
 			},
 		});
-		await authStorage.credentials.set(
-			"anthropic",
-			["org-personal", "org-team"].map(orgId => ({
-				type: "oauth" as const,
-				access: `test-access-${orgId}`,
-				refresh: `test-refresh-${orgId}`,
-				expires: now + 3_600_000,
-				email,
-				accountId: "shared-account",
-				orgId,
-			})),
-		);
+		await authStorage.credentials.set("anthropic", {
+			type: "oauth",
+			access: "test-access-org-personal",
+			refresh: "test-refresh-org-personal",
+			expires: now + 3_600_000,
+			email,
+			accountId: "shared-account",
+			orgId: "org-personal",
+		});
 		await authStorage.credentials.set("tavily", { type: "api_key", key: "test-key" });
 		await authStorage.keys.get("anthropic", sessionId);
 	});
@@ -457,44 +454,8 @@ describe("interactive /usage account visibility", () => {
 		expect(mounted()).toBeUndefined();
 	});
 
-	it("keeps a missing Claude subscription visible beside its same-email sibling's real usage", async () => {
-		const report: UsageReport = {
-			provider: "anthropic",
-			fetchedAt: now,
-			metadata: { email, accountId: "shared-account", orgId: "org-team" },
-			limits: [
-				{
-					id: "anthropic:5h",
-					label: "Claude 5 Hour",
-					scope: { provider: "anthropic", accountId: "shared-account", orgId: "org-team", windowId: "5h" },
-					window: { id: "5h", label: "5 Hour", resetsAt: now + 3_600_000 },
-					amount: { usedFraction: 0.25, unit: "percent" },
-					status: "ok",
-				},
-			],
-		};
-		await command(async () => [report]).handleUsageCommand();
-
-		expect(mounted()?.props()).toMatchObject({ size: "full", role: "omp.app.screen" });
-		const overview = display();
-		expect(overview).toContain("2 accts");
-		expect(overview).toContain(email);
-		expect(overview).toContain("org-personal");
-		expect(overview).toContain("usage unavailable");
-		expect(overview).toContain("75%");
-		expect(overview).not.toContain("Tavily");
-
-		press("enter", "\r");
-		const details = display();
-		expect(details).toMatch(/shared@example\.test.*org-personal.*usage unavailable/);
-		expect(details).toContain("shared@example.test (org-team)");
-		expect(details).toContain("75% free");
-		expect(details).toContain("in use by this session: shared@example.test (org-personal)");
-		expect(details).not.toMatch(/org-team.*usage unavailable/);
-	});
-
 	it.each(["empty", "null", "error"] as const)(
-		"opens both stored Claude subscriptions with unknown usage when lookup returns %s",
+		"opens the stored subscription with unknown usage when lookup returns %s",
 		async result => {
 			await command(async () => {
 				if (result === "error") throw new Error("usage endpoint unavailable");
@@ -502,26 +463,15 @@ describe("interactive /usage account visibility", () => {
 			}).handleUsageCommand();
 
 			const overview = display();
-			expect(overview).toContain("2 accts");
-			expect(overview.match(/shared@example\.test/g)).toHaveLength(2);
-			expect(overview).toContain("org-team");
+			expect(overview).toContain(email);
 			expect(overview).toContain("org-personal");
-			expect(overview.match(/usage unavailable/g)).toHaveLength(2);
+			expect(overview.match(/usage unavailable/g)).toHaveLength(1);
 			expect(overview).not.toContain("%");
 			expect(overview).not.toContain("untouched");
 			expect(overview).not.toContain("no limits");
 			expect(overview).not.toContain("Tavily");
+			expect(overview).not.toContain("Infinity");
 
-			press("enter", "\r");
-			const details = display();
-			expect(details).toMatch(/shared@example\.test.*org-team.*usage unavailable/);
-			expect(details).toMatch(/shared@example\.test.*org-personal.*usage unavailable/);
-			expect(details).toContain("in use by this session: shared@example.test (org-personal)");
-			expect(details).not.toContain("%");
-			expect(details).not.toContain("Infinity");
-
-			press("escape", "\x1b");
-			expect(display()).toContain("2 accts");
 			press("escape", "\x1b");
 			expect(mounted()).toBeUndefined();
 		},

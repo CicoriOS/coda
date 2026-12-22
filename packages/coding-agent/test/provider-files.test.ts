@@ -57,14 +57,12 @@ describe("resolveProviderFileCredential", () => {
 				orgId: `org-${email}`,
 				scope,
 			});
-			await authStorage.credentials.set("anthropic", [
-				login("sk-ant-oat01-regular", "a@example.test", "user:inference user:profile user:file_upload"),
-				login("sk-ant-oat01-year", "b@example.test", "user:inference user:profile"),
-			]);
+		await authStorage.credentials.set("anthropic", login("sk-ant-oat01-regular", "a@example.test", "user:inference user:profile user:file_upload"));
 			const resolve = (key: string) =>
 				resolveProviderFileCredential({ authStorage, getApiKey: async () => key }, anthropicModel);
 
 			expect(await resolve("sk-ant-oat01-regular")).toBe("sk-ant-oat01-regular");
+		await authStorage.credentials.set("anthropic", login("sk-ant-oat01-year", "b@example.test", "user:inference user:profile"));
 			expect(await resolve("sk-ant-oat01-year")).toBeUndefined();
 			// API keys match no stored grant and keep uploading.
 			expect(await resolve("sk-ant-api03-key")).toBe("sk-ant-api03-key");

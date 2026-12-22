@@ -38,9 +38,6 @@ export type OAuthCredential = {
 /** Stored API-key or OAuth credential in the provider pool. */
 export type AuthCredential = ApiKeyCredential | OAuthCredential;
 
-/** One or more credentials configured for a provider. */
-export type AuthCredentialEntry = AuthCredential | AuthCredential[];
-
 /**
  * Cascade leg that supplies a provider's active credential, highest precedence
  * first — mirrors {@link AuthStorage.keys.get}'s resolution order.
@@ -541,7 +538,7 @@ export interface CredentialsApi {
 	 */
 	revalidate(): Promise<void>;
 	/**
-	 * Get credential for a provider (first entry if multiple).
+	 * Get the current login for a provider.
 	 */
 	get(provider: string): AuthCredential | undefined;
 	/**
@@ -565,7 +562,7 @@ export interface CredentialsApi {
 	/**
 	 * Set credential for a provider.
 	 */
-	set(provider: string, credential: AuthCredentialEntry): Promise<void>;
+	set(provider: string, credential: AuthCredential): Promise<void>;
 	/**
 	 * Remove credential for a provider.
 	 */
