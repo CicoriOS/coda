@@ -9,8 +9,7 @@
  * no edits here.
  *
  * Static candidates (enum `options`, the builtin tool list) are baked into the
- * script. A small set of flags resolve dynamic candidates (the live model
- * catalog and on-disk sessions) by calling back into `<bin> __complete <kind>`
+ * script. Session flags resolve candidates via `<bin> __complete sessions`
  * — see `commands/complete.ts`. The flag→source mapping below is the only manual
  * knob and is keyed by flag name so it stays stable as flags are added.
  */
@@ -25,7 +24,6 @@ export type ValueSource =
 	| { kind: "value" } // takes a value with no completable candidates (e.g. integer, free text)
 	| { kind: "enum"; values: readonly string[] } // static single value
 	| { kind: "list"; values: readonly string[] } // static comma-separated list
-	| { kind: "models"; multiple: boolean } // dynamic: live model catalog
 	| { kind: "sessions" } // dynamic: on-disk sessions
 	| { kind: "file" }
 	| { kind: "dir" };
@@ -64,8 +62,6 @@ export interface CompletionSpec {
 
 // --- Flag/arg value classification (the single manual mapping) ----------------
 
-/** Single-value flags resolved against the live model catalog. */
-const MODEL_FLAGS: Record<string, true> = { model: true, smol: true, slow: true, plan: true };
 /** Single-value flags resolved against on-disk sessions. */
 const SESSION_FLAGS: Record<string, true> = { resume: true, restore: true, fork: true, session: true };
 /** Flags whose value is a directory path. */
@@ -74,8 +70,9 @@ const DIR_FLAGS: Record<string, true> = { "session-dir": true, "plugin-dir": tru
 function flagValue(name: string, desc: FlagDescriptor): ValueSource {
 	if (desc.kind === "boolean") return { kind: "flag" };
 	if (desc.options && desc.options.length > 0) return { kind: "enum", values: desc.options };
-	if (MODEL_FLAGS[name]) return { kind: "models", multiple: false };
-	if (name === "models") return { kind: "models", multiple: true };
+	if (name === "model" || name === "models" || name === "smol" || name === "slow" || name === "plan") {
+		return { kind: "value" };
+	}
 	if (SESSION_FLAGS[name]) return { kind: "sessions" };
 	if (name === "tools") return { kind: "list", values: BUILTIN_TOOL_NAMES };
 	if (DIR_FLAGS[name]) return { kind: "dir" };
@@ -189,10 +186,6 @@ function bashValueBranch(bin: string, v: ValueSource): string {
 			return `COMPREPLY=( $(compgen -W "${bashWords(v.values)}" -- "$cur") ); return 0`;
 		case "list":
 			return `_omp_comma "${bashWords(v.values)}"; return 0`;
-		case "models":
-			return v.multiple
-				? `_omp_comma "$(command ${bin} __complete models 2>/dev/null | cut -f1)"; return 0`
-				: `COMPREPLY=( $(compgen -W "$(command ${bin} __complete models -- "$cur" 2>/dev/null | cut -f1)" -- "$cur") ); return 0`;
 		case "sessions":
 			return `COMPREPLY=( $(compgen -W "$(command ${bin} __complete sessions -- "$cur" 2>/dev/null | cut -f1)" -- "$cur") ); return 0`;
 		case "file":
@@ -332,8 +325,6 @@ function zshAction(v: ValueSource): string {
 			return `:value:(${v.values.join(" ")})`;
 		case "list":
 			return ":value:_omp_tools";
-		case "models":
-			return v.multiple ? ":models:_omp_models_list" : ":model:_omp_call models";
 		case "sessions":
 			return ":session:_omp_call sessions";
 		case "file":
@@ -386,15 +377,6 @@ function generateZsh(spec: CompletionSpec): string {
 		items+=( "\${line//$'\\t'/:}" )
 	done
 	_describe -t "$kind" "$kind" items
-}
-_omp_models_list() {
-	local -a items
-	local line
-	for line in "\${(@f)$(command ${bin} __complete models 2>/dev/null)}"; do
-		[[ -z $line ]] && continue
-		items+=( "\${line%%$'\\t'*}" )
-	done
-	_values -s , 'models' $items
 }
 _omp_tools() { _values -s , 'tools' ${toolNames} }`);
 	parts.push("");
@@ -474,8 +456,6 @@ function fishValue(bin: string, v: ValueSource): string {
 		case "enum":
 		case "list":
 			return `-x -a '${v.values.join(" ")}'`;
-		case "models":
-			return `-x -a '(command ${bin} __complete models -- (commandline -ct))'`;
 		case "sessions":
 			return `-x -a '(command ${bin} __complete sessions -- (commandline -ct))'`;
 		case "file":

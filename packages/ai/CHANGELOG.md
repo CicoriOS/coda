@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Anthropic fallback iterations no longer look up a vendor rate card. They use the registered request model’s rates.
 - Chat requests no longer send separate thinking-capability probes.
 - Removed audio transcription and its standalone API client.
 - Removed the speech synthesis API and its dedicated provider clients.

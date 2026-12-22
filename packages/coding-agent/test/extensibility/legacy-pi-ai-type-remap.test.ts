@@ -8,13 +8,6 @@ import { networkFailureMessage } from "@oh-my-pi/pi-ai/error";
 import type { Api, AssistantMessage, Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import {
-	calculateCost,
-	getBundledModel,
-	getBundledModels,
-	getBundledProviders,
-	modelsAreEqual,
-} from "@oh-my-pi/pi-catalog/models";
 import { Type as TypeBoxShimType } from "@oh-my-pi/pi-coding-agent/extensibility/legacy-typebox";
 import { isRetryableAssistantError } from "@oh-my-pi/pi-coding-agent/extensibility/legacy-pi-ai-shim";
 import {
@@ -105,39 +98,22 @@ describe("legacy-pi @(scope)/pi-ai root `Type` remap (issue #1437)", () => {
 		expect(typeof loaded.fn).toBe("function");
 	});
 
-	it("re-exports the legacy model catalog and schema helpers from the root", async () => {
+	it("applies legacy thinking levels and validates enum inputs", async () => {
 		const loaded = (await loadLegacyPiModule(
 			await writeFixtureExtension(
 				[
-					'import { calculateCost, clampThinkingLevel, getBundledModel, getBundledModels, getBundledProviders, getModel, getModels, modelsAreEqual, StringEnum } from "@oh-my-pi/pi-ai";',
-					"export const helpers = { calculateCost, getBundledModel, getBundledModels, getBundledProviders, getModel, getModels, modelsAreEqual };",
+					'import { clampThinkingLevel, StringEnum } from "@oh-my-pi/pi-ai";',
 					"export const supported = clampThinkingLevel({ reasoning: true, thinking: { efforts: ['low', 'high'] } }, 'high');",
 					"export const disabled = clampThinkingLevel({ reasoning: false }, 'high');",
 					'export const schema = StringEnum(["red", "green"] as const, { description: "primary colors" });',
 				].join("\n"),
 			),
 		)) as {
-			helpers: {
-				calculateCost: unknown;
-				getBundledModel: unknown;
-				getBundledModels: unknown;
-				getBundledProviders: unknown;
-				getModel: unknown;
-				getModels: unknown;
-				modelsAreEqual: unknown;
-			};
 			supported: string;
 			disabled: string;
 			schema: { safeParse: (input: unknown) => { success: boolean }; toJSON?: () => any };
 		};
 
-		expect(loaded.helpers.calculateCost).toBe(calculateCost);
-		expect(loaded.helpers.getModel).toBe(getBundledModel);
-		expect(loaded.helpers.getModels).toBe(getBundledModels);
-		expect(loaded.helpers.getBundledModel).toBe(getBundledModel);
-		expect(loaded.helpers.getBundledModels).toBe(getBundledModels);
-		expect(loaded.helpers.getBundledProviders).toBe(getBundledProviders);
-		expect(loaded.helpers.modelsAreEqual).toBe(modelsAreEqual);
 		expect(loaded.supported).toBe("high");
 		expect(loaded.disabled).toBe("off");
 		expect(loaded.schema.safeParse("red").success).toBe(true);

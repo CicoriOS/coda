@@ -7,7 +7,7 @@ import {
 import { isVertexRawPredictUrl, modelMatchesHost } from "@oh-my-pi/pi-catalog/hosts";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { mapEffortToAnthropicAdaptiveEffort } from "@oh-my-pi/pi-catalog/model-thinking";
-import { calculateCost, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import { isAnthropicOAuthToken } from "@oh-my-pi/pi-catalog/utils";
 import {
 	$flag,
@@ -1556,26 +1556,6 @@ function fallbackServedModelFromUsage(source: AnthropicWireUsage): string | unde
 }
 
 /**
- * Resolve a served/iteration model id to its bundled catalog entry when
- * possible so the per-iteration cost uses the served model's pricing
- * (e.g. Opus 4.8 rates for a Fable→Opus fallback). Falls back to
- * `requestModel` when the id is empty, matches the request, or the
- * catalog has no entry under it — the caller keeps the requested-model
- * pricing as the safe default and logs at the source.
- */
-function resolveIterationModel(requestModel: Model<Api>, iterationModelId: string | null | undefined): Model<Api> {
-	const id = iterationModelId?.trim();
-	if (!id || id === requestModel.id) return requestModel;
-	// Bundled catalog lookup: only Anthropic provider entries are safe to
-	// reference (dated snapshots resolve to their alias entry when present).
-	if (requestModel.provider === "anthropic" && requestModel.api === "anthropic-messages") {
-		const bundled = getBundledModel("anthropic", id);
-		if (bundled?.api === "anthropic-messages") return bundled;
-	}
-	return requestModel;
-}
-
-/**
  * Price a turn per sampling iteration whenever the API reports one per
  * iteration — a server-side fallback or a server-side compaction. Each
  * iteration is priced on its own prompt size, so a long-context tier applies
@@ -1584,10 +1564,8 @@ function resolveIterationModel(requestModel: Model<Api>, iterationModelId: strin
  * fallback billing cookbook §4 on top:
  *   • A pre-served attempt with zero output/cache-creation is not billed
  *     (waived classifier block); its iteration is skipped.
- *   • Mid-stream refusals bill their attempting model's input+output at
- *     that model's normal rates.
- *   • The `fallback_message` attempt's input tokens are rebilled at the
- *     served model's cache-read rate (fallback credit — 10% of base input).
+ *   • Use the registered request rate for every iteration. A fallback's
+ *     input is billed as a cache read, not a fresh prompt.
  *
  * Top-level `usage.input/output/cacheRead/cacheWrite` keep their summed
  * counts; `usage.cost` reflects the per-iteration attributed total. Turns
@@ -1624,7 +1602,7 @@ function calculateIterationTurnCost(
 		iterationUsage.cacheWrite = cacheWriteTokens;
 		iterationUsage.totalTokens =
 			iterationUsage.input + iterationUsage.output + iterationUsage.cacheRead + iterationUsage.cacheWrite;
-		calculateCost(resolveIterationModel(requestModel, iteration.model), iterationUsage, timestamp);
+		calculateCost(requestModel, iterationUsage, timestamp);
 		cost.input += iterationUsage.cost.input;
 		cost.output += iterationUsage.cost.output;
 		cost.cacheRead += iterationUsage.cost.cacheRead;

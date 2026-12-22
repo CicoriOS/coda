@@ -178,14 +178,13 @@ describe("anthropic server-side fallback opt-in", () => {
 			{ type: "fallback", from: { model: "claude-fable-5" }, to: { model: "claude-opus-4-8" } },
 			{ type: "text", text: "continued" },
 		]);
-		// Opus 4.8 rates: 4 output tokens × $25/M = $0.0001; fallback input
-		// (12 tokens) rebilled as cache-read at $0.5/M = $0.000006.
-		expect(result.usage.cost.output).toBeCloseTo(0.0001, 10);
-		expect(result.usage.cost.cacheRead).toBeCloseTo(0.000006, 10);
+		// The served id does not override the registered request model's rates.
+		expect(result.usage.cost.output).toBeCloseTo(0.0002, 10);
+		expect(result.usage.cost.cacheRead).toBeCloseTo(0.000012, 10);
 		expect(result.usage.cost.input).toBe(0);
 	});
 
-	it("prices dated Opus snapshots against the alias when catalog carries the entry", async () => {
+	it("preserves the served snapshot id without looking up another price", async () => {
 		vi.spyOn(AnthropicMessages.prototype, "create").mockImplementation(
 			() => createMockRequest(createFallbackServedEvents("continued", "claude-opus-4-8-20260615")) as never,
 		);
@@ -200,10 +199,6 @@ describe("anthropic server-side fallback opt-in", () => {
 		const result = await s.result();
 
 		expect(result.model).toBe("claude-opus-4-8-20260615");
-		// Bundled catalog has no entry for the dated snapshot; resolveIterationModel
-		// falls back to the Fable request model, so pricing regresses to Fable
-		// rates for output ($50/M × 4 = $0.0002) and cacheRead ($1/M × 12 =
-		// $0.000012). Documented fallback behavior — better than crashing.
 		expect(result.usage.cost.output).toBeCloseTo(0.0002, 10);
 		expect(result.usage.cost.cacheRead).toBeCloseTo(0.000012, 10);
 	});

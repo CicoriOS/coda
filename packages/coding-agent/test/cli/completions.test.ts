@@ -13,8 +13,7 @@ const spec: CompletionSpec = {
 	bin: "omp",
 	root: {
 		flags: [
-			{ name: "model", description: "Model to use", value: { kind: "models", multiple: false }, repeatable: false },
-			{ name: "models", description: "Model list", value: { kind: "models", multiple: true }, repeatable: false },
+			{ name: "model", description: "Model to use", value: { kind: "value" }, repeatable: false },
 			{
 				name: "thinking",
 				description: "Effort",
@@ -59,13 +58,10 @@ describe("generateCompletion — bash", () => {
 
 	it("completes enum, dynamic, and comma-list flag values by previous flag", () => {
 		expect(out).toContain('--thinking)\n\t\t\tCOMPREPLY=( $(compgen -W "low high"');
-		expect(out).toContain('--model)\n\t\t\tCOMPREPLY=( $(compgen -W "$(command omp __complete models -- "$cur"');
 		expect(out).toContain("--resume|-r)");
 		expect(out).toContain("command omp __complete sessions");
 		// static comma list routes through the comma-aware helper
 		expect(out).toContain('--tools)\n\t\t\t_omp_comma "read bash"');
-		// multiple-value models flag also uses the comma helper
-		expect(out).toContain("--models)\n\t\t\t_omp_comma");
 	});
 
 	it("offers subcommand names and root flags at the top level", () => {
@@ -137,8 +133,6 @@ describe("generateCompletion — zsh", () => {
 	});
 
 	it("maps value sources to the right _arguments actions", () => {
-		expect(out).toContain("'--model[Model to use]:model:_omp_call models'");
-		expect(out).toContain("'--models[Model list]:models:_omp_models_list'");
 		expect(out).toContain("'--thinking[Effort]:value:(low high)'");
 		expect(out).toContain("'--tools[Tools]:value:_omp_tools'");
 		expect(out).toContain("'(-r --resume)'{-r,--resume}'[Resume]:session:_omp_call sessions'");
@@ -169,7 +163,6 @@ describe("generateCompletion — fish", () => {
 	});
 
 	it("maps value sources to fish completion args", () => {
-		expect(out).toContain("-l model -d 'Model to use' -x -a '(command omp __complete models -- (commandline -ct))'");
 		expect(out).toContain("-l thinking -d 'Effort' -x -a 'low high'");
 		expect(out).toContain("-l tools -d 'Tools' -x -a 'read bash'");
 		expect(out).toContain("-s r -l resume -d 'Resume' -x -a '(command omp __complete sessions");
@@ -228,7 +221,7 @@ describe("buildSpec", () => {
 		};
 		const root = buildSpec(config, "launch", new Map()).root;
 		const byName = new Map(root.flags.map(f => [f.name, f.value.kind]));
-		expect(byName.get("model")).toBe("models");
+		expect(byName.get("model")).toBe("value");
 		expect(byName.get("thinking")).toBe("enum");
 		expect(byName.get("no-tools")).toBe("flag");
 		expect(byName.get("session-dir")).toBe("dir");
@@ -254,7 +247,6 @@ describe("live completion surface", () => {
 		expect(stdout).toContain("'completions:");
 		// zsh routes single-value dynamic flags through the _omp_call action, which
 		// itself shells out to `omp __complete $kind`.
-		expect(stdout).toContain("_omp_call models");
 		expect(stdout).toContain("_omp_call sessions");
 		expect(stdout).toContain("command coda __complete $kind");
 		// Hidden/default commands must NOT surface as completable subcommands.
