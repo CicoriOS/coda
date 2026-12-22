@@ -249,8 +249,6 @@ export interface AgentSessionConfig {
 	unexpectedStopJudgeTimeoutMs?: number;
 	/** Prewalk from the starting model to a fast/cheap target after implementation begins. */
 	prewalk?: Prewalk;
-	/** Keep `prewalk.auto` away from this session until `/new` (`--no-prewalk`). */
-	suppressAutoPrewalk?: boolean;
 	/**
 	 * Created to run an assignment its owner prompts once setup finishes (task executor spawns).
 	 * Until the first prompt, IRC messages never wake a turn the assignment would miss; see

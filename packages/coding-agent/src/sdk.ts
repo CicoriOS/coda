@@ -719,8 +719,6 @@ export interface CreateAgentSessionOptions {
 	deferredPrewalk?: { target: string; patterns: string[] };
 	/** Host-owned display sink for non-fatal startup prewalk warnings. */
 	onPrewalkWarning?: (warning: string) => void;
-	/** Keep `prewalk.auto` away from the startup session (`--no-prewalk`); `/new` lifts it. */
-	suppressAutoPrewalk?: boolean;
 	/**
 	 * Session is IRC-routable before its owner sends the first prompt (task executor spawns): until
 	 * then, incoming IRC messages queue for that prompt's turn instead of waking one without it.
@@ -5394,7 +5392,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			initialRetryFallback,
 			deferRetryFallbackValidation: options.deferRetryFallbackValidation,
 			prewalk,
-			suppressAutoPrewalk: options.suppressAutoPrewalk,
 			awaitingAssignment: options.awaitingAssignment,
 			planYolo: options.planYolo,
 			serviceTierByFamily: initialServiceTierByFamily,

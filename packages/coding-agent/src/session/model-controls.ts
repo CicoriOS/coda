@@ -357,7 +357,7 @@ export class ModelControls {
 	async setModelTemporary(
 		model: Model,
 		thinkingLevel?: ConfiguredThinkingLevel,
-		options?: { ephemeral?: boolean; prewalk?: boolean; metadataResolved?: boolean },
+		options?: { ephemeral?: boolean; prewalk?: boolean },
 		selection: "explicit" | "automatic" = "explicit",
 		isCurrent?: () => boolean,
 	): Promise<boolean> {
@@ -367,10 +367,7 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
-		// A caller that loaded the metadata ahead of time (auto-prewalk, while its judge ran) skips the second probe.
-		const targetModel = options?.metadataResolved
-			? model
-			: await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
+		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
 		if (isCurrent?.() === false) return false;
 		if (this.#host.isSubagent) assertSubagentModel(targetModel);
 

@@ -126,8 +126,6 @@ import {
 	type AsyncJobManagerApi,
 	type NotifyBatch,
 } from "../async";
-import { planParallel } from "../auto-parallel/planner";
-import { classifyAutoPrewalk } from "../auto-prewalk/classifier";
 import { reset as resetCapabilities } from "../capability";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import { shouldEnableAppendOnlyContext } from "../config/append-only-context-mode";
@@ -547,9 +545,8 @@ const TITLE_DRIFT_JUDGE_TIMEOUT_MS = 15_000;
 
 import { StallGuard, stalledWaiters } from "./stalled-waiters";
 import { LoopGuards, type StreamGuardsHost, StreamingEditGuard } from "./stream-guards";
-import { AutoParallelCoordinator } from "./auto-parallel";
 import { LeftoverProcessTracker } from "./leftover-processes";
-import { EAGER_TODO_PRELUDE_MESSAGE_TYPE, TodoTracker, type TodoTrackerHost } from "./todo-tracker";
+import { TodoTracker, type TodoTrackerHost } from "./todo-tracker";
 import { TtsrCoordinator, type TtsrCoordinatorHost } from "./ttsr-coordinator";
 
 import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "../advisor/settings";
@@ -559,9 +556,7 @@ import {
 	cfgDefaultThinkingLevel,
 	cfgExternalThinking,
 	cfgPowerSleepPrevention,
-	cfgPrewalkAutoTarget,
 	cfgPrewalkEnabled,
-	cfgPrewalkFrom,
 	cfgPrewalkInto,
 	cfgProviderAppendOnlyContext,
 	cfgProvidersCacheWarming,
@@ -1223,7 +1218,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#planModeReminderAwaitingProgress = false;
 	readonly #todo: TodoTracker;
 	readonly #leftoverProcesses: LeftoverProcessTracker;
-	readonly #autoParallel: AutoParallelCoordinator;
 	readonly #modelMentions: ModelMentionRegistry;
 	#workPoolYieldItems: readonly WorkPoolYieldItem[] = [];
 	/** Item set matching the last successfully rebuilt provider prompt. The base
@@ -2167,13 +2161,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#prewalk.arm(target, thinkingLevel);
 	}
 
-	/**
-	 * Cancel only this session's pending prewalk without changing the active model or settings, and keep
-	 * `prewalk.auto` from arming again until `/new`.
-	 */
+	/** Cancel this session’s pending prewalk without changing its model or settings. */
 	disarmPrewalk(): void {
 		this.#prewalk.disarm();
-		this.#prewalk.suppressAuto();
 	}
 
 	/** Restore a planning model and re-arm prewalk without partially applying a rejected restart. */
@@ -2311,46 +2301,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			configuredThinkingLevel: () => this.configuredThinkingLevel(),
 			restoreThinkingLevel: level => this.#models.restoreThinkingLevel(level),
 			resolveDefaultPrewalk: () => this.#resolveDefaultPrewalk(),
-			resolveAutoPrewalkTarget: selector => this.#resolveAutoPrewalkTarget(selector),
-			resolveAutoPrewalkPlanner: () => {
-				const selector = cfgPrewalkFrom.get(this.settings);
-				const resolved = this.#resolvePrewalkTarget(selector);
-				return typeof resolved === "string" ? `planning model "${selector}": ${resolved}` : resolved;
-			},
-			prepareAutoPrewalkPlanner: async model => {
-				const name = `${model.provider}/${model.id}`;
-				try {
-					const prepared = await this.#modelRegistry.refreshSelectedModelMetadata(model);
-					if (await this.#modelRegistry.getApiKey(prepared, this.sessionId)) return prepared;
-					return `no credential for planning model ${name}`;
-				} catch (error) {
-					return `planning model ${name}: ${error instanceof Error ? error.message : String(error)}`;
-				}
-			},
-			classifyAutoPrewalk: (request, signal, timeoutMs) =>
-				classifyAutoPrewalk(
-					{ request, history: this.agent.state.messages },
-					{
-						settings: this.settings,
-						registry: this.#modelRegistry,
-						sessionModel: this.model,
-						sessionId: this.sessionId,
-						signal,
-						onUsage: journalJudgmentUsage(this.sessionManager),
-						telemetry: this.agent.telemetry,
-					},
-					timeoutMs,
-				),
 			emitNotice: (level, message, source) => this.emitNotice(level, message, source),
-			setModelTemporary: (model, thinkingLevel, isCurrent, metadataResolved) =>
-				this.#models.setModelTemporary(
-					model,
-					thinkingLevel,
-					{ prewalk: true, metadataResolved },
-					"automatic",
-					isCurrent,
-				),
-			setThinkingLevel: level => this.#models.setThinkingLevel(level),
+			setModelTemporary: (model, thinkingLevel, isCurrent) =>
+				this.#models.setModelTemporary(model, thinkingLevel, { prewalk: true }, "automatic", isCurrent),
 			setActiveToolsByName: names => this.setActiveToolsByName(names),
 			restoreNonMCPToolPresentation: (nonMCPToolNames, nonMCPMountedToolNames, registeredToolNames) =>
 				this.restoreNonMCPToolPresentation(nonMCPToolNames, nonMCPMountedToolNames, registeredToolNames),
@@ -2369,7 +2322,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#prewalk = new PrewalkCoordinator(prewalkHost, {
 			prewalk: config.prewalk,
 			planYolo: config.planYolo,
-			suppressAutoPrewalk: config.suppressAutoPrewalk,
 		});
 		const todoHost: TodoTrackerHost = {
 			agent: this.agent,
@@ -2399,23 +2351,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			agentKind: () => this.#agentKind,
 			asyncJobManager: () => this.#asyncJobManager,
 			toolSession: () => this.#evalToolSession,
-		});
-		this.#autoParallel = new AutoParallelCoordinator({
-			settings: this.settings,
-			planModeEnabled: () => this.#planModeState?.enabled === true,
-			getEnabledToolNames: () => this.getEnabledToolNames(),
-			toolRegistry: () => this.#tools.registry,
-			emitNotice: (level, message, source) => this.emitNotice(level, message, source),
-			planParallel: (request, signal) =>
-				planParallel(request, {
-					settings: this.settings,
-					registry: this.#modelRegistry,
-					sessionModel: this.model,
-					sessionId: this.sessionId,
-					signal,
-					onUsage: journalJudgmentUsage(this.sessionManager),
-					telemetry: this.agent.telemetry,
-				}),
 		});
 		this.#modelMentions = new ModelMentionRegistry({
 			sessionManager: this.sessionManager,
@@ -3428,13 +3363,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const resolved = this.#resolvePrewalkTarget(cfgPrewalkInto.get(this.settings));
 		if (typeof resolved !== "string") return resolved;
 		this.emitNotice("warning", `Prewalk not armed: ${resolved}.`, "prewalk");
-		return undefined;
-	}
-
-	#resolveAutoPrewalkTarget(selector = cfgPrewalkAutoTarget.get(this.settings)): Prewalk | undefined {
-		const resolved = this.#resolvePrewalkTarget(selector);
-		if (typeof resolved !== "string") return resolved;
-		this.emitNotice("warning", `Auto-prewalk not armed: target "${selector}": ${resolved}.`, "prewalk");
 		return undefined;
 	}
 
@@ -10101,10 +10029,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A batch starts one new task, so only its final qualifying user prompt is marked.
 		const task = queue === "followUp" ? userMessages.findLast(message => this.#isUserTask(message)) : undefined;
 		const taskMessages = task ? [task] : [];
-		const preparation =
-			taskMessages.length > 0
-				? this.#prepareQueuedUserTask(first, promptText, preparationImages, signal)
-				: this.#prepareAgentStart(first, promptText, preparationImages, this.#promptGeneration, signal, "queued");
+		const preparation = this.#prepareAgentStart(first, promptText, preparationImages, this.#promptGeneration, signal, "queued");
 		return this.#commitOnDelivery(preparation, messages, promptText, taskMessages);
 	};
 
@@ -10136,56 +10061,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					referenced,
 				);
 				return notice ? [...additional, notice] : additional;
-			},
-		};
-	}
-
-	/**
-	 * A queued follow-up starts a new task: leave the previous task's auto handoff, judge this one (auto-prewalk,
-	 * and auto-parallel for a typed prompt) alongside its preparation, and apply both in the synchronous commit so
-	 * their nudges are delivered with the task they belong to. `escalate` settles first, so the preparation runs on
-	 * the planner; a retried preparation of the same message keeps that planner and its decision.
-	 */
-	async #prepareQueuedUserTask(
-		message: AgentMessage,
-		prompt: string,
-		images: ImageContent[] | undefined,
-		signal: AbortSignal,
-	): Promise<QueuedMessagePreparation> {
-		const generation = this.#promptGeneration;
-		const laps = new Laps();
-		const prewalkAllowed = !isInstant(this.model) && !this.isDesktopAutoManaged();
-		if (prewalkAllowed) await this.#prewalk.beginAutoTask(message);
-		laps.lap("beginTaskMs");
-		// Past the cap, the before-model-call gate refuses this task's first request and reports it; judging it, or
-		// moving it to an `escalate` planner, would only spend and switch for a request that is never sent.
-		const capped = this.#costGate.check() !== undefined;
-		const autoParallel = !capped && message.role === "user" ? this.#autoParallel.start(prompt, signal) : undefined;
-		const autoPrewalk =
-			capped || !prewalkAllowed
-				? undefined
-				: await this.#prewalk.classifyAuto(
-						prompt,
-						signal,
-						message,
-						() => !signal.aborted && this.#promptGeneration === generation,
-					);
-		laps.lap("prewalkRouteMs");
-		const preparation = await this.#prepareAgentStart(message, prompt, images, generation, signal, "queued");
-		laps.lap("agentStartMs");
-		const decision = await autoPrewalk?.decision;
-		laps.lap("prewalkJudgeMs");
-		const plan = await autoParallel;
-		laps.lap("autoParallelMs");
-		logger.debug("Queued task prepared", laps.record());
-		return {
-			commit: () => {
-				const additional = preparation.commit();
-				if (additional === undefined) return undefined;
-				const nudges = [this.#autoParallel.apply(plan), this.#prewalk.applyAuto(decision)].filter(
-					nudge => nudge !== undefined,
-				);
-				return nudges.length > 0 ? [...additional, ...nudges] : additional;
 			},
 		};
 	}
@@ -10352,31 +10227,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		try {
 			options?.onPromptAdmitted?.();
 			await this.#recovery.maybeRestoreRetryFallbackPrimary();
-			// Auto-prewalk: return from the previous task's handoff before the usage preflight checks the model,
-			// then judge this task alongside the rest of setup; the decision is applied right before dispatch.
-			// When `escalate` can move the task to its planner, that settles first, so setup runs on the planner.
-			const userTask = this.#isUserTask(message);
-			const prewalkAllowed = !isInstant(this.model) && !this.isDesktopAutoManaged();
-			if (userTask) {
-				// The task's outbound text carries the extension reminder; the stored message stays untouched.
-				markTaskStartMessage(message);
-				if (prewalkAllowed) await this.#prewalk.beginAutoTask(message);
-			}
-			// A capped session hands the prompt back rather than start a run whose first request it refuses; refusing
-			// before the judges spares their calls and keeps `escalate` from moving a task that will not run.
+			if (this.#isUserTask(message)) markTaskStartMessage(message);
 			if (this.#refuseOverCostCap()) return false;
-			// Auto-parallel splits typed prompts only; a skill prompt's body is instructions, not a list of tasks.
-			const autoParallel =
-				userTask && message.role === "user" ? this.#autoParallel.start(expandedText, setupAbort.signal) : undefined;
-			const autoPrewalk =
-				userTask && prewalkAllowed
-					? await this.#prewalk.classifyAuto(
-							expandedText,
-							setupAbort.signal,
-							message,
-							() => this.#promptGeneration === generation,
-						)
-					: undefined;
 			if (!(await logger.time("prompt:usagePreflight", () => this.#runUsageAwarePreflightForNextModelCall())))
 				return false;
 			// Flush any pending bash messages before the new prompt
@@ -10529,32 +10381,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			);
 			if (this.#promptGeneration !== generation) {
 				return false;
-			}
-			if (autoParallel) {
-				const plan = await autoParallel;
-				if (this.#promptGeneration !== generation) {
-					return false;
-				}
-				const hint = this.#autoParallel.apply(plan);
-				if (hint) messages.push(hint);
-			}
-			if (autoPrewalk) {
-				const decision = await autoPrewalk.decision;
-				if (this.#promptGeneration !== generation) {
-					return false;
-				}
-				// Synchronous from here to dispatch, so the arm and its plan nudge travel with this task.
-				const planMessage = this.#prewalk.applyAuto(decision);
-				if (planMessage) {
-					messages.push(planMessage);
-					// The first-turn eager todo reminder was built before this task armed. Like a configured
-					// prewalk (#10510), the plan nudge owns todo creation, so the reminder would contradict it.
-					this.#toolChoiceQueue.removeByLabel("eager-todo");
-					const eager = messages.findIndex(
-						candidate => candidate.role === "custom" && candidate.customType === EAGER_TODO_PRELUDE_MESSAGE_TYPE,
-					);
-					if (eager >= 0) messages.splice(eager, 1);
-				}
 			}
 			// Consume the mount notice only when its previewed revision still holds.
 			// A mount delta or catalog rebuild during the await invalidates it: any

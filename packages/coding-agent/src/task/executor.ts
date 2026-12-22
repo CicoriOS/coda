@@ -164,7 +164,6 @@ import { assembleYieldResult } from "./yield-sections";
 import {
 	cfgTaskPrewalk,
 	cfgTaskAgentPrewalk,
-	cfgTaskAgentPrewalkAuto,
 	cfgTaskMaxEffort,
 	cfgTaskSoftRequestBudgetNotice,
 	cfgTaskSoftRequestBudget,
@@ -182,11 +181,7 @@ import {
 	cfgTierOpenai,
 	cfgRetryFallbackChains,
 	cfgDefaultThinkingLevel,
-	cfgPrewalkAutoTarget,
-	PREWALK_INITIAL_TARGET,
 } from "../session/settings";
-import { type AutoPrewalkDecision, classifyAutoPrewalk } from "../auto-prewalk/classifier";
-import { type JudgmentUsage, journalJudgmentUsage, type NativeJudgmentDeps } from "../judgment";
 import { cfgDisabledProviders } from "../config/model-settings";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import { getRetryFallbackRole, installRetryFallbackRole } from "../session/retry-fallback-chains";
@@ -1484,35 +1479,6 @@ interface SubagentRunMonitor {
  */
 function isAsyncResultInjection(message: AgentMessage | undefined): boolean {
 	return message?.role === "custom" && message.customType === ASYNC_RESULT_MESSAGE_TYPE;
-}
-
-/**
- * Judges one assignment for `task.agentPrewalkAuto`. False on a non-arming or
- * failed judgment: the spawn then runs without prewalk. An abort still throws.
- */
-async function judgeSubagentAutoPrewalk(
-	request: string,
-	agentName: string,
-	deps: NativeJudgmentDeps,
-): Promise<boolean> {
-	let decision: AutoPrewalkDecision | undefined;
-	try {
-		decision = await classifyAutoPrewalk({ request, history: [] }, deps);
-	} catch (error) {
-		if (deps.signal?.aborted) throw error;
-		logger.debug("Subagent auto-prewalk judgment failed; skipping prewalk", {
-			agent: agentName,
-			error: error instanceof Error ? error.message : String(error),
-		});
-		return false;
-	}
-	if (decision?.arm) return true;
-	logger.debug("Subagent auto-prewalk judgment did not arm; skipping prewalk", {
-		agent: agentName,
-		route: decision?.route,
-		prewalkProbability: decision?.probabilities.prewalk,
-	});
-	return false;
 }
 
 function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
@@ -5206,33 +5172,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			// frontmatter default; the `task.prewalk` toggle (default off) arms it.
 			// Resolution failures skip prewalk instead of failing the spawn. A per-call
 			// worker never switches models, so it never prewalks.
-			// `task.agentPrewalkAuto` (same "on"/"off"/pattern grammar; "on" targets
-			// `prewalk.autoTarget`) asks the judge per assignment when nothing arms
-			// unconditionally. The judgment runs only after the target is known to be
-			// usable; a non-arming or failed judgment leaves the spawn without prewalk.
 			const perCallModelGrants = options.perCallModelGrants;
 			let prewalk: Prewalk | undefined;
-			const judgmentUsage: JudgmentUsage[] = [];
 			if (!managedDesktopAuto) {
-				const unconditionalPattern = perCallModelGrants
+				const prewalkPattern = perCallModelGrants
 					? undefined
 				: resolveAgentPrewalkPattern({
 						settingsOverride: cfgTaskAgentPrewalk.get(settings)[agent.name],
 						agentPrewalk: resolveAgentPrewalkDefault(agent, cfgTaskPrewalk.get(settings)),
 					});
-			const autoEntry =
-				unconditionalPattern === undefined && !perCallModelGrants && !restrictToolNames
-					? cfgTaskAgentPrewalkAuto.get(settings)[agent.name]?.trim()
-					: undefined;
-			const autoTarget = cfgPrewalkAutoTarget.get(settings);
-			const autoPattern = autoEntry
-				? resolveAgentPrewalkPattern({
-						settingsOverride: autoEntry,
-						// A subagent never moves to a planner, so there is no starting model to hand back to.
-						agentPrewalk: autoTarget === PREWALK_INITIAL_TARGET ? cfgPrewalkAutoTarget.default : autoTarget,
-					})
-				: undefined;
-			const prewalkPattern = unconditionalPattern ?? autoPattern;
 			if (prewalkPattern) {
 				await awaitAbortable(modelRegistry.awaitBackgroundRefresh());
 				const resolvedPrewalk = resolveModelOverride([prewalkPattern], modelRegistry, settings);
@@ -5254,20 +5202,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						pattern: prewalkPattern,
 					});
 				} else {
-					const armed =
-						unconditionalPattern !== undefined ||
-						(await awaitAbortable(
-							judgeSubagentAutoPrewalk(assignment?.trim() || task, agent.name, {
-								settings,
-								registry: modelRegistry,
-								sessionModel: model,
-								sessionId: id,
-								signal: abortSignal,
-								onUsage: usage => judgmentUsage.push(usage),
-								telemetry: subagentTelemetry,
-							}),
-						));
-					if (armed) prewalk = { target, thinkingLevel: resolvedPrewalk.thinkingLevel };
+					prewalk = { target, thinkingLevel: resolvedPrewalk.thinkingLevel };
 				}
 			}
 			}
@@ -5461,13 +5396,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				formatModelStringWithRouting(session.model) === formatModelStringWithRouting(model)
 			) {
 				sessionManager.appendModelChange(formatModelStringWithRouting(model), retryFallbackRole);
-			}
-			// Bill the auto-prewalk judgment to the child session it decided for, only now:
-			// an earlier entry would make the SDK treat this fresh session as resumed and
-			// skip persisting its starting model, effort and service tier.
-			const journalJudgment = journalJudgmentUsage(sessionManager);
-			if (journalJudgment) {
-				for (const usage of judgmentUsage) journalJudgment(usage);
 			}
 			sessionCreatedAt = performance.now();
 

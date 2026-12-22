@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed native-judge automatic prewalk and parallel task splitting. Explicit prewalk, configured handoffs and manual delegation remain available.
 - Removed the standard Responses WebSocket setting. Codex keeps its own transport preference.
 - `web_search` and `q` use only the Chorus web model. Removed local search providers, fallback chains, the `--model` override, and the Grok X reader.
 - Removed Apple on-device model detection and the Kimi protocol setting.

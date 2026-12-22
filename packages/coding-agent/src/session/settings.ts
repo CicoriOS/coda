@@ -115,7 +115,7 @@ export const cfgPrewalkFrom = register({
 		group: "Prewalk",
 		label: "Prewalk planning model",
 		description:
-			"Model or role (default '@default') to plan on: /prewalk restart returns to it, and Auto Prewalk's Escalate mode moves a front-loaded task to it before planning.",
+			"Model or role (default '@default') to plan on: /prewalk restart returns to it.",
 	},
 });
 
@@ -128,60 +128,9 @@ export const cfgPrewalkInto = register({
 		group: "Prewalk",
 		label: "Prewalk target",
 		description:
-			"Model or role (default '@smol') that prewalk hands off to at the first edit/write: /prewalk, /prewalk restart, Enable Prewalk, and --prewalk. Auto-prewalk uses its own target.",
+			"Model or role (default '@smol') that prewalk hands off to at the first edit/write: /prewalk, /prewalk restart, Enable Prewalk, and --prewalk.",
 	},
 });
-
-export const cfgPrewalkAuto = register({
-	id: "prewalk.auto",
-	type: "enum",
-	values: ["off", "suggest", "on", "escalate"] as const,
-	default: "off",
-	ui: {
-		tab: "model",
-		group: "Prewalk",
-		label: "Auto Prewalk",
-		description:
-			"Ask the native judge resolved through the 'judge' role whether each new top-level user task front-loads its hard reasoning. Needs a native judge; without one nothing is classified. Independent of Enable Prewalk.",
-		options: [
-			{ value: "off", label: "Off", description: "Never classify prompts for prewalk" },
-			{
-				value: "suggest",
-				label: "Suggest",
-				description:
-					"Classify each task and report the decision, and whether Escalate would plan on another model, without arming prewalk",
-			},
-			{
-				value: "on",
-				label: "On",
-				description:
-					"For confidently front-loaded tasks, arm a handoff from the active model to the auto target; the next task starts back on the planning model",
-			},
-			{
-				value: "escalate",
-				label: "Escalate",
-				description:
-					"Like On, but plan on the Prewalk planning model (prewalk.from) first: a confidently front-loaded task moves there before setup and hands off from it; the next task starts back where this one started. When the planning model is already active, this is On, except that '@initial' then has nothing to hand back to",
-			},
-		],
-	},
-});
-
-export const cfgPrewalkAutoTarget = register({
-	id: "prewalk.autoTarget",
-	type: "string",
-	default: "@smol",
-	ui: {
-		tab: "model",
-		group: "Prewalk",
-		label: "Auto-prewalk target",
-		description:
-			"Model or role (default '@smol') auto-prewalk hands off to at the first edit/write. '@initial' (Escalate only) hands back to the model and thinking level the task started on.",
-	},
-});
-
-/** `prewalk.autoTarget` value that hands an `escalate` task back to the model and effort it started on. */
-export const PREWALK_INITIAL_TARGET = "@initial";
 
 function isPositiveLimit(limit: unknown): limit is number {
 	return typeof limit === "number" && Number.isFinite(limit) && limit > 0;
