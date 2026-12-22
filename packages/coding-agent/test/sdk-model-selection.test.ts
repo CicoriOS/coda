@@ -5,8 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Effort } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel, getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models/descriptors";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import {
@@ -800,7 +799,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("does not authenticate a fallback through an upstream environment alias", async () => {
-		const fallbackId = DEFAULT_MODEL_PER_PROVIDER["xai-oauth"];
+		const fallbackId = "grok-4.6";
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
 			"retry.modelFallback": true,
 			"retry.fallbackChains": { default: [`xai-oauth/${fallbackId}`] },
@@ -1655,23 +1654,19 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("prefers the provider default over catalog order in the startup fallback", async () => {
-		// Regression: with an Anthropic key but no configured `default` role and no
-		// session/CLI model, the step-4 startup fallback used to pick the first
-		// anthropic model in models.json catalog order instead of the provider default.
-		const providerDefault = getBundledModel("anthropic", DEFAULT_MODEL_PER_PROVIDER.anthropic);
-		const catalogFirst = getBundledModels("anthropic")[0];
-		if (!providerDefault || !catalogFirst) {
-			throw new Error("Expected bundled anthropic models for fallback regression");
-		}
-
+	test("falls back in registration order without a vendor default", async () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const modelRegistry = new ModelRegistry(authStorage);
-		registerTestModels(modelRegistry, "anthropic");
-		// No `default` model role configured: forces the step-4 startup fallback.
-		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["anthropic/*"] });
+		modelRegistry.registerProvider("anthropic", {
+			api: "anthropic-messages", baseUrl: "https://example.invalid", apiKey: "test-key",
+			models: ["z-first", "a-second"].map(id => ({
+				id, name: id, input: ["text"], reasoning: false, contextWindow: 128000, maxTokens: 8192,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			})),
+		});
+		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 
 		const { session } = await createAgentSession({
 			cwd: tempDir,
@@ -1695,8 +1690,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 		try {
 			expect(session.model?.provider).toBe("anthropic");
-			expect(session.model?.id).toBe(providerDefault.id);
-			expect(session.model?.id).not.toBe(catalogFirst.id);
+			expect(session.model?.id).toBe("z-first");
 		} finally {
 			await session.dispose();
 		}

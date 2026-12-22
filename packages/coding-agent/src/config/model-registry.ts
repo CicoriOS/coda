@@ -483,15 +483,6 @@ export class ModelRegistry {
 		);
 	}
 
-	hasConcreteAuth(provider: string): boolean {
-		const keyConfig = this.#providerKeys.get(provider);
-		return (
-			keyConfig !== undefined ||
-			this.authStorage.keys.source(provider)?.concrete === true ||
-			this.authStorage.keys.keyless(provider)
-		);
-	}
-
 	hasCommandBackedApiKey(provider: string): boolean {
 		const keyConfig = this.#providerKeys.get(provider);
 		return isCommandConfigValue(keyConfig);

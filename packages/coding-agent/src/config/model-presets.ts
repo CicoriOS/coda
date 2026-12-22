@@ -19,7 +19,7 @@ import type { ModelRoleLookup } from "../modes/view-model/overlays/model-browser
 import { errorMessage, isRecord } from "@oh-my-pi/pi-utils";
 import type { AgentSession } from "../session/agent-session";
 import { cfgDefaultThinkingLevel } from "../session/settings";
-import { pickDefaultAvailableModel, resolveModelRoleValue, scopeAllowList } from "./model-resolver";
+import { resolveModelRoleValue, scopeAllowList } from "./model-resolver";
 import { cfgModelPresets, type ModelPreset } from "./model-settings";
 import type { Settings, SettingProvenance } from "./settings";
 
@@ -235,10 +235,7 @@ export function roleModelCandidates(
 
 /** First authed model for a preset with no `default`, mirroring startup's automatic pick. */
 function pickAutomaticDefault(session: ModelPresetSession, candidates: Model[]): Model | undefined {
-	return pickDefaultAvailableModel(
-		candidates.filter(candidate => session.modelRegistry.hasConfiguredAuth(candidate)),
-		provider => session.modelRegistry.hasConcreteAuth(provider),
-	);
+	return candidates.find(candidate => session.modelRegistry.hasConfiguredAuth(candidate));
 }
 
 /**

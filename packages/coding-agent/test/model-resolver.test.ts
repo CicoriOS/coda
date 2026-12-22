@@ -1,9 +1,7 @@
 import { describe, expect, test, vi } from "bun:test";
-import { type Api, Effort, type Model, type ModelSpec } from "@oh-my-pi/pi-ai";
+import { type Api, Effort, type Model } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models";
 import { logger } from "@oh-my-pi/pi-utils";
 import { registerTestModels } from "./helpers/model-fixtures";
 import { parseModelString } from "@oh-my-pi/pi-coding-agent/config/model-selector";
@@ -14,7 +12,6 @@ import {
 	formatModelString,
 	formatModelStringWithRouting,
 	parseModelPattern,
-	pickDefaultAvailableModel,
 	resolveAgentAdvisorRolePattern,
 	resolveAgentAdvisorSelection,
 	resolveAgentModelPatterns,
@@ -343,24 +340,6 @@ const openaiGpt55Models: Model<Api>[] = [
 	}),
 ];
 
-function createBedrockDefaultModel(
-	overrides?: Partial<ModelSpec<"bedrock-converse-stream">>,
-): Model<"bedrock-converse-stream"> {
-	return buildModel({
-		id: DEFAULT_MODEL_PER_PROVIDER["amazon-bedrock"],
-		name: "Claude Opus (US)",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-		contextWindow: 1000000,
-		maxTokens: 128000,
-		...overrides,
-	});
-}
-
 function createOpusModel(provider: string, id: string, name: string): Model<"anthropic-messages"> {
 	return buildModel({
 		id,
@@ -396,154 +375,6 @@ function roleChainModel(provider: string, id: string): Model<Api> {
 		maxTokens: 8192,
 	});
 }
-
-describe("pickDefaultAvailableModel", () => {
-	test("does not auto-select Apple Foundation Models but retains explicit selection", () => {
-		const apple = buildModel({
-			id: "on-device",
-			name: "Apple Foundation Model",
-			api: "apple-foundation-models",
-			provider: "apple",
-			baseUrl: "local://apple-foundation-models",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 8192,
-			maxTokens: 4096,
-		});
-		const anthropic = createOpusModel("anthropic", DEFAULT_MODEL_PER_PROVIDER.anthropic, "Claude Opus");
-
-		expect(pickDefaultAvailableModel([apple])).toBeUndefined();
-		expect(pickDefaultAvailableModel([apple, anthropic])).toBe(anthropic);
-		expect(pickDefaultAvailableModel([apple, anthropic], () => true)).toBe(anthropic);
-		expect(parseModelPattern("apple/on-device", [apple]).model).toBe(apple);
-	});
-	test("prefers Codex OAuth over plain OpenAI for the shared GPT default", () => {
-		const result = pickDefaultAvailableModel(openaiGpt55Models);
-
-		expect(result?.provider).toBe("openai-codex");
-		expect(result?.id).toBe("gpt-5.5");
-	});
-
-	test("keeps earlier unrelated provider defaults ahead of shared Codex defaults", () => {
-		const anthropicDefault = buildModel({
-			id: DEFAULT_MODEL_PER_PROVIDER.anthropic,
-			name: "Anthropic Default",
-			api: "anthropic-messages",
-			provider: "anthropic",
-			baseUrl: "https://api.anthropic.com",
-			reasoning: true,
-			thinking: {
-				mode: "budget",
-				efforts: [Effort.Low, Effort.Medium, Effort.High],
-			},
-			input: ["text"],
-			cost: { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 1 },
-			contextWindow: 200000,
-			maxTokens: 8192,
-		});
-
-		const result = pickDefaultAvailableModel([anthropicDefault, ...openaiGpt55Models]);
-
-		expect(result?.provider).toBe("anthropic");
-		expect(result?.id).toBe(DEFAULT_MODEL_PER_PROVIDER.anthropic);
-	});
-
-	test("uses the Zhipu Coding Plan login-validated model before newer z.ai defaults", () => {
-		const zhipuGlm51 = buildModel({
-			id: "glm-5.1",
-			name: "GLM-5.1",
-			api: "openai-completions",
-			provider: "zhipu-coding-plan",
-			baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 200000,
-			maxTokens: 131072,
-		});
-		const zhipuGlm52 = buildModel({
-			id: "glm-5.2",
-			name: "GLM-5.2",
-			api: "openai-completions",
-			provider: "zhipu-coding-plan",
-			baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 1000000,
-			maxTokens: 131072,
-		});
-		const zaiGlm52 = buildModel({
-			id: "glm-5.2",
-			name: "GLM-5.2",
-			api: "anthropic-messages",
-			provider: "zai",
-			baseUrl: "https://api.z.ai/api/anthropic",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 1000000,
-			maxTokens: 131072,
-		});
-
-		const result = pickDefaultAvailableModel([zhipuGlm51, zhipuGlm52, zaiGlm52]);
-
-		expect(result?.provider).toBe("zhipu-coding-plan");
-		expect(result?.id).toBe("glm-5.1");
-	});
-
-	test("prefers SuperGrok over paid xAI when both defaults are present", () => {
-		const paid = getBundledModel("xai", DEFAULT_MODEL_PER_PROVIDER.xai);
-		const oauth = getBundledModel("xai-oauth", DEFAULT_MODEL_PER_PROVIDER["xai-oauth"]);
-		if (!paid || !oauth) {
-			throw new Error("Expected bundled xAI provider defaults");
-		}
-
-		expect(pickDefaultAvailableModel([paid, oauth])?.provider).toBe("xai-oauth");
-		expect(pickDefaultAvailableModel([paid])?.provider).toBe("xai");
-	});
-
-	test("prefers a concretely-authed provider over a sentinel-only ambient provider (issue #9967)", () => {
-		const bedrockDefault = createBedrockDefaultModel();
-		const anthropicDefault = createOpusModel("anthropic", DEFAULT_MODEL_PER_PROVIDER.anthropic, "Claude Opus");
-		// amazon-bedrock leads in catalog/availability order, exactly as
-		// `getAvailable()` returns it when a stray ~/.aws profile makes Bedrock
-		// ambiently "available" alongside a real Anthropic OAuth login.
-		const models = [bedrockDefault, anthropicDefault];
-
-		// Without the credential hint the ambient provider still wins by order —
-		// this is the reported bug (403 on the first turn).
-		expect(pickDefaultAvailableModel(models)?.provider).toBe("amazon-bedrock");
-
-		// With the hint, the provider the user actually signed into wins.
-		const picked = pickDefaultAvailableModel(models, provider => provider === "anthropic");
-		expect(picked?.provider).toBe("anthropic");
-		expect(picked?.id).toBe(DEFAULT_MODEL_PER_PROVIDER.anthropic);
-	});
-
-	test("keeps a sentinel-only provider when it is the only credentialed option", () => {
-		const bedrockDefault = createBedrockDefaultModel();
-		const picked = pickDefaultAvailableModel([bedrockDefault], () => false);
-		expect(picked?.provider).toBe("amazon-bedrock");
-		expect(picked?.id).toBe(DEFAULT_MODEL_PER_PROVIDER["amazon-bedrock"]);
-	});
-
-	test("checks concrete auth once per provider", () => {
-		const bedrockDefault = createBedrockDefaultModel();
-		const secondBedrockModel = createBedrockDefaultModel({ id: "us.anthropic.claude-sonnet-4-6" });
-		const anthropicDefault = createOpusModel("anthropic", DEFAULT_MODEL_PER_PROVIDER.anthropic, "Claude Opus");
-		const checkedProviders: string[] = [];
-
-		const picked = pickDefaultAvailableModel([bedrockDefault, secondBedrockModel, anthropicDefault], provider => {
-			checkedProviders.push(provider);
-			return provider === "anthropic";
-		});
-
-		expect(picked?.provider).toBe("anthropic");
-		expect(checkedProviders).toEqual(["amazon-bedrock", "anthropic"]);
-	});
-});
 
 describe("parseModelPattern", () => {
 	describe("simple patterns without colons", () => {
@@ -2130,66 +1961,6 @@ describe("resolveCliModel", () => {
 		expect(result.model?.id).toBe("z-ai/glm-4.7-20251222:nitro");
 	});
 
-	test("accepts Bedrock inference profile ARNs and preserves thinking suffixes", () => {
-		const defaultBedrockModel = createBedrockDefaultModel();
-		const profileArn = "arn:aws:bedrock:us-east-2:1234567890:application-inference-profile/company-opus-48";
-
-		const baseResult = resolveCliModel({
-			cliProvider: "amazon-bedrock",
-			cliModel: profileArn,
-			modelRegistry: { getAll: () => [defaultBedrockModel], getAvailable: () => [defaultBedrockModel] },
-		});
-		const offResult = resolveCliModel({
-			cliProvider: "amazon-bedrock",
-			cliModel: `${profileArn}:off`,
-			modelRegistry: { getAll: () => [defaultBedrockModel], getAvailable: () => [defaultBedrockModel] },
-		});
-
-		expect(baseResult.error).toBeUndefined();
-		expect(baseResult.model?.provider).toBe("amazon-bedrock");
-		expect(baseResult.model?.api).toBe("bedrock-converse-stream");
-		expect(baseResult.model?.id).toBe(profileArn);
-		expect(baseResult.model?.name).toBe("Bedrock inference profile");
-		expect(baseResult.model?.reasoning).toBe(false);
-		expect(baseResult.model?.thinking).toBeUndefined();
-		expect(baseResult.model?.contextWindow).toBeNull();
-		expect(baseResult.model?.maxTokens).toBeNull();
-		expect(baseResult.thinkingLevel).toBeUndefined();
-		expect(offResult.error).toBeUndefined();
-		expect(offResult.model?.id).toBe(profileArn);
-		expect(offResult.thinkingLevel).toBe("off");
-	});
-
-	test("inherits provider-scoped guardrail, transport, and header overrides onto an ARN model, but not the template's prompt-cache checkpoints", () => {
-		const templateModel = createBedrockDefaultModel({
-			transport: "pi-native",
-			headers: { "X-Custom-Header": "custom-value" },
-			guardrailIdentifier: "arn:aws:bedrock:eu-west-2:123456789012:guardrail/abcd1234",
-			guardrailVersion: "1",
-			guardrailTrace: "enabled",
-		});
-		const profileArn = "arn:aws:bedrock:us-east-2:1234567890:application-inference-profile/company-opus-48";
-
-		const result = resolveCliModel({
-			cliProvider: "amazon-bedrock",
-			cliModel: profileArn,
-			modelRegistry: { getAll: () => [templateModel], getAvailable: () => [templateModel] },
-		});
-
-		expect(result.error).toBeUndefined();
-		expect(result.model?.id).toBe(profileArn);
-		expect(result.model?.transport).toBe("pi-native");
-		expect(result.model?.headers).toEqual({ "X-Custom-Header": "custom-value" });
-		expect(result.model?.guardrailIdentifier).toBe("arn:aws:bedrock:eu-west-2:123456789012:guardrail/abcd1234");
-		expect(result.model?.guardrailVersion).toBe("1");
-		expect(result.model?.guardrailTrace).toBe("enabled");
-
-		// The template's Opus-4.8 id derives explicit prompt-cache checkpoints;
-		// the synthesized ARN model must not borrow that checkpoint policy.
-		expect((templateModel.compat as { promptCacheMode?: string }).promptCacheMode).toBe("explicit");
-		expect((result.model?.compat as { promptCacheMode?: string } | undefined)?.promptCacheMode).toBe("none");
-	});
-
 	test("returns a clear error when there are no models", () => {
 		const registry = { getAll: () => [], getAvailable: () => [] } as unknown as Parameters<
 			typeof resolveCliModel
@@ -3166,24 +2937,6 @@ describe("filterAvailableModelsByEnabledPatterns", () => {
 		expect(result).toHaveLength(0);
 	});
 
-	test("keeps synthetic Bedrock inference profile matches", () => {
-		const bedrockModels = [createBedrockDefaultModel()];
-		const profileArn = "arn:aws:bedrock:us-east-2:1234567890:application-inference-profile/company-opus-48";
-
-		const result = filterAvailableModelsByEnabledPatterns(bedrockModels, [`amazon-bedrock/${profileArn}`]);
-
-		expect(result).toHaveLength(1);
-		expect(result[0].provider).toBe("amazon-bedrock");
-		expect(result[0].id).toBe(profileArn);
-		expect(result[0].reasoning).toBe(false);
-	});
-
-	test("a provider-wide scope still resolves an unlisted Bedrock inference profile", () => {
-		const scope = filterAvailableModelsByEnabledPatterns([createBedrockDefaultModel()], ["amazon-bedrock/*"]);
-		const profileArn = "arn:aws:bedrock:us-east-2:1234567890:application-inference-profile/company-opus-48";
-		expect(resolveModelRoleValue(`amazon-bedrock/${profileArn}`, scope).model?.id).toBe(profileArn);
-	});
-
 	test("a scope constrains pins but not OpenRouter wire variants", () => {
 		const bare = mockOpenRouterModels[2];
 		const selector = `openrouter/${bare.id}`;
@@ -3199,23 +2952,6 @@ describe("filterAvailableModelsByEnabledPatterns", () => {
 		expect(route(pinned, `${selector}:free@sambanova`)).toBeUndefined();
 	});
 
-	test("resolveAllowedModels keeps synthetic Bedrock inference profile matches", async () => {
-		const bedrockModels = [createBedrockDefaultModel()];
-		const profileArn = "arn:aws:bedrock:us-east-2:1234567890:application-inference-profile/company-opus-48";
-		const settings = Settings.isolated({ enabledModels: [profileArn] });
-
-		const result = await resolveAllowedModels(
-			{
-				getAvailable: () => bedrockModels,
-			},
-			settings,
-		);
-
-		expect(result).toHaveLength(1);
-		expect(result[0].provider).toBe("amazon-bedrock");
-		expect(result[0].id).toBe(profileArn);
-		expect(result[0].reasoning).toBe(false);
-	});
 	test("does not coalesce explicit provider/id patterns to Codex (regression for enabledModels)", () => {
 		const result = filterAvailableModelsByEnabledPatterns(openaiGpt55Models, ["openai/gpt-5.5"]);
 		expect(result).toHaveLength(1);

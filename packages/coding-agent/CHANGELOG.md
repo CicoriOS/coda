@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed vendor default model selection and unlisted Bedrock inference profiles. Automatic selection follows registered model order.
 - Removed built-in model catalogs, models.yml providers, endpoint discovery and model-list caches. The registry and its worker mirrors use explicit model registrations only.
 - Removed provider retries from model mentions and slash completions, and local API key and models.yml setup hints from the CLI.
 - Removed model discovery from RPC, subagents and standalone commands. Model lookup uses the registered catalog.

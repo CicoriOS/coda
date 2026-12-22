@@ -24,7 +24,7 @@ import {
 
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { ModelRoleLookup } from "../modes/view-model/overlays/model-browser";
-import type { Api, Effort, KnownProvider, Model, ModelSpec } from "@oh-my-pi/pi-ai";
+import type { Api, Effort, Model, ModelSpec } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { resolveBareVariantSelector, resolveVariantSelector } from "@oh-my-pi/pi-catalog/compat/collapse";
@@ -43,7 +43,6 @@ import {
 	routedModelsAreEqual,
 } from "@oh-my-pi/pi-catalog/models";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
-import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models";
 import { fuzzyMatch } from "../utils/fuzzy";
 import { logger } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
@@ -69,68 +68,6 @@ import type { Settings } from "./settings";
 import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder } from "./model-settings";
 import { cfgRetryFallbackChains } from "../session/settings";
 
-function isKnownProvider(provider: string): provider is KnownProvider {
-	return provider in DEFAULT_MODEL_PER_PROVIDER;
-}
-
-/**
- * Pick the first auto-selectable provider-default model in availability order.
- * A provider's default is the model its discovery marks as the account default
- * (`isProviderDefault`), else its bundled `default-model`.
- *
- * When `hasConcreteCredential` is supplied and at least one available model
- * belongs to a provider with a concrete credential, the candidate pool is
- * restricted to those providers first. This keeps a provider that is merely
- * *ambiently* available — an `amazon-bedrock`/`google-vertex` transport that
- * self-resolves credentials from a stray `~/.aws` profile or Application
- * Default Credentials — from winning the startup default over the provider the
- * user actually signed into (issue #9967). A provider that is the *only*
- * credentialed option is still selected.
- *
- * If multiple providers expose that same default id, rank only that shared-id
- * group by canonical provider priority so native/OAuth transports beat mirrors
- * without changing unrelated provider fallback precedence.
- * Providers with `automatic-default #false` remain available to explicit model
- * selectors but cannot become the startup fallback.
- */
-export function pickDefaultAvailableModel(
-	availableModels: Model<Api>[],
-	hasConcreteCredential?: (provider: string) => boolean,
-): Model<Api> | undefined {
-	const autoSelectable = availableModels.filter(model => providerEntry(model.provider)?.automaticDefault !== false);
-	const models =
-		hasConcreteCredential === undefined
-			? autoSelectable
-			: (() => {
-					const concreteAuthByProvider = new Map<string, boolean>();
-					const concrete = autoSelectable.filter(model => {
-						const cached = concreteAuthByProvider.get(model.provider);
-						if (cached !== undefined) return cached;
-						const hasConcreteAuth = hasConcreteCredential(model.provider);
-						concreteAuthByProvider.set(model.provider, hasConcreteAuth);
-						return hasConcreteAuth;
-					});
-					return concrete.length > 0 ? concrete : autoSelectable;
-				})();
-	const accountDefaultProviders = new Set(
-		models.filter(model => model.isProviderDefault).map(model => model.provider),
-	);
-	const isDefaultForProvider = (model: Model<Api>): boolean =>
-		accountDefaultProviders.has(model.provider)
-			? model.isProviderDefault === true
-			: isKnownProvider(model.provider) && DEFAULT_MODEL_PER_PROVIDER[model.provider] === model.id;
-	const firstDefault = models.find(isDefaultForProvider);
-	if (!firstDefault) return models[0];
-
-	const providerPriority = buildModelProviderPriorityRank();
-	const sharedDefaultMatches = models.filter(model => model.id === firstDefault.id && isDefaultForProvider(model));
-	return [...sharedDefaultMatches].sort((a, b) => {
-		const aRank = providerPriority.get(a.provider.toLowerCase()) ?? Number.POSITIVE_INFINITY;
-		const bRank = providerPriority.get(b.provider.toLowerCase()) ?? Number.POSITIVE_INFINITY;
-		if (aRank !== bRank) return aRank - bRank;
-		return models.indexOf(a) - models.indexOf(b);
-	})[0];
-}
 
 export interface ScopedModel {
 	model: Model<Api>;
@@ -296,57 +233,6 @@ export function findOpenRouterRouteVariant(selector: string, models: Model<Api>[
 	if (!route) return undefined;
 	const base = models.find(model => model.provider === "openrouter" && model.id === route.baseId);
 	return base ? cloneModelWithRequestedId(base, modelId) : undefined;
-}
-
-const AMAZON_BEDROCK_PROVIDER = "amazon-bedrock";
-const BEDROCK_INFERENCE_PROFILE_ARN =
-	/^arn:aws(?:-[a-z]+)*:bedrock:[a-z0-9-]+:[0-9]*:(?:application-inference-profile|inference-profile)\/[a-z0-9][a-z0-9._:-]*$/i;
-
-function hasBedrockInferenceProfileThinkingSuffix(modelId: string): boolean {
-	const { base, level } = splitThinkingSuffix(modelId);
-	return level !== undefined && BEDROCK_INFERENCE_PROFILE_ARN.test(base.trim());
-}
-
-function resolveBedrockInferenceProfileModelId(
-	modelId: string,
-	availableModels: readonly Model<Api>[],
-): Model<Api> | undefined {
-	const requestedId = modelId.trim();
-	if (hasBedrockInferenceProfileThinkingSuffix(requestedId) || !BEDROCK_INFERENCE_PROFILE_ARN.test(requestedId)) {
-		return undefined;
-	}
-
-	const template = availableModels.find(model => model.provider.toLowerCase() === AMAZON_BEDROCK_PROVIDER);
-	if (!template) return undefined;
-
-	return buildModel({
-		id: requestedId,
-		name: "Bedrock inference profile",
-		api: "bedrock-converse-stream",
-		provider: AMAZON_BEDROCK_PROVIDER,
-		baseUrl: template.baseUrl,
-		reasoning: false,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: null,
-		maxTokens: null,
-		...(template.headers ? { headers: template.headers } : {}),
-		...(template.resolveHeaders ? { resolveHeaders: template.resolveHeaders } : {}),
-		...(template.transport !== undefined ? { transport: template.transport } : {}),
-		...(template.guardrailIdentifier !== undefined ? { guardrailIdentifier: template.guardrailIdentifier } : {}),
-		...(template.guardrailVersion !== undefined ? { guardrailVersion: template.guardrailVersion } : {}),
-		...(template.guardrailTrace !== undefined ? { guardrailTrace: template.guardrailTrace } : {}),
-		...(template.requestMetadata !== undefined ? { requestMetadata: template.requestMetadata } : {}),
-	});
-}
-
-function resolveBedrockInferenceProfileReference(
-	provider: string,
-	modelId: string,
-	availableModels: readonly Model<Api>[],
-): Model<Api> | undefined {
-	if (provider.toLowerCase() !== AMAZON_BEDROCK_PROVIDER) return undefined;
-	return resolveBedrockInferenceProfileModelId(modelId, availableModels);
 }
 
 /** OpenRouter and Vercel AI Gateway are the aggregators that honor per-request upstream routing. */
@@ -609,11 +495,6 @@ export function resolveProviderModelReference(
 		return routed;
 	}
 
-	const bedrockInferenceProfile = resolveBedrockInferenceProfileReference(provider, modelId, availableModels);
-	if (bedrockInferenceProfile) {
-		return bedrockInferenceProfile;
-	}
-
 	// Dotted vs dashed revision spelling (`anthropic/claude-fable-5.1` for the
 	// first-party `claude-fable-5-1`). Resolving it here, inside the named
 	// provider, keeps the selector from falling through to the exact-bare-id
@@ -668,8 +549,8 @@ export interface ModelMatchPreferences {
 export type ModelLookupRegistry = Pick<ModelRegistry, "getAvailable">;
 type CliModelRegistry = Pick<ModelRegistry, "getAll" | "getAvailable"> &
 	Partial<Pick<ModelRegistry, "hasProvider" | "getProviderModels">>;
-type InitialModelRegistry = Pick<ModelRegistry, "getAvailable" | "find" | "hasConcreteAuth">;
-type RestorableModelRegistry = Pick<ModelRegistry, "getAvailable" | "find" | "getApiKey" | "hasConcreteAuth">;
+type InitialModelRegistry = Pick<ModelRegistry, "getAvailable" | "find">;
+type RestorableModelRegistry = Pick<ModelRegistry, "getAvailable" | "find" | "getApiKey">;
 
 const kModelOrderIndex = Symbol("model-resolver.modelOrderIndex");
 type ModelsWithOrderIndex = readonly Model<Api>[] & {
@@ -933,11 +814,6 @@ function matchModel(
 			return pickPreferredModel(unlockedMatches, context);
 		}
 		return undefined;
-	}
-
-	const bedrockInferenceProfile = resolveBedrockInferenceProfileModelId(modelPattern, availableModels);
-	if (bedrockInferenceProfile) {
-		return bedrockInferenceProfile;
 	}
 
 	// Retired effort-tier variant ids (bare, no provider prefix) resolve to
@@ -2886,9 +2762,7 @@ export async function findInitialModel(options: {
 	}
 
 	// 4. Try first available model with valid API key
-	const availableModels = modelRegistry.getAvailable();
-
-	const fallback = pickDefaultAvailableModel(availableModels, provider => modelRegistry.hasConcreteAuth(provider));
+	const fallback = modelRegistry.getAvailable()[0];
 	if (fallback) {
 		return { model: fallback, thinkingLevel: undefined, fallbackMessage: undefined };
 	}
@@ -2938,11 +2812,7 @@ export async function restoreModelFromSession(
 	}
 
 	// Try to find any available model
-	const availableModels = modelRegistry.getAvailable();
-
-	const fallbackModel = pickDefaultAvailableModel(availableModels, provider =>
-		modelRegistry.hasConcreteAuth(provider),
-	);
+	const fallbackModel = modelRegistry.getAvailable()[0];
 	if (fallbackModel) {
 		if (shouldPrintMessages) {
 			console.log(chalk.dim(`Falling back to: ${fallbackModel.provider}/${fallbackModel.id}`));

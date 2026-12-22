@@ -74,7 +74,6 @@ import {
 	getModelMatchPreferences,
 	type ModelMatchPreferences,
 	parseModelPattern,
-	pickDefaultAvailableModel,
 	providerModelHint,
 	resolveAllowedModels,
 	resolveCliModel,
@@ -3598,9 +3597,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			};
 
 			if (!model && !tryResolveDefaultRoleFallback(fallbackCandidates)) {
-				const pick = pickDefaultAvailableModel(fallbackCandidates.filter(hasModelAuth), provider =>
-					modelRegistry.hasConcreteAuth(provider),
-				);
+				const pick = fallbackCandidates.find(hasModelAuth);
 				if (pick) {
 					model = pick;
 					adoptThinkingForModel(pick);
