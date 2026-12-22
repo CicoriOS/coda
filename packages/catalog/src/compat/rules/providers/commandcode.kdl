@@ -4,28 +4,6 @@
 // https://api.commandcode.ai/provider/v1/models?view=client
 // Reviewed catalogVersion 846b2b170b58378cdf0e7f82e310cd512aa7cbad1b8791b2e704665411109678.
 provider "commandcode" {
-	default-model "claude-sonnet-5"
-	env "COMMAND_CODE_API_KEY" "COMMANDCODE_API_KEY"
-	allow-unauthenticated #true
-	dynamic-models-authoritative #true
-	// The Provider API rows carry no reasoning/modality metadata and KDL owns
-	// the deployment policy: same-id references on other hosts must not
-	// backfill reasoning, input, or limits during generation.
-	skip-cross-provider-reference-fills #true
-	discovery label="Command Code" allow-unauthenticated=#true
-	// Command Code serves TypeSafe's jev only through the System One route
-	// (`POST /provider/v1/systemone`); `/provider/v1/models` omits it.
-	seed api="typesafe" base-url="https://api.commandcode.ai/provider" bundle="always" {
-		model "typesafe/jev" name="TypeSafe Jev" {
-			reasoning #false
-			input "text"
-			// Jev bills input only (command-code@1.67.0 display rate after its free window).
-			cost input=0.042 output=0 cache-read=0 cache-write=0
-			limits
-			supports-tools #false
-		}
-	}
-
 	supports-developer-role #false
 	supports-store #false
 	// No effort dial by default. Only the exact ids below expose one upstream

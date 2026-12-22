@@ -5,7 +5,6 @@ import type { DatedCostCard } from "./pricing";
 // Re-exported from @oh-my-pi/pi-utils so the whole workspace shares one
 // `fetch`-compatible signature (tls-fetch's wrappers produce/accept it).
 export type { FetchImpl } from "@oh-my-pi/pi-utils";
-export type { KnownProvider } from "./compat/provider-ids";
 
 export type KnownApi =
 	| "openai-completions"
@@ -43,14 +42,10 @@ export const MODEL_KINDS = [
 ] as const;
 /** Technical capability of a catalog model; absent model kinds mean chat. */
 export type ModelKind = (typeof MODEL_KINDS)[number];
-/** Kinds a provider maps to a runner transport through `kind-apis` in its KDL; discovery drops rows of these kinds when the provider declares no API. */
-export const KIND_API_KINDS = ["image", "tts", "stt", "embedding", "rerank", "video"] as const;
-export type KindApiKind = (typeof KIND_API_KINDS)[number];
 /** Grounding transport available to chat models selected by the web role. */
 export type WebSearchGrounding = "gemini" | "anthropic" | "codex" | "xai" | "openrouter" | "openai";
-/** Non-chat runner protocols accepted by catalog seeds, outside the chat dispatch union. */
+/** Non-chat protocols recognized in persisted session records. */
 export const RUNNER_APIS = [
-	"local-inference",
 	"web-search",
 	"typesafe",
 	"openrouter-decisions",
@@ -68,8 +63,7 @@ export const RUNNER_APIS = [
 	"openrouter-video",
 	"openai-transcriptions",
 ] as const;
-/** Kind each single-purpose runner API serves; `local-inference` hosts several kinds. */
-export const RUNNER_API_KINDS: Record<Exclude<(typeof RUNNER_APIS)[number], "local-inference">, ModelKind> = {
+export const RUNNER_API_KINDS: Record<(typeof RUNNER_APIS)[number], ModelKind> = {
 	"web-search": "search",
 	typesafe: "judge",
 	"openrouter-decisions": "judge",
@@ -90,7 +84,7 @@ export const RUNNER_API_KINDS: Record<Exclude<(typeof RUNNER_APIS)[number], "loc
 
 const RUNNER_API_KIND_BY_API: ReadonlyMap<Api, ModelKind> = new Map(Object.entries(RUNNER_API_KINDS));
 
-/** Kind a runner API serves; `undefined` for chat transports and multi-kind `local-inference`. */
+/** Kind a runner API serves; undefined for chat transports. */
 export function runnerApiKind(api: Api): ModelKind | undefined {
 	return RUNNER_API_KIND_BY_API.get(api);
 }
@@ -197,8 +191,6 @@ export interface ThinkingConfig {
 	unverified?: boolean;
 }
 
-// `Provider` is any provider-id string; `KnownProvider` (re-exported above) enumerates
-// the built-in model providers from the catalog descriptor table.
 export type Provider = string;
 
 /** Token budgets for each thinking level (token-based providers only) */

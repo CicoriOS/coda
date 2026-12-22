@@ -1,10 +1,6 @@
 // Provider-wire compat for "deepseek"; regenerated from the frozen census using deployment contract selectors.
 
 provider "deepseek" {
-	default-model "deepseek-v4-pro"
-	env "DEEPSEEK_API_KEY"
-	discovery label="DeepSeek"
-
 	// DeepSeek's vision guide documents 600 images per request and a 48 MiB
 	// request body. OMP reserves 8 MiB for text, tools, and the JSON envelope
 	// (48 MiB - 8 MiB = 40 MiB); Anthropic's 120,000,000-byte image budget under

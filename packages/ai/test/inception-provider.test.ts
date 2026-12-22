@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 
-const mercury3 = buildModel(seedModels<"openai-completions">("inception").find(model => model.id === "mercury-3")!);
+const mercury3 = getFixtureModel<"openai-completions">("inception", "mercury-3");
 const context: Context = {
 	systemPrompt: ["You are a coding assistant."],
 	messages: [{ role: "user", content: "hello", timestamp: 0 }],

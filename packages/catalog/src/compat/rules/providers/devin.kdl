@@ -1,37 +1,6 @@
 // Catalog entry and deployment contract for "devin".
 
 provider "devin" {
-	default-model "swe-1-6"
-	env "DEVIN_API_KEY"
-	dynamic-models-authoritative #true
-	discovery label="Devin" oauth-provider="devin" {
-		env "DEVIN_API_KEY"
-	}
-
-	// Curated Devin seed — the entire bundled surface for the provider. The
-	// Cascade catalog is credential-scoped (gated per account/team), so catalog
-	// generation never fetches it: baking one account's roster into the shared
-	// bundle would misstate every other account's entitlements and leave zombie
-	// rows behind (see CREDENTIAL_SCOPED_PROVIDERS in generate-models.ts). SWE-1.6
-	// is verified live against `GetCliModelConfigs` (SWE-1.6 Fast is retired);
-	// the seed's `default-model` (`swe-1-6`) must resolve synchronously at boot;
-	// discovery then replaces the seed and the account default it marks wins. Field
-	// shape mirrors `devinModelSpec` so seeded and discovered rows are
-	// indistinguishable downstream.
-	seed api="devin-agent" base-url="https://server.codeium.com" bundle="always" {
-		model "swe-1-6" name="SWE-1.6" {
-			reasoning #true
-			// SWE-1.6 ignores inline images despite upstream `supports_images`
-			// (see DEVIN_IMAGE_BLIND_UIDS in ../discovery/devin.ts).
-			input "text"
-			supports-tools #true
-			// Included in the Coding Plan: upstream reports no cost dimensions.
-			cost input=0 output=0 cache-read=0 cache-write=0
-			limits context=200000 max-tokens=128000
-			supports-parallel-tool-calls #true
-		}
-	}
-
 
 	// Cascade rejects `temperature: 0` with an opaque `invalid_argument`
 	// ("an internal error occurred") while any positive value is accepted;

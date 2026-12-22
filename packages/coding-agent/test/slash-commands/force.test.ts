@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
+import { getFixtureModel } from "../../../catalog/test/model-fixtures";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import { buildNamedToolChoice } from "@oh-my-pi/pi-coding-agent/utils/tool-choice";
@@ -99,23 +99,6 @@ describe("/force slash command", () => {
 		expect(harness.setText).toHaveBeenCalledWith("");
 	});
 
-	it("builds a named Ollama choice for local forced tools", () => {
-		const model = buildModel({
-			id: "ggml-org/gemma-3-1b-it/GGUF",
-			name: "Gemma 3 1B",
-			api: "ollama-chat",
-			provider: "ollama",
-			baseUrl: "http://127.0.0.1:11434",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 32_768,
-			maxTokens: 8_192,
-		}) satisfies Model<"ollama-chat">;
-
-		expect(buildNamedToolChoice("write", model)).toEqual({ type: "function", name: "write" });
-	});
-
 	it("builds a named function choice for OpenRouter models", () => {
 		// OpenRouter used to be modelled as openai-completions and got this choice; since
 		// it became its own api, /force refused every OpenRouter model.
@@ -159,7 +142,7 @@ describe("/force slash command", () => {
 		// api.meta.ai rejects every tool_choice except "auto", so the provider rules omit
 		// the field; a named force would be dropped on the wire instead of honored.
 		for (const provider of ["meta", "muse-code"]) {
-			const model = buildModel(seedModels<"openai-responses">(provider)[0]!);
+			const model = getFixtureModel(provider, "muse-spark-1.1");
 			expect(buildNamedToolChoice("write", model)).toBeUndefined();
 		}
 	});

@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "../../catalog/src/build";
+import type { Context, FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { Effort } from "../../catalog/src/effort";
-import { seedModels } from "../../catalog/src/compat/providers";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { streamOpenAICompletions } from "../src/providers/openai-completions";
 
-const seed = seedModels("yolo-auto").find(entry => entry.id === "qwen3.8-27b");
-if (!seed) throw new Error("Yolo-Auto qwen3.8-27b seed missing");
-const model = buildModel(seed) as Model<"openai-completions">;
+const model = getFixtureModel<"openai-completions">("yolo-auto", "qwen3.8-27b");
 
 const context: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: 0 }],

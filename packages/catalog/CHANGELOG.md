@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed local model backends, provider seed lists, API-key environment mappings and discovery settings from the compatibility rules.
 - Removed the bundled model list from the package. Coda uses models registered from the Chorus manifest.
 - Removed bundled gateway model inference and metrics. Endpoint checks use explicit HTTPS host allowlists instead of model-table origins.
 - Removed provider managers, model discovery, the models.dev fallback, on-disk catalog caches and upstream catalog generation.

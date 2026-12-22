@@ -6,7 +6,7 @@ There are three ownership strata:
 
 - `taxonomy/*.kdl` defines identity: class membership, product families, revision extraction, reviewed exact corrections, and suffix collapse.
 - `classes/*.kdl` defines model-lineage truths: behavior inherent to a model line, optionally scoped to the providers or request adapters where the census established it.
-- `providers/<id>.kdl` is a provider's entry: its catalog identity (default model, env keys, discovery wiring, optional authored seed rows — see [Provider catalog grammar](#provider-catalog-grammar)) plus its deployment contract: behavior imposed by the host and documented per-model residue that taxonomy cannot express exactly.
+- `providers/<id>.kdl` defines deployment and wire behavior, not model lists or credentials.
 - `runtime/behavior.kdl` defines heuristics used before or outside exact model lookup: responses routing, API routes, quota tiers, plan requirements, model limits, roster exclusions, hosted defaults, pricing peers.
 - `auth/<provider>.kdl` defines the provider's auth contract: display name, env-var fallback, credential storage/format, and the declarative login / refresh flow that `@oh-my-pi/pi-ai`'s registry engines interpret (see [Auth grammar](#auth-grammar)).
 
@@ -20,10 +20,10 @@ Both grammars are KDL v2. Unknown nodes/directives and malformed value shapes ar
 cd packages/catalog
 bun run gen:compat        # compiles rules/ → src/compat/rules.json (committed)
 bun test test/compat-compile.test.ts test/compat-conformance.test.ts \
-         test/compat-taxonomy.test.ts test/compat-cascade.test.ts test/compat-parity.test.ts
+         test/compat-taxonomy.test.ts test/compat-cascade.test.ts
 ```
 
-`compat-compile.test.ts` fails when `rules.json` drifts from the KDL sources; `compat-parity.test.ts` proves the engine reproduces every baked `models.json` compat/thinking value. Commit `rules.json` together with the KDL change.
+`compat-compile.test.ts` fails when `rules.json` drifts from the KDL sources. Commit `rules.json` together with the KDL change.
 
 ## Taxonomy grammar
 
@@ -439,67 +439,6 @@ Login kinds:
 - `login "custom" hook="name"` — the whole flow is a named `@oh-my-pi/pi-ai` hook (`src/registry/hooks/custom.ts`).
 
 Hook names are validated against the hook tables in `@oh-my-pi/pi-ai/src/registry/hooks` by that package's `auth-hooks-registry` test. Values marked `encoding="base64"` are public OAuth client ids stored obfuscated to keep secret scanners quiet; they are decoded at runtime.
-
-## Provider catalog grammar
-
-The root `provider "<id>"` node of `providers/<id>.kdl` carries the catalog entry next to the cascade rules. A file that declares `default-model` is a catalog provider (a member of the generated `KnownProvider` union in `src/compat/provider-ids.ts`); a file without it is wire-compat only (custom provider ids such as `llama.cpp`) and may not carry any other entry node. The compiled entries live in `rules.json` under `providers`, keyed by id; runtime accessors are in `src/compat/providers.ts`, and `provider-models/descriptors.ts` pairs each entry with its model-manager factory — the only provider fact that stays in code.
-
-```kdl
-provider "sakana" {
-    default-model "fugu"                          // required for a catalog entry
-    env "SAKANA_API_KEY" "FUGU_API_KEY"           // runtime API-key env fallback, in order
-    dynamic-models-authoritative #true            // discovery replaces bundled rows
-    allow-unauthenticated #true                   // runtime manager without a key
-    skip-cross-provider-reference-fills #true     // generator never backfills from same-id rows elsewhere
-    keep-bundled-names #true                      // discovery never renames a bundled row
-    discovery label="Sakana AI" oauth-provider="sakana" allow-unauthenticated=#true {
-        env "SAKANA_GEN_KEY"                      // generation-time keys; defaults to the provider env
-    }
-    seed api="openai-responses" base-url="https://api.sakana.ai/v1" bundle="fallback" {
-        model "fugu-ultra" name="Fugu Ultra" {
-            reasoning #true
-            input "text"
-            cost input=5 output=30 cache-read=0.5 cache-write=0
-            limits context=1000000                // max-tokens omitted → null
-            thinking-mode "effort"                // thinking-* axes → row.thinking
-            thinking-efforts "high" "max"
-            include-encrypted-reasoning #false    // wire axes → row.compat
-        }
-    }
-
-    // cascade rules follow, as before
-    include-encrypted-reasoning #false
-}
-provider "muse-code" {
-    default-model "muse-spark-1.3"
-    seed api="openai-responses" base-url="https://api.meta.ai/v1" {
-        models-from "meta"                        // copies meta's seed rows under this provider
-    }
-}
-```
-
-Only `discovery` enrolls a provider in `generate-models.ts`; providers without it are never fetched at generation time (see the `charm-hyper` entry for why a live gateway deliberately omits it).
-
-`automatic-default #false` keeps a provider available for explicit selection but excludes it from startup fallback and automatic model presets. The default is `#true`; `apple` opts out because its on-device context cannot accommodate the standard coding-agent prompt in many projects.
-
-`kind-apis { <kind> "<api>" }` maps each non-chat kind (`image`, `tts`, `stt`, `embedding`, `rerank`, `video`) to the API discovery assigns rows of that kind. A runner API must sit under the kind it serves (`RUNNER_API_KINDS` in `src/types.ts`); chat APIs, which serve hosted image generation, and multi-kind `local-inference` may back any kind.
-
-### Seed rows
-
-A `seed` _defines_ bundled rows for providers whose catalog cannot be discovered at generation time — credential-scoped rosters, unauthenticated regens, or models ahead of upstream catalogs. Every other stratum patches rows; this one authors them. Runtime model managers hand the rows to `staticModels` through `seedModels(provider)`; the generator bundles them per the seed's `bundle` policy. Values are literal — a seed never derives from another provider's row, and pricing is never borrowed.
-
-`seed` properties: `api` and `base-url` are per-row defaults (a `model` may override either with the same property names); `bundle` defaults to `always`; `precedence="seed"` is optional. `model` takes the row id positionally, requires `name=`, and its body MUST declare `reasoning`, `input` (`"text"` and/or `"image"`), `cost` (all four per-million rates), and `limits` (`context=` / `max-tokens=`, an omitted limit is `null`); `supports-tools #true` is optional, and `request-model-id "<wire id>"` sets the row's `requestModelId` when the upstream id differs from the row id (an OpenAI Decisions judge row beside the same-id chat model). Any other directive is an axis from the cascade vocabulary: thinking axes become the row's explicit `thinking` (then `thinking-mode` and `thinking-efforts` are both required), wire axes become its explicit `compat` and must apply to the row's API, and catalog axes are rejected because they stay rule-owned in the cascade block. Explicit `thinking`/`compat` on a seed row win over the cascade exactly as they do for any authored spec.
-
-`bundle` decides when the generator includes the rows:
-
-| Policy     | Rows enter the bundle                                                     |
-| ---------- | ------------------------------------------------------------------------- |
-| `always`   | Every regeneration. Same-id upstream/discovery rows win dedup.            |
-| `fallback` | Only when the provider's authoritative catalog discovery did not succeed. |
-| `empty`    | Only when no other source produced a row for the provider.                |
-| `never`    | Never; the provider's runtime model manager is the only consumer.         |
-
-`precedence="seed"` prepends the rows after the previous-snapshot merge and cross-provider reference fills, so the authored row wins dedup and same-id rows on other hosts never overwrite its name or capabilities (QwenCloud Token Plan, Meta). The default `upstream` precedence appends before the snapshot merge, so the current seed — not a stale snapshot copy — is the fallback row.
 
 ## Vendoring provenance
 

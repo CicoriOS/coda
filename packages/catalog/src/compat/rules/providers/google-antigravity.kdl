@@ -1,27 +1,10 @@
 // Provider-wire compat for "google-antigravity"; regenerated from the frozen census using deployment contract selectors.
 
 provider "google-antigravity" {
-	default-model "gemini-3.1-pro"
-	// `fetchAvailableModels` is the account's served roster; bundled rows it
-	// omits (e.g. Claude 5.5 on plans without it) 404 on every request (#14328).
-	dynamic-models-authoritative #true
-	kind-apis {
-		image "google-gemini-cli"
-	}
 	web-search "gemini"
 	// No size rejection up to a 64 MB body; 60 images at the 500 KiB resize
 	// target stay near 41 MB. Gemini counts images only against its context.
 	image-count-budget 60
-
-	seed api="google-gemini-cli" base-url="https://daily-cloudcode-pa.googleapis.com" bundle="always" {
-		model "gemini-3-pro-image" name="Gemini 3 Pro Image" {
-			reasoning #false
-			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
-			limits
-			supports-tools #false
-		}
-	}
 
 	// Routed wire profiles overwrite caller caps with fixed output limits.
 	// Conservatively reject requested bounds for this provider, including

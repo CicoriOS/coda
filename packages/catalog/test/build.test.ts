@@ -828,10 +828,6 @@ describe("openai-completions wire-quirk compat detection", () => {
 	});
 
 	it("maps the remaining provider-keyed wire quirks", () => {
-		expect(resolveModelPolicy(completionsSpec({ provider: "ollama" })).compat.emptyLengthFinishIsContextError).toBe(
-			true,
-		);
-		expect(resolveModelPolicy(completionsSpec()).compat.emptyLengthFinishIsContextError).toBe(false);
 		expect(
 			resolveModelPolicy(completionsSpec({ provider: "openai", baseUrl: "https://api.openai.com/v1" })).compat
 				.usesOpenAIToolCallIdLimit,
@@ -865,14 +861,6 @@ describe("openai-completions wire-quirk compat detection", () => {
 		).compat;
 		expect(remote.streamIdleTimeoutMs).toBeUndefined();
 		expect(remote.replayReasoningContent).toBe(false);
-
-		// A first-party local backend (llama.cpp) still gets both the floor and
-		// the reasoning replay it needs for KV-cache reuse.
-		const native = resolveModelPolicy(
-			completionsSpec({ provider: "llama.cpp", id: "qwen3", baseUrl: "http://127.0.0.1:8080/v1" }),
-		).compat;
-		expect(native.streamIdleTimeoutMs).toBe(300_000);
-		expect(native.replayReasoningContent).toBe(true);
 	});
 
 	it("disables the leaked-markup healer for the official OpenAI endpoint only", () => {

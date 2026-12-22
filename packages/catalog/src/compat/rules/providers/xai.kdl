@@ -1,26 +1,10 @@
 // Provider-wire compat for "xai"; regenerated from the frozen census using deployment contract selectors.
 
 provider "xai" {
-	default-model "grok-4.6"
-	env "XAI_API_KEY"
-	kind-apis {
-		image "openai-images"
-		tts "xai-tts"
-	}
 	web-search "xai"
 	// api.x.ai rejects a body over 50 MiB and counts images only against the
 	// context window; 60 images at the 500 KiB resize target stay near 41 MB.
 	image-count-budget 60
-
-	seed api="xai-tts" base-url="https://api.x.ai/v1" bundle="always" {
-		model "grok-tts" name="Grok TTS" {
-			reasoning #false
-			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
-			limits
-			supports-tools #false
-		}
-	}
 
 	models "grok-imagine-image" {
 		kind "image"
