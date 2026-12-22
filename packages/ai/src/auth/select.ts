@@ -112,75 +112,16 @@ export interface CredentialSelectorDeps {
 
 /** Picks which stored credential serves a request: ordering, usage ranking, OAuth refresh ladder. */
 export class CredentialSelector {
-	/** Tracks next credential index per provider:type key for round-robin distribution (non-session use). */
-	#providerRoundRobinIndex: Map<string, number> = new Map();
 	#deps: CredentialSelectorDeps;
 
 	constructor(deps: CredentialSelectorDeps) {
 		this.#deps = deps;
 	}
 
-	/** Restart round-robin assignments after a provider's credential set changes. */
-	resetRoundRobin(provider: string): void {
-		for (const key of this.#providerRoundRobinIndex.keys()) {
-			if (key.startsWith(`${provider}:`)) {
-				this.#providerRoundRobinIndex.delete(key);
-			}
-		}
-	}
-
-	/**
-	 * Returns next index in round-robin sequence for load distribution.
-	 * Increments stored counter and wraps at total.
-	 */
-	#getNextRoundRobinIndex(providerKey: string, total: number): number {
-		if (total <= 1) return 0;
-		const current = this.#providerRoundRobinIndex.get(providerKey) ?? -1;
-		const next = (current + 1) % total;
-		this.#providerRoundRobinIndex.set(providerKey, next);
-		return next;
-	}
-
-	/**
-	 * FNV-1a hash for deterministic session-to-credential mapping.
-	 * Ensures the same session always starts with the same credential.
-	 */
-	#getHashedIndex(sessionId: string, total: number): number {
-		if (total <= 1) return 0;
-		return Bun.hash.xxHash32(sessionId) % total;
-	}
-
-	/**
-	 * Returns credential indices in priority order for selection.
-	 * With sessionId: starts from hashed index (consistent per session).
-	 * Without sessionId: starts from round-robin index (load balancing).
-	 * Order wraps around so all credentials are tried if earlier ones are blocked.
-	 */
-	#getCredentialOrder(providerKey: string, sessionId: string | undefined, total: number): number[] {
-		if (total <= 1) return [0];
-		const start = sessionId
-			? this.#getHashedIndex(sessionId, total)
-			: this.#getNextRoundRobinIndex(providerKey, total);
-		const order: number[] = [];
-		for (let i = 0; i < total; i++) {
-			order.push((start + i) % total);
-		}
-		return order;
-	}
-
-	/**
-	 * Selects a credential of the specified type for a provider.
-	 * Returns both the credential and its index in the original array (for updates/removal).
-	 * With `sessionId` the scan starts at the session's hashed index; without one it starts at the
-	 * first stored credential and never advances round-robin. Model discovery peeks through this,
-	 * and credential-scoped catalogs (e.g. GitHub Copilot) key their cache rows on the credential
-	 * picked, so a rotating pick would read another account's cache namespace on every pass.
-	 * Blocked credentials are skipped when possible.
-	 */
+	/** Peek in stored order, skipping blocked credentials when possible. */
 	selectByType<T extends AuthCredential["type"]>(
 		provider: string,
 		type: T,
-		sessionId?: string,
 		filter?: (credential: AuthCredential) => boolean,
 	): { credential: Extract<AuthCredential, { type: T }>; index: number } | undefined {
 		const credentials = this.#deps.pool
@@ -202,25 +143,12 @@ export class CredentialSelector {
 		if (credentials.length === 1) return credentials[0];
 
 		const providerKey = providerTypeKey(provider, type);
-		const order = sessionId
-			? this.#getCredentialOrder(providerKey, sessionId, credentials.length)
-			: credentials.map((_, index) => index);
-		const fallback = credentials[order[0]];
-
-		for (const idx of order) {
-			const candidate = credentials[idx];
-			if (!this.#deps.blocks.isBlocked(provider, providerKey, candidate.index)) {
-				return candidate;
-			}
-		}
-
-		return fallback;
+		return credentials.find(candidate => !this.#deps.blocks.isBlocked(provider, providerKey, candidate.index)) ?? credentials[0];
 	}
 
 	async #rankApiKeySelections(args: {
 		providerKey: string;
 		provider: string;
-		order: number[];
 		credentials: ApiKeySelection[];
 		options?: AuthApiKeyOptions;
 		strategy: CredentialRankingStrategy;
@@ -234,9 +162,7 @@ export class CredentialSelector {
 		const ranked: RankedApiKeyCandidate[] = [];
 		const usageTimeout = Math.max(5000, this.#deps.usage.requestTimeoutMs * 1.5);
 		const usagePromise: Promise<Array<UsageRankingResult<ApiKeyCredential> | null>> = Promise.all(
-			args.order.map(async idx => {
-				const selection = args.credentials[idx];
-				if (!selection) return null;
+			args.credentials.map(async selection => {
 				const blockedUntil = this.#deps.blocks.blockedUntil(
 					args.provider,
 					args.providerKey,
@@ -264,9 +190,7 @@ export class CredentialSelector {
 		const usageResults = await Promise.race([usagePromise, timeoutSignal.promise]).then(result => {
 			clearTimeout(timer);
 			if (result) return result;
-			return args.order.map(idx => {
-				const selection = args.credentials[idx];
-				if (!selection) return null;
+			return args.credentials.map(selection => {
 				const blockedUntil = this.#deps.blocks.blockedUntil(
 					args.provider,
 					args.providerKey,
@@ -326,7 +250,6 @@ export class CredentialSelector {
 
 	async selectApiKey(
 		provider: string,
-		sessionId: string | undefined,
 		options: AuthApiKeyOptions | undefined,
 		filter?: (credential: ApiKeyCredential) => boolean,
 	): Promise<ApiKeySelection | undefined> {
@@ -342,17 +265,9 @@ export class CredentialSelector {
 		if (credentials.length === 1) return credentials[0];
 
 		const providerKey = providerTypeKey(provider, "api_key");
-		const order = this.#getCredentialOrder(providerKey, sessionId, credentials.length);
-		const fallback = credentials[order[0]];
 		const strategy = this.#deps.strategies?.(provider);
 		if (!strategy) {
-			for (const idx of order) {
-				const candidate = credentials[idx];
-				if (!this.#deps.blocks.isBlocked(provider, providerKey, candidate.index)) {
-					return candidate;
-				}
-			}
-			return fallback;
+			return credentials.find(candidate => !this.#deps.blocks.isBlocked(provider, providerKey, candidate.index)) ?? credentials[0];
 		}
 
 		const rankingContext: CredentialRankingContext = {
@@ -363,7 +278,6 @@ export class CredentialSelector {
 		const candidates = await this.#rankApiKeySelections({
 			providerKey,
 			provider,
-			order,
 			credentials,
 			options,
 			strategy,
@@ -371,7 +285,7 @@ export class CredentialSelector {
 			blockScope,
 			blockScopes,
 		});
-		return candidates[0]?.selection ?? fallback;
+		return candidates[0]?.selection ?? credentials[0];
 	}
 
 	/**
@@ -382,7 +296,6 @@ export class CredentialSelector {
 	 */
 	async selectServiceTierApiKey(
 		provider: string,
-		sessionId: string | undefined,
 		options: AuthApiKeyOptions | undefined,
 		filter?: (credential: ApiKeyCredential) => boolean,
 	): Promise<ApiKeySelection | undefined> {
@@ -404,7 +317,7 @@ export class CredentialSelector {
 			offering.add(credential);
 		});
 		if (offering.size === 0) return undefined;
-		return this.selectApiKey(provider, sessionId, options, credential => offering.has(credential));
+		return this.selectApiKey(provider, options, credential => offering.has(credential));
 	}
 
 	#serviceTierPreference(
@@ -497,10 +410,7 @@ export class CredentialSelector {
 		const credentials = this.#deps.pool
 			.credentials(provider)
 			.map((credential, index) => ({ credential, index }))
-			.filter(
-				(entry): entry is OAuthSelection =>
-					entry.credential.type === "oauth" && this.#deps.affinity.allows(provider, sessionId, entry.credential),
-			);
+			.filter((entry): entry is OAuthSelection => entry.credential.type === "oauth");
 		const strategy = this.#deps.strategies?.(provider);
 		const rankingContext: CredentialRankingContext = {
 			modelId: options?.modelId,
@@ -680,17 +590,14 @@ export class CredentialSelector {
 		options?: AuthApiKeyOptions,
 	): Promise<OAuthResolutionResult | undefined> {
 		await this.#deps.pool.adoptExternalChanges();
-		const stored = this.#deps.pool
+		const credentials = this.#deps.pool
 			.credentials(provider)
 			.map((credential, index) => ({ credential, index }))
 			.filter((entry): entry is { credential: OAuthCredential; index: number } => entry.credential.type === "oauth");
 		this.#deps.policies.validateFor(
 			provider,
-			stored.map(entry => entry.credential),
+			credentials.map(entry => entry.credential),
 		);
-		// A session restriction drops every other account before ranking, pins,
-		// and the fallback passes below, so none of them can route back to it.
-		const credentials = stored.filter(entry => this.#deps.affinity.allows(provider, sessionId, entry.credential));
 
 		if (credentials.length === 0) return undefined;
 		// Ranking and preflight both await provider work; preserve the row each
@@ -699,7 +606,6 @@ export class CredentialSelector {
 		this.#deps.policies.validateUsageCapability(provider, this.#deps.usage.canFetchOAuthUsage(provider));
 
 		const providerKey = providerTypeKey(provider, "oauth");
-		const order = this.#getCredentialOrder(providerKey, sessionId, credentials.length);
 		const strategy = this.#deps.strategies?.(provider);
 		const rankingContext: CredentialRankingContext = {
 			modelId: options?.modelId,
@@ -795,7 +701,7 @@ export class CredentialSelector {
 						this.#deps.policies.forCredential(provider, credentials[rightIndex]!.credential)?.priority ?? 0;
 					return rightPriority - leftPriority || leftIndex - rightIndex;
 				})
-			: order;
+			: baseRankingOrder;
 		let rankingOrder = shouldRank && sessionId ? baseRankingOrder : policyOrder;
 		const sessionPreferredRankingPos =
 			shouldRank && sessionId && sessionPreferredIndex !== undefined && !hasPlanRequirement
@@ -1102,18 +1008,7 @@ export class CredentialSelector {
 			? [explicitPin, ...candidates.filter(candidate => candidate !== explicitPin)]
 			: candidates;
 
-		let checkPoolExhaustion = this.#deps.affinity.isRestricted(provider, sessionId);
 		for (const pass of passes) {
-			if (pass.allowBlocked && checkPoolExhaustion) {
-				checkPoolExhaustion = false;
-				const reason = this.#deps.blocks.describeOrgPolicyPoolExhaustion(
-					provider,
-					sessionId,
-					this.#deps.affinity,
-					blockScopes,
-				);
-				if (reason) throw new AIError.MissingApiKeyError(provider, reason);
-			}
 			for (const candidate of pass.allowBlocked ? lastResortCandidates : candidates) {
 				if (preflightFailures.has(candidate)) continue;
 				const candidateAccountKey = oauthAccountKey(candidate.selection.credential);

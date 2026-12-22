@@ -2550,9 +2550,6 @@ export class TurnRecovery {
 				if (!this.#host.contextFitsModel(candidate, options?.preserveFailedTurn ? undefined : failedMessage)) {
 					continue;
 				}
-				// A session restricted to an OAuth account pool throws for a provider
-				// none of its pooled accounts can serve; that candidate is unavailable,
-				// exactly like one without a credential.
 				let apiKey: string | undefined;
 				try {
 					apiKey = await this.#host.modelRegistry.getApiKey(candidate, this.#host.sessionId());
@@ -2945,7 +2942,6 @@ export class TurnRecovery {
 			if (reasonBackoffMs > delayMs) delayMs = reasonBackoffMs;
 		}
 		let switchedCredential = false;
-		let poolUnavailableReason: string | undefined;
 		let switchedModel = false;
 		// Set when a usage-limit error pinned the wait to credential
 		// availability — suppresses the generic retry-after bump below.
@@ -3068,7 +3064,6 @@ export class TurnRecovery {
 					},
 				);
 				switchedCredential = rotation.switched;
-				poolUnavailableReason = rotation.poolUnavailableReason;
 				// Rotation is advisory: expired blocks or a repeatedly offered sibling
 				// must not retry beyond one pool traversal in this saga.
 				switchedCredential &&= rotationsRemaining > 0;
@@ -3281,8 +3276,6 @@ export class TurnRecovery {
 			}
 		}
 
-		const terminalError = poolUnavailableReason ? `${errorMessage}\n\n${poolUnavailableReason}` : errorMessage;
-
 		if (retryBudgetExhausted && staleUsageLimit) {
 			// The spent attempts and their backoff belong to the replaced provider.
 			// Give the selected model its first request without inheriting the old
@@ -3292,9 +3285,9 @@ export class TurnRecovery {
 		} else if (retryBudgetExhausted) {
 			if (!switchedModel && !switchedCredential) {
 				const attempt = this.#retryAttempt - 1;
-				message.errorMessage = `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${terminalError}`;
+				message.errorMessage = `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${errorMessage}`;
 				await this.#closeRetrySaga(
-					{ success: false, attempt, finalError: terminalError },
+					{ success: false, attempt, finalError: errorMessage },
 					{ terminalTurn: message, retryErrors: { status: "superseded" } },
 				);
 				return false;
@@ -3314,7 +3307,6 @@ export class TurnRecovery {
 			!stripDemotedReasoning &&
 			!resampleMidStreamRefusal
 		) {
-			if (poolUnavailableReason) message.errorMessage = terminalError;
 			// A prior attempt in this saga already announced `auto_retry_start`
 			// (retryAttempt was incremented for each call to this method, so > 1
 			// means at least one earlier attempt started the loop) but this
@@ -3324,7 +3316,7 @@ export class TurnRecovery {
 			// an announcement that never resolves.
 			if (this.#retryAttempt > 1) {
 				await this.#closeRetrySaga(
-					{ success: false, attempt: this.#retryAttempt - 1, finalError: terminalError },
+					{ success: false, attempt: this.#retryAttempt - 1, finalError: errorMessage },
 					{ terminalTurn: message },
 				);
 			}

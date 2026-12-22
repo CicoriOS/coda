@@ -1,5 +1,5 @@
 import { type MessagePort, parentPort } from "node:worker_threads";
-import { AuthStorage, type SessionRestrictionLease } from "@oh-my-pi/pi-ai";
+import { AuthStorage } from "@oh-my-pi/pi-ai";
 import { MissingApiKeyError } from "@oh-my-pi/pi-ai/error";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { anthropicSlowModeLanes } from "../../src/session/anthropic-slow-mode";
@@ -13,8 +13,6 @@ export interface AuthProbe {
 	key(provider: string, sessionId: string): Promise<string | undefined>;
 	keyError(provider: string, sessionId: string): Promise<{ missingApiKey: boolean; message: string }>;
 	accountId(provider: string, sessionId: string): Promise<string | undefined>;
-	restrict(provider: string, sessionId: string, identityKeys: string[]): Promise<number>;
-	unrestrict(provider: string, sessionId: string, handle: number): Promise<void>;
 	sameStorage(storage: AuthStorage): Promise<boolean>;
 	watchGenerations(): Promise<void>;
 	generations(): Promise<number[]>;
@@ -47,7 +45,6 @@ function isTestGlobals(value: unknown): value is AuthTestGlobals {
 }
 
 function buildProbe(storage: AuthStorage): AuthProbe {
-	const leases: SessionRestrictionLease[] = [];
 	const seen: number[] = [];
 	let unwatch: (() => void) | undefined;
 	let firstRegistry: ModelRegistry | undefined;
@@ -65,13 +62,6 @@ function buildProbe(storage: AuthStorage): AuthProbe {
 			}
 		},
 		accountId: async (provider, sessionId) => storage.oauth.identity(provider, sessionId)?.accountId,
-		restrict: async (provider, sessionId, identityKeys) =>
-			leases.push(storage.sessions.restrict(provider, sessionId, identityKeys)) - 1,
-		unrestrict: async (provider, sessionId, handle) => {
-			const lease = leases[handle];
-			if (lease === undefined) throw new Error(`no lease ${handle}`);
-			storage.sessions.unrestrict(provider, sessionId, lease);
-		},
 		sameStorage: async other => other === storage,
 		watchGenerations: async () => {
 			unwatch = storage.credentials.onGeneration(generation => {

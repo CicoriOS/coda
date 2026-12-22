@@ -94,37 +94,6 @@ describe("AuthStorage OAuth account selection", () => {
 		);
 	});
 
-	test("inherited session affinity keeps usage rotation on the selected account", async () => {
-		const storage = authStorage;
-		if (!storage) throw new Error("test setup failed");
-		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (provider, credentials) => {
-			const credential = credentials[provider];
-			return credential ? { newCredentials: credential, apiKey: credential.access } : null;
-		});
-		await storage.credentials.set(PROVIDER, [oauthCredential("a"), oauthCredential("b")]);
-		const accountB = storage.oauth.accounts(PROVIDER)[1];
-		if (!accountB) throw new Error("expected second OAuth account");
-		expect(storage.sessions.pin(PROVIDER, "parent-session", accountB.credentialId)).toBe(true);
-
-		expect(storage.sessions.inherit("parent-session", "child-session")).toBe(1);
-		expect(storage.oauth.accounts(PROVIDER, "child-session").find(account => account.active)?.email).toBe(
-			"b@example.com",
-		);
-		expect(
-			await withOAuthAccess(storage, PROVIDER, access => Promise.resolve(access.email), {
-				sessionId: "child-session",
-			}),
-		).toBe("b@example.com");
-
-		const outcome = await storage.limits.markReached(PROVIDER, "child-session", { retryAfterMs: 60_000 });
-		expect(outcome.switched).toBe(true);
-		expect(
-			await withOAuthAccess(storage, PROVIDER, access => Promise.resolve(access.email), {
-				sessionId: "child-session",
-			}),
-		).toBe("a@example.com");
-	});
-
 	test("tries undiscovered accounts before reusing rate-limited discovery matches", async () => {
 		const storage = authStorage;
 		if (!storage) throw new Error("test setup failed");

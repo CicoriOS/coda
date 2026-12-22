@@ -793,8 +793,6 @@ export type RotateCredentialOptions = {
 export interface CredentialRotation {
 	switched: boolean;
 	afterSiblingWait?: boolean;
-	/** Explanation when a restricted pool is blocked and includes an OAuth organization rejection. */
-	poolUnavailableReason?: string;
 }
 
 /** Controller accepted by {@link OAuthApi.login}; onAuth/onPrompt are required. */
@@ -939,8 +937,7 @@ export interface KeysApi {
 	 */
 	get(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<string | undefined>;
 	/**
-	 * Warm usage needed by an unpinned OAuth selection without choosing a key,
-	 * advancing round-robin state, or pinning an account. Existing overrides,
+	 * Warm usage needed by OAuth selection without choosing a key or pinning an account. Existing overrides,
 	 * pinned sessions, and pools that do not rank usage do no work.
 	 */
 	prefetchUsage(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<void>;
@@ -1088,7 +1085,7 @@ export interface OAuthApi {
 	 * Resolve every stored OAuth credential for `provider` independently.
 	 *
 	 * Refreshes credentials through the same broker/local path as
-	 * {@link AuthStorage.oauth.access}, but does not rank, round-robin, or
+	 * {@link AuthStorage.oauth.access}, but does not rank or
 	 * stop after the first usable account. Intended for diagnostics that must
 	 * exercise each stored account exactly once.
 	 */
@@ -1152,12 +1149,6 @@ export interface OAuthApi {
 	): Promise<StoredOAuthRefreshResult<T>>;
 }
 
-/**
- * Handle for one {@link SessionsApi.restrict} call. {@link SessionsApi.unrestrict}
- * lifts a restriction only with the lease of the call that installed it.
- */
-export type SessionRestrictionLease = symbol;
-
 /** Session credential affinity operations. */
 export interface SessionsApi {
 	/**
@@ -1174,47 +1165,6 @@ export interface SessionsApi {
 	 * account, a stale resume re-ranks.
 	 */
 	pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean;
-	/**
-	 * Copy stored credential affinities from one live session to another.
-	 *
-	 * The target receives its own sticky entries, so request resolution, usage
-	 * blocking, credential rotation, metadata, and persisted pins all continue
-	 * through the target session id without retaining a live dependency on the
-	 * source session. `include` limits the copy to the providers it accepts,
-	 * given whether the source's affinity is an explicit user pin.
-	 */
-	inherit(
-		sourceSessionId: string,
-		targetSessionId: string,
-		include?: (provider: string, explicit: boolean) => boolean,
-	): number;
-	/**
-	 * Restrict one session's credentials for `provider` to the OAuth accounts
-	 * whose identity key (`email:<address>|org:<id>` for org-scoped providers;
-	 * otherwise `account:`, `email:`, or `project:` — the keys broker account
-	 * pools use) is listed. Selection, session pins, inherited affinity,
-	 * fallback passes, and rotation never leave the list, and runtime, config,
-	 * environment, and stored API keys are not used for that session; when no
-	 * listed account can serve, key resolution fails instead of borrowing
-	 * another account. An empty list allows no account. Replaces any earlier
-	 * restriction for the same provider and session; {@link inherit} does not
-	 * copy restrictions. Restrictions are never evicted, because that would
-	 * widen a live session; the owner passes the returned lease to
-	 * {@link unrestrict} when the session ends.
-	 */
-	restrict(provider: string, sessionId: string, identityKeys: readonly string[]): SessionRestrictionLease;
-	/**
-	 * Lift the restriction that `lease` installed. Once a later {@link restrict}
-	 * call has replaced it for the same provider and session, this does nothing,
-	 * so a stale owner never lifts the restriction a newer owner relies on.
-	 */
-	unrestrict(provider: string, sessionId: string, lease: SessionRestrictionLease): void;
-	/**
-	 * Whether stored credential `credentialId` may serve `sessionId`: always for
-	 * an unrestricted session, otherwise only an OAuth account its
-	 * {@link restrict} list names.
-	 */
-	permits(provider: string, sessionId: string, credentialId: number): boolean;
 	/**
 	 * Release a session's sticky credential so its next {@link getApiKey} call
 	 * re-runs native pool ranking. This never blocks or penalizes the released
@@ -1303,7 +1253,7 @@ export interface UsageApi {
 export interface HealthApi {
 	/**
 	 * Inspect the credential pool that {@link getApiKey} would use for one model
-	 * without advancing round-robin state or changing session stickiness.
+	 * without changing session stickiness.
 	 *
 	 * Pool aggregation is deliberately conservative: one healthy sibling makes
 	 * the model healthy, while any unknown sibling prevents a depleted/reserve

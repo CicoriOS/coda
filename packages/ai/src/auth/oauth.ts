@@ -115,13 +115,7 @@ export class OAuthAccounts implements OAuthApi {
 	 * retryable) when a retryable refresh failure left no usable credential.
 	 */
 	async access(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<OAuthAccess | undefined> {
-		// Runtime / config overrides intentionally short-circuit OAuth: when the
-		// user has pinned an API key, they expect the OAuth identity to be
-		// suppressed (same contract as account identity lookup). A session
-		// restricted to an account pool never uses a runtime key.
-		if (this.#deps.overrides.suppressesOAuth(provider, this.#deps.affinity.isRestricted(provider, sessionId))) {
-			return undefined;
-		}
+		if (this.#deps.overrides.has(provider)) return undefined;
 		const resolved = await this.#deps.selector.resolveOAuth(provider, sessionId, options);
 		if (!resolved) return undefined;
 		const { credential, credentialId } = resolved;
@@ -233,9 +227,7 @@ export class OAuthAccounts implements OAuthApi {
 	 * credential.
 	 */
 	accounts(provider: string, sessionId?: string): OAuthAccountSummary[] {
-		if (this.#deps.overrides.suppressesOAuth(provider, this.#deps.affinity.isRestricted(provider, sessionId))) {
-			return [];
-		}
+		if (this.#deps.overrides.has(provider)) return [];
 		const sessionCredential = this.#deps.affinity.get(provider, sessionId);
 		const activeCredentialId =
 			sessionCredential?.type === "oauth"

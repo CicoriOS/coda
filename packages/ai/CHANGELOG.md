@@ -6,6 +6,7 @@
 
 - Removed the auth broker, gateway and server-side protocol adapters.
 - Removed built-in provider logins, environment key lookup and quota adapters. Extensions can still register OAuth and usage providers.
+- Removed per-session OAuth allowlists and inherited account selection.
 
 - Built-in chat now uses only the four Chorus transports. Requests no longer fall back to upstream credentials or alternate Antigravity endpoints.
 

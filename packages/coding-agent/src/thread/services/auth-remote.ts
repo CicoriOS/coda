@@ -58,7 +58,6 @@ import type {
 	ResolvedApiKey,
 	RotateCredentialOptions,
 	ServiceTier,
-	SessionRestrictionLease,
 	SessionsApi,
 	StoredAuthCredential,
 	StoredCredentialBlock,
@@ -82,7 +81,6 @@ import { type RemoteObject, RpcClosedError } from "../rpc";
 import type {
 	AuthStorageProtocol,
 	BaseUrlTable,
-	InheritTable,
 	ProviderAuthAvailability,
 	SlowModeLaneProtocol,
 	SlowModeLanesProtocol,
@@ -387,56 +385,15 @@ class RemoteOAuth implements OAuthApi {
 	}
 }
 
-/** Worker-side record of one `sessions.restrict` lease; the main thread holds the real lease. */
-interface RemoteLease {
-	readonly id: number;
-	readonly provider: string;
-	readonly sessionId: string;
-}
-
 class RemoteSessions implements SessionsApi {
 	readonly #remote: AuthRemote;
-	readonly #availability: RemoteAuthAvailability;
-	readonly #leases = new Map<SessionRestrictionLease, RemoteLease>();
 
-	constructor(remote: AuthRemote, availability: RemoteAuthAvailability) {
+	constructor(remote: AuthRemote) {
 		this.#remote = remote;
-		this.#availability = availability;
 	}
 
 	pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean {
 		return this.#remote.callSync("sessions.pin", provider, sessionId, credentialId, options);
-	}
-	inherit(
-		sourceSessionId: string,
-		targetSessionId: string,
-		include?: (provider: string, explicit: boolean) => boolean,
-	): number {
-		let table: InheritTable | undefined;
-		if (include) {
-			table = {};
-			// Main consults the table for stored providers only; the availability domain covers them.
-			for (const provider of this.#availability.providers()) {
-				table[provider] = [include(provider, false), include(provider, true)];
-			}
-		}
-		return this.#remote.callSync("sessions.inherit", sourceSessionId, targetSessionId, table);
-	}
-	restrict(provider: string, sessionId: string, identityKeys: readonly string[]): SessionRestrictionLease {
-		const id = this.#remote.callSync("sessions.restrict", provider, sessionId, identityKeys);
-		const lease: SessionRestrictionLease = Symbol(`restrict:${provider}:${sessionId}`);
-		this.#leases.set(lease, { id, provider, sessionId });
-		return lease;
-	}
-	unrestrict(provider: string, sessionId: string, lease: SessionRestrictionLease): void {
-		const entry = this.#leases.get(lease);
-		if (!entry) return;
-		// Mirrors the main side: a call naming another session leaves the lease usable.
-		if (entry.provider === provider && entry.sessionId === sessionId) this.#leases.delete(lease);
-		this.#remote.notify("sessions.unrestrict", provider, sessionId, entry.id);
-	}
-	permits(provider: string, sessionId: string, credentialId: number): boolean {
-		return this.#remote.callSync("sessions.permits", provider, sessionId, credentialId);
 	}
 	release(provider: string, sessionId: string): boolean {
 		return this.#remote.callSync("sessions.release", provider, sessionId);
@@ -596,7 +553,7 @@ class RemoteBlocks implements BlocksApi {
 
 /**
  * Backend of a worker thread's `AuthStorage`: every namespace runs on the main
- * thread's instance, so pins, restrictions, refresh single-flight, round-robin,
+ * thread's instance, so pins, refresh single-flight,
  * and block/usage caches have one owner. The store's lifetime belongs to the
  * main thread: {@link replaceStore} is refused and {@link close} is a no-op.
  */
@@ -617,7 +574,7 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 		this.credentials = new RemoteCredentials(remote);
 		this.keys = new RemoteKeys(remote, availability);
 		this.oauth = new RemoteOAuth(remote, availability);
-		this.sessions = new RemoteSessions(remote, availability);
+		this.sessions = new RemoteSessions(remote);
 		this.usage = new RemoteUsage(remote, availability);
 		this.health = new RemoteHealth(remote, availability);
 		this.limits = new RemoteLimits(remote);

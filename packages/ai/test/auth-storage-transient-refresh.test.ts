@@ -4,12 +4,10 @@
  * non-retryable, so a single blip used to end an unattended session with
  * "No API key for provider" while the stored credential was still valid.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
-
-const ENV_KEYS = ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"] as const;
 
 const expiredOAuth = () => ({
 	type: "oauth" as const,
@@ -22,28 +20,16 @@ const unexpiredOAuth = () => ({
 	type: "oauth" as const,
 	access: "live-access",
 	refresh: "refresh-1",
-	expires: Date.now() + 4 * 60_000,
+	expires: Date.now() + 30_000,
 });
 
 describe("AuthStorage transient OAuth refresh failure", () => {
-	const saved: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
 	let storage: AuthStorage | undefined;
-
-	beforeEach(() => {
-		for (const key of ENV_KEYS) {
-			saved[key] = process.env[key];
-			delete process.env[key];
-		}
-	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
 		storage?.close();
 		storage = undefined;
-		for (const key of ENV_KEYS) {
-			if (saved[key] === undefined) delete process.env[key];
-			else process.env[key] = saved[key];
-		}
 	});
 
 	const open = async (): Promise<AuthStorage> => {
@@ -70,7 +56,6 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 	it("keeps serving an unexpired token while its renewal fails transiently", async () => {
 		const auth = await open();
-		// Inside Anthropic's 5-minute renewal window, outside the 60s default.
 		await auth.credentials.set("anthropic", [unexpiredOAuth()]);
 		const refresh = vi
 			.spyOn(oauthUtils, "refreshOAuthToken")
@@ -101,16 +86,6 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 		expect(await auth.keys.get("anthropic", "session")).toBeUndefined();
 		expect(auth.credentials.has("anthropic")).toBe(true);
-	});
-
-	it("surfaces the refresh failure for a session restricted to its account pool", async () => {
-		const auth = await open();
-		await auth.credentials.set("anthropic", [{ ...expiredOAuth(), accountId: "acc-a" }]);
-		auth.sessions.restrict("anthropic", "child", ["account:acc-a"]);
-		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(new Error("fetch failed: ECONNRESET"));
-
-		const error = await auth.keys.getWithCredential("anthropic", "child").catch((err: unknown) => err);
-		expect(error).toBeInstanceOf(AIError.OAuthRefreshUnavailableError);
 	});
 
 	it("still falls back to a stored API key when OAuth refresh fails transiently", async () => {

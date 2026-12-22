@@ -45,14 +45,8 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 	let storage: AuthStorage;
 	let requests: CapturedRequest[];
 	let unexpectedRequests: string[];
-	let previousApiKey: string | undefined;
-	let previousOAuthToken: string | undefined;
 
 	beforeEach(async () => {
-		previousApiKey = process.env.ANTHROPIC_API_KEY;
-		previousOAuthToken = process.env.ANTHROPIC_OAUTH_TOKEN;
-		delete process.env.ANTHROPIC_API_KEY;
-		delete process.env.ANTHROPIC_OAUTH_TOKEN;
 		unexpectedRequests = [];
 		vi.spyOn(globalThis, "fetch").mockImplementation(
 			Object.assign(
@@ -84,10 +78,6 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 
 	afterEach(async () => {
 		vi.restoreAllMocks();
-		if (previousApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
-		else process.env.ANTHROPIC_API_KEY = previousApiKey;
-		if (previousOAuthToken === undefined) delete process.env.ANTHROPIC_OAUTH_TOKEN;
-		else process.env.ANTHROPIC_OAUTH_TOKEN = previousOAuthToken;
 		storage.close();
 		await fs.rm(dir, { recursive: true, force: true });
 		expect(unexpectedRequests).toEqual([]);
@@ -183,7 +173,7 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 		});
 		expect(result.stopReason).toBe("stop");
 		expect(bearers()).toEqual(TOKENS.map(token => `Bearer ${token}`));
-		expect(blocks(0)).toEqual(["tier:mythos"]);
+		expect(blocks(0)).toEqual([""]);
 		expect(blocks(1)).toEqual([`model-policy:${MODEL_ID}`]);
 		expect(blocks(2)).toEqual([]);
 	});
@@ -243,7 +233,6 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 		expect(bearers()).toEqual([`Bearer ${TOKENS[0]}`, `Bearer ${TOKENS[1]}`]);
 		expect(await storage.keys.get("anthropic", "healthy-session", { modelId: MODEL_ID })).toBe(TOKENS[2]);
 		expect(await storage.keys.get("anthropic", sessionId, { modelId: OPUS_ID })).toBe(TOKENS[1]);
-		expect(storage.sessions.inherit(sessionId, "copied-healthy-pin", (_provider, explicit) => explicit)).toBe(1);
 	});
 
 	it("replaces the denying session's pin with the serving sibling without blocking other models", async () => {
@@ -260,7 +249,6 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 		expect(await storage.keys.get("anthropic", sessionId, { modelId: MODEL_ID })).toBe(TOKENS[1]);
 		// Pins are provider/session-scoped, not per-model: retry replaces the failed pin.
 		expect(await storage.keys.get("anthropic", sessionId, { modelId: OPUS_ID })).toBe(TOKENS[1]);
-		expect(storage.sessions.inherit(sessionId, "copied-failed-pin", (_provider, explicit) => explicit)).toBe(0);
 		expect(await storage.keys.get("anthropic", "other-model-pin", { modelId: OPUS_ID })).toBe(TOKENS[0]);
 	});
 });
@@ -271,14 +259,8 @@ describe("Anthropic pooled OAuth metadata identity", () => {
 	let store: SqliteAuthCredentialStore;
 	let storage: AuthStorage;
 	let requests: CapturedRequest[];
-	let previousApiKey: string | undefined;
-	let previousOAuthToken: string | undefined;
 
 	beforeEach(async () => {
-		previousApiKey = process.env.ANTHROPIC_API_KEY;
-		previousOAuthToken = process.env.ANTHROPIC_OAUTH_TOKEN;
-		delete process.env.ANTHROPIC_API_KEY;
-		delete process.env.ANTHROPIC_OAUTH_TOKEN;
 		dir = await fs.mkdtemp(path.join(os.tmpdir(), "pi-ai-anthropic-device-id-"));
 		store = await SqliteAuthCredentialStore.open(path.join(dir, "auth.db"));
 		storage = new AuthStorage(store, { usageProviderResolver: () => undefined });
@@ -286,10 +268,6 @@ describe("Anthropic pooled OAuth metadata identity", () => {
 	});
 
 	afterEach(async () => {
-		if (previousApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
-		else process.env.ANTHROPIC_API_KEY = previousApiKey;
-		if (previousOAuthToken === undefined) delete process.env.ANTHROPIC_OAUTH_TOKEN;
-		else process.env.ANTHROPIC_OAUTH_TOKEN = previousOAuthToken;
 		storage.close();
 		await fs.rm(dir, { recursive: true, force: true });
 	});

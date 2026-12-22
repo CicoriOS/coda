@@ -15,13 +15,12 @@ import type {
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createMockModel, type MockResponse, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
 import * as aiStream from "@oh-my-pi/pi-ai/stream";
 import { kCursorExecResolved, kStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { SqliteAuthCredentialStore } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
-import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
+import type { AuthStorageOptions } from "@oh-my-pi/pi-ai/auth-storage";
+import type { CredentialRankingStrategy, UsageProvider } from "@oh-my-pi/pi-ai/usage";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -89,9 +88,6 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	beforeEach(async () => {
-		// A live env var now overrides a stored static api_key; these tests rotate stored Anthropic
-		// credentials, so neutralize env resolution (ignores every provider's ambient env key).
-		vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined);
 		for (const provider of ["anthropic", "openai-codex"]) {
 			await authStorage.credentials.remove(provider);
 		}
@@ -209,8 +205,6 @@ describe("AgentSession retry delay cap", () => {
 			outcome: "fallback",
 		},
 	])("Antigravity $name", async ({ maxDelayMs, outcome }) => {
-		// Antigravity is paused in its auth rules; its retry handling stays for when it is turned back on.
-		vi.spyOn(compatAuth, "providerDisabledReason").mockReturnValue(undefined);
 		const model = getBundledModel("google-antigravity", "gemini-3.7-flash");
 		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
 		if (!model || !fallbackModel) {
@@ -942,8 +936,7 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	/**
-	 * Isolated AuthStorage whose opencode-go usage endpoint reports the given
-	 * rolling/weekly windows. Lets recovery tests drive report-derived
+	 * Extension usage reports with rolling and weekly windows. Drives report-derived
 	 * unblock deadlines without network access. A past `resetsAtIso` models
 	 * an exhausted window with no future reset (e.g. a permanent cap). The
 	 * caller owns closing the storage.
@@ -953,34 +946,41 @@ describe("AgentSession retry delay cap", () => {
 		percent: number;
 		resetsAtIso: string;
 	}
+	function usageWindows(windows: (key?: string) => OpencodeWindowSpec[]): AuthStorageOptions {
+		const usage: UsageProvider = {
+			id: "opencode-go",
+			async fetchUsage({ provider, credential }) {
+				return {
+					provider,
+					fetchedAt: Date.now(),
+					limits: windows(credential.apiKey).map((spec, index) => {
+						const id = index === 0 ? "rolling" : "weekly";
+						return {
+							id, label: id, scope: { provider, windowId: id },
+							window: { id, label: id, resetsAt: Date.parse(spec.resetsAtIso) },
+							amount: { unit: "percent", usedFraction: spec.percent / 100 },
+							status: spec.status === "ok" ? "ok" : "exhausted",
+						};
+					}),
+				};
+			},
+		};
+		const strategy: CredentialRankingStrategy = {
+			findWindowLimits: report => ({ primary: report.limits[0], secondary: report.limits[1] }),
+			windowDefaults: { primaryMs: 5 * 3_600_000, secondaryMs: 7 * 24 * 3_600_000 },
+		};
+		return {
+			usageProviderResolver: provider => (provider === usage.id ? usage : undefined),
+			rankingStrategyResolver: provider => (provider === usage.id ? strategy : undefined),
+		};
+	}
 	async function createOpencodeStorageWithUsage(
 		rolling: OpencodeWindowSpec,
 		weekly: OpencodeWindowSpec,
 	): Promise<AuthStorage> {
-		const windowPayload = (spec: OpencodeWindowSpec): Record<string, unknown> => ({
-			status: spec.status,
-			percent: spec.percent,
-			resetsAt: spec.resetsAtIso,
-		});
+		const usage = usageWindows(() => [rolling, weekly]);
 		const localStore = new SqliteAuthCredentialStore(new Database(":memory:"));
-		const localStorage = new AuthStorage(localStore, {
-			usageProviderResolver: provider => (provider === "opencode-go" ? opencodeGoUsageProvider : undefined),
-			usageFetch: (async () =>
-				new Response(
-					JSON.stringify({
-						usage: {
-							rolling: windowPayload(rolling),
-							weekly: windowPayload(weekly),
-							monthly: {
-								status: "ok",
-								percent: 8,
-								resetsAt: new Date(Date.now() + 30 * 24 * 3_600_000).toISOString(),
-							},
-						},
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } },
-				)) as unknown as typeof fetch,
-		});
+		const localStorage = new AuthStorage(localStore, usage);
 		await localStorage.credentials.reload();
 		await localStorage.credentials.set("opencode-go", { type: "api_key", key: "opencode-go-usage-key" });
 		return localStorage;
@@ -1327,30 +1327,15 @@ describe("AgentSession retry delay cap", () => {
 		const startMs = Date.now();
 		let now = startMs;
 		let exhaustedKey: string | undefined;
-		const windowPayload = (status: "ok" | "rate-limited", percent: number, resetsAtMs: number) => ({
-			status,
-			percent,
-			resetsAt: new Date(resetsAtMs).toISOString(),
-		});
-		const localStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")), {
-			usageProviderResolver: provider => (provider === "opencode-go" ? opencodeGoUsageProvider : undefined),
-			usageFetch: (async (_url: string, init?: RequestInit) => {
-				const authorization = new Headers(init?.headers).get("authorization");
-				const exhausted = exhaustedKey !== undefined && authorization === `Bearer ${exhaustedKey}`;
-				return new Response(
-					JSON.stringify({
-						usage: {
-							rolling: windowPayload("ok", 12, startMs + 300_000),
-							weekly: exhausted
-								? windowPayload("rate-limited", 100, startMs + 2 * 24 * 3_600_000)
-								: windowPayload("ok", 20, startMs + 2 * 24 * 3_600_000),
-							monthly: windowPayload("ok", 8, startMs + 30 * 24 * 3_600_000),
-						},
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } },
-				);
-			}) as unknown as typeof fetch,
-		});
+		const usage = usageWindows(key => [
+			{ status: "ok", percent: 12, resetsAtIso: new Date(startMs + 300_000).toISOString() },
+			{
+				status: exhaustedKey && key === exhaustedKey ? "rate-limited" : "ok",
+				percent: exhaustedKey && key === exhaustedKey ? 100 : 20,
+				resetsAtIso: new Date(startMs + 2 * 24 * 3_600_000).toISOString(),
+			},
+		]);
+		const localStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")), usage);
 		try {
 			await localStorage.credentials.reload();
 			await localStorage.credentials.set("opencode-go", [
@@ -1721,30 +1706,10 @@ describe("AgentSession retry delay cap", () => {
 			throw new Error("Expected bundled OpenCode Go test model to exist");
 		}
 
-		const windowPayload = (status: "ok" | "rate-limited", resetsAtIso: string): Record<string, unknown> => ({
-			status,
-			percent: 100,
-			resetsAt: resetsAtIso,
-		});
-		const usageOptions = {
-			usageProviderResolver: (provider: string) =>
-				provider === "opencode-go" ? opencodeGoUsageProvider : undefined,
-			usageFetch: (async () =>
-				new Response(
-					JSON.stringify({
-						usage: {
-							rolling: windowPayload("ok", new Date(Date.now() + 300_000).toISOString()),
-							weekly: windowPayload("rate-limited", new Date(Date.now() + 300_000).toISOString()),
-							monthly: {
-								status: "ok",
-								percent: 8,
-								resetsAt: new Date(Date.now() + 30 * 24 * 3_600_000).toISOString(),
-							},
-						},
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } },
-				)) as unknown as typeof fetch,
-		};
+		const usageOptions = usageWindows(() => [
+			{ status: "ok", percent: 12, resetsAtIso: new Date(Date.now() + 300_000).toISOString() },
+			{ status: "rate-limited", percent: 100, resetsAtIso: new Date(Date.now() + 300_000).toISOString() },
+		]);
 
 		const store = new SqliteAuthCredentialStore(new Database(":memory:"));
 		const priorStorage = new AuthStorage(store, usageOptions);
@@ -2775,69 +2740,6 @@ describe("AgentSession retry delay cap", () => {
 			}
 		},
 	);
-
-	it.each([0, 1])("explains a restricted OAuth pool denial with retry.maxRetries=%d", async maxRetries => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
-		const providerSessionId = `restricted-org-policy-${maxRetries}`;
-		const identity = "email:denied@example.test|org:denied-org";
-		await authStorage.credentials.set("anthropic", [
-			{
-				type: "oauth",
-				access: "denied-access",
-				refresh: "denied-refresh",
-				expires: Date.now() + 3_600_000,
-				email: "denied@example.test",
-				orgId: "denied-org",
-			},
-		]);
-		const lease = authStorage.sessions.restrict("anthropic", providerSessionId, [identity]);
-		try {
-			registerMockApi(RETRY_CAP_MOCK_API_SOURCE);
-			const providerError =
-				'403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}},"request_id":"req_org_policy_test"}';
-			const requestedKeys: string[] = [];
-			const mock = createMockModel({
-				id: model.id,
-				provider: model.provider,
-				handler: (_context, options) => {
-					requestedKeys.push(resolveInitialApiKey(options?.apiKey));
-					return { stopReason: "error", errorMessage: providerError };
-				},
-			});
-			const agent = new Agent({
-				getApiKey: model => modelRegistry.getApiKey(model, providerSessionId),
-				sessionId: providerSessionId,
-				initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
-				streamFn: (_model, context, options) => aiStream.streamSimple(mock.model, context, options),
-			});
-			session = new AgentSession({
-				agent,
-				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({
-					"compaction.enabled": false,
-					"retry.maxRetries": maxRetries,
-					"retry.modelFallback": false,
-				}),
-				modelRegistry,
-				providerSessionId,
-			});
-
-			await session.prompt("Test restricted organization policy denial");
-			await session.waitForIdle();
-
-			expect(requestedKeys).toEqual(["denied-access"]);
-			expect(session.isRetrying).toBe(false);
-			const terminal = lastAssistant(session);
-			expect(terminal.stopReason).toBe("error");
-			expect(terminal.errorMessage).toContain(providerError);
-			expect(terminal.errorMessage).toContain("session OAuth account pool");
-			expect(terminal.errorMessage).toContain(`${identity} rejected by org policy`);
-			expect(terminal.errorMessage?.startsWith("Retry budget exhausted")).toBe(maxRetries === 0);
-		} finally {
-			authStorage.sessions.unrestrict("anthropic", providerSessionId, lease);
-		}
-	});
 
 	it("skips a short sibling wait after account-policy exhaustion", async () => {
 		const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");

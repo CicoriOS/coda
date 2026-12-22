@@ -4669,21 +4669,11 @@ describe("AgentSession retry fallback", () => {
 		expect(getLastAssistantMessage(session).stopReason).toBe("error");
 	});
 
-	describe("when a fallback candidate's provider is outside the session's account pool", () => {
-		// A session restricted to an OAuth account pool (`task.agentAccountPools`) gets a
-		// MissingApiKeyError, not `undefined`, for any provider whose pooled accounts are
-		// all unavailable. The fallback walk must treat that candidate as unavailable.
+	describe("when a fallback candidate throws MissingApiKeyError", () => {
 		function blockProvider(provider: string): void {
 			const originalGetApiKey = modelRegistry.getApiKey.bind(modelRegistry);
 			vi.spyOn(modelRegistry, "getApiKey").mockImplementation((model, sessionId, options) => {
-				if (model.provider === provider) {
-					return Promise.reject(
-						new AIError.MissingApiKeyError(
-							provider,
-							`No API key for provider: ${provider} (session ${sessionId} is restricted to its OAuth account pool and none of those accounts is available)`,
-						),
-					);
-				}
+				if (model.provider === provider) return Promise.reject(new AIError.MissingApiKeyError(provider));
 				return originalGetApiKey(model, sessionId, options);
 			});
 		}
@@ -4721,7 +4711,7 @@ describe("AgentSession retry fallback", () => {
 			session = new AgentSession({ agent, sessionManager: SessionManager.inMemory(), settings, modelRegistry });
 			const { retryEndEvents } = trackRetryEvents(session);
 
-			await session.prompt("Recover past a pool-blocked fallback");
+			await session.prompt("Recover past a fallback without a key");
 			await session.waitForIdle();
 
 			expect(requestedModels).toEqual([
@@ -4759,7 +4749,7 @@ describe("AgentSession retry fallback", () => {
 			session = new AgentSession({ agent, sessionManager: SessionManager.inMemory(), settings, modelRegistry });
 			const { retryEndEvents } = trackRetryEvents(session);
 
-			await session.prompt("Fail with only a pool-blocked fallback");
+			await session.prompt("Fail when the only fallback has no key");
 			await session.waitForIdle();
 
 			const primarySelector = `${primaryModel.provider}/${primaryModel.id}`;

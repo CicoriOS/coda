@@ -152,11 +152,10 @@ describe("AuthStorage model usage health", () => {
 		release.resolve();
 		expect(await foreground).toMatch(/^access-[12]$/);
 		expect(calls).toBe(2);
-		// Prefetching never advances the non-session round-robin cursor.
 		expect(await storage.keys.get("anthropic")).toBe("access-1");
 	});
 
-	it.each(["runtime", "config", "pinned", "single", "restricted", "unranked"] as const)(
+	it.each(["runtime", "config", "pinned", "single", "unranked"] as const)(
 		"does not prefetch usage for a %s selection",
 		async mode => {
 			const fetchUsage = vi.fn(async () => null);
@@ -169,7 +168,6 @@ describe("AuthStorage model usage health", () => {
 			if (mode === "runtime") storage.keys.setRuntime("anthropic", "override");
 			if (mode === "config") storage.keys.setConfig("anthropic", "override");
 			if (mode === "pinned") storage.sessions.pin("anthropic", "session", 1);
-			if (mode === "restricted") storage.sessions.restrict("anthropic", "session", ["account:account-1"]);
 
 			await storage.keys.prefetchUsage("anthropic", "session");
 			expect(fetchUsage).not.toHaveBeenCalled();
@@ -472,18 +470,6 @@ describe("AuthStorage model usage health", () => {
 		});
 		expect(storage.sessions.release("anthropic", "session-1")).toBe(true);
 		expect(await storage.keys.get("anthropic", "session-1", { modelId: "claude" })).toBe("key-2");
-	});
-
-	it("does not consume the native API-key round-robin cursor", async () => {
-		const storage = await createStorage([apiKeyRow(1, "login"), apiKeyRow(2, "login")], {
-			"key-1": report("key-1", [limit("short", 0.2)]),
-			"key-2": report("key-2", [limit("short", 0.2)]),
-		});
-		await storage.health.model("anthropic", {
-			modelId: "claude",
-			reserveFraction: 0.1,
-		});
-		expect(await storage.keys.get("anthropic", undefined, { modelId: "claude" })).toBe("key-1");
 	});
 
 	it("returns unknown for static overrides that bypass the native pool", async () => {

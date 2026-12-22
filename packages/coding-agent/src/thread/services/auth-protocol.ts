@@ -6,10 +6,8 @@
  * slow-mode lane registry and lanes.
  *
  * Inputs the main thread would have to call back synchronously are carried as
- * data instead: a sync `baseUrlResolver` becomes a {@link BaseUrlTable}, the
- * `sessions.inherit` filter an {@link InheritTable}, a slow-mode `lowPriority()`
- * read its value at call time. Session-restriction leases (symbols) cross as
- * numeric ids held in a main-side table.
+ * data instead: a sync `baseUrlResolver` becomes a {@link BaseUrlTable}, and
+ * slow-mode `lowPriority()` is read at call time.
  */
 import type {
 	AnthropicSlowModeFailure,
@@ -102,9 +100,6 @@ export const SLOW_MODE_LANE_KIND = "anthropic-slow-mode-lane";
 
 /** Provider → base URL: a worker's sync `baseUrlResolver`, evaluated before the call. Absent = resolver returned undefined. */
 export type BaseUrlTable = Record<string, string>;
-
-/** Provider → `[include when not explicit, include when explicit]`: a worker's `sessions.inherit` filter, evaluated before the call. */
-export type InheritTable = Record<string, readonly [boolean, boolean]>;
 
 /**
  * One provider’s answers to `keys.source` (absent = no auth),
@@ -208,14 +203,6 @@ export type AuthStorageProtocol = {
 		[provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }],
 		boolean
 	>;
-	"sessions.inherit": RpcMethod<
-		[sourceSessionId: string, targetSessionId: string, include: InheritTable | undefined],
-		number
-	>;
-	/** Returns the lease id; the main thread holds the lease symbol. */
-	"sessions.restrict": RpcMethod<[provider: string, sessionId: string, identityKeys: readonly string[]], number>;
-	"sessions.unrestrict": RpcMethod<[provider: string, sessionId: string, lease: number], void>;
-	"sessions.permits": RpcMethod<[provider: string, sessionId: string, credentialId: number], boolean>;
 	"sessions.release": RpcMethod<[provider: string, sessionId: string], boolean>;
 
 	"usage.reports": RpcMethod<[options?: WireUsageReportsOptions], UsageReport[] | null>;

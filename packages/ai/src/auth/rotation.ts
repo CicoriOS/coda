@@ -148,7 +148,6 @@ export class RateLimits implements LimitsApi {
 	}
 	async #blockCredentialForRotation(
 		provider: string,
-		sessionId: string | undefined,
 		credentialType: AuthCredential["type"],
 		targetIndex: number,
 		blockedUntil: number,
@@ -197,9 +196,7 @@ export class RateLimits implements LimitsApi {
 			.map((credential, index) => ({ credential, index }))
 			.filter(
 				(entry): entry is { credential: AuthCredential; index: number } =>
-					entry.credential.type === credentialType &&
-					entry.index !== targetIndex &&
-					this.#deps.affinity.allows(provider, sessionId, entry.credential),
+					entry.credential.type === credentialType && entry.index !== targetIndex,
 			);
 
 		let availability = this.#siblingAvailability(provider, routing, remainingCredentials);
@@ -219,20 +216,6 @@ export class RateLimits implements LimitsApi {
 					priorBlockedUntilMs,
 					priorBlockedUntilTimed,
 				};
-	}
-
-	#exhaustedOrgPolicyRotation(
-		provider: string,
-		sessionId: string | undefined,
-		requestScopes: readonly string[],
-	): CredentialRotation {
-		const poolUnavailableReason = this.#deps.blocks.describeOrgPolicyPoolExhaustion(
-			provider,
-			sessionId,
-			this.#deps.affinity,
-			requestScopes,
-		);
-		return poolUnavailableReason ? { switched: false, poolUnavailableReason } : { switched: false };
 	}
 
 	/**
@@ -378,7 +361,6 @@ export class RateLimits implements LimitsApi {
 			.findIndex(entry => entry.id === targetCredentialId && entry.credential.type === credentialType);
 		const rotation = await this.#blockCredentialForRotation(
 			provider,
-			sessionId,
 			credentialType,
 			targetIndex,
 			blockedUntil,
@@ -559,16 +541,8 @@ export class RateLimits implements LimitsApi {
 		if (accountPolicy) {
 			const modelPolicyScope = modelPolicy ? modelAccountPolicyBlockScope(options?.modelId) : undefined;
 			if (modelPolicy && modelPolicyScope === undefined) return { switched: false };
-			const routing = this.#credentialBlockRouting(
-				provider,
-				sessionCredential?.type ?? "oauth",
-				options?.modelId,
-				modelPolicyScope,
-			);
-			if (!sessionCredential) {
-				// A request-layer recovery may have already recorded the refusal and dropped the pin.
-				return this.#exhaustedOrgPolicyRotation(provider, sessionId, routing.siblingBlockScopes);
-			}
+			if (!sessionCredential) return { switched: false };
+			const routing = this.#credentialBlockRouting(provider, sessionCredential.type, options?.modelId, modelPolicyScope);
 			// Account-wide denials must not inherit a quota scope that healthy usage can heal.
 			const orgPolicy =
 				!modelPolicy &&
@@ -585,7 +559,6 @@ export class RateLimits implements LimitsApi {
 			}
 			const mark = await this.#blockCredentialForRotation(
 				provider,
-				sessionId,
 				sessionCredential.type,
 				sessionCredential.index,
 				Date.now() + (orgPolicy ? OAUTH_ORG_POLICY_BLOCK_MS : DEFAULT_BLOCK_MS),
@@ -593,9 +566,7 @@ export class RateLimits implements LimitsApi {
 				false,
 				{ signal: options?.signal },
 			);
-			const rotation = await awaitSiblingUnblock(mark, options?.signal, options?.waitForSibling);
-			if (rotation.switched || sessionCredential.type !== "oauth") return rotation;
-			return this.#exhaustedOrgPolicyRotation(provider, sessionId, routing.siblingBlockScopes);
+			return awaitSiblingUnblock(mark, options?.signal, options?.waitForSibling);
 		}
 		if (!sessionCredential) return { switched: false };
 
@@ -608,8 +579,7 @@ export class RateLimits implements LimitsApi {
 				(credential, index) =>
 					credential.type === sessionCredential.type &&
 					index !== sessionCredential.index &&
-					!this.#deps.blocks.isBlocked(provider, providerKey, index) &&
-					this.#deps.affinity.allows(provider, sessionId, credential),
+					!this.#deps.blocks.isBlocked(provider, providerKey, index),
 			);
 		const target = this.#deps.pool.entries(provider)[sessionCredential.index];
 		const sticky = this.#deps.affinity.get(provider, sessionId);

@@ -55,17 +55,6 @@ export class KeyOverrides {
 		return this.#runtimeOverrides.has(provider) || this.#configOverrides.has(provider);
 	}
 
-	/**
-	 * Whether an override replaces OAuth for a session. Any override does for an
-	 * unrestricted session. A restricted session skips the runtime key, but a
-	 * config key still blocks OAuth: it marks the provider's endpoint (often a
-	 * proxy) as taking that key, so the session fails closed instead of sending
-	 * a pooled OAuth token there (see `KeyCascade.get`).
-	 */
-	suppressesOAuth(provider: string, restricted: boolean): boolean {
-		return restricted ? this.#configOverrides.has(provider) : this.has(provider);
-	}
-
 	runtimeKey(provider: string): string | undefined {
 		return this.#runtimeOverrides.get(provider);
 	}
@@ -258,11 +247,10 @@ export class KeyCascade implements KeysApi {
 			this.#deps.selector.selectByType(
 				provider,
 				"oauth",
-				undefined,
 				credential => servable(credential) && Number.isFinite(credential.expires) && credential.expires > now,
 			) ??
 			(options?.includeExpired
-				? this.#deps.selector.selectByType(provider, "oauth", undefined, servable)
+				? this.#deps.selector.selectByType(provider, "oauth", servable)
 				: undefined);
 		if (oauthSelection) {
 			if (getApiKey) return this.#encodeOAuthKey(getApiKey, oauthSelection.credential);
@@ -272,7 +260,6 @@ export class KeyCascade implements KeysApi {
 		const loginApiKeySelection = this.#deps.selector.selectByType(
 			provider,
 			"api_key",
-			undefined,
 			credential =>
 				credential.type === "api_key" &&
 				credential.source === "login" &&
@@ -316,10 +303,6 @@ export class KeyCascade implements KeysApi {
 	 * reaches a credential that can serve it: a login key, the environment
 	 * variable, then another stored key. A `models.yml` fallback keeps its
 	 * place, since its value may be an unresolved placeholder.
-	 * A session restricted by `sessions.restrict` resolves only its allowed
-	 * OAuth accounts and throws {@link AIError.MissingApiKeyError} when none
-	 * can serve or a config key (a models.yml `apiKey`, often for a proxy
-	 * `baseUrl`) owns the provider, rather than using any other credential.
 	 * A transient OAuth refresh failure resolves `undefined`, so availability
 	 * probes move on to their next candidate; request paths use
 	 * {@link KeyCascade.getWithCredential}, which surfaces it.
@@ -348,13 +331,12 @@ export class KeyCascade implements KeysApi {
 	 */
 	async #selectStoredApiKey(
 		provider: string,
-		sessionId: string | undefined,
 		options: AuthApiKeyOptions | undefined,
 		filter: (credential: ApiKeyCredential) => boolean,
 	): Promise<StoredApiKeyChoice | undefined> {
-		const offering = await this.#deps.selector.selectServiceTierApiKey(provider, sessionId, options, filter);
+		const offering = await this.#deps.selector.selectServiceTierApiKey(provider, options, filter);
 		if (offering) return { selection: offering, serviceTierUnavailable: false };
-		const selection = await this.#deps.selector.selectApiKey(provider, sessionId, options, filter);
+		const selection = await this.#deps.selector.selectApiKey(provider, options, filter);
 		const tierScope = serviceTierBlockScope(options?.serviceTier, options?.modelId);
 		return (
 			selection && {
@@ -416,7 +398,6 @@ export class KeyCascade implements KeysApi {
 		if (tierScope === undefined) return undefined;
 		const loginKey = await this.#deps.selector.selectServiceTierApiKey(
 			provider,
-			sessionId,
 			options,
 			credential => credential.source === "login" && !this.isKeylessFallback(provider, credential),
 		);
@@ -429,7 +410,6 @@ export class KeyCascade implements KeysApi {
 
 		const storedKey = await this.#deps.selector.selectServiceTierApiKey(
 			provider,
-			sessionId,
 			options,
 			credential => credential.source !== "login" && !this.isKeylessFallback(provider, credential),
 		);
@@ -444,25 +424,14 @@ export class KeyCascade implements KeysApi {
 		sessionId?: string,
 		options?: AuthApiKeyOptions,
 	): Promise<ResolvedApiKey | undefined> {
-		const restricted = this.#deps.affinity.isRestricted(provider, sessionId);
 		// Runtime override takes highest priority
-		const runtimeKey = restricted ? undefined : this.#deps.overrides.runtimeKey(provider);
+		const runtimeKey = this.#deps.overrides.runtimeKey(provider);
 		if (runtimeKey) {
 			return this.#unstoredKey(provider, runtimeKey, options);
 		}
 
-		// Config override: explicit apiKey pinned in models.yml beats the broker's
-		// OAuth credentials. The user redirected a provider at a custom baseUrl
-		// (e.g. an auth-gateway) and supplied the bearer for that endpoint —
-		// honor it instead of forwarding an upstream OAuth token that the proxy
-		// won't accept.
-		if (restricted && this.#deps.overrides.configKey(provider) !== undefined) {
-			throw new AIError.MissingApiKeyError(
-				provider,
-				`No API key for provider: ${provider} (session ${sessionId} is restricted to its OAuth account pool, but models.yml configures an apiKey for this provider, and pooled OAuth tokens are never sent past it)`,
-			);
-		}
-		const configKey = restricted ? undefined : this.#deps.overrides.configKey(provider);
+		// Never send a stored OAuth token to a provider configured with an explicit key.
+		const configKey = this.#deps.overrides.configKey(provider);
 		if (configKey !== undefined) {
 			return this.#unstoredKey(provider, await this.#deps.overrides.resolve(configKey), options);
 		}
@@ -486,7 +455,7 @@ export class KeyCascade implements KeysApi {
 		}
 		if (oauthResolved) {
 			const serviceTierUnavailable = oauthResolved.serviceTierOffered === false;
-			if (serviceTierUnavailable && !restricted) {
+			if (serviceTierUnavailable) {
 				const tierApiKey = await this.#resolveServiceTierApiKey(provider, sessionId, options);
 				if (tierApiKey) return tierApiKey;
 			}
@@ -509,16 +478,8 @@ export class KeyCascade implements KeysApi {
 				...(serviceTierUnavailable ? { serviceTierUnavailable: true } : {}),
 			};
 		}
-		if (restricted) {
-			if (oauthRefreshFailure) throw oauthRefreshFailure;
-			throw new AIError.MissingApiKeyError(
-				provider,
-				`No API key for provider: ${provider} (session ${sessionId} is restricted to its OAuth account pool and none of those accounts is available)`,
-			);
-		}
 		const loginApiKey = await this.#selectStoredApiKey(
 			provider,
-			sessionId,
 			options,
 			credential => credential.source === "login" && !this.isKeylessFallback(provider, credential),
 		);
@@ -534,7 +495,6 @@ export class KeyCascade implements KeysApi {
 
 		const storedApiKey = await this.#selectStoredApiKey(
 			provider,
-			sessionId,
 			options,
 			credential => credential.source !== "login",
 		);

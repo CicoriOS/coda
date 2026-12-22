@@ -15,8 +15,8 @@
  * The namespaces come from an {@link AuthStorageBackend}. The default backend
  * composes the modules over a local store; constructing an `AuthStorage` over
  * another backend is the cross-thread seam (a worker thread's instance forwards
- * every namespace call to the main thread's, so pins, restrictions, refresh
- * single-flight, round-robin, and block/usage caches stay single-owner).
+ * every namespace call to the main thread's, so pins, refresh single-flight,
+ * and block/usage caches stay single-owner).
  *
  * @example
  * const auth = await AuthStorage.create(getAgentDbPath());
@@ -24,7 +24,7 @@
  * const apiKey = await auth.keys.get("anthropic", sessionId, { modelId });
  */
 import { logger } from "@oh-my-pi/pi-utils";
-import { SessionAffinity, type SessionRestrictions } from "./auth/affinity";
+import { SessionAffinity } from "./auth/affinity";
 import { BlockStoreHealth, CredentialBlocks } from "./auth/blocks";
 import { KeyCascade, KeyOverrides } from "./auth/cascade";
 import { CredentialHealth } from "./auth/health";
@@ -96,7 +96,7 @@ export interface AuthStorageBackend {
 	readonly keys: KeysApi;
 	/** OAuth login, account access, listings, refresh. */
 	readonly oauth: OAuthApi;
-	/** Session → account pins and restrictions. */
+	/** Session credential affinity. */
 	readonly sessions: SessionsApi;
 	/** Usage reports, header ingestion, history. */
 	readonly usage: UsageApi;
@@ -186,11 +186,10 @@ export class AuthStorage {
 	}
 
 	/**
-	 * Swap the backing credential store in place (live `auth.broker.url` change).
+	 * Swap the backing credential store in place.
 	 * Loads `store` into fresh store-bound state — pins, blocks, and usage caches are
 	 * keyed by the old store's row ids — then retires the previous store like
-	 * {@link AuthStorage.close}. Runtime key overrides, account policies, session
-	 * account restrictions, usage-provider overrides, and credential event
+	 * {@link AuthStorage.close}. Runtime key overrides, account policies, usage-provider overrides, and credential event
 	 * subscribers carry over. On a load failure
 	 * `store` is closed and the current store stays active.
 	 */
@@ -235,7 +234,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 	readonly #options: AuthStorageOptions;
 	readonly #overrides: KeyOverrides;
 	readonly #policies: AccountPolicies;
-	readonly #restrictions: SessionRestrictions = new Map();
 	#modules: AuthStorageModules;
 
 	constructor(store: AuthCredentialStore, options: AuthStorageOptions) {
@@ -303,10 +301,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 		const pool = new CredentialPool(store, {
 			policies,
 			blockHealth,
-			onReset: provider => {
-				selector.resetRoundRobin(provider);
-				affinity.clearProvider(provider);
-			},
+		onReset: provider => affinity.clearProvider(provider),
 		});
 		// Key reports by the effective provider (runtime extension override first), so an
 		// override's `cacheVersion` separates its rows from other processes sharing the store.
@@ -319,7 +314,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			override: options.refreshOAuthCredential,
 			overrideMints: options.refreshOAuthCredentialMints,
 		});
-		const affinity = new SessionAffinity(store, pool, overrides, this.#restrictions);
+		const affinity = new SessionAffinity(store, pool, overrides);
 		const usage = new UsageService({
 			store,
 			pool,

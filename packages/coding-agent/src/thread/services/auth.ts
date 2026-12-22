@@ -3,8 +3,8 @@
  *
  * - `AuthStorage` crosses by reference: a worker receives one canonical
  *   `AuthStorage` per main instance, built over {@link RemoteAuthStorageBackend},
- *   so every namespace call runs against the main thread's state. Restriction
- *   leases and listener subscriptions a worker holds are released when it exits.
+ *   so every namespace call runs against the main thread's state. Listener
+ *   subscriptions a worker holds are released when it exits.
  * - `ModelRegistry` crosses by reference too, but the worker builds ONE local
  *   mirror per main registry (`ModelRegistry` `owner` option) from the same
  *   construction inputs (models.yml, model cache db, `ignoreLocalModelConfig`,
@@ -23,7 +23,7 @@
  * - The Anthropic slow-mode lane registry: the worker's process singleton takes
  *   its lanes from main's, so every thread shares one state per account.
  */
-import { AuthStorage, type SessionRestrictionLease, type UsageProvider } from "@oh-my-pi/pi-ai";
+import { AuthStorage, type UsageProvider } from "@oh-my-pi/pi-ai";
 import { getBundledProviders } from "@oh-my-pi/pi-catalog/models";
 import {
 	ApiKeyRequiredError,
@@ -79,36 +79,17 @@ export interface AuthServiceGlobals {
 	readonly attachMirrorHost: (host: MirrorHost) => void;
 }
 
-/** One `sessions.restrict` lease a worker holds, by the id it knows. */
-interface HeldLease {
-	readonly storage: AuthStorage;
-	readonly provider: string;
-	readonly sessionId: string;
-	readonly lease: SessionRestrictionLease;
-}
-
 /** Main-side auth state of one worker, released when it exits. */
 class PeerAuthState {
-	readonly leases = new Map<number, HeldLease>();
 	readonly subscriptions = new Set<() => void>();
 	readonly mirrorHost = Promise.withResolvers<MirrorHost>();
-	#nextLease = 1;
 
 	constructor() {
 		// Rejected when the worker exits before attaching; only prewarm callers observe it.
 		this.mirrorHost.promise.catch(() => {});
 	}
 
-	hold(lease: HeldLease): number {
-		const id = this.#nextLease++;
-		this.leases.set(id, lease);
-		return id;
-	}
-
 	release(): void {
-		for (const held of this.leases.values())
-			held.storage.sessions.unrestrict(held.provider, held.sessionId, held.lease);
-		this.leases.clear();
 		// Each unsubscribe deletes its own (already visited) entry, which Set iteration tolerates.
 		for (const unsubscribe of this.subscriptions) unsubscribe();
 		this.mirrorHost.reject(new Error("Worker exited before its model registry mirror host attached"));
@@ -243,28 +224,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 
 		"sessions.pin": (storage, provider, sessionId, credentialId, options) =>
 			storage.sessions.pin(provider, sessionId, credentialId, options),
-		"sessions.inherit": (storage, source, target, table) =>
-			storage.sessions.inherit(
-				source,
-				target,
-				table ? (provider, explicit) => table[provider]?.[explicit ? 1 : 0] ?? false : undefined,
-			),
-		"sessions.restrict": (storage, provider, sessionId, identityKeys) =>
-			state.hold({
-				storage,
-				provider,
-				sessionId,
-				lease: storage.sessions.restrict(provider, sessionId, identityKeys),
-			}),
-		"sessions.unrestrict": (storage, provider, sessionId, id) => {
-			const held = state.leases.get(id);
-			if (!held || held.storage !== storage) return;
-			storage.sessions.unrestrict(provider, sessionId, held.lease);
-			// A call naming another session is a no-op that leaves the lease usable, as in-process.
-			if (held.provider === provider && held.sessionId === sessionId) state.leases.delete(id);
-		},
-		"sessions.permits": (storage, provider, sessionId, credentialId) =>
-			storage.sessions.permits(provider, sessionId, credentialId),
 		"sessions.release": (storage, provider, sessionId) => storage.sessions.release(provider, sessionId),
 
 		"usage.reports": (storage, options) =>

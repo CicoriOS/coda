@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { MessageChannel } from "node:worker_threads";
 import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
+import { MissingApiKeyError } from "@oh-my-pi/pi-ai/error";
 import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { anthropicSlowModeLanes } from "../../src/session/anthropic-slow-mode";
@@ -34,7 +35,6 @@ describe("auth thread service", () => {
 	let registry: ModelRegistry;
 	let worker: Worker | undefined;
 	let link: MainThreadLink | undefined;
-	let peer: WorkerPeer;
 	let probe: AuthProbe;
 
 	beforeEach(async () => {
@@ -90,7 +90,7 @@ describe("auth thread service", () => {
 		);
 		link = mainLink;
 		mainLink.handle("ping", nonce => nonce);
-		peer = { threadId: "w1", link: mainLink };
+		const peer: WorkerPeer = { threadId: "w1", link: mainLink };
 		authService.installMain?.(peer);
 		const { promise: probed, resolve: onProbe } = Promise.withResolvers<AuthProbe>();
 		const test: AuthTestGlobals = { storage, ready: received => onProbe(received) };
@@ -125,35 +125,12 @@ describe("auth thread service", () => {
 		expect(await probe.accountId(PROVIDER, "pinned")).toBe("acc-b");
 	});
 
-	it("restricts main lookups with a worker lease until the worker unrestricts", async () => {
-		const { a, b } = await storeAccounts();
-		const handle = await probe.restrict(PROVIDER, "child", ["account:acc-b"]);
-
-		expect(storage.sessions.permits(PROVIDER, "child", a)).toBe(false);
-		expect(await storage.keys.get(PROVIDER, "child")).toBe("access-b");
-		expect(await probe.key(PROVIDER, "child")).toBe("access-b");
-
-		await probe.unrestrict(PROVIDER, "child", handle);
-		expect(storage.sessions.permits(PROVIDER, "child", a)).toBe(true);
-		expect(storage.sessions.permits(PROVIDER, "child", b)).toBe(true);
-	});
-
 	it("rebuilds main-thread auth errors by class in the worker", async () => {
-		await storeAccounts();
-		await probe.restrict(PROVIDER, "nowhere", ["account:acc-z"]);
+		vi.spyOn(storage.keys, "get").mockRejectedValueOnce(new MissingApiKeyError(PROVIDER));
 
 		const outcome = await probe.keyError(PROVIDER, "nowhere");
 		expect(outcome.missingApiKey).toBe(true);
 		expect(outcome.message).toContain(`No API key for provider: ${PROVIDER}`);
-	});
-
-	it("releases every lease a worker holds when it exits", async () => {
-		const { a } = await storeAccounts();
-		await probe.restrict(PROVIDER, "orphan", ["account:acc-b"]);
-		expect(storage.sessions.permits(PROVIDER, "orphan", a)).toBe(false);
-
-		authService.onWorkerExit?.(peer, "crashed");
-		expect(storage.sessions.permits(PROVIDER, "orphan", a)).toBe(true);
 	});
 
 	it("delivers main credential events to worker listeners until they unsubscribe", async () => {
