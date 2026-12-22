@@ -533,57 +533,47 @@ describe("EventController mixed assistant text/tool rendering", () => {
 		expect(settled).toContain("GREP_RESULT_2_UNIQUE");
 	});
 
-	for (const arrival of ["early", "buffered"] as const) {
-		it(`renders inline images from ${arrival} held read results`, async () => {
-			{
-				const { controller, ctx } = createFixture();
-				cfgTerminalShowImages.set(ctx.settings, true);
-				const readCall: ToolCall = {
-					type: "toolCall",
-					id: `read-image-${arrival}`,
-					name: "read",
-					arguments: { path: "pixel.png" },
-				};
-				const result: ToolResultMessage = {
-					role: "toolResult",
-					toolCallId: readCall.id,
-					toolName: "read",
-					content: [
-						{
-							type: "image",
-							mimeType: "image/png",
-							data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-						},
-					],
-					isError: false,
-					timestamp: 1,
-				};
-				if (arrival === "buffered") {
-					ctx.session.agent.getPendingToolResults = () => [result];
-					controller.resetTranscriptAnchors();
-				}
-				await controller.handleEvent({ type: "message_start", message: assistantMessage([]) });
-				if (arrival === "early") {
-					await controller.handleEvent({
-						type: "tool_execution_end",
-						toolCallId: readCall.id,
-						toolName: "read",
-						result,
-						isError: false,
-					});
-				}
-				const message = assistantMessage([{ type: "text", text: "Inspecting the sample image." }, readCall]);
-				const update: Extract<AgentSessionEvent, { type: "message_update" }> = {
-					type: "message_update",
-					message,
-					assistantMessageEvent: { type: "toolcall_end", contentIndex: 1, toolCall: readCall, partial: message },
-				};
-				await controller.handleEvent(update);
-				await controller.handleEvent(update);
-				const rendered = transcriptText(ctx.shell, 120);
-				expect(rendered.match(/\[Image: image\/png\]/g)).toHaveLength(1);
-				expect(ctx.pendingTools.size).toBe(0);
-			}
+	it("renders inline images from early held read results", async () => {
+		const { controller, ctx } = createFixture();
+		cfgTerminalShowImages.set(ctx.settings, true);
+		const readCall: ToolCall = {
+			type: "toolCall",
+			id: "read-image-early",
+			name: "read",
+			arguments: { path: "pixel.png" },
+		};
+		const result: ToolResultMessage = {
+			role: "toolResult",
+			toolCallId: readCall.id,
+			toolName: "read",
+			content: [
+				{
+					type: "image",
+					mimeType: "image/png",
+					data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+				},
+			],
+			isError: false,
+			timestamp: 1,
+		};
+		await controller.handleEvent({ type: "message_start", message: assistantMessage([]) });
+		await controller.handleEvent({
+			type: "tool_execution_end",
+			toolCallId: readCall.id,
+			toolName: "read",
+			result,
+			isError: false,
 		});
-	}
+		const message = assistantMessage([{ type: "text", text: "Inspecting the sample image." }, readCall]);
+		const update: Extract<AgentSessionEvent, { type: "message_update" }> = {
+			type: "message_update",
+			message,
+			assistantMessageEvent: { type: "toolcall_end", contentIndex: 1, toolCall: readCall, partial: message },
+		};
+		await controller.handleEvent(update);
+		await controller.handleEvent(update);
+		const rendered = transcriptText(ctx.shell, 120);
+		expect(rendered.match(/\[Image: image\/png\]/g)).toHaveLength(1);
+		expect(ctx.pendingTools.size).toBe(0);
+	});
 });

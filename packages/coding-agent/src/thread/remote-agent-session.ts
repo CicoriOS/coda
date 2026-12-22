@@ -33,7 +33,7 @@
  * with an error naming the worker, and treats `dispose` as already done.
  */
 import { type AgentMessage, type AgentTool, ThinkingLevel, Tokenizer } from "@oh-my-pi/pi-agent-core";
-import type { Effort, ImageContent, Model, ServiceTier, ToolResultMessage, UsageReport } from "@oh-my-pi/pi-ai";
+import type { Effort, ImageContent, Model, ServiceTier, UsageReport } from "@oh-my-pi/pi-ai";
 import { AUTO_THINKING } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { IrcMessage } from "../irc/irc-types";
@@ -183,7 +183,6 @@ function emptyViewState(): SessionViewState {
 		tools: [],
 		toolNames: [],
 		builtInTools: [],
-		pendingToolResults: [],
 		runToolCallIds: [],
 		systemPrompt: [],
 		skills: [],
@@ -318,7 +317,6 @@ export class RemoteAgentSession implements AgentViewSession {
 				return mirror.#state.isPaused;
 			},
 			state: loopState,
-			getPendingToolResults: (): readonly ToolResultMessage[] => this.#view.pendingToolResults,
 		};
 		this.state = {
 			get model(): Model | undefined {

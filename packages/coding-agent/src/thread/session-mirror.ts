@@ -20,7 +20,7 @@
  * references to the originals.
  */
 import type { AgentMessage, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import type { Effort, ImageContent, Model, ServiceTierByFamily, ToolResultMessage, UsageReport } from "@oh-my-pi/pi-ai";
+import type { Effort, ImageContent, Model, ServiceTierByFamily, UsageReport } from "@oh-my-pi/pi-ai";
 import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { IrcMessage } from "../irc/irc-types";
 import type { TodoPhase } from "../tools/details/todo";
@@ -155,7 +155,6 @@ export interface SessionViewState {
 	toolNames: string[];
 	/** The registered names that came from a built-in factory. */
 	builtInTools: string[];
-	pendingToolResults: ToolResultMessage[];
 	/** Tool calls emitted by the current run (kept live by a mid-turn transcript rebuild). */
 	runToolCallIds: string[];
 	systemPrompt: string[];

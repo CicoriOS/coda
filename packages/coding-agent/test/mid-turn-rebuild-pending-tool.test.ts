@@ -111,7 +111,7 @@ describe("mid-turn transcript rebuild keeps in-flight tool calls", () => {
 		expect(renderTranscript(ctx).join("\n")).toContain("done");
 	});
 
-	for (const arrival of ["buffered", "live", "persisted", "during-replay"] as const) {
+	for (const arrival of ["live", "persisted", "during-replay"] as const) {
 		it(`keeps replayed read images visible after ${arrival} completion`, async () => {
 			const { ctx, helpers, controller } = createFixture({ isStreaming: true });
 			const showImages = cfgTerminalShowImages.get(ctx.settings);
@@ -150,7 +150,6 @@ describe("mid-turn transcript rebuild keeps in-flight tool calls", () => {
 					isError: false,
 					timestamp: 2,
 				};
-				ctx.viewSession.agent.getPendingToolResults = () => (arrival === "buffered" ? [result] : []);
 				controller.resetTranscriptAnchors();
 				if (arrival === "during-replay") {
 					let completion: Promise<void> | undefined;

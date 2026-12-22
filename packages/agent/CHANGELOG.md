@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the Cursor tool bridge, its pending-result snapshots, and server-side tool configuration.
 - Removed automatic Bedrock authentication and compaction routing.
 
 ## [19.2.1] - 2026-11-25

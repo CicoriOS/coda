@@ -485,7 +485,6 @@ export class SessionPublisher {
 				previous && reuse("toolNames")
 					? previous.builtInTools
 					: sources.toolNames.filter(name => session.hasBuiltInTool(name)),
-			pendingToolResults: toWireData([...session.agent.getPendingToolResults()]),
 			runToolCallIds: [...session.runToolCallIds],
 			systemPrompt: previous && reuse("systemPrompt") ? previous.systemPrompt : [...sources.systemPrompt],
 			skills: previous && reuse("skills") ? previous.skills : toWireData([...session.skills]),

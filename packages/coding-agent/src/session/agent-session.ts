@@ -3073,7 +3073,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			enabled: cfgAdvisorEnabled.get(this.settings),
 			tools: config.advisorTools,
 			getToolContext: config.advisorGetToolContext,
-			mcpResources: config.advisorMcpResources,
 			watchdogPrompt: config.advisorWatchdogPrompt,
 			sharedInstructions: config.advisorSharedInstructions,
 			sharedMaxNotesPerUpdate: config.advisorSharedMaxNotesPerUpdate,

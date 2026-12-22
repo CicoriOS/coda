@@ -5,7 +5,6 @@ import { cfgDisasmBackend } from "./disasm/active";
 import { createDsmPrelude, releaseDsmReferences } from "./disasm/prelude-definition";
 import {
 	Agent,
-	type AgentEvent,
 	type AgentMessage,
 	type AgentOptions,
 	type AgentTelemetryConfig,
@@ -91,8 +90,6 @@ import { loadPromptTemplates as loadPromptTemplatesInternal, type PromptTemplate
 import { buildServiceTierByFamily } from "./config/service-tier";
 import { bindEffects, combine } from "./config/registry";
 import { Settings } from "./config/settings";
-import type { CursorMcpResourceAdapter } from "./cursor";
-import type * as CursorBridgeTools from "./cursor-bridge-tools";
 import { daemonMutex } from "./daemon/modules/mutex";
 import "./discovery";
 import { resolveProviderFileCredential } from "./blob-broker/provider-files";
@@ -4113,21 +4110,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			return { added, removed };
 		};
 		await reconcileSettingsGatedCustomTools();
-		// Hashline `edit` stays in the registry so Cursor can call it as MCP.
-		// Native StrReplace arrives as `editToolCall` and materializes through
-		// exec `readArgs`/`writeArgs`; `pi_edit` still needs a `replace`-mode
-		// instance because `PiEditExecArgs` carries `old_string`/`new_string`,
-		// which is exactly `replace`'s schema and nothing else's. The registry
-		// instance follows the session's configured mode, so the bridge builds
-		// its own and serves it through `getEditReplaceTool` — not `getTool`,
-		// which doubles as the agent loop's fallback for unadvertised calls.
-		//
-		// The grant is captured here, independently of the session's provider:
-		// a session that starts on another provider can switch to Cursor later,
-		// and the roster is built once, at session creation.
-		const editWasGranted = toolRegistry.has("edit");
-		const grepWasGranted = toolRegistry.has("grep");
-
 		// Goal mode can be enabled after the session was created (settings UI,
 		// `/set goal.enabled true`). The eager registration above only runs at
 		// creation, so a runtime enable would leave the registry without `goal`
@@ -4220,9 +4202,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			return { added, removed, toolCommands: toolSession.toolCommands };
 		};
 
-		// oxlint-disable-next-line prefer-const -- captured by tool command closures before assignment
-		let cursorEventEmitter: ((event: AgentEvent) => void) | undefined;
-		// Cursor and the agent loop may call a mounted tool command by its tool
+		// The agent loop may call a mounted tool command by its tool
 		// name. Resolve that name from the canonical map and apply the same
 		// execution-only ACP decorator the command handler uses; docs and
 		// renderer lookup continue to use the undecorated canonical instance.
@@ -4233,8 +4213,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// live state can hold a roster the model never saw for this request, and
 		// recovering a name against it would dispatch a tool that was never
 		// advertised while exact dispatch still answered from the snapshot.
-		// Callers with no request snapshot (the Cursor exec bridge) pass none and
-		// get tool command resolution only.
 		const resolveToolCommandTool = (name: string, advertised: readonly AgentTool[] = []): AgentTool | undefined => {
 			const state = toolSession.toolCommands;
 			// An exact mounted name is the name itself, not a guess.
@@ -4262,75 +4240,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Mounted commands are absent from the advertised tool set, so a miss on a
 		// command name has nothing to suggest unless the loop is told they exist.
 		const suggestToolCommandNames = (): Iterable<string> => toolSession.toolCommands?.mountedNames ?? [];
-		// Cursor's resource frames ask what THIS client's servers advertise; only
-		// live connections have any. Built once: the advisor bridges answer from
-		// the same connections the primary does.
-		const cursorMcpResources: CursorMcpResourceAdapter | undefined = mcpManager && {
-			serverNames: () => mcpManager.getConnectedServers(),
-			getServerResources: async name => {
-				// The manager registers a server's tools before its background
-				// resource load finishes, so a frame arriving in that window
-				// would read an empty cache and report "advertises nothing".
-				await mcpManager.ensureServerResources(name);
-				return mcpManager.getServerResources(name);
-			},
-			readServerResource: (name, uri) => mcpManager.readServerResource(name, uri),
-		};
-		const cursorExecHandlers = async () => {
-			const [{ CursorExecHandlers }, { createBridgeEditTool, createBridgeGrepFactory }] = await Promise.all([
-				import("./cursor"),
-				import("./cursor-bridge-tools"),
-			]);
-			// Built on first use rather than eagerly: a session that never reaches
-			// Cursor never constructs it.
-			let cursorBridgeEditTool: AgentTool | undefined;
-			const getCursorBridgeEditTool = (): AgentTool | undefined => {
-				// Only when the session actually granted `edit`. `createTools` omits
-				// it entirely for a restricted tool set, and the bridge answers native
-				// frames that arrive regardless of the advertised catalog — so
-				// building one unconditionally would hand a read-only agent a
-				// mutating tool it was denied (the issue #5680 escalation).
-				if (!editWasGranted) return undefined;
-				cursorBridgeEditTool ??= createBridgeEditTool(toolSession, extensionRunner);
-				return cursorBridgeEditTool;
-			};
-			return new CursorExecHandlers({
-				cwd,
-				// The session's cwd moves (`/cd`, resume, branch restore) while this
-				// bridge is built once at startup. Path-confining frames — the native
-				// `delete` and a `download_path` resource read — resolve against
-				// whichever of the two they are given, so without the live resolver the
-				// primary would write into the workspace the session has left while
-				// reporting success for the path the server asked about. The advisor
-				// bridge already passes one.
-				getCwd: () => sessionManager.getCwd(),
-				tools: toolRegistry,
-				getExecutableTool: resolveToolCommandTool,
-				// `pi_edit` needs the `replace`-mode instance specifically, and the
-				// registry may still hold the session's own `edit` (any mode) when
-				// this session did not start on Cursor.
-				getEditReplaceTool: getCursorBridgeEditTool,
-				getToolContext: () => toolContextStore.getContext(),
-				mcpResources: cursorMcpResources,
-				emitEvent: event => cursorEventEmitter?.(event),
-				getTodoPhases: () => session.getTodoPhases(),
-				commitTodoPhases: phases => session.commitTodoPhases(phases),
-				// `pi_grep` carries its own context width and match cap, which the
-				// shared grep instance fixed at construction cannot express. Gated on
-				// the grant: the factory builds a fresh tool and `executeTool` prefers
-				// it over the registry, so installing it unconditionally would let a
-				// session without `grep` search anyway.
-				createGrepTool: grepWasGranted ? createBridgeGrepFactory(toolSession, extensionRunner) : undefined,
-				// Native delete and resource-download frames mutate files without a
-				// registry tool. Resolve both the transactional active predicate and
-				// live access mode: Agent.state.tools commits only after prompt rebuilding,
-				// while this predicate revokes before the await and rolls back on failure.
-				allowDirectFileMutation: () =>
-					(editWasGranted && toolSession.isToolActive?.("edit") === true) ||
-					(toolSession.isToolActive?.("write") === true && toolRegistry.has("write")),
-			});
-		};
-
 		// Resolve the live inline-descriptors setting against the active model.
 		// `auto` enforces the per-model policy (inline for Gemini, off otherwise), so
 		// a mid-session model switch re-decides it. Prompt and agent (description
@@ -5193,8 +5102,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				session.startCacheWarming(streamModel, context, merged);
 				return stream;
 			},
-			cursorExecHandlers,
-			getCursorTools: () => (toolSession.toolCommands ? listToolCommands(toolSession.toolCommands) : []),
 			transformToolCallArguments,
 			// A stray sloppy payload in plain text becomes a real edit tool call so
 			// the normal pipeline (validation, approval, rendering) executes it.
@@ -5261,8 +5168,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// session adopts every model with the window its own settings select (a
 		// subagent with a compaction override must not inherit the parent's).
 		agent.setModelResolver(next => modelRegistry.fitContextWindow(next, settings));
-
-		cursorEventEmitter = event => agent.emitExternalEvent(event);
 
 		// The retry role follows the explicit default entry, as the task executor records it,
 		// so chain lookup prefers the role's chain while resume still restores this model as the default.
@@ -5390,10 +5295,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				return advisorAvailableToolNames;
 			},
 			create: granted => {
-				const {
-					createBridgeEditTool,
-					createBridgeGrepFactory,
-				}: typeof CursorBridgeTools = require("./cursor-bridge-tools");
 				const advisorSession = createAdvisorToolSession();
 				// Descriptions, schemas, and execute-time gates read this live. A name
 				// is active only once its factory returns a tool, so a grant for an
@@ -5420,13 +5321,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				}
 				return {
 					tools,
-					// Same per-call `grep` seam the primary bridge gets, built against the
-					// advisor's own tool session so a `pi_grep` frame's context width and
-					// match cap are honored there too.
-					createGrepTool: createBridgeGrepFactory(advisorSession, extensionRunner, advisorAgent),
-					// Same `replace`-mode requirement as the primary bridge; the advisor
-					// path gates it on the advisor's own `edit` grant.
-					createEditTool: () => createBridgeEditTool(advisorSession, extensionRunner, advisorAgent),
 					resetState: () => {
 						advisorSession.state = new ToolConversationState();
 					},
@@ -5610,13 +5504,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			providerSessionId: options.providerSessionId,
 			providerPromptCacheKeySource,
 			advisorTools,
-			// The advisor's bridge tools are wrapped for approval, but the wrapper
-			// reads the mode and per-tool policies only from the execute-time
-			// context — the primary bridge passes the same store.
+			// Advisor approval and tool policies use the current execution context.
 			advisorGetToolContext: toolCall => toolContextStore.getContext(toolCall),
-			// Same live connections the primary bridge reads; an advisor's
-			// resource frame would otherwise report every server as empty.
-			advisorMcpResources: cursorMcpResources,
 			titleSystemPrompt: options.titleSystemPrompt,
 			autoTitle: options.autoTitle === true && !isSubagentSession,
 		});

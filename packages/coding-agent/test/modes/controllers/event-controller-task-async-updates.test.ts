@@ -188,7 +188,6 @@ describe("EventController async update finalization", () => {
 						isError: false,
 						timestamp: 2,
 					};
-					ctx.viewSession.agent.getPendingToolResults = () => [result];
 					controller.resetTranscriptAnchors();
 					const assistant: AssistantMessage = {
 						role: "assistant",
@@ -210,8 +209,14 @@ describe("EventController async update finalization", () => {
 						},
 					};
 					helpers.renderSessionContext({ messages: [assistant] } as SessionContext);
+					await controller.handleEvent({
+						type: "tool_execution_end",
+						toolCallId: result.toolCallId,
+						toolName: result.toolName,
+						result,
+						isError: result.isError,
+					});
 					controller.restorePendingToolResults();
-					ctx.viewSession.agent.getPendingToolResults = () => [];
 				}
 				const component = firstCard(ctx)!;
 				sealed.push(component);

@@ -126,13 +126,6 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 		expect(launch).toContain("Service name must be");
 		expect(launch).not.toContain("Service launch is disabled");
 
-		const bridgeGrep = narrow.createGrepTool?.({});
-		const richBridgeGrep = rich.createGrepTool?.({});
-		expect(bridgeGrep).toBeDefined();
-		expect(richBridgeGrep).toBeDefined();
-		expect(bridgeGrep!.description).not.toContain("`find`");
-		expect(richBridgeGrep!.description).toContain("Behavior/unknown symbol → `find`");
-
 		await session.setActiveToolsByName(["read", "wait", "find"]);
 		expect(session.getActiveToolNames()).toContain("wait");
 		expect(session.getActiveToolNames()).toContain("find");

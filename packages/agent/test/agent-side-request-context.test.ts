@@ -103,43 +103,6 @@ describe("Agent — buildSideRequestContext", () => {
 		});
 	});
 
-	it("adds mounted Cursor tools to main and side provider contexts", async () => {
-		await withNativeDialectEnv(async () => {
-			const mountedTool: AgentTool = {
-				...tool,
-				name: "mcp__fixture_report",
-				label: "Fixture Report",
-			};
-			let mainContext: Context | undefined;
-			const agent = new Agent({
-				initialState: {
-					model: cursorModel,
-					systemPrompt: ["system"],
-					tools: [tool],
-				},
-				getCursorTools: () => [tool, mountedTool],
-				streamFn: (_model, context) => {
-					mainContext = context;
-					const stream = new AssistantMessageEventStream();
-					queueMicrotask(() => {
-						const message = testAssistantMessage("ok");
-						stream.push({ type: "text_delta", contentIndex: 0, delta: "ok", partial: message });
-						stream.push({ type: "done", reason: "stop", message });
-					});
-					return stream;
-				},
-			});
-
-			await agent.prompt("Q?");
-			const sideContext = await agent.buildSideRequestContext([
-				{ role: "user", content: [{ type: "text", text: "Q?" }], timestamp: Date.now() },
-			]);
-
-			expect(mainContext?.tools?.map(entry => entry.name)).toEqual(["test_tool", "mcp__fixture_report"]);
-			expect(sideContext.tools?.map(entry => entry.name)).toEqual(["test_tool", "mcp__fixture_report"]);
-		});
-	});
-
 	it("returns empty tools when owned dialect is active", async () => {
 		const agent = new Agent({
 			initialState: {
