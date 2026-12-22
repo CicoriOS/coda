@@ -8,7 +8,7 @@
  * from a card reply ({@link parseCardReply}).
  */
 import type { TitleIcons } from "./title-settings";
-import { normalizeGeneratedTitle } from "../tiny/text";
+import { normalizeGeneratedTitle } from "./title-text";
 import { canonicalNerdFontName, nerdFontGlyph } from "./nerd-font-glyphs";
 
 /** The card that heads a card-form title. */

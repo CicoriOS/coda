@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { nativeLibraryPathOverlay, workerEnvFromParent } from "@oh-my-pi/pi-coding-agent/subprocess/worker-client";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgProvidersTinyModelDevice } from "@oh-my-pi/pi-coding-agent/session/settings";
-import { tinyWorkerEnvOverlay } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 
 describe("workerEnvFromParent", () => {
 	it("drops inherited git repo-location overrides but keeps an explicit overlay", () => {
@@ -19,37 +16,6 @@ describe("workerEnvFromParent", () => {
 		} finally {
 			if (previous === undefined) delete process.env.GIT_DIR;
 			else process.env.GIT_DIR = previous;
-		}
-	});
-});
-
-describe("tinyWorkerEnvOverlay", () => {
-	it("maps non-default settings onto the worker env vars when neither is already set", () => {
-		expect(tinyWorkerEnvOverlay("cuda", "fp16")).toEqual({
-			PI_TINY_DEVICE: "cuda",
-			PI_TINY_DTYPE: "fp16",
-		});
-	});
-
-	it("omits a var when its setting is the default sentinel or unset", () => {
-		expect(tinyWorkerEnvOverlay("default", "default")).toEqual({});
-		expect(tinyWorkerEnvOverlay(undefined, undefined)).toEqual({});
-	});
-});
-
-describe("PI_TINY_DEVICE", () => {
-	it("wins over the persisted setting case-insensitively and ignores unknown devices", () => {
-		const previous = process.env.PI_TINY_DEVICE;
-		const settings = Settings.isolated();
-		cfgProvidersTinyModelDevice.set(settings, "cuda");
-		try {
-			process.env.PI_TINY_DEVICE = "CPU";
-			expect(cfgProvidersTinyModelDevice.get(settings)).toBe("cpu");
-			process.env.PI_TINY_DEVICE = "quantum";
-			expect(cfgProvidersTinyModelDevice.get(settings)).toBe("cuda");
-		} finally {
-			if (previous === undefined) delete process.env.PI_TINY_DEVICE;
-			else process.env.PI_TINY_DEVICE = previous;
 		}
 	});
 });

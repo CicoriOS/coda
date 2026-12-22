@@ -35,7 +35,7 @@ export interface SpeechUnitParams {
 	/** `resolveWorkerSpawnCmd(STT_WORKER_ARG | TTS_WORKER_ARG).cmd`. */
 	command: string[];
 	cwd: string;
-	/** Complete worker environment (`tinyWorkerEnv()`). */
+	/** Complete worker environment. */
 	env: Record<string, string>;
 }
 

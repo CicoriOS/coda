@@ -6,7 +6,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	collectOnlineTinyCandidates,
 	expandOnlineTinyModelFallbacks,
-} from "@oh-my-pi/pi-coding-agent/tiny/online-candidates";
+} from "@oh-my-pi/pi-coding-agent/config/online-candidates";
 
 const localTiny = getBundledModel("local", "lfm2.5-230m")!;
 const primary = getBundledModel("google", "gemini-3.5-flash")!;
@@ -29,16 +29,15 @@ function candidates(chains: Record<string, string[]>, modelFallback = true) {
 }
 
 describe("online tiny fallback candidates", () => {
-	it("selects a configured local-inference tiny model before explicit fallbacks", () => {
+	it("excludes local inference even when named in a title fallback chain", () => {
 		const settings = Settings.isolated({
-			"retry.fallbackChains": { tiny: [fallbackSelector, secondarySelector] },
+			"retry.fallbackChains": { tiny: [localTinySelector, fallbackSelector, secondarySelector] },
 		});
-		settings.setModelRole("tiny", localTinySelector);
+		settings.setModelRole("tiny", primarySelector);
 		const callerPool = [localTiny, primary, secondary, fallback].filter(getRoleInfo("tiny", settings).accepts);
 
-		expect(localTiny).toMatchObject({ api: "local-inference", kind: "tiny" });
 		expect(collectOnlineTinyCandidates(["tiny"], settings, callerPool).map(candidate => candidate.model)).toEqual([
-			localTiny,
+			primary,
 			fallback,
 			secondary,
 		]);

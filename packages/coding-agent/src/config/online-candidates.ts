@@ -1,6 +1,6 @@
 import type { Api, Model } from "@oh-my-pi/pi-ai";
-import { formatModelStringWithRouting, resolveModelOverride, resolveRoleSelection } from "../config/model-resolver";
-import type { Settings } from "../config/settings";
+import { formatModelStringWithRouting, resolveModelOverride, resolveRoleSelection } from "./model-resolver";
+import type { Settings } from "./settings";
 import {
 	expandDefaultRetryFallbackChains,
 	findRetryFallbackCandidates,
@@ -11,7 +11,7 @@ import {
 
 import { cfgRetryFallbackChains, cfgRetryModelFallback } from "../session/settings";
 
-/** Role-resolved model used by online tiny tasks (auto-thinking, titles). */
+/** Role-resolved candidate for a background request. */
 export interface OnlineTinyCandidate {
 	role: string;
 	model: Model<Api>;

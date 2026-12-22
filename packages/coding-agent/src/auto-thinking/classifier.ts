@@ -18,7 +18,7 @@ import type { Settings } from "../config/settings";
 import { type JudgmentUsage, resolveJudge } from "../judgment";
 import questionFile from "../prompts/judge/auto-thinking.json" with { type: "json" };
 import { clampAutoThinkingEffort } from "../thinking/levels";
-import { preprocessTinyMessage } from "../tiny/message-preproc";
+import { preprocessTinyMessage } from "../utils/message-preproc";
 
 import { cfgProvidersAutoThinkingMaxEffort } from "../session/settings";
 

@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the tiny text worker, its ONNX and MLX launch paths, and device and precision settings.
 - Removed local title prewarming and worker-based title and memory completions. Both roles now use chat models.
 - Removed `tiny-models`, local inference API registration and SmolLM word completion. N-gram and macOS dictionary completion remain available.
 - Removed native and on-device judges. Semantic find, judged rules and recall filtering require opt-in; table charts use the built-in guess unless Smart is selected.

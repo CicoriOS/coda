@@ -3,7 +3,7 @@ import {
 	skillPromptTitleInput,
 	titleTextFromSkillPrompt,
 } from "@oh-my-pi/pi-coding-agent/session/transcript/skill-title-input";
-import { formatTitleConversationContext } from "../../src/tiny/message-preproc";
+import { formatTitleConversationContext } from "../../src/utils/message-preproc";
 
 describe("skillPromptTitleInput", () => {
 	it("prefers the operator chip over reconstructed skill args", () => {

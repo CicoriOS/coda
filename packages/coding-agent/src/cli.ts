@@ -181,7 +181,6 @@ async function showHelp(config: CliConfig<CommandMetadata>): Promise<void> {
  */
 async function runSmokeTest(): Promise<void> {
 	const { smokeTestSpotlightWorker, smokeTestSyncWorker, startServer } = await import("@oh-my-pi/omp-stats");
-	const { smokeTestTinyTitleWorker } = await import("./tiny/title-client");
 	const { smokeTestSttWorker } = await import("./stt/asr-client");
 	const { smokeTestTtsWorker } = await import("./tts/tts-client");
 	const { smokeTestMnemopiEmbedWorker } = await import("./mnemopi/embed-client");
@@ -211,7 +210,6 @@ async function runSmokeTest(): Promise<void> {
 			statsServer.stop();
 		}
 
-		await smokeTestTinyTitleWorker();
 		await smokeTestSttWorker();
 		await smokeTestJsEvalWorker();
 		const { smokeTestComputerWorker } = await import("./tools/computer/supervisor");
@@ -226,7 +224,6 @@ async function runSmokeTest(): Promise<void> {
 	process.stdout.write("smoke-test: ok\n");
 }
 
-const TINY_WORKER_ARG = "__omp_worker_tiny_inference";
 const STATS_SYNC_WORKER_ARG = "__omp_worker_stats_sync";
 const STATS_SPOTLIGHT_WORKER_ARG = "__omp_worker_stats_spotlight";
 const TAB_WORKER_ARG = "__omp_worker_tab";
@@ -271,10 +268,6 @@ async function runWorkerModule(args: readonly string[]): Promise<void> {
 }
 
 async function runWorkerEntrypoint(arg: string | undefined, args: readonly string[]): Promise<boolean> {
-	if (arg === TINY_WORKER_ARG) {
-		await runTinyWorker();
-		return true;
-	}
 	if (arg === STATS_SYNC_WORKER_ARG || arg === STATS_SPOTLIGHT_WORKER_ARG) {
 		// The stats workers handle messages via `self.onmessage`, assigned during
 		// this *async* dynamic import. Bun flushes the worker's initial message
@@ -406,7 +399,7 @@ async function runWorkerEntrypoint(arg: string | undefined, args: readonly strin
 
 /**
  * Boot a subprocess-isolated transformers.js worker over the parent's IPC
- * channel and block until the parent disconnects. The tiny-model, STT, and TTS
+ * channel and block until the parent disconnects. The STT and TTS
  * workers each run `onnxruntime-node` (loaded transitively by
  * `@huggingface/transformers`) in a child address space because its NAPI
  * finalizer segfaults Bun on shutdown (issue #1606); the parent `SIGKILL`s the
@@ -501,18 +494,6 @@ async function runIpcSubprocessWorker<In, Out>(
 		clearInterval(keepalive);
 	}
 	process.kill(process.pid, "SIGKILL");
-}
-
-/**
- * Hidden subcommand that boots the ONNX tiny-model worker for one model over
- * stdin/stdout; the daemon's `infer` units host it, shared by every omp
- * process on the machine. It exists so `onnxruntime-node` (loaded transitively by
- * `@huggingface/transformers`) never runs in an omp address space — its NAPI
- * finalizer segfaults Bun on Windows (issue #1606).
- */
-async function runTinyWorker(): Promise<void> {
-	const { startTinyWorkerFromEnvironment } = await import("./tiny/worker");
-	await startTinyWorkerFromEnvironment();
 }
 
 /** Resolved top-level command name (never its arguments), for the unsettled-entry report. */

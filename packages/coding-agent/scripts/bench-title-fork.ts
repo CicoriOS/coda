@@ -51,9 +51,8 @@ import { createAgentSession } from "../src/sdk";
 import type { AgentSession } from "../src/session/agent-session";
 import { loadEntriesFromFile } from "../src/session/session-loader";
 import { SessionManager } from "../src/session/session-manager";
-import { preprocessTinyMessage } from "../src/tiny/message-preproc";
-import { normalizeGeneratedTitle } from "../src/tiny/text";
-import { shutdownTinyTitleClient } from "../src/tiny/title-client";
+import { preprocessTinyMessage } from "../src/utils/message-preproc";
+import { normalizeGeneratedTitle } from "../src/utils/title-text";
 
 /** The fork's title request when `--prompt` names none. */
 const DEFAULT_PROMPT = path.join(import.meta.dir, "bench-title-fork.md");
@@ -365,10 +364,7 @@ function snapshotMain(
 
 /**
  * A headless in-memory session with the user's settings and credentials, minus
- * MCP, LSP, IRC, and extensions. Model discovery runs before returning, as the
- * CLI's startup refresh does; without it discovery-backed roles (e.g. an
- * Ollama `tiny`) resolve only while the catalog cache is fresh, and title
- * generation silently falls through to other models.
+ * MCP, LSP, IRC, and extensions.
  */
 async function createHeadlessSession(cwd: string, config: Config, agentId: string): Promise<AgentSession> {
 	const { session } = await createAgentSession({
@@ -384,7 +380,6 @@ async function createHeadlessSession(cwd: string, config: Config, agentId: strin
 		cacheWarming: "off",
 		agentId,
 	});
-	await session.modelRegistry.refresh();
 	return session;
 }
 
@@ -436,17 +431,11 @@ function failedRequest(err: unknown, ms: number): ForkResult {
  * The `tiny` role's model. Production would fall through to `commit`/`smol`
  * and the session model when it does not resolve; the experiment must not
  * silently measure those instead.
- *
- * Throws when the role does not resolve, or resolves to an on-device model —
- * those take one system prompt plus one message, not the fork-shaped conversation.
  */
 function resolveTinyModel(host: AgentSession): Model {
 	const pool = roleCandidatePool("tiny", host.settings, host.modelRegistry);
 	const model = resolveRoleSelection(["tiny"], host.settings, pool)?.model;
 	if (!model) throw new Error("The tiny role does not resolve to an available model.");
-	if (model.api === "local-inference") {
-		throw new Error(`${model.provider}/${model.id} is on-device; --tiny needs an online title model.`);
-	}
 	return model;
 }
 
@@ -786,7 +775,6 @@ async function main(): Promise<void> {
 				);
 			}
 		}
-		await shutdownTinyTitleClient();
 	}
 	printReport(await readResults(resultsPath), config.glyphs);
 	console.info(`\nResults: ${resultsPath}`);

@@ -13,8 +13,7 @@ import {
 } from "../daemon/modules/speech-frames";
 import { type DaemonClient, type DaemonTunnel, GLOBAL_SCOPE } from "../daemon/protocol";
 import { ModelDownloadActivity, type ModelLoadProgressEvent } from "../downloads/model-downloads";
-import { tinyWorkerEnv } from "../tiny/title-client";
-import { resolveWorkerSpawnCmd } from "./worker-client";
+import { inferenceWorkerEnv, resolveWorkerSpawnCmd } from "./worker-client";
 
 /**
  * Client-side plumbing for the warm model workers (speech-to-text and
@@ -254,7 +253,7 @@ export class ModelWorkerHost<
 	}
 
 	#connect(): Promise<Connection> {
-		const env = tinyWorkerEnv();
+		const env = inferenceWorkerEnv();
 		const baseKey = speechUnitKey(this.#options.name, env);
 		const key = this.#options.smoke ? `${baseKey}:smoke` : baseKey;
 		if (this.#connection) {

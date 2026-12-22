@@ -1,8 +1,6 @@
 /**
- * Converts raw user text into bounded, low-noise input for tiny models.
- *
- * Tiny models copy literal noise verbatim and lose the task when only the head
- * of a long message survives. The shared pipeline strips ANSI escapes, paired
+ * Prepare bounded input for titles, classification and transcript previews.
+ * Strip ANSI escapes, paired
  * XML/tool envelopes, full commit hashes, and fenced code blocks, then preserves
  * both ends with an explicit omission marker. Title generation, auto-thinking,
  * and the title benchmark MUST use this same policy; `archive.transcript`

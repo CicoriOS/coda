@@ -12,7 +12,7 @@ import type { ProgressInfo } from "./transformers-types";
 
 /**
  * Child-side scaffolding shared by the ONNX inference worker bodies
- * (`stt/asr-worker`, `tiny/worker`, `tts/tts-worker`). These are the helpers
+ * (`stt/asr-worker`, `tts/tts-worker`). These are the helpers
  * that run inside the spawned subprocess: error serialization, structured log
  * and progress reporting over the worker's typed transport, side-runtime
  * install (sharp stubbing + module-resolver patch), once-per-process runtime
@@ -26,7 +26,7 @@ import type { ProgressInfo } from "./transformers-types";
  */
 
 export const TRANSFORMERS_PACKAGE = "@huggingface/transformers";
-/** Exact Transformers.js version installed on first use by the speech and tiny workers. */
+/** Exact Transformers.js version installed on first use by the speech workers. */
 export const TRANSFORMERS_VERSION = "4.3.0";
 const ONNX_RUNTIME_NODE_PACKAGE = "onnxruntime-node";
 const ONNX_RUNTIME_CUDA_INSTALL = "cuda12";
@@ -325,7 +325,7 @@ function cudaFailureHint(
 		return "install the matching CUDA/cuDNN shared libraries and expose them on the dynamic loader path";
 	}
 	if (cudaDeviceUnavailable(error)) {
-		return "make the NVIDIA GPU visible to this process/session, or use providers.tinyModelDevice=default/cpu";
+		return "make the NVIDIA GPU visible to this process/session, or use PI_TINY_DEVICE=cpu";
 	}
 	return "check the host CUDA driver, device visibility, and ONNX Runtime CUDA compatibility";
 }
