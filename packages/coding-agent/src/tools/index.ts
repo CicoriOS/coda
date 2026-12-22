@@ -82,7 +82,6 @@ import { WaitTool } from "./wait";
 import { isMountableAsToolCommand, resolveToolCommand, type ToolCommandState } from "./tool-commands";
 import { YieldTool } from "./yield";
 import { PROPOSE_COMMAND_NAME, REJECT_COMMAND_NAME, RESOLVE_COMMAND_NAME } from "./details/resolve";
-import { REPORT_ISSUE_COMMAND_NAME } from "./report-issue-command";
 import {
 	cfgAskEnabled,
 	cfgAstEditEnabled,
@@ -148,7 +147,6 @@ export * from "./memory-recall";
 export * from "./memory-reflect";
 export * from "./memory-retain";
 export * from "./read";
-export * from "./report-tool-issue";
 export * from "./resolve";
 export type { FindingPriority, FindingDetails, SubmitReviewDetails } from "../task/task-details";
 export * from "./think";
@@ -965,7 +963,6 @@ export const SPECIAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	RESOLVE_COMMAND_NAME,
 	REJECT_COMMAND_NAME,
 	PROPOSE_COMMAND_NAME,
-	REPORT_ISSUE_COMMAND_NAME,
 ]);
 
 /** Whether the special tool `name` has something to act on beside the top-level `tools`. */

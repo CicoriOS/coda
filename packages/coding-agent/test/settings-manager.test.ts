@@ -47,8 +47,6 @@ import {
 	cfgToolsCommands,
 	cfgTodoReminders,
 	cfgTodoRemindersMax,
-	cfgDevAutoqa,
-	cfgDevAutoqaConsent,
 	cfgGlobEnabled,
 	cfgFindEnabled,
 	cfgGrepEnabled,
@@ -71,7 +69,6 @@ import { cfgMnemopiDbPath, cfgMnemopiScoping } from "@oh-my-pi/pi-coding-agent/m
 import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
 import { cfgHindsightBankId, cfgHindsightScoping } from "@oh-my-pi/pi-coding-agent/hindsight/settings";
 import { cfgEditMode } from "@oh-my-pi/pi-coding-agent/edit/settings";
-import { cfgExaEnabled } from "@oh-my-pi/pi-coding-agent/web/settings";
 import {
 	cfgCompactionMethodOrder,
 	cfgSnapcompactSystemPrompt,
@@ -2060,47 +2057,13 @@ describe("Settings", () => {
 			expect(cfgIsolationBackend.get(settings)).toBe("reflink");
 		});
 
-		it("consolidates legacy Exa suite toggles onto exa.enabled", async () => {
-			await writeSettings({
-				exa: {
-					enabled: true,
-					enableSearch: false,
-					enableResearcher: true,
-					enableWebsets: true,
-				},
-			});
-
+		it("drops retired search credentials and toggles on save", async () => {
+			await writeSettings({ exa: { enabled: true }, "exa.enableSearch": true, searxng: { token: "old-key" }, "searxng.basicPassword": "old-password" });
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
-
-			expect(cfgExaEnabled.get(settings)).toBe(false);
 			cfgDisplayShowTokenUsage.set(settings, true);
 			await settings.flush();
-			expect((await readSettings()).exa).toEqual({ enabled: false });
-		});
-
-		it("migrates quoted dotted Exa toggles and removes obsolete suite settings", async () => {
-			await Bun.write(
-				getConfigPath(),
-				`"exa.enabled": true\n"exa.enableSearch": false\n"exa.enableResearcher": true\n"exa.enableWebsets": true\n`,
-			);
-
-			const settings = await Settings.init({ cwd: projectDir, agentDir });
-
-			expect(cfgExaEnabled.get(settings)).toBe(false);
-			cfgDisplayShowTokenUsage.set(settings, true);
-			await settings.flush();
-			expect((await readSettings()).exa).toEqual({ enabled: false });
-		});
-
-		it("removes the legacy Exa block when it contains only retired suite toggles", async () => {
-			await writeSettings({ exa: { enableResearcher: true, enableWebsets: true } });
-
-			const settings = await Settings.init({ cwd: projectDir, agentDir });
-
-			expect(cfgExaEnabled.get(settings)).toBe(true);
-			cfgDisplayShowTokenUsage.set(settings, true);
-			await settings.flush();
-			expect((await readSettings()).exa).toBeUndefined();
+			const saved = await readSettings();
+			for (const key of ["exa", "exa.enableSearch", "searxng", "searxng.basicPassword"]) expect(saved[key]).toBeUndefined();
 		});
 
 		it("removes the retired computer backend setting", async () => {
@@ -2348,43 +2311,34 @@ describe("Settings", () => {
 			expect(cfgGlobEnabled.get(settings)).toBe(false);
 		});
 
-		it("migrates nested dev.autoqa.consent and todo.reminders.max without configuring parents", async () => {
+		it("migrates nested todo.reminders.max without configuring parents", async () => {
 			await writeSettings({
-				dev: { autoqa: { consent: "granted" } },
 				todo: { reminders: { max: 5 } },
 			});
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-			expect(cfgDevAutoqaConsent.get(settings)).toBe("granted");
-			expect(cfgDevAutoqa.get(settings)).toBe(true);
-			expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
 			expect(cfgTodoRemindersMax.get(settings)).toBe(5);
 			expect(cfgTodoReminders.get(settings)).toBe(true);
 			expect(cfgTodoReminders.isConfigured(settings)).toBe(false);
 		});
 
-		it("migrates quoted dotted legacy keys for consent and reminders max", async () => {
-			await Bun.write(getConfigPath(), `"dev.autoqa.consent": denied\n"todo.reminders.max": 2\n`);
+		it("migrates quoted dotted legacy keys for reminders max", async () => {
+			await Bun.write(getConfigPath(), `"todo.reminders.max": 2\n`);
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-			expect(cfgDevAutoqaConsent.get(settings)).toBe("denied");
-			expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
 			expect(cfgTodoRemindersMax.get(settings)).toBe(2);
 			expect(cfgTodoReminders.get(settings)).toBe(true);
 		});
 
-		it("lets explicit new keys win over legacy nested consent/max values", async () => {
+		it("lets explicit new keys win over legacy nested max values", async () => {
 			await writeSettings({
-				dev: { autoqa: { consent: "denied" }, autoqaConsent: "granted" },
 				todo: { reminders: { max: 1 }, remindersMax: 9 },
 			});
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-			expect(cfgDevAutoqaConsent.get(settings)).toBe("granted");
-			expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
 			expect(cfgTodoRemindersMax.get(settings)).toBe(9);
 			expect(cfgTodoReminders.get(settings)).toBe(true);
 		});
@@ -2392,34 +2346,21 @@ describe("Settings", () => {
 		it("preserves recoverable parent booleans alongside legacy leaf keys", async () => {
 			await Bun.write(
 				getConfigPath(),
-				`dev:\n  autoqa: true\n"dev.autoqa.consent": unset\ntodo:\n  reminders: false\n"todo.reminders.max": 4\n`,
+				`todo:\n  reminders: false\n"todo.reminders.max": 4\n`,
 			);
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-			expect(cfgDevAutoqa.get(settings)).toBe(true);
-			expect(cfgDevAutoqaConsent.get(settings)).toBe("unset");
 			expect(cfgTodoReminders.get(settings)).toBe(false);
 			expect(cfgTodoRemindersMax.get(settings)).toBe(4);
 		});
 
-		it("migrates denied/granted/unset legacy consent values", async () => {
-			for (const consent of ["denied", "granted", "unset"] as const) {
-				await writeSettings({ "dev.autoqa.consent": consent });
-				const settings = await Settings.loadIsolated({ cwd: projectDir, agentDir });
-				expect(cfgDevAutoqaConsent.get(settings)).toBe(consent);
-				expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
-			}
-		});
-
-		it("persists migrated consent/max keys and drops legacy nested parents on save", async () => {
+		it("persists migrated max keys and drops legacy nested parents on save", async () => {
 			await writeSettings({
-				dev: { autoqa: { consent: "denied" } },
 				todo: { reminders: { max: 1 } },
 			});
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
-			expect(cfgDevAutoqaConsent.get(settings)).toBe("denied");
 			expect(cfgTodoRemindersMax.get(settings)).toBe(1);
 
 			// Touch an unrelated key so the migrated tree is written back.
@@ -2427,18 +2368,12 @@ describe("Settings", () => {
 			await settings.flush();
 
 			const onDisk = await readSettings();
-			const dev = onDisk.dev as Record<string, unknown>;
 			const todo = onDisk.todo as Record<string, unknown>;
-			expect(dev.autoqaConsent).toBe("denied");
-			expect(dev.autoqa).toBeUndefined();
 			expect(todo.remindersMax).toBe(1);
 			expect(todo.reminders).toBeUndefined();
-			expect(onDisk["dev.autoqa.consent"]).toBeUndefined();
 			expect(onDisk["todo.reminders.max"]).toBeUndefined();
 
 			const reloaded = await Settings.loadIsolated({ cwd: projectDir, agentDir });
-			expect(cfgDevAutoqaConsent.get(reloaded)).toBe("denied");
-			expect(cfgDevAutoqa.isConfigured(reloaded)).toBe(false);
 			expect(cfgTodoRemindersMax.get(reloaded)).toBe(1);
 			expect(cfgTodoReminders.get(reloaded)).toBe(true);
 		});

@@ -18,7 +18,7 @@ import { cfgEditFuzzyMatch, cfgEditModelVariants } from "@oh-my-pi/pi-coding-age
 import { cfgTaskMaxConcurrency } from "@oh-my-pi/pi-coding-agent/task/settings";
 import { cfgEvalPy } from "@oh-my-pi/pi-coding-agent/eval/settings";
 import { cfgModelRoles } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { cfgSearxngBasicPassword, cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
+import { cfgMnemopiEmbeddingModel } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 import {
 	cfgBashInterceptorPatterns,
 	cfgBashPatterns,
@@ -49,14 +49,14 @@ function withEnv(vars: Record<string, string | undefined>, fn: () => void): void
 
 describe("settings registry", () => {
 	it("ranks a runtime override over an override env, that env over persisted layers, and a fallback env only over the default", () => {
-		withEnv({ PI_EDIT_FUZZY: "0", SEARXNG_ENDPOINT: "https://env.example" }, () => {
+		withEnv({ PI_EDIT_FUZZY: "0", MNEMOPI_EMBEDDING_MODEL: "https://env.example" }, () => {
 			const settings = Settings.isolated();
 			cfgEditFuzzyMatch.set(settings, true);
-			cfgSearxngEndpoint.set(settings, "https://cfg.example");
+			cfgMnemopiEmbeddingModel.set(settings, "https://cfg.example");
 			expect(cfgEditFuzzyMatch.get(settings)).toBe(false);
 			expect(cfgEditFuzzyMatch.provenance(settings)).toBe("env");
-			expect(cfgSearxngEndpoint.get(settings)).toBe("https://cfg.example");
-			expect(cfgSearxngEndpoint.provenance(settings)).toBe("global");
+			expect(cfgMnemopiEmbeddingModel.get(settings)).toBe("https://cfg.example");
+			expect(cfgMnemopiEmbeddingModel.provenance(settings)).toBe("global");
 
 			// A CLI flag or session-only write is more specific than the environment.
 			cfgEditFuzzyMatch.override(settings, true);
@@ -66,8 +66,8 @@ describe("settings registry", () => {
 			expect(cfgEditFuzzyMatch.get(settings)).toBe(false);
 
 			const bare = Settings.isolated();
-			expect(cfgSearxngEndpoint.get(bare)).toBe("https://env.example");
-			expect(cfgSearxngEndpoint.isConfigured(bare)).toBe(true);
+			expect(cfgMnemopiEmbeddingModel.get(bare)).toBe("https://env.example");
+			expect(cfgMnemopiEmbeddingModel.isConfigured(bare)).toBe(true);
 		});
 	});
 
@@ -86,15 +86,15 @@ describe("settings registry", () => {
 	});
 
 	it("treats a configured null as unset for fallback env vars and provenance", () => {
-		withEnv({ SEARXNG_BASIC_PASSWORD: "env-secret" }, () => {
-			const cleared = Settings.isolated({ "searxng.basicPassword": null });
-			expect(cfgSearxngBasicPassword.get(cleared)).toBe("env-secret");
-			expect(cfgSearxngBasicPassword.provenance(cleared)).toBe("env");
+		withEnv({ MNEMOPI_EMBEDDING_MODEL: "env-secret" }, () => {
+			const cleared = Settings.isolated({ "mnemopi.embeddingModel": null });
+			expect(cfgMnemopiEmbeddingModel.get(cleared)).toBe("env-secret");
+			expect(cfgMnemopiEmbeddingModel.provenance(cleared)).toBe("env");
 		});
-		withEnv({ SEARXNG_BASIC_PASSWORD: undefined }, () => {
-			const cleared = Settings.isolated({ "searxng.basicPassword": null });
-			expect(cfgSearxngBasicPassword.isConfigured(cleared)).toBe(false);
-			expect(cfgSearxngBasicPassword.provenance(cleared)).toBe("default");
+		withEnv({ MNEMOPI_EMBEDDING_MODEL: undefined }, () => {
+			const cleared = Settings.isolated({ "mnemopi.embeddingModel": null });
+			expect(cfgMnemopiEmbeddingModel.isConfigured(cleared)).toBe(false);
+			expect(cfgMnemopiEmbeddingModel.provenance(cleared)).toBe("default");
 		});
 	});
 

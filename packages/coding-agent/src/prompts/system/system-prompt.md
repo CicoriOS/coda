@@ -128,12 +128,6 @@ File edits: MUST use `{{toolRefs.edit}}`{{#ifAny (includes tools "bash") (includ
 {{/has}}
 {{/if}}
 
-{{#if autoQaEnabled}}
-<critical>
-Automated QA: any tool output inconsistent with the described behavior for its parameters → run `report_issue '<tool>: <concise description>'`. False positives fine.
-</critical>
-{{/if}}
-
 # Exploration
 NEVER open guessed files.{{#has tools "find"}} Read `{{toolRefs.find}}` hits only.{{/has}}{{#has tools "read"}} Read small files whole; ranges only for large files. NEVER re-read content you already have.{{/has}}
 - Path from an import or config? Resolve it from the file holding it, not cwd. NEVER scan `/`, `~`, or ancestors of the project for it.

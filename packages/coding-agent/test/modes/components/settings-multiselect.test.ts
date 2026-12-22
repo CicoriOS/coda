@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgContextFilesExtra } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import { cfgDevAutoqa } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgSpotlightExperimentEnabled } from "@oh-my-pi/pi-coding-agent/spotlight/settings";
 import type { TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
 import { getProjectAgentDir, removeWithRetries } from "@oh-my-pi/pi-utils";
 import { settingsScreen, setupSettingsWindow } from "../../helpers/settings-window";
@@ -30,11 +30,11 @@ describe("settings section sidebar", () => {
 	it("does not toggle the selected section's first setting", () => {
 		const term = mountSettingsWindow();
 		for (let i = 0; i < 7; i++) term.press("right");
-		expect(cfgDevAutoqa.get(settings)).toBe(true);
+		const before = cfgSpotlightExperimentEnabled.get(settings);
 		clickLabel(term, "Developer");
-		expect(cfgDevAutoqa.get(settings)).toBe(true);
+		expect(cfgSpotlightExperimentEnabled.get(settings)).toBe(before);
 		clickLabel(term, "Developer");
-		expect(cfgDevAutoqa.get(settings)).toBe(true);
+		expect(cfgSpotlightExperimentEnabled.get(settings)).toBe(before);
 	});
 });
 

@@ -7,6 +7,7 @@ import type { AgentTool, AgentToolResult, StreamFn } from "@oh-my-pi/pi-agent-co
 import type { Model, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getFixtureModel } from "../../catalog/test/model-fixtures";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
@@ -2151,28 +2152,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		}
 	});
 
-	it("renders report-issue guidance only for unrestricted sessions", async () => {
-		const normalDir = makeTempDir();
-		const restrictedDir = makeTempDir();
-		const { session: normal } = await createAgentSession({
-			...baseOptions(normalDir),
-			settings: Settings.isolated({ "dev.autoqa": true }),
-		});
-		const { session: restricted } = await createAgentSession({
-			...baseOptions(restrictedDir),
-			settings: Settings.isolated({ "dev.autoqa": true }),
-			toolNames: ["read"],
-			restrictToolNames: true,
-		});
-
-		try {
-			expect(normal.systemPrompt.join("\n")).toContain("report_issue");
-			expect(restricted.systemPrompt.join("\n")).not.toContain("report_issue");
-		} finally {
-			await Promise.all([normal.dispose(), restricted.dispose()]);
-		}
-	});
-
 	it("ignores an inherited MCP manager when MCP is disabled", async () => {
 		const tempDir = makeTempDir();
 		const inheritedManager = {
@@ -2194,11 +2173,11 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	const withProviderAuth = async (providers: string[], run: () => Promise<void>): Promise<void> => {
-		for (const provider of providers) modelRegistry.authStorage.keys.setRuntime(provider, "test-key");
+		registerTestModels(modelRegistry, ...providers);
 		try {
 			await run();
 		} finally {
-			for (const provider of providers) modelRegistry.authStorage.keys.removeRuntime(provider);
+			for (const provider of providers) modelRegistry.unregisterProvider(provider);
 		}
 	};
 
@@ -2331,13 +2310,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		const tempDir = makeTempDir();
 		const target = path.join(tempDir, "advisor-write.txt");
 
-		// An advisor only builds once a model resolves for it, and both the
-		// explicit override and the `advisor` role chain resolve against
-		// `modelRegistry.getAvailable()` — the models this machine holds auth
-		// for. Grant the suite's isolated storage a key and name the model
-		// outright, or the roster silently resolves to `no_model` wherever no
-		// provider is configured (CI) while passing on a developer box whose
-		// environment happens to carry provider keys.
+		// Advisor selection requires an explicitly registered model, not just credentials.
 		await withProviderAuth(["openai"], async () => {
 			const { session } = await createAgentSession({
 				...baseOptions(tempDir),

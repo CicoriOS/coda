@@ -9,7 +9,6 @@ import { type MCPAuthHandler, MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/m
 import { ExtensionUiController } from "@oh-my-pi/pi-coding-agent/modes/controllers/extension-ui-controller";
 import { MCPCommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/mcp-command-controller";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
-import { __resetAutoQaConsentForTests, resolveAutoQaConsent } from "@oh-my-pi/pi-coding-agent/tools/report-tool-issue";
 import {
 	cfgMarketplaceAutoUpdate,
 	cfgStartupChangelogMode,
@@ -174,7 +173,7 @@ describe("cfg:// approval prompt wiring", () => {
 		expect(seen).toEqual([undefined]);
 	}, 60_000);
 
-	it("runs the cfg://, auto-QA and MCP sign-in prompts as waits for the user", async () => {
+	it("runs the cfg:// and MCP sign-in prompts as waits for the user", async () => {
 		const manager = new MCPManager(tmp, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 		const setAuthHandler = spyOn(manager, "setAuthHandler");
 		await startMode(undefined, manager);
@@ -184,11 +183,8 @@ describe("cfg:// approval prompt wiring", () => {
 
 		await driveWrite();
 		expect(waits).toHaveBeenCalledTimes(1);
-		await resolveAutoQaConsent(undefined);
-		expect(waits).toHaveBeenCalledTimes(2);
 		await authHandler!("server", { wwwAuthenticate: [] });
-		expect(waits).toHaveBeenCalledTimes(3);
-		__resetAutoQaConsentForTests();
+		expect(waits).toHaveBeenCalledTimes(2);
 	}, 60_000);
 
 	it("denies a pending approval when the calling turn aborts", async () => {

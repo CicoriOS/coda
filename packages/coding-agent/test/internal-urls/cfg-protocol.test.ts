@@ -16,7 +16,7 @@ import { cfgAdvisorEnabled, cfgAdvisorSyncBacklog } from "@oh-my-pi/pi-coding-ag
 import { cfgEditFuzzyMatch } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgBashPatterns } from "@oh-my-pi/pi-coding-agent/exec/settings";
 import { cfgModelRoles } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
+import { cfgMnemopiEmbeddingModel } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 import type { InternalWriteResult } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
 
 function sessionWith(settings: Settings, caller: Partial<ToolSession> = {}): ToolSession {
@@ -47,9 +47,9 @@ describe("CfgProtocolHandler", () => {
 	});
 
 	it("redacts credential values", async () => {
-		const settings = Settings.isolated({ "auth.broker.token": "sekrit" });
-		const resource = await read("cfg://auth", settings);
-		expect(resource.content).toContain("token: <redacted>");
+		const settings = Settings.isolated({ "hindsight.apiToken": "sekrit" });
+		const resource = await read("cfg://hindsight", settings);
+		expect(resource.content).toContain("apiToken: <redacted>");
 		expect(resource.content).not.toContain("sekrit");
 	});
 
@@ -180,20 +180,20 @@ describe("CfgProtocolHandler", () => {
 			applied: () => {},
 			persistentSettings: settings,
 		});
-		const previous = Bun.env.SEARXNG_ENDPOINT;
-		Bun.env.SEARXNG_ENDPOINT = "http://env.example";
+		const previous = Bun.env.MNEMOPI_EMBEDDING_MODEL;
+		Bun.env.MNEMOPI_EMBEDDING_MODEL = "http://env.example";
 		try {
-			const session = await write("cfg://searxng/endpoint", '"http://session.example"', settings);
+			const session = await write("cfg://mnemopi/embeddingModel", '"http://session.example"', settings);
 			expect(session.details?.cfg).toMatchObject({ outcome: "applied" });
-			expect(cfgSearxngEndpoint.get(settings)).toBe("http://session.example");
+			expect(cfgMnemopiEmbeddingModel.get(settings)).toBe("http://session.example");
 
-			await write("cfg://searxng/endpoint/save", '"http://saved.example"', settings);
-			expect(cfgSearxngEndpoint.get(settings)).toBe("http://saved.example");
+			await write("cfg://mnemopi/embeddingModel/save", '"http://saved.example"', settings);
+			expect(cfgMnemopiEmbeddingModel.get(settings)).toBe("http://saved.example");
 			expect(asked).toHaveLength(2);
 			expect(asked.map(request => request.shadowedBy)).toEqual([undefined, undefined]);
 		} finally {
-			if (previous === undefined) delete Bun.env.SEARXNG_ENDPOINT;
-			else Bun.env.SEARXNG_ENDPOINT = previous;
+			if (previous === undefined) delete Bun.env.MNEMOPI_EMBEDDING_MODEL;
+			else Bun.env.MNEMOPI_EMBEDDING_MODEL = previous;
 		}
 	});
 

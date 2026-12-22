@@ -12,7 +12,7 @@ import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
 import { cfgTaskPerCallModelAllow } from "@oh-my-pi/pi-coding-agent/task/settings";
-import { cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
+import { cfgMnemopiEmbeddingModel } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
@@ -39,10 +39,13 @@ afterEach(() => {
 });
 
 it("clearing a settings-panel text field removes the key from config.yml so its env fallback applies again", async () => {
-	Bun.env.SEARXNG_ENDPOINT = "https://env.example";
+	Bun.env.MNEMOPI_EMBEDDING_MODEL = "https://env.example";
 	Bun.env.HINDSIGHT_API_TOKEN = "env-secret";
 	const configPath = path.join(agentDir, "config.yml");
-	await Bun.write(configPath, YAML.stringify({ searxng: { endpoint: "https://cfg.example" }, temperature: 0.4 }));
+	await Bun.write(
+		configPath,
+		YAML.stringify({ memory: { backend: "mnemopi" }, mnemopi: { embeddingModel: "zz-test-embed-42" }, temperature: 0.4 }),
+	);
 	await Settings.init({ cwd: projectDir, agentDir });
 	const host = createSettingsHost();
 	// The panel edits the configured layers: env values are never shown or pre-filled.
@@ -65,7 +68,8 @@ it("clearing a settings-panel text field removes the key from config.yml so its 
 	);
 	try {
 		term.focus(term.surface.layer()[0] ?? null);
-		term.type("searxng endpoint");
+		// Search by the configured value: the variant selector also mentions embeddingModel.
+		term.type("zz-test-embed-42");
 		term.press("enter"); // open the text field
 		term.press("ctrl+u"); // clear it
 		term.press("enter"); // submit
@@ -73,9 +77,9 @@ it("clearing a settings-panel text field removes the key from config.yml so its 
 		term.dispose();
 	}
 
-	expect(cfgSearxngEndpoint.get(settings)).toBe("https://env.example");
+	expect(cfgMnemopiEmbeddingModel.get(settings)).toBe("https://env.example");
 	await settings.flush();
-	expect(YAML.parse(await Bun.file(configPath).text())).toEqual({ temperature: 0.4 });
+	expect(YAML.parse(await Bun.file(configPath).text())).toEqual({ memory: { backend: "mnemopi" }, temperature: 0.4 });
 });
 
 it("hides the per-call allowlist editor for a project-supplied list so it cannot be promoted to global", async () => {

@@ -447,10 +447,7 @@ function stringArrayFromUnknown(value: unknown): string[] {
 
 /**
  * Migrate a v17 leaf rename that used to nest under a boolean parent path
- * (`dev.autoqa.consent` → `dev.autoqaConsent`, `todo.reminders.max` →
- * `todo.remindersMax`). Pre-rename configs left the leaf beneath the parent,
- * so the parent path resolved to an object and truthy checks like
- * `isAutoQaEnabled` treated a consent-only container as "enabled".
+ * (`todo.reminders.max` → `todo.remindersMax`).
  *
  * Handles nested (`{ parent: { leaf } }`) and quoted-dotted (`"parent.leaf"`)
  * legacy sources. An explicit new key always wins; a separately configured
@@ -3551,17 +3548,6 @@ export class Settings {
 			}
 		}
 
-		// v17 renames that used to nest under a boolean parent path:
-		//   dev.autoqa.consent -> dev.autoqaConsent
-		//   todo.reminders.max -> todo.remindersMax
-		migrateNestedLeafRename(
-			raw,
-			"dev",
-			"autoqa",
-			"consent",
-			"autoqaConsent",
-			value => value === "unset" || value === "granted" || value === "denied",
-		);
 		migrateNestedLeafRename(
 			raw,
 			"todo",
@@ -3613,44 +3599,9 @@ export class Settings {
 			delete raw[`providers.${key}`];
 		}
 		if (providerSettings && Object.keys(providerSettings).length === 0) delete raw.providers;
-		for (const domain of ["stt", "tts", "speech", "speechgen"]) delete raw[domain];
+		for (const domain of ["stt", "tts", "speech", "speechgen", "exa", "searxng"]) delete raw[domain];
 		for (const key in raw) {
-			if (/^(?:stt|tts|speech|speechgen)\./.test(key)) delete raw[key];
-		}
-
-		// Consolidate the retired Exa suite toggles onto the sole remaining
-		// provider switch. The old runtime required both `enabled` and
-		// `enableSearch`, so preserve that AND semantics when both are present.
-		// Researcher and Websets were removed with the standalone Exa tools.
-		const exaObj = isRecord(raw.exa) ? raw.exa : undefined;
-		const exaEnabledValues = [
-			exaObj?.enabled,
-			raw["exa.enabled"],
-			exaObj?.enableSearch,
-			raw["exa.enableSearch"],
-		].filter((value): value is boolean => typeof value === "boolean");
-		const hasFlatExaSetting =
-			"exa.enabled" in raw ||
-			"exa.enableSearch" in raw ||
-			"exa.enableResearcher" in raw ||
-			"exa.enableWebsets" in raw;
-		if (exaObj || hasFlatExaSetting) {
-			const exaRoot = exaObj ?? {};
-			if (exaEnabledValues.length > 0) {
-				exaRoot.enabled = exaEnabledValues.every(Boolean);
-			}
-			delete exaRoot.enableSearch;
-			delete exaRoot.enableResearcher;
-			delete exaRoot.enableWebsets;
-			if (Object.keys(exaRoot).length > 0) {
-				raw.exa = exaRoot;
-			} else {
-				delete raw.exa;
-			}
-			delete raw["exa.enabled"];
-			delete raw["exa.enableSearch"];
-			delete raw["exa.enableResearcher"];
-			delete raw["exa.enableWebsets"];
+			if (/^(?:stt|tts|speech|speechgen|exa|searxng)\./.test(key)) delete raw[key];
 		}
 
 		// computer.backend and model-specific controller routing were removed

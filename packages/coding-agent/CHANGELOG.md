@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed automatic tool issue reporting, `grievances`, and leftover local Exa and SearXNG settings. Use `/report` for diagnostics.
 - Removed Stencil authentication and cloud ranking. `find` uses the judge, and optional tool-output shaping uses local rules.
 - Removed livestreaming, public clips and the Skillshare registry. Local recordings, playback and local skills remain available.
 - Updates now use only `@cicori/coda`. Removed upstream channels, binary installers and automatic WebKit downloads; installed WebKit engines remain usable.

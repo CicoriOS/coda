@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createTools, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { toolCommandNames } from "@oh-my-pi/pi-coding-agent/exec/tool-command-host";
 
 Bun.env.PI_PYTHON_SKIP_CHECK = "1";
 
@@ -11,14 +10,13 @@ function createTestSession(overrides: Partial<ToolSession> = {}): ToolSession {
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
-		settings: Settings.isolated({ "dev.autoqa": false }),
+		settings: Settings.isolated(),
 		...overrides,
 	};
 }
 
 function createSettingsWithOverrides(overrides: Record<string, unknown> = {}): Settings {
 	return Settings.isolated({
-		"dev.autoqa": false,
 		"lsp.formatOnWrite": true,
 		"bashInterceptor.enabled": true,
 		...overrides,
@@ -254,22 +252,6 @@ describe("createTools", () => {
 		const names = tools.map(t => t.name);
 
 		expect(names).toEqual(["read", "goal"]);
-	});
-
-	it("presents report_issue top-level when Auto-QA is on and bash is not requested", async () => {
-		const session = createTestSession({ settings: Settings.isolated({ "dev.autoqa": true }) });
-		const tools = await createTools(session, ["read"]);
-
-		expect(tools.map(tool => tool.name)).toEqual(["read", "report_issue"]);
-		expect(session.toolCommands).toBeUndefined();
-	});
-
-	it("runs report_issue as a command when Auto-QA is on and bash is active", async () => {
-		const session = createTestSession({ settings: Settings.isolated({ "dev.autoqa": true }) });
-		const tools = await createTools(session, ["bash", "read"]);
-
-		expect(tools.map(tool => tool.name)).not.toContain("report_issue");
-		expect(toolCommandNames(session)).toContain("report_issue");
 	});
 
 	it("does not widen a restricted explicit tool list for an active goal", async () => {
