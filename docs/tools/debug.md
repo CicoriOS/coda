@@ -18,8 +18,9 @@
    - `packages/coding-agent/src/ui/apps/raw-sse/raw-sse.tsx` — raw SSE TUI viewer
    - `packages/coding-agent/src/debug/raw-sse-buffer.ts` — bounded SSE capture buffer
    - `packages/coding-agent/src/debug/remote-debugger.ts` — one-shot JavaScriptCore remote inspector socket
-   - `packages/coding-agent/src/debug/profiler.ts` — CPU/heap profiling helpers
-   - `packages/coding-agent/src/debug/report-bundle.ts` — `.tar.gz` report bundling, log source, cache cleanup
+   - `packages/coding-agent/src/debug/log-source.ts` — debug log viewer source
+   - `packages/coding-agent/src/debug/artifact-cache.ts` — artifact cache stats and pruning
+   - `plugin/omp-extension/report.ts` — sole diagnostic collection/upload channel (artifacts, logs, env, config, raw SSE, CPU/memory/work profiles, system info)
    - `packages/coding-agent/src/debug/system-info.ts` — system snapshot collection and env redaction
    - `packages/coding-agent/src/modes/view-model/apps/debug/terminal-info.ts` — terminal state collection/formatting
    - `packages/coding-agent/src/ui/apps/protocol-probe/protocol-probe.tsx` — terminal protocol probe panel and sample image
@@ -122,7 +123,7 @@ Streaming/UI behavior:
 
 Side-channel artifacts outside the model tool result:
 
-- `createReportBundle()` writes `omp-report-<timestamp>.tar.gz` under the reports dir and returns the filesystem path to the UI handler.
+- `/debug` does not write standalone report bundles; diagnostic upload lives in the Coda extension's `/report` command.
 - `#handleWorkReport()` writes `/tmp/work-profile-<Date.now()>.svg` before opening it.
 - `RawSseViewerComponent` and `DebugLogViewerComponent` can copy captured text to the clipboard.
 
@@ -146,10 +147,7 @@ Side-channel artifacts outside the model tool result:
 13.   `sessions` reads the manager’s current map and formats root and child summaries. Only one root tree can exist; recursive adapter-requested children are tracked with `parentSessionId` / `childSessionIds`.
 14.   The interactive selector in `packages/coding-agent/src/debug/index.ts` builds a `SelectList` of fixed values and dispatches each to a handler:
 
-- `performance`: `startCpuProfile()`, wait for Enter/Escape, stop profiling, read a 30-second work profile with `getWorkProfile(30)`, then bundle via `createReportBundle()`
 - `work`: read `getWorkProfile(30)`, write a temp SVG, open it externally
-- `dump`: create a report bundle immediately
-- `memory`: force GC, collect numeric process and heap statistics with `collectMemoryStats()`, then bundle
 - `logs`: build a `DebugLogSource` and mount `DebugLogViewerComponent`
 - `raw-sse`: resolve a `RawSseDebugBuffer` from the session and mount `RawSseViewerComponent`
 - `remote-debugger`: reuse or start a loopback JavaScriptCore `RemoteInspectorServer` socket and display its host/port; the Bun API is process-wide and has no stop operation
@@ -256,9 +254,6 @@ GDB example for an OpenOCD remote target:
    - `logs` — loads today’s log tail and optional older daily log files into `DebugLogViewerComponent`; supports copy, range selection, pid filtering, load-older.
    - `raw-sse` — live view over the session’s `RawSseDebugBuffer`; supports tail-follow, scrolling, copy-all.
    - `remote-debugger` — starts or reuses the process-wide JavaScriptCore WebKit inspector on `127.0.0.1` and an automatically reserved port; it is experimental, cannot be stopped/rebound, and requires a compatible Safari/WebKit inspector client.
-   - `performance` — CPU profile + 30-second work profile + report bundle.
-   - `memory` — numeric memory statistics (`memory.json`) + report bundle.
-   - `dump` — report bundle without profiler artifacts.
    - `work` — standalone work-profile flamegraph export/open.
    - `system` — formatted OS/arch/CPU/memory/version/cwd/shell/terminal dump.
    - `terminal` — formatted terminal subprotocol/geometry/scrollback state dump.
@@ -317,13 +312,14 @@ GDB example for an OpenOCD remote target:
    - `MAX_RAW_SSE_EVENT_CHARS = 64_000` per event; over-budget events first compact long `tools` schemas/descriptions to 200-character previews (name/type retained), then, if still oversized, use head+tail trimming with `: omp-debug-elided chars=...`. Trimmed events end with `: omp-debug-truncated originalChars=...`.
 - Log viewer window in `packages/coding-agent/src/ui/apps/log-viewer/entries.ts`:
    - `LOG_CHUNK = 50` (initial window and each older-chunk load)
-- Report/log ingestion caps in `packages/coding-agent/src/debug/report-bundle.ts`:
+- Report/log ingestion caps in `plugin/omp-extension/report.ts`:
    - `MAX_LOG_LINES = 5000` for interactive log reading
    - `MAX_LOG_BYTES = 2 * 1024 * 1024` tail-read ceiling
    - report bundles include up to `1000` tail lines from each same-day PID-qualified/rotated log file, ordered by mtime with filename separators
    - `session-logs.txt` holds the last `MAX_LOG_LINES` same-day records whose `sessionId` is the bundled session's or one of its bundled subagent transcripts', read from whole files, not tails
    - artifact inclusion recursively follows only the current session's artifact subtree; there is no separate ten-subagent cap
-- Interactive profiling windows in `packages/coding-agent/src/debug/index.ts`: both performance and work reports request `getWorkProfile(30)`.
+   - CPU/memory/work profiles and raw SSE diagnostics are included when the caller supplies them; the `/report` command always collects post-GC numeric memory stats and a 30-second work profile when sampled
+- Interactive profiling window in `packages/coding-agent/src/debug/index.ts`: the work-profile viewer requests `getWorkProfile(30)`.
 - Artifact cache pruning default: `30` days in `clearArtifactCache()` and the selector confirmation text.
 
 ## Errors
@@ -385,6 +381,6 @@ GDB example for an OpenOCD remote target:
 - Raw SSE buffer listener failures are swallowed so viewer bugs do not break capture.
 - `createDebugLogSource()` starts with the current process's log and orders other PID-qualified/rotated logs by day newest-first; `loadOlderLogs()` reverses each requested slice before concatenation.
 - `clearArtifactCache()` deletes directories by directory mtime, not per-file age.
-- `addDirectoryToArchive()` reads artifact files as text with `Bun.file(...).text()`. Binary artifact contents are not preserved byte-for-byte in the report bundle.
+- Report collection reads artifact files as text with `Bun.file(...).text()` and redacts them; binary artifact contents are not preserved byte-for-byte.
 - The tool renderer truncates displayed output for the TUI preview, but the underlying text result still contains the full returned string.
 - The UI-only JavaScriptCore remote debugger is idempotent after startup and cannot be stopped because `bun:jsc` returns no handle. It binds only to `127.0.0.1`; a loopback readiness probe determines success because Bun may throw a spurious bind error on macOS even when the socket came up.

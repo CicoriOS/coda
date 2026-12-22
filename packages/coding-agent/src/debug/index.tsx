@@ -1,21 +1,20 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 /**
- * `/debug`: the debug tools menu (profiling, report bundles, log and raw SSE
- * viewers, system/terminal state, the terminal protocol probe, the JS remote
- * debugger, cache maintenance).
+ * `/debug`: the debug tools menu (work profiling, log and raw SSE viewers,
+ * system/terminal state, the terminal protocol probe, the JS remote debugger,
+ * cache maintenance). Diagnostic upload lives in the Coda extension's
+ * `/report` command; `/debug` never writes a standalone session bundle.
  *
  * Everything runs against a {@link DebugHost}: the interactive session's
  * shell (overlays, driver), composer, status HUD and transcript, shaped after
  * the interactive mode context so the context passes as the host.
  */
 import * as fs from "node:fs/promises";
-import * as url from "node:url";
 import { getWorkProfile } from "@oh-my-pi/pi-natives";
 import { type JSXNode, nativeRendering, signal } from "@oh-my-pi/pi-tui";
 import { isNotificationSuppressed, type TerminalNotification } from "@oh-my-pi/pi-tui/driver/notify";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { formatBytes, getSessionsDir } from "@oh-my-pi/pi-utils";
-import { getKeybindings } from "../config/keybindings/keybindings";
 import type { Settings } from "../config/settings";
 import { buildSampleImage } from "../modes/view-model/apps/debug/protocol-probe";
 import { collectTerminalState, formatTerminalState } from "../modes/view-model/apps/debug/terminal-info";
@@ -28,21 +27,14 @@ import { ProtocolProbe } from "../ui/apps/protocol-probe";
 import { RawSseMain, RawSseViewer, RawSseViewerModel } from "../ui/apps/raw-sse";
 import type { Composer } from "../ui/composer";
 import type { StatusHudModel } from "../ui/dock/status";
-import { actionKey } from "../ui/keys/hints";
 import { SelectCard } from "../ui/overlays/panels/select-card";
 import { SelectSheet } from "../ui/overlays/pickers/select-sheet";
 import { copyToClipboard } from "../utils/clipboard";
 import { openPath } from "../utils/open";
-import { collectMemoryStats, type ProfilerSession, startCpuProfile } from "./profiler";
+import { clearArtifactCache, getArtifactCacheStats } from "./artifact-cache";
+import { createDebugLogSource, type DebugLogSource } from "./log-source";
 import { resolveRawSseDebugBuffer } from "./raw-sse-buffer";
 import { getRemoteDebugger, type RemoteDebuggerInfo, startRemoteDebuggerServer } from "./remote-debugger";
-import {
-	clearArtifactCache,
-	createDebugLogSource,
-	createReportBundle,
-	type DebugLogSource,
-	getArtifactCacheStats,
-} from "./report-bundle";
 import { collectSystemInfo, formatSystemInfo } from "./system-info";
 
 /**
@@ -56,9 +48,6 @@ export interface DebugHost {
 	readonly session: AgentSession;
 	readonly sessionManager: SessionManager;
 	readonly settings: Settings;
-	readonly planModeEnabled: boolean;
-	readonly toolOutputExpanded: boolean;
-	readonly hideThinkingBlock: boolean;
 	/** Append a block to the transcript. */
 	present(factory: () => JSXNode): unknown;
 	showStatus(message: string, options?: { dim?: boolean }): void;
@@ -73,10 +62,7 @@ export interface DebugHost {
 /** Debug menu options. */
 const DEBUG_MENU_ITEMS = [
 	{ id: "open-artifacts", label: "Open: artifact folder", detail: "Open session artifacts in file manager" },
-	{ id: "performance", label: "Report: performance issue", detail: "Profile CPU, reproduce, then bundle" },
 	{ id: "work", label: "Profile: work scheduling", detail: "Open flamegraph of last 30s" },
-	{ id: "dump", label: "Report: dump session", detail: "Create report bundle immediately" },
-	{ id: "memory", label: "Report: memory issue", detail: "Memory statistics + bundle" },
 	{ id: "logs", label: "View: recent logs", detail: "Show last 50 log entries" },
 	{ id: "system", label: "View: system info", detail: "Show environment details" },
 	{ id: "terminal", label: "View: terminal state", detail: "Subprotocols, geometry, scrollback strategy" },
@@ -133,15 +119,6 @@ function Framed(props: { readonly text: string }): JSXNode {
 	);
 }
 
-/** `+ <title>`, the bundle path (a file link) and its file count. */
-function reportLines(title: string, result: { path: string; files: readonly string[] }): TspSpan[][] {
-	return [
-		[{ s: "success", t: `+ ${title}` }],
-		[{ s: "dim", t: result.path, href: url.pathToFileURL(result.path).href }],
-		[{ s: "dim", t: `Files: ${result.files.length}` }],
-	];
-}
-
 /** The debug tools against one host. */
 export class DebugTools {
 	readonly #host: DebugHost;
@@ -155,14 +132,8 @@ export class DebugTools {
 		switch (action) {
 			case "open-artifacts":
 				return this.#openArtifacts();
-			case "performance":
-				return this.#performanceReport();
 			case "work":
 				return this.#workReport();
-			case "dump":
-				return this.#dumpReport();
-			case "memory":
-				return this.#memoryReport();
 			case "logs":
 				return this.#viewLogs();
 			case "raw-sse":
@@ -198,60 +169,6 @@ export class DebugTools {
 		this.#host.present(() => <Lines lines={lines} />);
 	}
 
-	/** Resolves on the next submit or escape in the composer (the key is consumed). */
-	#awaitSubmit(): Promise<void> {
-		const { promise, resolve } = Promise.withResolvers<void>();
-		const keybindings = getKeybindings();
-		const remove = this.#host.composer.addKeyHandler(key => {
-			if (key.kind === "release") return false;
-			if (!keybindings.matches(key, "tui.input.submit") && key.id !== "escape") return false;
-			remove();
-			resolve();
-			return true;
-		});
-		return promise;
-	}
-
-	async #performanceReport(): Promise<void> {
-		let session: ProfilerSession;
-		try {
-			session = await startCpuProfile();
-		} catch (err) {
-			this.#host.showError(`Failed to start profiler: ${errorText(err)}`);
-			return;
-		}
-		this.#host.present(() => (
-			<col>
-				<text spans={[{ s: "accent", t: "ⓘ CPU profiling started" }]} />
-				<spacer />
-				<text
-					spans={[
-						{
-							s: "muted",
-							t: `Reproduce the performance issue, then press ${actionKey("tui.input.submit")} to stop profiling.`,
-						},
-					]}
-				/>
-			</col>
-		));
-		await this.#awaitSubmit();
-		try {
-			const result = await this.#working("Generating report…", async () => {
-				const cpuProfile = await session.stop();
-				return createReportBundle({
-					sessionFile: this.#host.sessionManager.getSessionFile(),
-					settings: this.#resolvedSettings(),
-					rawSseText: this.#rawSseText(),
-					cpuProfile,
-					workProfile: getWorkProfile(30),
-				});
-			});
-			this.#present(reportLines("Performance report saved", result));
-		} catch (err) {
-			this.#host.showError(`Failed to create report: ${errorText(err)}`);
-		}
-	}
-
 	async #workReport(): Promise<void> {
 		try {
 			const workProfile = getWorkProfile(30);
@@ -265,47 +182,6 @@ export class DebugTools {
 			this.#present([[{ s: "dim", t: `Opened flamegraph (${workProfile.sampleCount} samples)` }]]);
 		} catch (err) {
 			this.#host.showError(`Failed to open profile: ${errorText(err)}`);
-		}
-	}
-
-	async #dumpReport(): Promise<void> {
-		try {
-			const result = await this.#working("Creating report bundle…", () =>
-				createReportBundle({
-					sessionFile: this.#host.sessionManager.getSessionFile(),
-					settings: this.#resolvedSettings(),
-					rawSseText: this.#rawSseText(),
-				}),
-			);
-			this.#present(reportLines("Report bundle saved", result));
-		} catch (err) {
-			this.#host.showError(`Failed to create report: ${errorText(err)}`);
-		}
-	}
-
-	async #memoryReport(): Promise<void> {
-		try {
-			const result = await this.#working("Collecting memory statistics…", setLabel => {
-				const memoryStats = collectMemoryStats();
-				setLabel("Creating report bundle…");
-				return createReportBundle({
-					sessionFile: this.#host.sessionManager.getSessionFile(),
-					settings: this.#resolvedSettings(),
-					rawSseText: this.#rawSseText(),
-					memoryStats,
-				});
-			});
-			this.#present([
-				...reportLines("Memory report saved", result),
-				[
-					{
-						s: "warning",
-						t: "Review before sharing: session data, artifacts, logs and settings may contain secrets.",
-					},
-				],
-			]);
-		} catch (err) {
-			this.#host.showError(`Failed to create report: ${errorText(err)}`);
 		}
 	}
 
@@ -496,21 +372,6 @@ export class DebugTools {
 		} catch (err) {
 			this.#host.showError(`Failed to clear cache: ${errorText(err)}`);
 		}
-	}
-
-	#rawSseText(): string | undefined {
-		const rawSseText = resolveRawSseDebugBuffer(this.#host.session).toRawText();
-		return rawSseText.trim().length > 0 ? rawSseText : undefined;
-	}
-
-	#resolvedSettings(): Record<string, unknown> {
-		return {
-			model: this.#host.session.model?.id,
-			thinkingLevel: this.#host.session.thinkingLevel,
-			planModeEnabled: this.#host.planModeEnabled,
-			toolOutputExpanded: this.#host.toolOutputExpanded,
-			hideThinkingBlock: this.#host.hideThinkingBlock,
-		};
 	}
 }
 
