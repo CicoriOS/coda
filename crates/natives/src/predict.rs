@@ -14,12 +14,10 @@ use omp_predict::{Config, Method, Predictor, Query};
 /// Options for [`TextPredictor::new`].
 #[napi(object)]
 pub struct TextPredictorOptions {
-	/// Engine: `ngram`, `smollm`, or `apple`.
+	/// Engine: `ngram` or `apple`.
 	pub method:         String,
 	/// Private directory for persisted learned state.
 	pub state_dir:      String,
-	/// Directory holding downloaded model weights (`smollm` only).
-	pub model_dir:      Option<String>,
 	/// Show threshold override; omit for the engine's tuned default.
 	pub show_threshold: Option<f64>,
 }
@@ -39,7 +37,6 @@ type Job = Box<dyn FnOnce(&mut Engine) + Send>;
 fn open_engine(options: &TextPredictorOptions) -> Engine {
 	let config = Config {
 		state_dir:      options.state_dir.clone().into(),
-		model_dir:      options.model_dir.clone().map(Into::into),
 		#[allow(clippy::cast_possible_truncation, reason = "thresholds are probabilities")]
 		show_threshold: options.show_threshold.map(|value| value as f32),
 	};
@@ -103,7 +100,7 @@ impl TextPredictor {
 	/// Resolve once the engine has loaded.
 	///
 	/// # Errors
-	/// Rejects with the engine's load error (missing weights, corrupt state).
+	/// Rejects with the engine's load error (corrupt state).
 	#[napi]
 	pub async fn ready(&self) -> Result<()> {
 		self.run(|_| Ok(())).await

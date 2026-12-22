@@ -55,7 +55,6 @@ omp-predict.workspace = true
 omp-shell.workspace = true
 omp-vfs.workspace = true
 omp-voice.workspace = true
-ptts.workspace = true
 portable-pty.workspace = true
 png.workspace = true
 rayon.workspace = true

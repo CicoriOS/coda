@@ -562,32 +562,6 @@ export declare class NativeOAuthCallback {
   dispose(): Promise<undefined>
 }
 
-/** One loaded Phonon checkpoint, English normalization, CPU inference. */
-export declare class PhononTts {
-  /**
-   * Load the checkpoint in `modelDir`: `config.json`, `tokenizer.json`,
-   * `model.q8.gguf`, and voice embeddings under `voices/` (registered by
-   * file stem) plus `default-voice.safetensors` (registered as `default`).
-   *
-   * # Errors
-   * Rejects when a required file is missing or the weights fail to load.
-   */
-  static load(modelDir: string): Promise<PhononTts>
-  /** PCM sample rate of every synthesized buffer, in Hz. */
-  get sampleRate(): number
-  /** Registered voice names, sorted. */
-  get voices(): Array<string>
-  /**
-   * Synthesize `text` as mono `f32` PCM at [`Self::sample_rate`].
-   * Requests run one at a time; a concurrent call waits for the previous one.
-   *
-   * # Errors
-   * Rejects for an unregistered voice, a `durationDelta` the conditioner
-   * rejects, or a generation failure.
-   */
-  synthesize(text: string, options?: PhononSpeechOptions | undefined | null): Promise<Float32Array>
-}
-
 /**
  * The output of one shell run that never reaches its own stdout, during and
  * after the run: the bytes crossing its pipeline pipes, and the files its
@@ -871,7 +845,7 @@ export declare class TextPredictor {
    * Resolve once the engine has loaded.
    *
    * # Errors
-   * Rejects with the engine's load error (missing weights, corrupt state).
+   * Rejects with the engine's load error (corrupt state).
    */
   ready(): Promise<void>
   /**
@@ -3610,20 +3584,6 @@ export interface PdfMarkdownResult {
  */
 export declare function pdfToMarkdown(input: Uint8Array): Promise<PdfMarkdownResult>
 
-/** Request options for [`PhononTts::synthesize`]. */
-export interface PhononSpeechOptions {
-  /**
-   * Registered voice name (a `voices/<name>.safetensors` stem); omit for the
-   * checkpoint's default voice.
-   */
-  voice?: string
-  /**
-   * `duration_delta` conditioner: negative speaks faster, positive slower.
-   * Omit for the model's natural rate (0).
-   */
-  durationDelta?: number
-}
-
 /** Retained bytes of a stream, as stream offsets `start..end`. */
 export interface PipeStreamChunk {
   /**
@@ -4819,12 +4779,10 @@ export interface TaggedProcess {
 
 /** Options for [`TextPredictor::new`]. */
 export interface TextPredictorOptions {
-  /** Engine: `ngram`, `smollm`, or `apple`. */
+  /** Engine: `ngram` or `apple`. */
   method: string
   /** Private directory for persisted learned state. */
   stateDir: string
-  /** Directory holding downloaded model weights (`smollm` only). */
-  modelDir?: string
   /** Show threshold override; omit for the engine's tuned default. */
   showThreshold?: number
 }

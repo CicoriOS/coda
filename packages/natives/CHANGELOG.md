@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Removed Phonon speech synthesis and SmolLM word completion. N-gram and macOS spelling completion remain available.
+
 ## [19.2.1] - 2026-11-25
 
 ### Added

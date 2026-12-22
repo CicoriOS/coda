@@ -85,7 +85,6 @@ pub(crate) mod testing;
 pub mod text;
 pub mod tokens;
 pub mod transcripts;
-pub mod tts;
 pub mod tty_writer;
 pub(crate) mod utils;
 pub mod vectors;

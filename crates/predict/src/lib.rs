@@ -12,7 +12,6 @@
 //!                                        └─ TextPredictor (N-API, pi_natives::predict)
 //!                                             └─ Box<dyn Predictor> on an engine thread
 //!                                                  ├─ ngram::open   (`auto`)
-//!                                                  ├─ smollm::open  (SmolLM2-135M, opt-in)
 //!                                                  └─ apple::open   (NSSpellChecker, macOS only)
 //! ```
 //!
@@ -28,7 +27,6 @@ use std::{path::PathBuf, str::FromStr};
 pub mod apple;
 pub mod ngram;
 pub mod prose;
-pub mod smollm;
 
 /// Editor state when ghost text is requested.
 #[derive(Clone, Copy, Debug)]
@@ -55,13 +53,9 @@ pub struct Suggestion {
 pub struct Config {
 	/// Private directory the engine persists learned state into.
 	pub state_dir:      PathBuf,
-	/// Directory holding downloaded model weights (`SmolLM2` only).
-	pub model_dir:      Option<PathBuf>,
 	/// Minimum confidence [`Predictor::complete`] returns; `None` = the
 	/// engine's tuned default. Evaluation passes `f32::NEG_INFINITY` to trace
-	/// the full curve. `SmolLM`'s typed-past exclusion, which models what the
-	/// user was shown, keeps using the tuned default, so this override changes
-	/// gating only.
+	/// the full curve.
 	pub show_threshold: Option<f32>,
 }
 
@@ -89,14 +83,12 @@ pub trait Predictor: Send {
 pub enum Method {
 	/// Personal word n-gram + web prior; serves `auto`.
 	Ngram,
-	/// SmolLM2-135M base model with token-healed, prefix-constrained decoding.
-	SmolLm,
 	/// macOS `NSSpellChecker` dictionary completion (errors elsewhere).
 	Apple,
 }
 
 impl Method {
-	/// Parse a wire name (`ngram`, `smollm`, `apple`), as used by settings,
+	/// Parse a wire name (`ngram`, `apple`), as used by settings,
 	/// the daemon protocol, and `TextPredictor`.
 	///
 	/// # Errors
@@ -104,7 +96,6 @@ impl Method {
 	pub fn parse(name: &str) -> anyhow::Result<Self> {
 		match name {
 			"ngram" => Ok(Self::Ngram),
-			"smollm" => Ok(Self::SmolLm),
 			"apple" => Ok(Self::Apple),
 			other => anyhow::bail!("unknown text prediction method {other:?}"),
 		}
@@ -122,11 +113,10 @@ impl FromStr for Method {
 /// Open (or restore from [`Config::state_dir`]) the engine for `method`.
 ///
 /// # Errors
-/// Returns an error when persisted state or model weights cannot be loaded.
+/// Returns an error when persisted state cannot be loaded.
 pub fn open(method: Method, config: &Config) -> anyhow::Result<Box<dyn Predictor>> {
 	match method {
 		Method::Ngram => ngram::open(config),
-		Method::SmolLm => smollm::open(config),
 		Method::Apple => apple::open(config),
 	}
 }
