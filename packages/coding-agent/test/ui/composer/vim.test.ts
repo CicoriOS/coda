@@ -1954,20 +1954,4 @@ describe("composer Vim mode with attachments", () => {
 		expect(editor.getText()).toBe("look at this");
 		expect(editor.composer.pendingImages).toEqual([image]);
 	});
-
-	it("keeps the space bar as a motion in Normal mode instead of push-to-talk", () => {
-		const editor = new VimComposer();
-		editor.setVimMode(true);
-		const gestures: string[] = [];
-		editor.composer.setSpaceHold(["space"], {
-			enabled: () => true,
-			onStart: () => gestures.push("start"),
-			onEnd: () => {},
-		});
-		editor.setText("alfa");
-		editor.handleInput(ESC);
-		for (let i = 0; i < 6; i++) editor.handleInput(" ");
-		expect(gestures).toEqual([]);
-		expect(editor.getText()).toBe("alfa");
-	});
 });

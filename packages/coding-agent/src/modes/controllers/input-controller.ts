@@ -423,11 +423,6 @@ export class InputController {
 		this.#keyHooks.push(() => composer.setAtomizer(undefined));
 		// Images restored without a link (a recalled or returned draft) get their chip link back.
 		composer.setImageLinkResolver(images => materializeImageChipLinks(images, this.ctx.sessionManager));
-		// Push-to-talk uses its own binding, separate from the STT toggle.
-		composer.setSpaceHold(
-			this.ctx.keybindings.keysFor("app.stt.pushToTalk").map(canonicalKeyId),
-			this.ctx.dictationSpaceHold(composer),
-		);
 		this.registerExtensionShortcuts();
 		this.#setupEnhancedPaste();
 	}
@@ -550,7 +545,6 @@ export class InputController {
 			["app.session.fork", () => this.ctx.showUserMessageSelector()],
 			["app.session.resume", () => this.ctx.showSessionSelector()],
 			["app.message.followUp", () => void this.handleFollowUp()],
-			["app.stt.toggle", () => void this.ctx.handleSTTToggle()],
 			["app.live.toggle", () => void this.ctx.handleLiveCommand()],
 			["app.clipboard.copyLine", () => this.handleCopyCurrentLine()],
 			// A modifier chord, not a bare letter: it sends text into the main session, mid-run if it is working.

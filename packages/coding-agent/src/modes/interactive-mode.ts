@@ -135,8 +135,6 @@ import type { ShakeMode } from "../session/shake-types";
 import { BUILTIN_SLASH_COMMAND_RESERVED_NAMES, buildTuiBuiltinSlashCommands } from "../slash-commands/builtin-registry";
 import { buildStaticInlineHint } from "../slash-commands/builtin-completions";
 import { formatCoarseDuration } from "./view-model/chrome/format";
-import { type DictationTarget, MicCursor, type SttCallbacks, STTController, type SttState } from "../stt";
-import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
 import { resolveRestartCmd } from "../subprocess/worker-client";
 
 import { parseConfiguredThinkingLevel } from "../thinking/levels";
@@ -364,7 +362,6 @@ import { cfgGoalContinuationModes, cfgGoalEnabled } from "../goals/settings";
 import { goalContinuationActivity, goalFromModeData } from "../goals/state";
 import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "../plan-mode/settings";
 import { cfgStreamRedactPatterns } from "../stream/settings";
-import { cfgSttEnabled } from "../stt/settings";
 import { combine, type SettingValueOf } from "../config/registry";
 import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "../advisor/settings";
 import { cfgExtensionAssistantTextRenderers, cfgExtensionTranscriptPresenters } from "../extensibility/settings";
@@ -1354,9 +1351,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.pendingTools.clear();
 	}
 	readonly #uiHelpers: UiHelpers;
-	#sttController: STTController | undefined;
-	#dictationStarting = false;
-	#micCursor: MicCursor | undefined;
 	#observerRegistry: SessionObserverRegistry;
 	/** Click override for the pinned jump-list density; undefined follows `display.pinnedAgents`. */
 	#pinnedHudOverride: boolean | undefined;
@@ -1662,11 +1656,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		// A started frame (the startup frame's predicted bar) redraws the bar's slots at once.
 		this.#attachStatusLine();
 		this.#predictStatusForNextLaunch();
-		// The composer's dictation control shows while speech-to-text is on.
-		const syncDictation = (enabled: boolean): void =>
-			this.#frame.dictation.set(enabled ? (this.#sttController?.state ?? "idle") : undefined);
-		syncDictation(cfgSttEnabled.get(settings));
-		this.#eventBusUnsubscribers.push(cfgSttEnabled.listen(settings, syncDictation));
 	}
 
 	/** Show the session's status line in the composer chrome, with the generation-rate readout. */
@@ -1686,7 +1675,6 @@ export class InteractiveMode implements InteractiveModeContext {
 				"status.tree": () => this.showTreeSelector(),
 				"thinking.cycle": () => this.#inputController.cycleThinkingFromComposer(),
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
-				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
 			rate: () => (showRate() ? this.statusLine.composerRate() : undefined),
 		});
@@ -6841,8 +6829,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#working.clear();
 		this.setTerminalProgress(false);
 		this.#editorAreaDialog?.close();
-		this.#micCursor?.dispose();
-		this.#micCursor = undefined;
 		this.#liveCommandController.dispose();
 		this.#clearJudgmentBatchProgress();
 		this.hud.progress.downloads.dispose();
@@ -6852,10 +6838,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#cancelGoalContinuation();
 		clearInterval(this.#jobsSheetTimer);
 		this.#jobsSheetTimer = undefined;
-		if (this.#sttController) {
-			this.#sttController.dispose();
-			this.#sttController = undefined;
-		}
 		this.#extensionUiController.clearExtensionTerminalInputListeners();
 		this.#extensionUiController.clearHookWidgets();
 		this.#extensionUiController.disposeComposerShapes();
@@ -7958,79 +7940,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#commandController.handleMemoryCommand(text);
 	}
 
-	async handleSTTToggle(): Promise<void> {
-		await this.#readySTTController()?.toggle(this.composer, this.#dictationCallbacks(this.composer));
-	}
-
-	/** The composer microphone: start a draft-only capture, or stop (or cancel the start of) the running one. */
-	async #toggleComposerDictation(): Promise<void> {
-		if (this.#dictationStarting || this.#sttController?.state === "recording") {
-			await this.#sttController?.stop();
-			return;
-		}
-		if (this.#sttController?.state === "transcribing") return;
-		const controller = this.#readySTTController();
-		if (!controller) return;
-		this.#dictationStarting = true;
-		if (this.#frame.dictation.peek() !== undefined) this.#frame.dictation.set("starting");
-		try {
-			await controller.start(this.composer, { ...this.#dictationCallbacks(this.composer), manualSubmit: true });
-		} finally {
-			this.#dictationStarting = false;
-			// A start that failed or was cancelled reports no state of its own.
-			if (this.#frame.dictation.peek() === "starting") this.#frame.dictation.set(controller.state);
-		}
-	}
-
-	dictationSpaceHold(target: DictationTarget): SpaceHoldHandler {
-		return {
-			enabled: () => cfgSttEnabled.get(settings),
-			onStart: () => void this.#readySTTController()?.start(target, this.#dictationCallbacks(target)),
-			onEnd: () => void this.#sttController?.stop(),
-		};
-	}
-
-	/** The speech-to-text controller, created on first use; undefined (after a warning) while live mode
-	 *  or a disabled STT rules dictation out. */
-	#readySTTController(): STTController | undefined {
-		if (this.#liveCommandController.active) {
-			this.showWarning("End live mode before using push-to-talk speech input.");
-			return undefined;
-		}
-		if (!cfgSttEnabled.get(settings)) {
-			this.showWarning("Speech-to-text is disabled. Enable it in settings: stt.enabled");
-			return undefined;
-		}
-		this.#sttController ??= new STTController({
-			settings: this.settings,
-			registry: this.session.modelRegistry,
-			getSessionId: () => this.session.sessionId,
-			getSessionProvider: () => this.session.model?.provider,
-		});
-		return this.#sttController;
-	}
-
-	/** Callbacks for a capture dictating into `target`: the mic glyph replaces its cursor while the
-	 *  capture runs. */
-	#dictationCallbacks(target: DictationTarget): SttCallbacks {
-		return {
-			showWarning: (msg: string) => this.showWarning(msg),
-			showStatus: (msg: string) => this.showStatus(msg),
-			onStateChange: (state: SttState) => {
-				if (this.#frame.dictation.peek() !== undefined) this.#frame.dictation.set(state);
-				if (state === "recording") {
-					this.#micCursor?.dispose();
-					this.#micCursor = new MicCursor(target);
-				} else if (state === "transcribing") {
-					this.#micCursor?.showTranscribing();
-				} else {
-					this.#micCursor?.dispose();
-					this.#micCursor = undefined;
-				}
-			},
-		};
-	}
-
 	/** Start a `/record` screen capture, or stop the running one and report where it was saved. */
 	async toggleRecording(): Promise<void> {
 		const active = this.#recorder;
@@ -8064,28 +7973,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.showStatus(`Recording to ${this.#recorder.path} · /record again to stop`);
 	}
 
-	/** Why live mode cannot start right now, or `undefined` when it can. */
-	#liveStartBlocker(): string | undefined {
-		if (this.#dictationStarting || (this.#sttController && this.#sttController.state !== "idle")) {
-			return "Finish the current speech-to-text capture before starting live mode.";
-		}
-		return undefined;
-	}
-
 	/** Start or stop the Codex-backed realtime voice surface. */
 	async handleLiveCommand(): Promise<void> {
-		const blocker = this.#liveStartBlocker();
-		if (blocker) {
-			this.showWarning(blocker);
-			return;
-		}
 		await this.#liveCommandController.handleCommand();
 	}
 
 	/** Start a live session whose audio runs on an extension's own WebRTC peer. */
 	async startRemoteLive(options: ExtensionLiveStartOptions): Promise<ExtensionLiveSession> {
-		const blocker = this.#liveStartBlocker();
-		if (blocker) throw new Error(blocker);
 		return await this.#liveCommandController.startRemote(options);
 	}
 

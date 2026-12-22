@@ -258,8 +258,7 @@ export function BtwHistoryPanel(props: { readonly model: BtwHistoryModel }): JSX
 				<col
 					gap="none"
 					role={rowsRole("omp.btw.sheet")}
-					// The mic glyph moves alone (every animation frame), without rebuilding the sheet.
-					term={() => ({ model, rev: untrack(model.rev), caretGlyph: model.caretGlyph() })}
+					term={{ model, rev: untrack(model.rev) }}
 					onKey={key => model.key(key)}
 					onPaste={paste => {
 						if (!model.composer) return false;

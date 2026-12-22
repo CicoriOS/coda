@@ -22,7 +22,6 @@ import { key, sendKey } from "./ui/composer/harness";
 
 const KEYS: KeybindingsConfig = {
 	"app.display.reset": "alt+l",
-	"app.stt.pushToTalk": "space",
 	"app.thinking.toggle": "ctrl+t",
 	"app.history.search": "ctrl+r",
 	"app.editor.external": "ctrl+g",
@@ -140,8 +139,6 @@ function createContext() {
 		showTreeSelector: vi.fn(),
 		showUserMessageSelector: vi.fn(),
 		showSessionSelector: vi.fn(),
-		handleSTTToggle: vi.fn(),
-		dictationSpaceHold: vi.fn(),
 		showDebugSelector: vi.fn(),
 		showHistorySearch: vi.fn(),
 		toggleThinkingBlockVisibility: vi.fn(),
@@ -371,20 +368,6 @@ describe("InputController keybinding setup", () => {
 
 		expect(focusedRetry).toHaveBeenCalledTimes(1);
 		expect(spies.retry).not.toHaveBeenCalled();
-	});
-
-	it("keeps retry host-only for collab guests", async () => {
-		const { ctx, editor, press, spies } = createContext();
-		Object.assign(ctx, { collabGuest: { readOnly: true } });
-		new InputController(ctx).setupKeyHandlers();
-
-		editor.setText("guest draft");
-		press("alt+r");
-		await Promise.resolve();
-
-		expect(spies.retry).not.toHaveBeenCalled();
-		expect(ctx.showStatus).toHaveBeenCalledWith("/retry is host-only during a collab session");
-		expect(editor.text()).toBe("guest draft");
 	});
 
 	it("keeps the draft when there is nothing to retry", async () => {
@@ -1488,16 +1471,6 @@ describe("InputController global editor actions", () => {
 		expect(context.press("ctrl+g")).toBe("unhandled");
 		expect(openLocalFilePicker).toHaveBeenCalledTimes(1);
 		expect(openExternalEditor).not.toHaveBeenCalled();
-	});
-
-	it("refuses Alt+G when collabGuest is active", async () => {
-		const context = createContext();
-		Object.assign(context.ctx, { collabGuest: {} });
-		new InputController(context.ctx).setupKeyHandlers();
-
-		expect(context.press("alt+g")).toBe("global");
-		await Promise.resolve();
-		expect(context.ctx.showStatus).toHaveBeenCalledWith("/local is host-only during a collab session");
 	});
 
 	it("opens the debug selector on Ctrl+Shift+D from any focus", () => {

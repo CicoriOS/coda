@@ -408,7 +408,6 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 		locallySubmittedUserSignatures: new Set<string>(),
 		mcpTestEscapeHandlers: new Set<() => void>(),
 		keybindings: KeybindingsManager.inMemory(),
-		dictationSpaceHold: vi.fn(),
 		hookSelector: undefined,
 		hookInput: undefined,
 		hookEditor: undefined,

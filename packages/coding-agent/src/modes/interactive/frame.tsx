@@ -129,10 +129,6 @@ export class AppFrame {
 			shape: options.shape,
 			vim: options.vim === true,
 			caret: options.hardwareCursor === false ? "drawn" : "terminal",
-			dictating: () => {
-				const state = this.dictation();
-				return state === "recording" || state === "transcribing";
-			},
 			...(options.autocompleteMaxVisible !== undefined
 				? { autocompleteMaxVisible: options.autocompleteMaxVisible }
 				: {}),
@@ -278,41 +274,10 @@ export class AppFrame {
 			},
 			extras: facts.extras,
 			usage: facts.usage,
-			dictation: () => {
-				const state = this.dictation();
-				if (state === undefined) return undefined;
-				const busy = state === "starting" || state === "transcribing";
-				return (
-					<row
-						key="dictation"
-						role="omp.composer.dictation"
-						align="center"
-						gap="xs"
-						tone={state === "recording" ? "error" : busy ? "pending" : undefined}
-						title={DICTATION_TITLES[state]}
-						// A start stays cancellable: the model can take a while to load on first use.
-						actions={state === "transcribing" ? undefined : click("dictation.toggle")}
-					>
-						{busy ? (
-							<spinner key="pending" label={state === "starting" ? "Starting…" : "Transcribing…"} />
-						) : (
-							[
-								<icon key="icon" name={state === "recording" ? "stop" : "mic"} />,
-								state === "recording" && <text key="label" text="Recording · Stop" wrap="none" />,
-							]
-						)}
-					</row>
-				);
-			},
 		});
 	}
 
 	readonly #statusPanel = signal<JSXNode>(undefined);
-	/**
-	 * The composer's dictation control while speech-to-text is on; undefined when it is off (no
-	 * control). The interactive mode follows its speech-to-text state here.
-	 */
-	readonly dictation: Signal<DictationState | undefined> = signal(undefined);
 	/** The prepaint's emergency key handler, held from adoption until the mode's own keys exist. */
 	#startupKeys: (() => void) | undefined;
 
@@ -442,14 +407,3 @@ function keyedTitle(label: string, action: Keybinding): string {
 	const [key] = getKeybindings().keysFor(action);
 	return key === undefined ? label : `${label}  ${formatTooltipKey(key)}`;
 }
-
-/** Where speech-to-text dictation into the composer stands. */
-export type DictationState = "idle" | "starting" | "recording" | "transcribing";
-
-/** The dictation control's tooltip per state. */
-const DICTATION_TITLES: Record<DictationState, string> = {
-	idle: "Start dictation",
-	starting: "Cancel dictation",
-	recording: "Stop recording and transcribe",
-	transcribing: "Transcribing dictation",
-};

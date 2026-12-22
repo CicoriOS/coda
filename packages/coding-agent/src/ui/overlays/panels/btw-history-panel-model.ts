@@ -7,14 +7,9 @@
  * (`styles/panels/btw-history-panel.ts`) both read {@link BtwHistoryModel};
  * the terminal painter records the geometry it drew (list rows per page,
  * reader rows) that paging and the wheel use.
- *
- * The follow-up composer takes push-to-talk dictation (a held Space shows the
- * transcription at the caret, the mic glyph in the caret's cell, and commits
- * it on release) and attaches pasted image paths.
  */
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { type KeyEvent, type ScrollRequest, signal, untrack } from "@oh-my-pi/pi-tui";
-import { holdText, SpaceHoldGesture, type SpaceHoldHandler } from "../../../config/keybindings/space-hold";
 import type { BtwInjectState } from "../../../modes/view-model/overlays/btw-inject";
 import { compactImageMarkers, formatVisionMarker } from "../../../modes/view-model/prompt/composer-attachments";
 import { extractImagePastePathsFromText } from "../../../modes/view-model/prompt/custom-editor";
@@ -27,7 +22,6 @@ import {
 	getBtwTurns,
 	splitBtwInject,
 } from "../../../session/btw-history-model";
-import type { DictationTarget } from "../../../stt";
 import { editLine } from "../settings/line-edit";
 import type { LineValue } from "./common";
 import { matchesSelectCancel, selectKeyId } from "../../../config/keybindings/matchers";
@@ -63,10 +57,6 @@ export interface BtwHistoryOptions {
 	readonly onPasteImage?: () => Promise<unknown>;
 	/** Attach a pasted image (or video) path to the follow-up; what it cannot attach comes back as a paste. */
 	readonly onPasteImagePath?: (path: string) => Promise<void>;
-	/** Push-to-talk keys (KeyEvent ids; default Space) recognized as held while the follow-up is written. */
-	readonly spaceHoldKeys?: readonly string[];
-	/** What a recognized hold drives, dictating into the follow-up; unset keeps the keys typing. */
-	readonly spaceHold?: (target: DictationTarget) => SpaceHoldHandler;
 	/** Terminal rows the sheet takes. */
 	readonly terminalRows: () => number;
 	/**
@@ -91,8 +81,6 @@ export interface FollowUpComposer {
 	/** Images pasted into it, numbered by their `[Image #N]` markers. */
 	readonly images: ImageContent[];
 	notice?: string;
-	/** Dictation not yet final, shown in the draft from `from` (UTF-16 offsets). */
-	volatile?: { from: number; length: number };
 }
 
 /** A turn's `<inject>` block as shown apart from its prose. */
@@ -152,11 +140,9 @@ const LINE_SCROLL: Readonly<Record<string, ScrollRequest["by"]>> = {
 	end: "end",
 };
 
-export class BtwHistoryModel implements DictationTarget {
+export class BtwHistoryModel {
 	/** Bumped on every change either face shows. */
 	readonly rev = signal(0);
-	/** Push-to-talk's mic glyph drawn in the follow-up caret's cell (terminal only). */
-	readonly caretGlyph = signal<string | undefined>(undefined);
 	records: readonly BtwHistoryRecord[];
 	selectedId: string | undefined;
 	focus: BtwPane = "list";
@@ -167,7 +153,6 @@ export class BtwHistoryModel implements DictationTarget {
 	/** The last reader scroll key, forwarded natively. */
 	nativeScroll: ScrollRequest | undefined;
 	#copied: { id: string; text: string } | undefined;
-	readonly #spaceHold: SpaceHoldGesture | undefined;
 	/** Image-path pastes in flight: what they hand back as text (an unreadable path) is typed, not re-attached. */
 	#pathPastes = 0;
 
@@ -184,20 +169,6 @@ export class BtwHistoryModel implements DictationTarget {
 		this.records = options.records;
 		this.selectedId = options.records[0]?.id;
 		if (options.records.length === 1) this.focus = "answer";
-		if (options.spaceHold) {
-			const hold = new SpaceHoldGesture(
-				count => this.deleteBeforeCursor(count),
-				() => this.composer !== undefined && !this.followUpPending,
-			);
-			if (options.spaceHoldKeys) hold.keys = options.spaceHoldKeys;
-			hold.handler = options.spaceHold(this);
-			this.#spaceHold = hold;
-		}
-	}
-
-	/** End a held push-to-talk (stopping its dictation) and its timer; the sheet closed. */
-	dispose(): void {
-		this.#spaceHold?.dispose();
 	}
 
 	now(): number {
@@ -370,63 +341,6 @@ export class BtwHistoryModel implements DictationTarget {
 		});
 	}
 
-	// ─── Dictation target (push-to-talk into the follow-up) ─────────────────
-
-	/** Show not-yet-final dictated `text` at the caret, replacing the previous volatile text. */
-	setVolatileText(text: string): void {
-		const composer = this.composer;
-		if (!composer) return;
-		const { draft, volatile } = composer;
-		const line = text.replace(/\r\n?|\n/g, " ");
-		const from = volatile ? Math.min(volatile.from, draft.text.length) : draft.cursor;
-		const to = volatile ? Math.min(from + volatile.length, draft.text.length) : from;
-		composer.volatile = line ? { from, length: line.length } : undefined;
-		this.setDraft({
-			text: `${draft.text.slice(0, from)}${line}${draft.text.slice(to)}`,
-			cursor: from + line.length,
-		});
-	}
-
-	clearVolatileText(): void {
-		if (this.composer?.volatile) this.setVolatileText("");
-	}
-
-	/** Replace the volatile text with the final `text`. */
-	commitVolatileText(text: string): void {
-		this.clearVolatileText();
-		this.#insert(text);
-	}
-
-	/** A spoken submit command sends the follow-up. */
-	submit(): void {
-		void this.submitFollowUp();
-	}
-
-	/** Delete `count` UTF-16 units before the caret (the spaces a recognized hold typed). */
-	deleteBeforeCursor(count: number): void {
-		const draft = this.composer?.draft;
-		if (!draft || count <= 0) return;
-		const from = Math.max(0, draft.cursor - count);
-		this.setDraft({ text: draft.text.slice(0, from) + draft.text.slice(draft.cursor), cursor: from });
-	}
-
-	setCaretGlyph(glyph: string | undefined): void {
-		this.caretGlyph.set(glyph);
-	}
-
-	/** Push-to-talk on the follow-up: a recognized hold swallows its key; a candidate press types now. */
-	#holdKey(key: KeyEvent): boolean {
-		const hold = this.#spaceHold;
-		if (!hold || key.kind === "release") return false;
-		const typed = holdText(key);
-		const step = hold.process(key.id, typed?.length ?? 0);
-		if (step === "swallow") return true;
-		if (step !== "type" || typed === undefined) return false;
-		this.#insert(typed);
-		hold.recordTyped(typed.length);
-		return true;
-	}
-
 	/** Attach an image to the follow-up; its `[Image #N, WxH]` marker to type, or undefined while none can take it. */
 	attachImage(image: ImageContent, dims?: { width: number; height: number }): string | undefined {
 		const composer = this.composer;
@@ -530,7 +444,6 @@ export class BtwHistoryModel implements DictationTarget {
 	key(key: KeyEvent): boolean {
 		const composer = this.composer;
 		if (composer) {
-			if (this.#holdKey(key)) return true;
 			if (matchesSelectCancel(key)) this.discard();
 			else if (getKeybindings().matches(key, "tui.input.submit")) void this.submitFollowUp();
 			else {

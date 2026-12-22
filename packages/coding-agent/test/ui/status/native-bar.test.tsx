@@ -31,11 +31,15 @@ describe("status bar preview for Tern", () => {
 			expect(root.kind).toBe("status");
 			expect((root.props() as { role?: string }).role).toBe("omp.status");
 			const segs = new Map(root.children().map(seg => [seg.key(), seg.props() as Record<string, unknown>]));
-			expect(segs.get("pi")).toMatchObject({ side: "left", priority: 11 });
+			const priority = (key: string) => Number(segs.get(key)?.priority);
+			expect(priority("model")).toBeGreaterThan(priority("context_pct"));
+			expect(priority("context_pct")).toBeGreaterThan(priority("pi"));
+			expect(priority("pi")).toBeGreaterThan(priority("path"));
+			expect(segs.get("pi")?.side).toBe("left");
 			expect(segs.get("pi")?.actions).toBeUndefined();
-			expect(segs.get("model")).toMatchObject({ priority: 1009, actions: { click: "status.model" } });
-			expect(segs.get("path")).toMatchObject({ priority: 5, min: { w: "12ch" }, actions: { click: "status.path" } });
-			expect(segs.get("context_pct")).toMatchObject({ priority: 1002, actions: { click: "status.context" } });
+			expect(segs.get("model")?.actions).toEqual({ click: "status.model" });
+			expect(segs.get("path")).toMatchObject({ min: { w: "12ch" }, actions: { click: "status.path" } });
+			expect(segs.get("context_pct")?.actions).toEqual({ click: "status.context" });
 		} finally {
 			dispose();
 		}

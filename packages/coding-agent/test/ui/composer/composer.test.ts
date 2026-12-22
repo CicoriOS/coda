@@ -3,7 +3,7 @@
  * submit transform), extension hooks, the shape registry, undo and Vim.
  */
 import { describe, expect, test } from "bun:test";
-import { createRoot, signal } from "@oh-my-pi/pi-tui";
+import { createRoot } from "@oh-my-pi/pi-tui";
 import { bubbleEvent, pathTo } from "@oh-my-pi/pi-tui/dispatch";
 import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
 import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
@@ -74,33 +74,17 @@ describe("editing chords", () => {
 		expect(composer.text()).toBe("a b\nxab");
 	});
 
-	test("rebound jump takes a space as a target, even with space bound to dictation", () => {
+	test("rebound jump takes a space as a target", () => {
 		const previous = getKeybindings();
 		setKeybindings(KeybindingsManager.inMemory({ "tui.editor.jumpForward": "f2" }));
 		try {
 			const { composer, type } = make({ text: "one two" });
-			composer.setSpaceHold(["space"], { enabled: () => true, onStart() {}, onEnd() {} });
 			type("\x01", "\x1bOQ", " ");
 			expect(composer.cursor()).toBe(3);
 			expect(composer.text()).toBe("one two");
 		} finally {
 			setKeybindings(previous);
 		}
-	});
-
-	test("a dictation in progress keeps the draft through user submits, but its own submit trigger still works", () => {
-		const busy = signal(true);
-		const sent: string[] = [];
-		const { composer, type } = make({ text: "speaking", dictating: busy, onSubmit: text => sent.push(text) });
-		type("\r");
-		composer.field.handlers.onSend?.("other", { type: "send", key: "input", text: "other" });
-		expect(composer.text()).toBe("speaking");
-		expect(sent).toEqual([]);
-		composer.submit();
-		expect(sent).toEqual(["speaking"]);
-		busy.set(false);
-		type("ready", "\r");
-		expect(sent).toEqual(["speaking", "ready"]);
 	});
 
 	test("when Enter makes new lines and Shift+Enter sends, backslash + Enter sends without the backslash", () => {
@@ -130,9 +114,8 @@ describe("raw field selection", () => {
 		type("!");
 		expect(composer.expandedText()).toBe(`${pasted} !`);
 	});
-	test("a push-to-talk candidate types over the selection before a hold is recognized", () => {
+	test("a space replaces the current selection", () => {
 		const { composer, type } = make({ text: "draft" });
-		composer.setSpaceHold(["space"], { enabled: () => true, onStart() {}, onEnd() {} });
 		type("\x1b[97;9u", " ", "x");
 		expect(composer.text()).toBe(" x");
 	});

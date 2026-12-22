@@ -53,8 +53,7 @@ const PINNED_PRIORITY = 1000;
 export type ComposerBarAction =
 	| `status.${"model" | "context" | "git" | "cost" | "usage" | "cache" | "path" | "tree"}`
 	| "thinking.cycle"
-	| "thinking.set"
-	| "dictation.toggle";
+	| "thinking.set";
 
 /** The live session must supply a destination for every bar control before the frame advertises clicks. */
 export type ComposerBarRoutes = Readonly<Record<ComposerBarAction, (value?: string) => void>>;

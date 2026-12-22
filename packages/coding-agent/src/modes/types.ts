@@ -6,7 +6,6 @@ import type { Accessor, JSXNode, KeyEvent, Signal, UiNode } from "@oh-my-pi/pi-t
 import type { TspText, TspTone } from "@oh-my-pi/pi-wire";
 import type { KeyId } from "../config/keybindings/key-id";
 import type { KeybindingsManager } from "../config/keybindings/keybindings";
-import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
 import type { Settings } from "../config/settings";
 import type {
 	AutocompleteProviderFactory,
@@ -44,7 +43,6 @@ import type { CacheInvalidation } from "../session/transcript/cache-invalidation
 import type { BashExecutionMessage, PythonExecutionMessage } from "../session/transcript/messages";
 import type { ServedModelMismatch, ServedModelTracker } from "../session/transcript/served-model-marker";
 import type { TranscriptEntryLike } from "../session/transcript/transcript-entry";
-import type { DictationTarget } from "../stt";
 import type { LspStartupServerInfo } from "../tools";
 import type { TodoItem, TodoPhase } from "../tools/details/todo";
 import type { Composer } from "../ui/composer";
@@ -953,10 +951,6 @@ export interface InteractiveModeContext {
 	withBtwSessionMove(operation: () => Promise<boolean>): Promise<boolean>;
 	handleRenameCommand(title: string): Promise<void>;
 	handleMemoryCommand(text: string): Promise<void>;
-	handleSTTToggle(): Promise<void>;
-	/** Space-bar push-to-talk into `target`: a recognized hold starts dictation and its release stops
-	 *  it. Gated on `stt.enabled`, so a disabled STT leaves the space bar typing normally. */
-	dictationSpaceHold(target: DictationTarget): SpaceHoldHandler;
 	/** Start or stop the Codex-backed realtime voice session. */
 	handleLiveCommand(): Promise<void>;
 	/** Start a live session whose audio runs on an extension's own WebRTC peer (`ctx.startLive`). */

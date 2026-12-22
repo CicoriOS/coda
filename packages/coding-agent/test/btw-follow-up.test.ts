@@ -13,8 +13,6 @@ import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import * as atomicFile from "@oh-my-pi/pi-coding-agent/utils/atomic-file";
 import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
 import { BtwHistoryModel } from "@oh-my-pi/pi-coding-agent/ui/overlays/panels/btw-history-panel-model";
-import { SPACE_HOLD_RELEASE_MS, type SpaceHoldHandler } from "@oh-my-pi/pi-coding-agent/config/keybindings/space-hold";
-import type { DictationTarget } from "@oh-my-pi/pi-coding-agent/stt";
 import { BtwHistoryPanel } from "../src/ui/overlays/panels/btw-history-panel";
 import { printRows } from "@oh-my-pi/pi-coding-agent/ui/print-rows";
 import { Shell } from "@oh-my-pi/pi-coding-agent/ui/shell/index";
@@ -111,14 +109,7 @@ async function harness() {
 		handleBtwBranch: vi.fn(async () => {}),
 		handleImagePaste: vi.fn(async () => false),
 		handleImagePathPaste,
-		// Push-to-talk as the interactive mode wires it: what a recognized hold starts, dictating into `target`.
-		dictationSpaceHold: (target: DictationTarget): SpaceHoldHandler => ({
-			enabled: () => true,
-			onStart: () => speech.start(target),
-			onEnd: () => speech.end(target),
-		}),
 	} as unknown as InteractiveModeContext;
-	const speech = { start: vi.fn((_target: DictationTarget) => {}), end: vi.fn((_target: DictationTarget) => {}) };
 	const controller = new BtwController(ctx);
 	cleanups.push(async () => {
 		await controller.dispose();
@@ -154,7 +145,6 @@ async function harness() {
 		runEphemeralTurn,
 		complete,
 		root,
-		speech,
 		handleImagePathPaste,
 	};
 }
@@ -539,44 +529,6 @@ describe("BTW follow-up lifecycle", () => {
 			}
 		},
 	);
-
-	it("dictates into the history follow-up on a held Space: the transcription at the caret, the mic glyph, committed on release", async () => {
-		const h = await harness();
-		await h.root("Topic", "Answer");
-		await h.controller.start("");
-		const panel = historySheet(h.ctx.shell);
-		panel.press("f");
-		panel.paste("Why ");
-		h.speech.start.mockImplementation(target => {
-			target.setCaretGlyph("🎙");
-			target.setVolatileText("is the sky");
-		});
-		h.speech.end.mockImplementation(target => {
-			target.commitVolatileText("is the sky blue");
-			target.setCaretGlyph(undefined);
-		});
-
-		vi.useFakeTimers();
-		try {
-			// Auto-repeat: steady fast presses become a hold; the spaces typed before it was recognized go.
-			for (let i = 0; i < 4; i++) panel.press("space");
-			expect(h.speech.start).toHaveBeenCalledTimes(1);
-			expect(h.speech.start.mock.calls[0]![0]).toBe(panel.model);
-			expect(panel.text(120)).toContain("Follow up: Why is the sky🎙");
-			// Repeats keep the hold without typing.
-			panel.press("space");
-			expect(panel.model.composer?.draft.text).toBe("Why is the sky");
-
-			// Release: the repeats stop.
-			vi.advanceTimersByTime(SPACE_HOLD_RELEASE_MS);
-		} finally {
-			vi.useRealTimers();
-		}
-		expect(h.speech.end).toHaveBeenCalledTimes(1);
-		expect(panel.model.composer?.draft).toEqual({ text: "Why is the sky blue", cursor: 19 });
-		expect(panel.text(120)).toContain("Follow up: Why is the sky blue");
-		expect(panel.text(120)).not.toContain("🎙");
-	});
 
 	it("attaches an image path pasted into the history follow-up and types what it hands back", async () => {
 		const h = await harness();

@@ -160,17 +160,13 @@ function readerWindow(theme: Theme, model: BtwHistoryModel, lines: readonly stri
 }
 
 /**
- * The follow-up line: the accent prompt, the draft (scrolled to keep the caret in view) and an inverse caret;
- * `caretGlyph` (push-to-talk's mic) takes the caret's cell at the end of the draft.
+ * The follow-up line: prompt, horizontally scrolled draft and inverse caret.
  */
-function composerLine(theme: Theme, text: string, cursor: number, width: number, caretGlyph?: string): string {
+function composerLine(theme: Theme, text: string, cursor: number, width: number): string {
 	const prompt = "Follow up: ";
 	const room = Math.max(1, width - visibleWidth(prompt));
 	const before = text.slice(0, cursor);
-	const glyph = cursor >= text.length ? caretGlyph : undefined;
-	const caretChar = glyph
-		? " ".repeat(Math.max(1, visibleWidth(glyph)))
-		: (text.slice(cursor).match(/^./su)?.[0] ?? " ");
+	const caretChar = text.slice(cursor).match(/^./su)?.[0] ?? " ";
 	const after = text.slice(cursor + (cursor < text.length ? caretChar.length : 0));
 	const caretAt = visibleWidth(before);
 	const full = `${before}\u0000${after}`;
@@ -179,7 +175,7 @@ function composerLine(theme: Theme, text: string, cursor: number, width: number,
 	const caretCol = caretAt - start;
 	const head = sliceColumns(shown, 0, caretCol);
 	const tail = sliceColumns(shown, caretCol + visibleWidth(caretChar), room);
-	return `${theme.fg("accent", prompt)}${head}${glyph ?? `\x1b[7m${caretChar}\x1b[27m`}${tail}`;
+	return `${theme.fg("accent", prompt)}${head}\x1b[7m${caretChar}\x1b[27m${tail}`;
 }
 
 /** The key hints of the footer. */
@@ -211,7 +207,7 @@ function hints(theme: Theme, model: BtwHistoryModel, inner: number): string {
 }
 
 defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
-	const { model, caretGlyph } = termOf<{ model: BtwHistoryModel; caretGlyph?: string }>(node);
+	const { model } = termOf<{ model: BtwHistoryModel }>(node);
 	const theme = cx.theme;
 	const width = Math.max(0, Math.floor(cx.width));
 	const height = model ? Math.max(0, Math.floor(model.options.terminalRows())) : 0;
@@ -235,7 +231,7 @@ defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
 			);
 		if (composer.notice && available >= 3)
 			composerLines.push(theme.fg(model.followUpPending ? "dim" : "warning", truncate(composer.notice, inner)));
-		composerLines.push(composerLine(theme, composer.draft.text, composer.draft.cursor, inner, caretGlyph));
+		composerLines.push(composerLine(theme, composer.draft.text, composer.draft.cursor, inner));
 	}
 	let bodyHeight = Math.max(composer ? 0 : 1, height - chrome - composerLines.length);
 	const showDetail = wide || model.focus === "answer";

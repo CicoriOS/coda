@@ -88,7 +88,6 @@ import {
 } from "./autocomplete";
 import type { VimMode } from "./vim";
 import { UndoHistory, type UndoStacks, VimEditor } from "./vim-editor";
-import { holdText, SpaceHoldGesture, type SpaceHoldHandler } from "../../config/keybindings/space-hold";
 import { MAIN_AGENT_ID } from "../../registry/agent-hub-types";
 import { actionKbd, actionKey, formatTooltipKey } from "../keys/hints";
 
@@ -149,7 +148,6 @@ export interface ComposerSlots {
 	/** The flexible status facts (a spacer keeps Send at the end without them). */
 	readonly extras?: JSXNode;
 	readonly usage?: JSXNode;
-	readonly dictation?: JSXNode;
 }
 
 /** A styled range over the draft (an extension's decoration). */
@@ -283,8 +281,6 @@ export interface ComposerOptions {
 	readonly paddingX?: number;
 	readonly vim?: boolean;
 	readonly disableSubmit?: boolean;
-	/** Recording or transcription still owns the draft. Its own submit trigger may send; the user may not. */
-	readonly dictating?: Accessor<boolean>;
 	/** Ready to accept an atomic `send` (Tern). */
 	readonly sendable?: boolean;
 	readonly autocomplete?: AutocompleteProvider;
@@ -398,7 +394,6 @@ export class Composer {
 	#atomizer: TokenAtomizer | undefined;
 	#autocomplete: AutocompleteProvider | undefined;
 	readonly #actionHandlers: ComposerActionHandler[] = [];
-	#spaceHold: SpaceHoldGesture | undefined;
 	readonly #predictions = signal<ComposerPredictions | undefined>(undefined);
 	readonly #words = signal<ComposerWordCompletion | undefined>(undefined);
 	/** The draft a prediction insert produced: equal to one of several, Tab lists them instead. */
@@ -737,7 +732,7 @@ export class Composer {
 
 	/**
 	 * Handle native composer actions besides Send (`interrupt`, `thinking.cycle`, `thinking.set`
-	 * with its value, `focus:<agentId>`, `dictation.toggle`); first handler returning true wins.
+	 * with its value, `focus:<agentId>`); first handler returning true wins.
 	 */
 	addActionHandler(handler: ComposerActionHandler): () => void {
 		this.#actionHandlers.push(handler);
@@ -945,67 +940,6 @@ export class Composer {
 	/** Whether Escape is Vim's (leave Insert/Visual mode, cancel a half-typed command) rather than the app's. */
 	vimConsumesEscape(): boolean {
 		return this.#vim?.consumesEscape() ?? false;
-	}
-
-	/**
-	 * Push-to-talk on a held key: `keys` (KeyEvent ids) recognized as held by their auto-repeat
-	 * cadence start `handler`; `undefined` turns it off.
-	 */
-	setSpaceHold(keys: readonly string[], handler: SpaceHoldHandler | undefined): void {
-		if (!handler) {
-			this.#spaceHold?.dispose();
-			this.#spaceHold = undefined;
-			return;
-		}
-		this.#spaceHold ??= new SpaceHoldGesture(
-			count => this.deleteBeforeCursor(count),
-			() => !this.#jump && !this.completing() && (this.vimMode() === null || this.vimMode() === "insert"),
-		);
-		this.#spaceHold.keys = keys;
-		this.#spaceHold.handler = handler;
-	}
-
-	// ─── Dictation target ───────────────────────────────────────────────────
-
-	readonly #volatile = signal<{ from: number; text: string } | undefined>(undefined);
-	readonly #caretGlyph = signal<string | undefined>(undefined);
-
-	/** Show not-yet-final dictated `text` at the caret (replacing the previous volatile text). */
-	setVolatileText(text: string): void {
-		const current = this.#volatile.peek();
-		const from = current?.from ?? this.#cursor();
-		const to = current ? current.from + current.text.length : from;
-		this.#change(from, to, text, from + text.length, "history");
-		this.#volatile.set({ from, text });
-	}
-
-	/** Drop the volatile text. */
-	clearVolatileText(): void {
-		const current = this.#volatile.peek();
-		if (!current) return;
-		this.#change(current.from, current.from + current.text.length, "", current.from, "history");
-		this.#volatile.set(undefined);
-	}
-
-	/** Replace the volatile text with final `text` (one undo step). */
-	commitVolatileText(text: string): void {
-		const current = this.#volatile.peek();
-		const from = current?.from ?? this.#cursor();
-		if (current) this.#change(from, from + current.text.length, "", from, "history");
-		this.#volatile.set(undefined);
-		this.#change(from, from, text, from + text.length, "edit");
-	}
-
-	/** Delete `count` UTF-16 units before the caret. */
-	deleteBeforeCursor(count: number): void {
-		const at = this.#cursor();
-		const from = Math.max(0, at - count);
-		if (from < at) this.#change(from, at, "", from, "edit");
-	}
-
-	/** Draw `glyph` in place of the caret (push-to-talk's mic); `undefined` restores the caret. */
-	setCaretGlyph(glyph: string | undefined): void {
-		this.#caretGlyph.set(glyph);
 	}
 
 	/** The app's token chips (`/skill:name`): collapsed while typing and in restored drafts. */
@@ -1502,7 +1436,7 @@ export class Composer {
 
 	/** With Shift+Enter as submit, backslash + newline-Enter submits even from a legacy terminal. */
 	#backslashSubmit(key: KeyEvent): boolean {
-		if (key.id !== "enter" || this.completing() || this.#disableSubmit() || this.#options.dictating?.()) return false;
+		if (key.id !== "enter" || this.completing() || this.#disableSubmit()) return false;
 		const kb = getKeybindings();
 		const cursor = this.#cursor();
 		if (
@@ -1512,30 +1446,13 @@ export class Composer {
 			(key.raw !== "\n" && (kb.matches(key, "tui.input.submit") || !kb.matches(key, "tui.input.newLine")))
 		)
 			return false;
-		this.deleteBeforeCursor(1);
+		this.#change(cursor - 1, cursor, "", cursor - 1, "edit");
 		this.submit();
 		return true;
 	}
 
 	#onKey(key: KeyEvent): boolean {
 		if (key.kind === "release") return false;
-		if (this.#options.dictating?.() && getKeybindings().matches(key, "tui.input.submit")) return true;
-		const hold = this.#spaceHold;
-		if (hold) {
-			const typed = holdText(key);
-			const step = hold.process(key.id, typed?.length ?? 0);
-			if (step === "swallow") return true;
-			if (step === "type" && typed !== undefined) {
-				const force = this.#forceFiles;
-				const previous = this.#completion.peek();
-				const { from, to } = this.#insert(typed, "type");
-				hold.recordTyped(typed.length);
-				this.#atomizeTyped();
-				this.#afterEdit(typed, from < to, force, previous);
-				this.#notifyEdit({ from, to, insert: typed, typed: from === to });
-				return true;
-			}
-		}
 		// An invisible, pending lookup must not reopen a popup after the user cancelled it.
 		if (this.#completionRequest && !this.completing() && getKeybindings().matches(key, "tui.select.cancel"))
 			this.#closeCompletion();
@@ -1656,12 +1573,7 @@ export class Composer {
 	}
 
 	#nativeSendable(): boolean {
-		return (
-			this.#options.sendable !== false &&
-			!this.#disableSubmit() &&
-			!this.#passthrough() &&
-			!this.#options.dictating?.()
-		);
+		return this.#options.sendable !== false && !this.#disableSubmit() && !this.#passthrough();
 	}
 
 	/** A Tern `send`: `text` goes through the submission path; the draft stays for local recall. */
@@ -1868,7 +1780,6 @@ export class Composer {
 				placeholder: this.#shownPrediction() || (terminal && this.#faint()) ? null : (this.#placeholder() ?? null),
 				...(sel ? { selection: { from: sel.from, to: sel.to } } : {}),
 				caretOverflow: caretOverflow(shape(), paddingX),
-				...(this.#caretGlyph() ? { caretGlyph: this.#caretGlyph() } : {}),
 			};
 		});
 		const composerTerm = computed((): ComposerTerm => ({
@@ -1986,11 +1897,10 @@ export class Composer {
 			) : (
 				<kbd
 					key="send"
-					actions={this.#options.dictating?.() ? undefined : { click: "submit" }}
+					actions={{ click: "submit" }}
 					keys={["enter"]}
 					role="omp.composer.send"
-					tone={this.#options.dictating?.() ? "muted" : undefined}
-					title={this.#options.dictating?.() ? "Finish dictation before sending" : "Send  ⏎"}
+					title="Send  ⏎"
 				/>
 			);
 		const popup = (): JSXNode => {
@@ -2106,7 +2016,7 @@ export class Composer {
 				term={composerTerm}
 				onAction={(act, event) => {
 					if (act === "submit") {
-						if (!this.#options.dictating?.()) this.submit();
+						this.submit();
 					} else if (!this.#actionHandlers.some(handler => handler(act, event.value))) {
 						logger.debug("Unhandled composer action", { action: act, key: event.key });
 					}
@@ -2125,7 +2035,6 @@ export class Composer {
 					{() => this.#slots().rate}
 					{() => this.#slots().extras ?? <row key="gap" grow={1} />}
 					{() => this.#slots().usage}
-					{() => this.#slots().dictation}
 					{submitControl}
 				</row>
 				{popup}

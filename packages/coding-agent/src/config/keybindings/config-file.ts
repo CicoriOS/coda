@@ -52,7 +52,6 @@ const NAME_MIGRATIONS = {
 	fork: "app.session.fork",
 	resume: "app.session.resume",
 	observeSessions: "app.session.observe",
-	toggleSTT: "app.stt.toggle",
 	cursorUp: "tui.editor.cursorUp",
 	cursorDown: "tui.editor.cursorDown",
 	cursorLeft: "tui.editor.cursorLeft",
