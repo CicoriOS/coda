@@ -73,7 +73,6 @@ import { SKILL_PROMPT_MESSAGE_TYPE, USER_INTERRUPT_LABEL } from "../../session/m
 import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins";
 import { buildAvailableSlashCommands } from "../../slash-commands/available-commands";
 import { logoutCredential } from "../../slash-commands/helpers/logout";
-import { cfgSttEnabled } from "../../stt/settings";
 import { defaultLoadModeForToolName } from "../../tools/essential-tools";
 import type { EventBus } from "../../utils/event-bus";
 import { selectRpcEntries } from "./rpc-compat";
@@ -93,7 +92,6 @@ import { pageRpcMessages, RPC_MESSAGES_PAGE_BUSY_ERROR, RpcMessagesPageError } f
 import { RpcBtwController } from "./rpc-btw";
 import { RpcGoalController } from "./rpc-goal";
 import { DEFAULT_MODEL_PICKER_LIMIT, RpcModelPicker } from "./rpc-model-picker";
-import { RpcDictationBridge, type RpcDictationControllerFactory } from "./rpc-dictation";
 import { RpcLiveBridge, type RpcLiveSessionFactory } from "./rpc-live";
 import { RpcOutputWriter } from "./rpc-output";
 import {
@@ -490,8 +488,8 @@ const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
  * while a shell command runs, or `abort` (and `steer`/`follow_up`/`get_state`)
  * while a `prompt` or `steer_subagent` is still admitting. `predict_word` is
  * backgrounded too, so a cold prediction engine never stalls the command queue
- * behind a keystroke. `live_start`, `live_connect` and `dictation_start` respond only once
- * connected or recording, so they are backgrounded and their stop commands can cancel them.
+ * behind a keystroke. `live_start` and `live_connect` run in the background so
+ * `live_stop` can cancel a pending connection.
  * `handoff` leaves the queue free for steering and `abort` while its compaction is preparing.
  * `resume` and `abort_and_deliver_queue` wait behind earlier user input, so they run in the background like `prompt`.
  * Response correlation is preserved via each command's `id`; ordering across
@@ -528,7 +526,6 @@ export function dispatchRpcInputFrame(parsed: unknown, deps: RpcInputFrameDeps):
 		command.type === "steer" ||
 		command.type === "resume" ||
 		command.type === "abort_and_deliver_queue" ||
-		command.type === "dictation_start" ||
 		command.type === "follow_up" ||
 		command.type === "steer_subagent" ||
 		command.type === "handoff" ||
@@ -1625,8 +1622,6 @@ export interface RpcModeOptions {
 	input?: ReadableStream<Uint8Array>;
 	/** Builds `live_start` sessions; defaults to the real {@link LiveSessionController}. */
 	createLiveSession?: RpcLiveSessionFactory;
-	/** Builds the native speech controller; tests may substitute the capture boundary. */
-	createDictationController?: RpcDictationControllerFactory;
 	/** The session's MCP manager, so `/mcp` builtins resolve and reconnect live servers. */
 	mcpManager?: MCPManager;
 }
@@ -1648,17 +1643,14 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	// stdout froze the whole worker, stdin reader included. An fd write stream
 	// writes from the threadpool and reports backpressure, letting the writer spool.
 	const stdout = process.platform === "win32" ? fs.createWriteStream("", { fd: 1, autoClose: false }) : process.stdout;
-	let stopDictation: (() => void) | undefined;
 	const outputWriter = new RpcOutputWriter(stdout, failure => {
 		logger.error("RPC output delivery failed", { error: String(failure) });
-		stopDictation?.();
 		void session
 			.dispose()
 			.finally(() => disposeLocalMcpHost())
 			.finally(() => process.exit(1));
 	});
 	const dispatcher = createRpcDispatcher(session, options, frames => outputWriter.write(frames));
-	stopDictation = dispatcher.disposeDictation;
 	return dispatcher.runStdio(input, outputWriter);
 }
 
@@ -1694,7 +1686,6 @@ function createRpcDispatcher(
 		headless = false,
 		subagentEventBus,
 		createLiveSession,
-		createDictationController,
 	} = options;
 	const frameEncoder = new RpcFrameEncoder();
 	let closed = false;
@@ -1751,32 +1742,6 @@ function createRpcDispatcher(
 	const hostUriBridge = new RpcHostUriBridge(output);
 	// Live frames go straight to `output`, so `set_event_filter` (session events only) never drops them.
 	const liveBridge = new RpcLiveBridge(session, output, createLiveSession);
-	let lastDictationError: { message: string } | undefined;
-	const dictationBridge = new RpcDictationBridge(
-		session,
-		frame => {
-			output(frame);
-			if (frame.type === "dictation_end" && frame.error) lastDictationError = { message: frame.error };
-		},
-		createDictationController,
-	);
-	const stopDictationForSessionChange = async (): Promise<void> => {
-		const previousError = lastDictationError;
-		try {
-			await dictationBridge.stop();
-		} catch (cause) {
-			// Only a reported transcription failure after cleanup may leave the change proceeding.
-			if (
-				dictationBridge.active ||
-				!lastDictationError ||
-				lastDictationError === previousError ||
-				!(cause instanceof Error) ||
-				cause.message !== lastDictationError.message
-			)
-				throw cause;
-			logger.warn("Dictation failed while changing sessions", { error: String(cause) });
-		}
-	};
 	let sessionChangesInProgress = 0;
 	const withSessionChange = async <T>(change: () => Promise<T>): Promise<T> => {
 		sessionChangesInProgress++;
@@ -2105,7 +2070,6 @@ function createRpcDispatcher(
 				{ detachesRun }: { detachesRun: boolean },
 			): Promise<T> =>
 				withSessionChange(async () => {
-					await stopDictationForSessionChange();
 					await btw.close();
 					await goalController.beginSessionChange();
 					let result: T | undefined;
@@ -2133,7 +2097,6 @@ function createRpcDispatcher(
 			},
 			onShutdown: () => {
 				shutdownState.requested = true;
-				dictationBridge.dispose();
 			},
 			trackAgentInvokingMessage: task => {
 				extensionUserMessageTracker.trackAgentMessageTask(task);
@@ -2184,7 +2147,6 @@ function createRpcDispatcher(
 				output({ type: "notice", level: "error", message, source: "btw-history" });
 			});
 			// Close the realtime call (microphone, socket) before the session it delegates into.
-			dictationBridge.dispose();
 			await liveBridge.stop();
 			await session.dispose();
 			// Releasing the session's leases starts private unit shutdown, but
@@ -2524,7 +2486,6 @@ function createRpcDispatcher(
 				const requestedModel =
 					command.type === "switch_session" ? await resolveRequestedRpcModel(session, command) : undefined;
 				// Validation first: a refused change must not cancel the running side question.
-				await stopDictationForSessionChange();
 				await btw.close();
 				await goalController.beginSessionChange();
 				let result: RpcSessionChangeResult | undefined;
@@ -2617,7 +2578,6 @@ function createRpcDispatcher(
 
 			case "open_session": {
 				const requestedModel = await resolveRequestedRpcModel(session, command);
-				await stopDictationForSessionChange();
 				const fileBeforeOpen = session.sessionFile;
 				await btw.close();
 				await goalController.beginSessionChange();
@@ -2777,7 +2737,6 @@ function createRpcDispatcher(
 				if (command.type === "live_connect" && (typeof sdpOffer !== "string" || !sdpOffer.trim())) {
 					return error(id, command.type, "live_connect requires a non-empty sdpOffer");
 				}
-				if (dictationBridge.active) return error(id, command.type, "End dictation before starting live voice");
 				if (sessionChangesInProgress > 0 || shutdownState.requested)
 					return error(id, command.type, "Session is changing or shutting down");
 				try {
@@ -2802,20 +2761,6 @@ function createRpcDispatcher(
 				} catch (err) {
 					return error(id, "live_mute", err instanceof Error ? err.message : String(err));
 				}
-			}
-
-			case "dictation_start": {
-				if (liveBridge.active) return error(id, "dictation_start", "End live voice before starting dictation");
-				if (sessionChangesInProgress > 0 || shutdownState.requested)
-					return error(id, "dictation_start", "Session is changing or shutting down");
-				if (!cfgSttEnabled.get(session.settings))
-					return error(id, "dictation_start", "Speech-to-text is disabled. Enable it in settings: stt.enabled");
-				await dictationBridge.start(command.captureId);
-				return success(id, "dictation_start");
-			}
-
-			case "dictation_stop": {
-				return success(id, "dictation_stop", await dictationBridge.stop());
 			}
 
 			case "set_host_uri_schemes": {
@@ -3406,7 +3351,6 @@ function createRpcDispatcher(
 				.catch(error => logger.warn("Could not clear RPC host tools", { error: String(error) }));
 		}
 		hostUriBridge.clear("RPC attachment is closed");
-		dictationBridge.dispose();
 		void liveBridge.stop().catch(error => logger.warn("Could not close RPC live voice", { error: String(error) }));
 		abortBuiltinCommands("RPC attachment is closed");
 		void btw.close().catch(error => logger.warn("Could not close RPC side question", { error: String(error) }));
@@ -3423,7 +3367,6 @@ function createRpcDispatcher(
 	}
 	return {
 		receive: receiveFrame,
-		disposeDictation: () => dictationBridge.dispose(),
 		close,
 		async runStdio(input: ReadableStream<Uint8Array>, writer: RpcOutputWriter): Promise<never> {
 			stdioWriter = writer;
@@ -3440,7 +3383,6 @@ function createRpcDispatcher(
 			pendingExtensionRequests.rejectAll("RPC client disconnected before extension UI response completed");
 			hostToolBridge.close("RPC client disconnected before host tool execution completed");
 			hostUriBridge.clear("RPC client disconnected before host URI request completed");
-			dictationBridge.dispose();
 			await liveBridge.stop();
 			await inputDispatcher.drain();
 			abortBuiltinCommands("RPC client disconnected");
