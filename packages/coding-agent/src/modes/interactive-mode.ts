@@ -57,8 +57,6 @@ import type {
 } from "../extensibility/extensions";
 import type {
 	CompactOptions,
-	ExtensionLiveSession,
-	ExtensionLiveStartOptions,
 	ExtensionSessionModes,
 	PlanReviewChoice,
 	PlanReviewOption,
@@ -219,7 +217,6 @@ import { ExtensionUiController } from "./controllers/extension-ui-controller";
 import { InputController } from "./controllers/input-controller";
 import { StandbyController } from "./controllers/standby-controller";
 import { attachRpcMode } from "./rpc/rpc-mode";
-import { LiveCommandController } from "./controllers/live-command-controller";
 import { MCPCommandController } from "./controllers/mcp-command-controller";
 import { OmfgController } from "./controllers/omfg-controller";
 import { SelectorController } from "./controllers/selector-controller";
@@ -1212,7 +1209,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	readonly #cleanseController: CleanseCommandController;
 	readonly #commandController: CommandController;
 	readonly #todoCommandController: TodoCommandController;
-	readonly #liveCommandController: LiveCommandController;
 	readonly #eventController: EventController;
 	get eventController(): EventController {
 		return this.#eventController;
@@ -1623,7 +1619,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventController = new EventController(this);
 		this.#commandController = new CommandController(this);
 		this.#todoCommandController = new TodoCommandController(this);
-		this.#liveCommandController = new LiveCommandController(this);
 		this.#selectorController = new SelectorController(this);
 		this.#focusController = new SessionFocusController(this);
 		this.#inputController = new InputController(this);
@@ -2253,10 +2248,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#applyTranscriptPresenters();
 
 		// Restore mode from session (e.g. plan mode on resume)
-		this.session.setSessionBeforeSwitchReconciler?.(async () => {
-			await this.#liveCommandController.stop();
-			await this.#quiesceVibeForSessionSwitch();
-		});
+		this.session.setSessionBeforeSwitchReconciler?.(() => this.#quiesceVibeForSessionSwitch());
 		this.session.setSessionSwitchReconciler?.(() => this.#reconcileModeFromSession({ preserveActiveGoal: true }));
 		await logger.time("InteractiveMode.init:reconcileMode", () => this.#reconcileModeFromSession());
 		this.#modesRestored = true;
@@ -6829,7 +6821,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#working.clear();
 		this.setTerminalProgress(false);
 		this.#editorAreaDialog?.close();
-		this.#liveCommandController.dispose();
 		this.#clearJudgmentBatchProgress();
 		this.hud.progress.downloads.dispose();
 		this.hud.modelCycle.clear();
@@ -6949,7 +6940,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const detail = error instanceof Error ? error.message : String(error);
 		// Arm the escape hatch only once dispose() has begun: its promise is
 		// memoized, so a retry can only re-fail. A failure BEFORE dispose (a
-		// transient BTW/live-command flush) leaves the session undisposed and
+		// transient BTW flush) leaves the session undisposed and
 		// the teardown genuinely retryable, so it must not force-quit.
 		this.#teardownFailed = this.session.isDisposed;
 		this.showError(
@@ -6980,7 +6971,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#cancelLoopAutoSubmit();
 		try {
 			await this.session.abort();
-			await this.#liveCommandController.stop();
 		} catch (err) {
 			this.showWarning(err instanceof Error ? err.message : String(err));
 		}
@@ -7103,7 +7093,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#streamPublisher = undefined;
 			await this.#recorder?.stop();
 			this.#recorder = undefined;
-			await this.#liveCommandController.stop();
 			await this.#btwController.dispose();
 			this.#omfgController.dispose();
 			this.#cleanseController.dispose();
@@ -7971,16 +7960,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		this.statusLine.setModes({ recording: true });
 		this.showStatus(`Recording to ${this.#recorder.path} · /record again to stop`);
-	}
-
-	/** Start or stop the Codex-backed realtime voice surface. */
-	async handleLiveCommand(): Promise<void> {
-		await this.#liveCommandController.handleCommand();
-	}
-
-	/** Start a live session whose audio runs on an extension's own WebRTC peer. */
-	async startRemoteLive(options: ExtensionLiveStartOptions): Promise<ExtensionLiveSession> {
-		return await this.#liveCommandController.startRemote(options);
 	}
 
 	async showDebugSelector(): Promise<void> {

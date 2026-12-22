@@ -44,7 +44,6 @@ import { imageAttachmentSource } from "../../utils/image-source";
 import { previewLine, TRUNCATE_LENGTHS } from "../../utils/render-utils";
 import { decodeStreamedToolArgs, streamingStringKeysForTool } from "../controllers/tool-args-reveal";
 import { recapBlock, usageRowBlock } from "../controllers/event-blocks";
-import { extractVisibleAssistantText } from "../rpc/rpc-live";
 import {
 	cfgComposerRecallClearedDrafts,
 	cfgDisplayCacheMissMarker,
@@ -1368,6 +1367,10 @@ export class UiHelpers {
 	}
 
 	extractAssistantText(message: AssistantMessage): string {
-		return extractVisibleAssistantText(message);
+		let text = "";
+		for (const content of message.content) {
+			if (content.type === "text") text += content.text;
+		}
+		return text.trim();
 	}
 }

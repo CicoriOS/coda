@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the direct Codex realtime voice connection, `/live`, and its extension and RPC interfaces.
 - Removed speech and dictation roles. Legacy provider settings no longer add local models or direct providers to fallback chains.
 - Removed speech recognition, its local workers, downloads and daemon service.
 - Removed the dictation control and push-to-talk shortcuts from the composer and BTW follow-ups.

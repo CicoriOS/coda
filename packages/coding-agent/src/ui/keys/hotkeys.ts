@@ -107,7 +107,6 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 				{ keys: [act("app.local.open")], action: "Open a local:// file in external editor" },
 				{ keys: [act("app.retry")], action: "Retry last failed assistant turn" },
 				{ keys: [act("app.clipboard.pasteImage")], action: "Paste image or text from clipboard" },
-				{ keys: [act("app.live.toggle")], action: "Start/stop live voice mode (/live)" },
 				{
 					keys: [
 						act("app.agents.hub"),

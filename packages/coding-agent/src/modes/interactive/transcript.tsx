@@ -302,7 +302,6 @@ export class TranscriptPresenter {
 			tableCharts: display.tableCharts,
 			toolResultMedia: signals.toolResultMedia,
 			linkTargets: signals.linkTargets,
-			...(options?.tone ? { tone: options.tone } : {}),
 			errorExpanded: () => signals.errorExpanded() || display.toolOutputExpanded(),
 			errorPinned: signals.errorPinned,
 			cacheInvalidation: signals.cacheInvalidation,

@@ -10,7 +10,6 @@ import "./apps/git/colors";
 import "./apps/git/diff-pane";
 import "./apps/git/help";
 import "./apps/git/sidebar";
-import "./apps/live-visualizer/look";
 import "./apps/log-viewer/look";
 import "./apps/protocol-probe/look";
 import "./apps/ps-top/look";

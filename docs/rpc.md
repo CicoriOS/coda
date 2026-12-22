@@ -96,7 +96,6 @@ Clients MUST continue reading stdout after closing stdin. Normal EOF and extensi
 12.   Side-question frames (`btw_delta`, `btw_record`); see [Side questions](#side-questions-btw)
 13.   Builtin slash-command side channels (`command_output`, `session_info_update`, `config_update`)
 14.   Transport overflow notifications (`rpc_frame_error`), when an event cannot fit within the transport limits
-15.   Live voice frames (`live_phase`, `live_levels`, `live_transcript`, `live_end`); see [Live Voice Sub-Protocol](#live-voice-sub-protocol)
 
 Protocol v2 may wrap oversized logical frames from these categories in `rpc_chunk` frames.
 
@@ -1524,93 +1523,6 @@ Completion uses:
 
 Set top-level `isError: true` on `host_tool_result` to reject the pending host tool call and surface the returned text content as a tool error.
 
-## Live Voice Sub-Protocol
-
-RPC hosts can run a GPT live voice session (the realtime surface behind the
-terminal's `/live`) bound to the RPC session. The realtime model talks to the
-user through the machine's microphone and speakers and delegates work into the
-RPC session as ordinary turns, so delegated work runs with the session's model
-and any host tools registered through `set_host_tools`. At most one live
-session runs per RPC server.
-
-### Commands
-
-- `{ id?, type: "live_start", voice?: string, instructions?: string }` → `data: { voice: string }`
-- `{ id?, type: "live_connect", sdpOffer: string, voice?: string, instructions?: string }` → `data: { voice: string, sdpAnswer: string }`
-- `{ id?, type: "live_stop" }`
-- `{ id?, type: "live_mute", muted?: boolean }` → `data: { muted: boolean }`
-
-`live_start` responds once the session is connected and recording, so it is
-dispatched concurrently like `bash`; `live_stop` sent meanwhile cancels the
-connection and the pending `live_start` then fails. `voice` defaults to the
-`live.voice` setting and the response reports the voice used. `instructions`
-replaces the bundled live prompt; it is rendered as a Handlebars template with
-`{{username}}` and `{{firstName}}` of the local OS account. Starting while a
-session is connecting, active, or closing fails.
-
-`live_connect` starts the same session with the audio on the client's own
-WebRTC peer instead of the host's microphone and speakers. `sdpOffer` is that
-peer's offer: one sendrecv Opus audio track plus an `oai-events` data channel.
-Apply the returned `sdpAnswer` to the peer right away; the response comes once
-the call is signaled and its control socket is open. A missing or empty
-`sdpOffer` fails without starting anything. The peer handles echo cancellation
-and mute: `live_mute` only moves the phase to `muted`, so silence the peer's
-microphone track while that phase lasts. The server sends no `live_levels` and
-no `speaking` phase for these sessions. `voice`, `instructions`, `live_stop` and
-the frames work as for `live_start`. The server cannot see the client's peer, so
-send `live_stop` when that peer disconnects (`connectionstatechange` to `failed`
-or `closed`); otherwise the session stays open.
-
-`live_stop` responds after the session has stopped and succeeds when none is
-active. `live_mute` sets the microphone mute, or toggles it when `muted` is
-omitted, and fails when no session is active.
-
-```json
-{ "id": "l1", "type": "live_start", "instructions": "You are Carly. Greet {{firstName}}." }
-{ "id": "l1", "type": "response", "command": "live_start", "success": true, "data": { "voice": "sol" } }
-```
-
-### Frames
-
-Live frames are not session events: `set_event_filter` never drops them.
-
-- `{ type: "live_phase", phase }` on every phase change; `phase` is one of `connecting`, `listening`, `working`, `speaking`, `muted`, `error`.
-- `{ type: "live_levels", input: number, output: number }` — microphone and speaker RMS in `[0, 1]`, at most one frame per 100 ms. Intermediate values are dropped; the latest values are always delivered. Not sent for `live_connect` sessions.
-- `{ type: "live_transcript", role: "user" | "assistant", turn: number, text: string, final: boolean }` — the accumulated text of one turn; later frames for the same `role` and `turn` replace earlier ones until `final: true`.
-- `{ type: "live_end", error?: string }` — exactly once per session when it ends, carrying the failure when it ended on one (including a failed `live_start` or `live_connect`).
-
-Closing stdin, or `pi.shutdown()`, stops an active live session before the
-process exits.
-
-### Custom live endpoint
-
-Live sessions signal Codex with the session's ChatGPT (Codex) sign-in. Set
-`live.endpoint` to a server's base URL (for example `http://127.0.0.1:8080/v1`)
-to run every live session (`/live`, `live_start`, `live_connect`, extension
-`startLive`) on that server instead; no Codex sign-in is needed, and offline mode
-(`models.offline`) allows it. Empty uses Codex. The server speaks the public
-OpenAI Realtime WebRTC API relative to the base:
-
-1. `POST {base}/realtime/calls` with the SDP offer as the body
-   (`Content-Type: application/sdp`); the response body is the SDP answer and
-   its `Location` header names the call, whose last path segment is the call ID
-   (`/v1/realtime/calls/rtc_123` → `rtc_123`). Only 307/308 redirects to the same
-   origin are followed.
-2. A WebSocket at `{base}/realtime?call_id=<id>` (`http` → `ws`, `https` → `wss`;
-   a trailing slash and any query on the base are kept). omp's first message there is
-   `{ "type": "session.update", "session": { "type": "realtime", "instructions", "audio": { "output": { "voice" } }, "delegation": { "type": "client" } } }`;
-   the server picks the model. The session then runs the same events as on Codex:
-   `session.started`/`session.updated`, `input_transcript.added`,
-   `output_transcript.added`, `turn.done`, `delegation.created` and `error` from the
-   server, `delegation.context.append`, `session.context.append` and `session.close`
-   from omp.
-
-`live.apiKey`, when set, is sent as `Authorization: Bearer <key>` on both
-requests and only to this endpoint; Codex credentials and attestation are never
-sent there. Like provider API keys in `models.yml`, it is a literal, the name of
-an environment variable, or `!command` whose output is the key. `live.voice` is
-passed through unchanged, so set it to a voice the server accepts.
-
 ## Host URI Sub-Protocol
 
 RPC hosts can also own custom URL schemes (virtual files). After
@@ -1834,7 +1746,6 @@ Current helper characteristics:
 - Dispatches recognized core `AgentEvent` types through `onEvent()` and recognized session events through `onSessionEvent()`; the raw server stream can include additional event types
 - Exposes `onPromptResult()`, `onSessionSettled()`, command-availability and subagent listeners, plus extension UI requests
 - Supports host-owned custom tools via `setCustomTools()` and automatic handling of `host_tool_call` / `host_tool_cancel`
-- Drives live voice sessions with `liveStart()`, `liveStop()`, `liveMute()`, and delivers live frames through `onLive()`
 - `promptAndWait()` waits for that prompt's result (or synchronous local completion); `waitForSettled()` also waits for session quiescence. `waitForIdle()` and `collectEvents()` stop at the next `agent_end`, including a non-terminal one, and are not settle barriers.
 - Wraps common protocol commands including OAuth `getLoginProviders()` / `login(...)` and `getLogoutAccounts(...)` / `logout(...)`; use raw protocol frames for unwrapped surfaces such as host-URI registration or delta-only message updates.
 

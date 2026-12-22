@@ -92,7 +92,6 @@ import { pageRpcMessages, RPC_MESSAGES_PAGE_BUSY_ERROR, RpcMessagesPageError } f
 import { RpcBtwController } from "./rpc-btw";
 import { RpcGoalController } from "./rpc-goal";
 import { DEFAULT_MODEL_PICKER_LIMIT, RpcModelPicker } from "./rpc-model-picker";
-import { RpcLiveBridge, type RpcLiveSessionFactory } from "./rpc-live";
 import { RpcOutputWriter } from "./rpc-output";
 import {
 	RpcExtensionUserMessageTracker,
@@ -468,8 +467,6 @@ export function dispatchRpcControlFrame(parsed: unknown, deps: RpcInputFrameDeps
 const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
 	"bash",
 	"predict_word",
-	"live_start",
-	"live_connect",
 	"btw_cancel",
 	"abort_branch_summary",
 ]);
@@ -488,8 +485,7 @@ const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
  * while a shell command runs, or `abort` (and `steer`/`follow_up`/`get_state`)
  * while a `prompt` or `steer_subagent` is still admitting. `predict_word` is
  * backgrounded too, so a cold prediction engine never stalls the command queue
- * behind a keystroke. `live_start` and `live_connect` run in the background so
- * `live_stop` can cancel a pending connection.
+ * behind a keystroke.
  * `handoff` leaves the queue free for steering and `abort` while its compaction is preparing.
  * `resume` and `abort_and_deliver_queue` wait behind earlier user input, so they run in the background like `prompt`.
  * Response correlation is preserved via each command's `id`; ordering across
@@ -1620,8 +1616,6 @@ export interface RpcModeOptions {
 	headless?: boolean;
 	subagentEventBus?: EventBus;
 	input?: ReadableStream<Uint8Array>;
-	/** Builds `live_start` sessions; defaults to the real {@link LiveSessionController}. */
-	createLiveSession?: RpcLiveSessionFactory;
 	/** The session's MCP manager, so `/mcp` builtins resolve and reconnect live servers. */
 	mcpManager?: MCPManager;
 }
@@ -1685,7 +1679,6 @@ function createRpcDispatcher(
 		setToolUIContext,
 		headless = false,
 		subagentEventBus,
-		createLiveSession,
 	} = options;
 	const frameEncoder = new RpcFrameEncoder();
 	let closed = false;
@@ -1740,17 +1733,6 @@ function createRpcDispatcher(
 	const hostToolBridge = new RpcHostToolBridge(output);
 	let registeredHostTools = false;
 	const hostUriBridge = new RpcHostUriBridge(output);
-	// Live frames go straight to `output`, so `set_event_filter` (session events only) never drops them.
-	const liveBridge = new RpcLiveBridge(session, output, createLiveSession);
-	let sessionChangesInProgress = 0;
-	const withSessionChange = async <T>(change: () => Promise<T>): Promise<T> => {
-		sessionChangesInProgress++;
-		try {
-			return await change();
-		} finally {
-			sessionChangesInProgress--;
-		}
-	};
 	const subagentRegistry = subagentEventBus ? new RpcSubagentRegistry(subagentEventBus, output) : undefined;
 
 	// Shutdown request flag (wrapped in object to allow mutation with const)
@@ -2065,30 +2047,29 @@ function createRpcDispatcher(
 		await initializeExtensions(session, {
 			mode: "rpc",
 			// Extension-initiated session changes get the same goal quiesce/reattach as the commands below.
-			wrapSessionChange: <T extends { cancelled: boolean }>(
+			wrapSessionChange: async <T extends { cancelled: boolean }>(
 				change: () => Promise<T>,
 				{ detachesRun }: { detachesRun: boolean },
-			): Promise<T> =>
-				withSessionChange(async () => {
-					await btw.close();
-					await goalController.beginSessionChange();
-					let result: T | undefined;
-					try {
-						result = await change();
-						return result;
-					} finally {
-						// Reattaches only if the session actually changed, then re-checks settlement.
-						// A change that throws may already have detached the run: count it as detached.
-						await goalController.endSessionChange({ detachedRun: detachesRun && result?.cancelled !== true });
-						if (result && !result.cancelled) {
-							// As for the host's new/switch commands: a detached run never yields, so
-							// close the prompts it was answering. Branch and navigation leave a live
-							// run streaming to its normal yield.
-							if (detachesRun) promptResults.abortOpen();
-							void settleWatcher.check();
-						}
+			): Promise<T> => {
+				await btw.close();
+				await goalController.beginSessionChange();
+				let result: T | undefined;
+				try {
+					result = await change();
+					return result;
+				} finally {
+					// Reattaches only if the session actually changed, then re-checks settlement.
+					// A change that throws may already have detached the run: count it as detached.
+					await goalController.endSessionChange({ detachedRun: detachesRun && result?.cancelled !== true });
+					if (result && !result.cancelled) {
+						// As for the host's new/switch commands: a detached run never yields, so
+						// close the prompts it was answering. Branch and navigation leave a live
+						// run streaming to its normal yield.
+						if (detachesRun) promptResults.abortOpen();
+						void settleWatcher.check();
 					}
-				}),
+				}
+			},
 			reportSendError: (action, err) => {
 				output(error(undefined, action, err.message));
 			},
@@ -2146,8 +2127,6 @@ function createRpcDispatcher(
 				logger.error(message);
 				output({ type: "notice", level: "error", message, source: "btw-history" });
 			});
-			// Close the realtime call (microphone, socket) before the session it delegates into.
-			await liveBridge.stop();
 			await session.dispose();
 			// Releasing the session's leases starts private unit shutdown, but
 			// process.exit() cannot await the host's registered exit callback.
@@ -2332,7 +2311,8 @@ function createRpcDispatcher(
 	};
 
 	// Handle a single command
-	const handleCommandImpl = async (command: RpcCommand): Promise<RpcResponse> => {
+	const handleCommand = async (command: RpcCommand): Promise<RpcResponse> => {
+		if (closed) return error(command.id, command.type, "RPC attachment is closed");
 		const id = command.id;
 
 		switch (command.type) {
@@ -2728,39 +2708,6 @@ function createRpcDispatcher(
 				registeredHostTools ||= rpcTools.length > 0;
 				await session.refreshRpcHostTools(rpcTools);
 				return success(id, "set_host_tools", { toolNames: tools.map(tool => tool.name) });
-			}
-
-			case "live_start":
-			case "live_connect": {
-				const sdpOffer = command.type === "live_connect" ? command.sdpOffer : undefined;
-				// The frame is untyped input: without an offer, live_connect would open the host microphone.
-				if (command.type === "live_connect" && (typeof sdpOffer !== "string" || !sdpOffer.trim())) {
-					return error(id, command.type, "live_connect requires a non-empty sdpOffer");
-				}
-				if (sessionChangesInProgress > 0 || shutdownState.requested)
-					return error(id, command.type, "Session is changing or shutting down");
-				try {
-					return success(
-						id,
-						command.type,
-						await liveBridge.start({ voice: command.voice, instructions: command.instructions, sdpOffer }),
-					);
-				} catch (err) {
-					return error(id, command.type, err instanceof Error ? err.message : String(err));
-				}
-			}
-
-			case "live_stop": {
-				await liveBridge.stop();
-				return success(id, "live_stop");
-			}
-
-			case "live_mute": {
-				try {
-					return success(id, "live_mute", liveBridge.setMuted(command.muted));
-				} catch (err) {
-					return error(id, "live_mute", err instanceof Error ? err.message : String(err));
-				}
 			}
 
 			case "set_host_uri_schemes": {
@@ -3287,12 +3234,6 @@ function createRpcDispatcher(
 		}
 	};
 
-	const handleCommand = async (command: RpcCommand): Promise<RpcResponse> => {
-		if (closed) return error(command.id, command.type, "RPC attachment is closed");
-		if (!Object.hasOwn(SESSION_CHANGE_TYPES, command.type)) return handleCommandImpl(command);
-		return withSessionChange(() => handleCommandImpl(command));
-	};
-
 	let stdioWriter: RpcOutputWriter | undefined;
 
 	// Deferred shutdown (pi.shutdown() from an extension) must not kill the
@@ -3351,7 +3292,6 @@ function createRpcDispatcher(
 				.catch(error => logger.warn("Could not clear RPC host tools", { error: String(error) }));
 		}
 		hostUriBridge.clear("RPC attachment is closed");
-		void liveBridge.stop().catch(error => logger.warn("Could not close RPC live voice", { error: String(error) }));
 		abortBuiltinCommands("RPC attachment is closed");
 		void btw.close().catch(error => logger.warn("Could not close RPC side question", { error: String(error) }));
 	};
@@ -3383,7 +3323,6 @@ function createRpcDispatcher(
 			pendingExtensionRequests.rejectAll("RPC client disconnected before extension UI response completed");
 			hostToolBridge.close("RPC client disconnected before host tool execution completed");
 			hostUriBridge.clear("RPC client disconnected before host URI request completed");
-			await liveBridge.stop();
 			await inputDispatcher.drain();
 			abortBuiltinCommands("RPC client disconnected");
 			if (session.isBackgroundCompacting) session.abortCompaction("RPC client disconnected");

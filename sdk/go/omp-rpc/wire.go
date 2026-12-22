@@ -5409,161 +5409,6 @@ func (v SubagentEvent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"subagent_event"`, nil)
 }
 
-type LivePhase string
-
-const (
-	LivePhaseConnecting LivePhase = "connecting"
-	LivePhaseListening  LivePhase = "listening"
-	LivePhaseWorking    LivePhase = "working"
-	LivePhaseSpeaking   LivePhase = "speaking"
-	LivePhaseMuted      LivePhase = "muted"
-	LivePhaseError      LivePhase = "error"
-)
-
-func (v *LivePhase) UnmarshalJSON(data []byte) error {
-	s, err := decodeString(data, "LivePhase")
-	if err != nil {
-		return err
-	}
-	switch value := LivePhase(s); value {
-	case LivePhaseConnecting, LivePhaseListening, LivePhaseWorking, LivePhaseSpeaking, LivePhaseMuted, LivePhaseError:
-		*v = value
-		return nil
-	}
-	return unknownValue("LivePhase", s)
-}
-
-type LiveRole string
-
-const (
-	LiveRoleUser      LiveRole = "user"
-	LiveRoleAssistant LiveRole = "assistant"
-)
-
-func (v *LiveRole) UnmarshalJSON(data []byte) error {
-	s, err := decodeString(data, "LiveRole")
-	if err != nil {
-		return err
-	}
-	switch value := LiveRole(s); value {
-	case LiveRoleUser, LiveRoleAssistant:
-		*v = value
-		return nil
-	}
-	return unknownValue("LiveRole", s)
-}
-
-type LivePhaseEvent struct {
-	Phase LivePhase `json:"phase"`
-}
-
-func (v *LivePhaseEvent) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LivePhaseEvent", v.decodeFrom)
-}
-
-func (v *LivePhaseEvent) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LivePhaseEvent
-	d := fieldDecoder{raw: raw, owner: "LivePhaseEvent"}
-	d.constant("type", "live_phase")
-	d.required("phase", &out.Phase)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-func (v LivePhaseEvent) MarshalJSON() ([]byte, error) {
-	type plain LivePhaseEvent
-	return encodeObject(plain(v), `"type":"live_phase"`, nil)
-}
-
-// Microphone (`input`) and speaker (`output`) RMS in [0, 1], at most every 100 ms.
-type LiveLevelsEvent struct {
-	Input  float64 `json:"input"`
-	Output float64 `json:"output"`
-}
-
-func (v *LiveLevelsEvent) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LiveLevelsEvent", v.decodeFrom)
-}
-
-func (v *LiveLevelsEvent) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LiveLevelsEvent
-	d := fieldDecoder{raw: raw, owner: "LiveLevelsEvent"}
-	d.constant("type", "live_levels")
-	d.required("input", &out.Input)
-	d.required("output", &out.Output)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-func (v LiveLevelsEvent) MarshalJSON() ([]byte, error) {
-	type plain LiveLevelsEvent
-	return encodeObject(plain(v), `"type":"live_levels"`, nil)
-}
-
-// Accumulated text of one realtime turn; replaces earlier frames with the same `role` and `turn`.
-type LiveTranscriptEvent struct {
-	Role  LiveRole `json:"role"`
-	Turn  int64    `json:"turn"`
-	Text  string   `json:"text"`
-	Final bool     `json:"final"`
-}
-
-func (v *LiveTranscriptEvent) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LiveTranscriptEvent", v.decodeFrom)
-}
-
-func (v *LiveTranscriptEvent) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LiveTranscriptEvent
-	d := fieldDecoder{raw: raw, owner: "LiveTranscriptEvent"}
-	d.constant("type", "live_transcript")
-	d.required("role", &out.Role)
-	d.required("turn", &out.Turn)
-	d.required("text", &out.Text)
-	d.required("final", &out.Final)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-func (v LiveTranscriptEvent) MarshalJSON() ([]byte, error) {
-	type plain LiveTranscriptEvent
-	return encodeObject(plain(v), `"type":"live_transcript"`, nil)
-}
-
-// Sent exactly once when a live session ends; `error` carries the failure cause.
-type LiveEndEvent struct {
-	Error *string `json:"error,omitempty"`
-}
-
-func (v *LiveEndEvent) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LiveEndEvent", v.decodeFrom)
-}
-
-func (v *LiveEndEvent) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LiveEndEvent
-	d := fieldDecoder{raw: raw, owner: "LiveEndEvent"}
-	d.constant("type", "live_end")
-	d.optional("error", &out.Error)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-func (v LiveEndEvent) MarshalJSON() ([]byte, error) {
-	type plain LiveEndEvent
-	return encodeObject(plain(v), `"type":"live_end"`, nil)
-}
-
 // Text appended to the running side question's latest answer.
 type BtwDeltaEvent struct {
 	RecordID string `json:"recordId"`
@@ -7022,10 +6867,6 @@ func (AvailableCommandsUpdateEvent) isRpcNotification() {}
 func (SubagentLifecycleEvent) isRpcNotification()       {}
 func (SubagentProgressEvent) isRpcNotification()        {}
 func (SubagentEvent) isRpcNotification()                {}
-func (LivePhaseEvent) isRpcNotification()               {}
-func (LiveLevelsEvent) isRpcNotification()              {}
-func (LiveTranscriptEvent) isRpcNotification()          {}
-func (LiveEndEvent) isRpcNotification()                 {}
 func (BtwDeltaEvent) isRpcNotification()                {}
 func (BtwRecordEvent) isRpcNotification()               {}
 func (CommandOutputEvent) isRpcNotification()           {}
@@ -7098,14 +6939,6 @@ func (v *RpcNotification) UnmarshalJSON(data []byte) error {
 		value, err = decodeVariant[SubagentProgressEvent](raw)
 	case "subagent_event":
 		value, err = decodeVariant[SubagentEvent](raw)
-	case "live_phase":
-		value, err = decodeVariant[LivePhaseEvent](raw)
-	case "live_levels":
-		value, err = decodeVariant[LiveLevelsEvent](raw)
-	case "live_transcript":
-		value, err = decodeVariant[LiveTranscriptEvent](raw)
-	case "live_end":
-		value, err = decodeVariant[LiveEndEvent](raw)
 	case "btw_delta":
 		value, err = decodeVariant[BtwDeltaEvent](raw)
 	case "btw_record":
@@ -7221,10 +7054,6 @@ func (AvailableCommandsUpdateEvent) isRpcServerFrame() {}
 func (SubagentLifecycleEvent) isRpcServerFrame()       {}
 func (SubagentProgressEvent) isRpcServerFrame()        {}
 func (SubagentEvent) isRpcServerFrame()                {}
-func (LivePhaseEvent) isRpcServerFrame()               {}
-func (LiveLevelsEvent) isRpcServerFrame()              {}
-func (LiveTranscriptEvent) isRpcServerFrame()          {}
-func (LiveEndEvent) isRpcServerFrame()                 {}
 func (BtwDeltaEvent) isRpcServerFrame()                {}
 func (BtwRecordEvent) isRpcServerFrame()               {}
 func (CommandOutputEvent) isRpcServerFrame()           {}
@@ -7307,14 +7136,6 @@ func (v *RpcServerFrame) UnmarshalJSON(data []byte) error {
 		value, err = decodeVariant[SubagentProgressEvent](raw)
 	case "subagent_event":
 		value, err = decodeVariant[SubagentEvent](raw)
-	case "live_phase":
-		value, err = decodeVariant[LivePhaseEvent](raw)
-	case "live_levels":
-		value, err = decodeVariant[LiveLevelsEvent](raw)
-	case "live_transcript":
-		value, err = decodeVariant[LiveTranscriptEvent](raw)
-	case "live_end":
-		value, err = decodeVariant[LiveEndEvent](raw)
 	case "btw_delta":
 		value, err = decodeVariant[BtwDeltaEvent](raw)
 	case "btw_record":
@@ -7628,65 +7449,6 @@ func (v *CancelSubagentResult) decodeFrom(raw map[string]json.RawMessage) error 
 	var out CancelSubagentResult
 	d := fieldDecoder{raw: raw, owner: "CancelSubagentResult"}
 	d.required("cancelled", &out.Cancelled)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type LiveStartResult struct {
-	Voice string `json:"voice"`
-}
-
-func (v *LiveStartResult) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LiveStartResult", v.decodeFrom)
-}
-
-func (v *LiveStartResult) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LiveStartResult
-	d := fieldDecoder{raw: raw, owner: "LiveStartResult"}
-	d.required("voice", &out.Voice)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type LiveConnectResult struct {
-	Voice     string `json:"voice"`
-	SdpAnswer string `json:"sdpAnswer"`
-}
-
-func (v *LiveConnectResult) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LiveConnectResult", v.decodeFrom)
-}
-
-func (v *LiveConnectResult) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LiveConnectResult
-	d := fieldDecoder{raw: raw, owner: "LiveConnectResult"}
-	d.required("voice", &out.Voice)
-	d.required("sdpAnswer", &out.SdpAnswer)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type LiveMuteResult struct {
-	Muted bool `json:"muted"`
-}
-
-func (v *LiveMuteResult) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "LiveMuteResult", v.decodeFrom)
-}
-
-func (v *LiveMuteResult) decodeFrom(raw map[string]json.RawMessage) error {
-	var out LiveMuteResult
-	d := fieldDecoder{raw: raw, owner: "LiveMuteResult"}
-	d.required("muted", &out.Muted)
 	if d.err != nil {
 		return d.err
 	}
@@ -8400,50 +8162,6 @@ type SteerSubagentCommand struct {
 // SteerSubagent sends "steer_subagent": Send a message to a running subagent as its user.
 func (c Commands) SteerSubagent(ctx context.Context, p SteerSubagentCommand) error {
 	return c.call(ctx, "steer_subagent", p, 0, nil)
-}
-
-// LiveStartCommand holds the parameters of "live_start".
-type LiveStartCommand struct {
-	Voice        *string `json:"voice,omitempty"`
-	Instructions *string `json:"instructions,omitempty"`
-}
-
-// LiveStart sends "live_start": Start a live voice session bound to this session; returns the voice in use.
-func (c Commands) LiveStart(ctx context.Context, p LiveStartCommand) (string, error) {
-	var out LiveStartResult
-	err := c.call(ctx, "live_start", p, 0, &out)
-	return out.Voice, err
-}
-
-// LiveConnectCommand holds the parameters of "live_connect".
-type LiveConnectCommand struct {
-	SdpOffer     string  `json:"sdpOffer"`
-	Voice        *string `json:"voice,omitempty"`
-	Instructions *string `json:"instructions,omitempty"`
-}
-
-// LiveConnect sends "live_connect": Start a live voice session whose audio runs on a caller-owned WebRTC peer: send its SDP offer, apply the returned answer.
-func (c Commands) LiveConnect(ctx context.Context, p LiveConnectCommand) (LiveConnectResult, error) {
-	var out LiveConnectResult
-	err := c.call(ctx, "live_connect", p, 0, &out)
-	return out, err
-}
-
-// LiveStop sends "live_stop": Stop the live voice session, if any.
-func (c Commands) LiveStop(ctx context.Context) error {
-	return c.call(ctx, "live_stop", nil, 0, nil)
-}
-
-// LiveMuteCommand holds the parameters of "live_mute".
-type LiveMuteCommand struct {
-	Muted *bool `json:"muted,omitempty"`
-}
-
-// LiveMute sends "live_mute": Set microphone mute, or toggle it when `muted` is omitted; returns the new state.
-func (c Commands) LiveMute(ctx context.Context, p LiveMuteCommand) (bool, error) {
-	var out LiveMuteResult
-	err := c.call(ctx, "live_mute", p, 0, &out)
-	return out.Muted, err
 }
 
 // SetModelCommand holds the parameters of "set_model".

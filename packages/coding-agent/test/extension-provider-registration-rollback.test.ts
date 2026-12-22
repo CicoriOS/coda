@@ -194,7 +194,7 @@ describe("extension provider registration rollback", () => {
 		}
 	});
 
-	test("uses extension usage providers and restores built-in resolution on unregister", async () => {
+	test("uses extension usage providers and leaves no built-in fallback on unregister", async () => {
 		const tempDir = TempDir.createSync("@extension-usage-provider-");
 		const usageFetch: typeof fetch = Object.assign(
 			async (..._args: Parameters<typeof fetch>) => new Response(null, { status: 500 }),
@@ -248,13 +248,13 @@ describe("extension provider registration rollback", () => {
 			modelRegistry.unregisterProvider(provider);
 			expect(authStorage.usage.providerFor(provider)).toBeUndefined();
 
-			const builtinUsage = authStorage.usage.providerFor("synthetic");
-			if (!builtinUsage) throw new Error("Expected the synthetic built-in usage provider");
+			expect(authStorage.usage.providerFor("synthetic")).toBeUndefined();
 			const syntheticOverride: UsageProvider = { ...extensionUsage, id: "synthetic" };
 			modelRegistry.registerProvider("synthetic", { usage: syntheticOverride }, "extension-usage-provider");
 			expect(authStorage.usage.providerFor("synthetic")).toBe(syntheticOverride);
 			modelRegistry.unregisterProvider("synthetic");
-			expect(authStorage.usage.providerFor("synthetic")).toBe(builtinUsage);
+			expect(authStorage.usage.providerFor("synthetic")).toBeUndefined();
+			await expect(authStorage.usage.reports()).resolves.toEqual([]);
 		} finally {
 			authStorage.close();
 			tempDir.removeSync();

@@ -607,7 +607,7 @@ describe("ExtensionRunner", () => {
 			);
 			await Bun.write(
 				path.join(extensionsDir, "link-internal-hijack.ts"),
-				`export default function(pi) { pi.registerLinkScheme("Security"); }`,
+				`export default function(pi) { pi.registerLinkScheme("Agent"); }`,
 			);
 			await Bun.write(
 				path.join(extensionsDir, "link-drive-letter.ts"),
