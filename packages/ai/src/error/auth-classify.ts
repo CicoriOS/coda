@@ -1,17 +1,7 @@
 import { extractHttpStatusFromError } from "@oh-my-pi/pi-utils";
 import { ProviderHttpError } from "./classes";
-import {
-	classify,
-	Flag,
-	is,
-	isAccountPolicyError,
-	isClinePassSurfaceGateMessage,
-	isOAuthExpiry,
-	isUsageLimit,
-	status,
-} from "./flags";
+import { classify, Flag, is, isOAuthExpiry, status } from "./flags";
 import { OAuthError } from "./oauth";
-import { isConcurrencyCapExclusion, isUsageLimitOutcome } from "./rate-limit";
 
 /**
  * Whether an OAuth refresh failure is definitive (the credential must be
@@ -88,26 +78,10 @@ export function isAnthropicOAuthOrganizationDenial(provider: string, error: unkn
 	);
 }
 
-/**
- * Whether an upstream failure should retry through the credential resolver: a
- * typed token-refresh request, a hard `401`, a `403` (token valid but access
- * denied — plan, model policy, or org restriction a sibling account may not
- * share), an account-scoped policy denial such as Codex `cyber_policy`, a
- * body-classified usage limit (Codex `usage_limit_reached`, Anthropic account
- * rate-limit, Google `resource_exhausted`, OpenAI `insufficient_quota`, …), or
- * a bare `429` whose payload did not preserve a richer quota code. Transient
- * 429s (`Too many requests`, per-minute caps) stay in the upstream-backoff lane.
- */
+/** Only bearer failures can be recovered by refreshing the same login. */
 export function isAuthRetryableError(error: unknown): boolean {
-	if (error instanceof OAuthError && error.kind === "token-refresh") return true;
-	if (isUsageLimit(error)) return true;
-	if (isAccountPolicyError(error)) return true;
+	if (error instanceof OAuthError) return error.kind === "token-refresh";
 	if (isInvalidatedOAuthTokenError(error)) return true;
-	const { status, message } = upstreamFailure(error);
-	if (isConcurrencyCapExclusion(status, message)) return false;
-	// A Cline surface-gate 403 is per-model client policy, not a credential
-	// problem: sibling keys fail identically, so rotation only burns them.
-	if (isClinePassSurfaceGateMessage(message)) return false;
-	if (status === 401 || status === 403) return true;
-	return isUsageLimitOutcome(status, message);
+	const { status } = upstreamFailure(error);
+	return status === 401 || (status === 403 && isRevokedOAuthBearerError(error));
 }

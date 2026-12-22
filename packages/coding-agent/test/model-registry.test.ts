@@ -267,8 +267,8 @@ describe("ModelRegistry", () => {
 			let allowTypeSafeAuth = false;
 			const source = authStorage.keys.source.bind(authStorage.keys);
 			spies.push(
-				spyOn(authStorage.keys, "source").mockImplementation((provider, options) =>
-					provider === "typesafe" && !allowTypeSafeAuth ? undefined : source(provider, options),
+				spyOn(authStorage.keys, "source").mockImplementation(provider =>
+					provider === "typesafe" && !allowTypeSafeAuth ? undefined : source(provider),
 				),
 			);
 			const registry = new ModelRegistry(authStorage, modelsJsonPath);
@@ -580,7 +580,6 @@ describe("ModelRegistry", () => {
 				model,
 				sessionId,
 			)({
-				lastChance: false,
 				error: undefined,
 				signal: undefined,
 			});

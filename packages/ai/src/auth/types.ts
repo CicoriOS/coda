@@ -992,17 +992,7 @@ export interface KeysApi {
 	 * independently and later attached to a registry.
 	 */
 	setResolver(resolver: (config: string) => Promise<string | undefined>): void;
-	/**
-	 * Build an {@link ApiKeyResolver} backed by this storage, implementing the
-	 * central a/b/c auth-retry policy:
-	 *
-	 * - initial (`error: undefined`) → resolve the session credential.
-	 * - step (b) `!lastChance` → force-refresh the SAME session-sticky credential.
-	 * - step (c) `lastChance` → rotate to a sibling and re-resolve, unless quota exhaustion has no sibling.
-	 *
-	 * Used by web-search providers and other consumers that hold an AuthStorage
-	 * directly (no ModelRegistry in scope).
-	 */
+	/** Resolve the stored key and refresh the same login on a bearer failure. */
 	resolver(provider: string, options?: { sessionId?: string; baseUrl?: string; modelId?: string }): ApiKeyResolver;
 }
 

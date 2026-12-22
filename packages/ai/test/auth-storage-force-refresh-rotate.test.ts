@@ -240,73 +240,8 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		await authStorage.credentials.set(PROVIDER, { type: "api_key", key: "stored-key" });
 		const row = store.listAuthCredentials(PROVIDER).find(entry => entry.credential.type === "api_key");
 		if (!row) throw new Error("expected stored API key row");
-		const resolved = await authStorage.keys.resolver(PROVIDER)({ lastChance: false, error: undefined });
+		const resolved = await authStorage.keys.resolver(PROVIDER)({ error: undefined });
 		expect(resolved).toEqual({ apiKey: "stored-key", credentialId: row.id });
-	});
-
-	test("resolver rotates the credential matching previousKey instead of a stale sticky", async () => {
-		if (!authStorage) throw new Error("test setup failed");
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "api_key", key: "sticky-key" },
-			{ type: "api_key", key: "failed-key" },
-			{ type: "api_key", key: "survivor-key" },
-		]);
-
-		const sessionId = "resolver-previous-key";
-		const sticky = await authStorage.keys.get(PROVIDER, sessionId);
-		if (!sticky) throw new Error("expected initial sticky credential");
-		const failed = sticky === "failed-key" ? "sticky-key" : "failed-key";
-		const resolver = authStorage.keys.resolver(PROVIDER, { sessionId });
-
-		const retry = await resolver({
-			lastChance: true,
-			error: authError(),
-			previousKey: failed,
-		});
-
-		expect(resolvedApiKeyBearer(retry)).toBe(sticky);
-		expect(resolvedApiKeyBearer(retry)).not.toBe(failed);
-
-		const laterSelections = new Set<string>();
-		for (let index = 0; index < 6; index += 1) {
-			const selected = await authStorage.keys.get(PROVIDER);
-			if (selected) laterSelections.add(selected);
-		}
-		expect(laterSelections.has(failed)).toBe(false);
-		expect(laterSelections.has(sticky)).toBe(true);
-	});
-
-	test("resolver rotates away from the account matching a stale OAuth bearer", async () => {
-		if (!authStorage || !store) throw new Error("test setup failed");
-		registerProvider();
-		await authStorage.credentials.set(PROVIDER, [
-			{ type: "oauth", access: "stale-A", refresh: "ref-A", expires: farExpiry() },
-			{ type: "oauth", access: "stale-B", refresh: "ref-B", expires: farExpiry() },
-		]);
-
-		const sessionId = "resolver-concurrent-refresh";
-		const previousKey = await authStorage.keys.get(PROVIDER, sessionId);
-		if (!previousKey) throw new Error("expected initial OAuth bearer");
-		const rows = store.listAuthCredentials(PROVIDER);
-		const target = rows.find(row => row.credential.type === "oauth" && row.credential.access === previousKey);
-		const sibling = rows.find(row => row.id !== target?.id);
-		if (target?.credential.type !== "oauth" || sibling?.credential.type !== "oauth") {
-			throw new Error("expected target and sibling OAuth rows");
-		}
-		store.updateAuthCredential(target.id, {
-			...target.credential,
-			access: `${previousKey}-refreshed`,
-		});
-		await authStorage.credentials.reload();
-
-		const retry = await authStorage.keys.resolver(PROVIDER, { sessionId })({
-			lastChance: true,
-			error: usageLimitError(),
-			previousKey,
-		});
-
-		expect(retry).toMatchObject({ apiKey: sibling.credential.access, credentialId: sibling.id });
-		expect(await authStorage.keys.get(PROVIDER, sessionId)).toBe(sibling.credential.access);
 	});
 
 	test("resolver re-resolves a peer-refreshed OAuth bearer after a stale 401", async () => {
@@ -318,7 +253,8 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		]);
 
 		const sessionId = "resolver-stale-auth";
-		const previousKey = await authStorage.keys.get(PROVIDER, sessionId);
+		const resolver = authStorage.keys.resolver(PROVIDER, { sessionId });
+		const previousKey = resolvedApiKeyBearer(await resolver({ error: undefined }));
 		if (!previousKey) throw new Error("expected initial OAuth bearer");
 		const target = store
 			.listAuthCredentials(PROVIDER)
@@ -328,8 +264,7 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		store.updateAuthCredential(target.id, { ...target.credential, access: refreshedKey });
 		await authStorage.credentials.reload();
 
-		const retry = await authStorage.keys.resolver(PROVIDER, { sessionId })({
-			lastChance: true,
+		const retry = await resolver({
 			error: authError(),
 			previousKey,
 		});
@@ -345,13 +280,12 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		).toBe(true);
 	});
 
-	test("resolver stops when a usage-limit rotation has no unblocked sibling", async () => {
+	test("resolver leaves usage limits to the fallback layer", async () => {
 		if (!authStorage) throw new Error("test setup failed");
 		const getApiKey = vi
 			.spyOn(authStorage.keys, "getWithCredential")
 			.mockResolvedValueOnce({ apiKey: "quota-blocked-B", credentialId: 1 })
 			.mockResolvedValueOnce({ apiKey: "quota-blocked-A", credentialId: 2 });
-		const rotate = vi.spyOn(authStorage.limits, "rotate").mockResolvedValue({ switched: false });
 		const attemptedKeys: string[] = [];
 
 		await expect(
@@ -363,7 +297,6 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 
 		expect(attemptedKeys).toEqual(["quota-blocked-B"]);
 		expect(getApiKey).toHaveBeenCalledTimes(1);
-		expect(rotate).toHaveBeenCalledTimes(1);
 	});
 
 	test("usage marking keeps a stale OAuth bearer bound to its original row", async () => {

@@ -48,29 +48,6 @@ function usageLimitError(): Error & { status: number } {
 	});
 }
 
-const GOOGLE_CAPACITY_EXHAUSTED_MESSAGE = `Cloud Code Assist API error (429): ${JSON.stringify({
-	error: {
-		code: 429,
-		message: "You have exhausted your capacity on this model. Resets in 0s.",
-		status: "RESOURCE_EXHAUSTED",
-		details: [
-			{
-				"@type": "type.googleapis.com/google.rpc.ErrorInfo",
-				reason: "RATE_LIMIT_EXCEEDED",
-				domain: "cloudcode-pa.googleapis.com",
-				metadata: {
-					model: "gemini-3.7-flash-medium",
-					quotaResetDelay: "835.150299ms",
-				},
-			},
-			{
-				"@type": "type.googleapis.com/google.rpc.RetryInfo",
-				retryDelay: "0.835150299s",
-			},
-		],
-	},
-})}`;
-
 function model(): Model<Api> {
 	return {
 		id: "test-model",
@@ -151,7 +128,7 @@ describe("streamSimple resolver auth retry", () => {
 		expect(await stream.result()).toEqual(failure);
 		expect(deltas).toEqual(["partial"]);
 		expect(keys).toEqual(["denied-key"]);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false]);
+		expect(contexts.map(ctx => ctx.error)).toEqual([undefined]);
 	});
 
 	it("retries with a refreshed key when a 401 is thrown before the first event", async () => {
@@ -171,7 +148,7 @@ describe("streamSimple resolver auth retry", () => {
 		const stream = streamSimple(model(), context, {
 			apiKey: async ctx => {
 				contexts.push(ctx);
-				return ctx.error === undefined ? "old-key" : ctx.lastChance ? "switch-key" : "refresh-key";
+				return ctx.error === undefined ? "old-key" : "refresh-key";
 			},
 		});
 		for await (const _event of stream) {
@@ -179,18 +156,13 @@ describe("streamSimple resolver auth retry", () => {
 		}
 
 		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		// Initial resolve, then step (b) refresh-same — the switch step is never reached.
 		expect(keys).toEqual(["old-key", "refresh-key"]);
 		expect(keys.every(key => typeof key === "string")).toBe(true);
-		expect(contexts.map(ctx => ({ lastChance: ctx.lastChance, hasError: ctx.error !== undefined }))).toEqual([
-			{ lastChance: false, hasError: false },
-			{ lastChance: false, hasError: true },
-		]);
-		expect(contexts[1]).toBeDefined();
+		expect(contexts[1]?.previousKey).toBe("old-key");
 		expect((contexts[1]!.error as { status?: number }).status).toBe(401);
 	});
 
-	it("stamps the serving sibling after a 401 rotates away from the signed-in credential", async () => {
+	it("retains the preflight credential identity after refreshing a 401", async () => {
 		const attempted: Array<{ key: string | undefined; credentialId: number | undefined }> = [];
 		registerCustomApi(
 			API,
@@ -206,7 +178,7 @@ describe("streamSimple resolver auth retry", () => {
 			SOURCE_ID,
 		);
 		const resolver = (ctx: ApiKeyResolveContext) =>
-			ctx.lastChance ? { apiKey: "sibling", credentialId: 2 } : { apiKey: "first", credentialId: 1 };
+			({ apiKey: ctx.error ? "renewed" : "first", credentialId: 1 });
 		let preflight: ApiKeyResolution;
 		await resolveApiKeyOnce(resolver, undefined, resolved => {
 			preflight = resolved;
@@ -218,10 +190,10 @@ describe("streamSimple resolver auth retry", () => {
 		}
 		expect(attempted).toEqual([
 			{ key: "first", credentialId: 1 },
-			{ key: "sibling", credentialId: 2 },
+			{ key: "renewed", credentialId: 1 },
 		]);
-		expect(doneCredentialId).toBe(2);
-		expect((await stream.result()).credentialId).toBe(2);
+		expect(doneCredentialId).toBe(1);
+		expect((await stream.result()).credentialId).toBe(1);
 	});
 
 	it("replays exactly once after a provider requests token refresh, then succeeds", async () => {
@@ -368,7 +340,7 @@ describe("streamSimple resolver auth retry", () => {
 		const stream = streamSimple(model(), context, {
 			apiKey: async ctx => {
 				contexts.push(ctx);
-				return ctx.error === undefined ? "old-key" : ctx.lastChance ? "sibling-key" : "refresh-key";
+				return ctx.error === undefined ? "old-key" : "refresh-key";
 			},
 		});
 		await expect(
@@ -380,9 +352,7 @@ describe("streamSimple resolver auth retry", () => {
 		).rejects.toBe(concurrencyCap);
 
 		expect(keys).toEqual(["old-key"]);
-		expect(contexts.map(ctx => ({ lastChance: ctx.lastChance, hasError: ctx.error !== undefined }))).toEqual([
-			{ lastChance: false, hasError: false },
-		]);
+		expect(contexts.map(ctx => ctx.error)).toEqual([undefined]);
 	});
 
 	it("buffers the start event and retries on a 401 error event before content", async () => {
@@ -543,197 +513,7 @@ describe("streamSimple resolver auth retry", () => {
 		expect(retryResolves).toBe(0);
 	});
 
-	it("escalates refresh-same then switch in order (2-retry ordering)", async () => {
-		const keys: unknown[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => (options?.apiKey === "switch-key" ? ok(stream) : stream.fail(authError())));
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async ctx => (ctx.error === undefined ? "old-key" : ctx.lastChance ? "switch-key" : "refresh-key"),
-		});
-		for await (const _event of stream) {
-			// drain
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(["old-key", "refresh-key", "switch-key"]);
-	});
-
-	it("skips the refresh-same step when the resolver returns an unchanged key", async () => {
-		const keys: unknown[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => (options?.apiKey === "switch-key" ? ok(stream) : stream.fail(authError())));
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			// refresh-same yields the same failing key → that attempt is skipped.
-			apiKey: async ctx => (ctx.error === undefined ? "old-key" : ctx.lastChance ? "switch-key" : "old-key"),
-		});
-		for await (const _event of stream) {
-			// drain
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(["old-key", "switch-key"]);
-	});
-
-	it("surfaces the Z.AI reset rather than a stale sibling's 401 after rotation runs out", async () => {
-		const quota = Object.assign(
-			new Error("429 [1308][Usage limit reached for 5 hour. Your limit will reset at 13:23 UTC]"),
-			{ status: 429 },
-		);
-		const stale = Object.assign(new Error('401 {"error":{"message":"Authentication Failed","type":"1000"}}'), {
-			status: 401,
-		});
-		const keys: string[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				keys.push(String(options?.apiKey));
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => stream.fail(options?.apiKey === "valid" ? quota : stale));
-				return stream;
-			},
-			SOURCE_ID,
-		);
-		const stream = streamSimple(model(), context, {
-			apiKey: ctx =>
-				ctx.error === undefined ? "valid" : ctx.lastChance ? (keys.length === 1 ? "stale" : undefined) : "stale",
-		});
-		let caught: unknown;
-		try {
-			for await (const _event of stream) {
-				// drain
-			}
-		} catch (error) {
-			caught = error;
-		}
-		expect(keys).toEqual(["valid", "stale"]);
-		expect(caught).toBe(quota);
-	});
-
-	it("retries a thrown usage-limit error and passes the cause to the resolver", async () => {
-		const keys: unknown[] = [];
-		const errors: unknown[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => (keys.length === 1 ? stream.fail(usageLimitError()) : ok(stream)));
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async ctx => {
-				if (ctx.error !== undefined) errors.push(ctx.error);
-				return ctx.error === undefined ? "old-key" : "new-key";
-			},
-		});
-		for await (const _event of stream) {
-			// drain
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(["old-key", "new-key"]);
-		expect(errors).toHaveLength(1);
-		// The cause carries the original 429 so the resolver can branch usage-limit vs 401.
-		expect((errors[0] as { status?: number }).status).toBe(429);
-		expect((errors[0] as Error).message).toMatch(/usage limit/i);
-	});
-
-	it("emits the Z.AI 429 error event after a sibling emits a 401 error event", async () => {
-		const keys: string[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				keys.push(String(options?.apiKey));
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => {
-					stream.push({ type: "start", partial: assistant() });
-					stream.push({
-						type: "error",
-						reason: "error",
-						error:
-							options?.apiKey === "valid"
-								? assistantError(
-										"429 [1308][Usage limit reached for 5 hour. Your limit will reset at 13:23 UTC]",
-										429,
-									)
-								: assistantError("401 Authentication Failed (type=1000)", 401),
-					});
-				});
-				return stream;
-			},
-			SOURCE_ID,
-		);
-		const stream = streamSimple(model(), context, {
-			apiKey: ctx =>
-				ctx.error === undefined ? "valid" : ctx.lastChance ? (keys.length === 1 ? "stale" : undefined) : "stale",
-		});
-		const errors: AssistantMessage[] = [];
-		for await (const event of stream) {
-			if (event.type === "error") errors.push(event.error);
-		}
-		expect(keys).toEqual(["valid", "stale"]);
-		expect(errors.map(error => [error.errorStatus, error.errorMessage])).toEqual([
-			[429, "429 [1308][Usage limit reached for 5 hour. Your limit will reset at 13:23 UTC]"],
-		]);
-	});
-
-	it("retries a usage-limit error event before content", async () => {
-		const keys: unknown[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => {
-					if (keys.length === 1) {
-						stream.push({ type: "start", partial: assistant() });
-						stream.push({
-							type: "error",
-							reason: "error",
-							error: assistantError("You have hit your ChatGPT usage limit (pro plan). Try again in ~158 min."),
-						});
-						return;
-					}
-					ok(stream);
-				});
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async ctx => (ctx.error === undefined ? "old-key" : "new-key"),
-		});
-		for await (const _event of stream) {
-			// drain
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(["old-key", "new-key"]);
-	});
-
-	it("rotates on a machine-code-only usage error event before content", async () => {
+	it("surfaces a machine-code-only usage error before content without refreshing", async () => {
 		const keys: unknown[] = [];
 		const contexts: ApiKeyResolveContext[] = [];
 		const errorId = classify(new ProviderHttpError("Generic provider failure", 429, { code: "insufficient_quota" }));
@@ -769,136 +549,12 @@ describe("streamSimple resolver auth retry", () => {
 			// drain
 		}
 
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(["old-key", "new-key"]);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, true]);
+		expect((await stream.result()).errorId).toBe(errorId);
+		expect(keys).toEqual(["old-key"]);
+		expect(contexts.map(ctx => ctx.error)).toEqual([undefined]);
 	});
 
-	it("rotates through every distinct sibling while usage failures remain replay-safe", async () => {
-		const keys: unknown[] = [];
-		const eventTypes: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const pool = ["credential-A", "credential-B", "credential-C", "credential-D"];
-		let nextSibling = 0;
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => {
-					if (options?.apiKey === "credential-D") {
-						ok(stream);
-						return;
-					}
-					stream.push({ type: "start", partial: assistant() });
-					stream.push({
-						type: "error",
-						reason: "error",
-						error: assistantError("You have hit your ChatGPT usage limit (pro plan). Try again later.", 429),
-					});
-				});
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? pool[0] : pool[++nextSibling];
-			},
-		});
-		for await (const event of stream) {
-			eventTypes.push(event.type);
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(pool);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, true, true, true]);
-		expect(eventTypes).toEqual(["start", "text_start", "text_delta", "text_end", "done"]);
-	});
-
-	it("rotates through every distinct sibling on Codex cyber-policy denials", async () => {
-		const keys: unknown[] = [];
-		const eventTypes: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const pool = ["credential-A", "credential-B", "credential-C", "credential-D"];
-		const errorMessage =
-			"Codex error event: This content was flagged for possible cybersecurity risk. Join Trusted Access for Cyber. (code=cyber_policy)";
-		const errorId = classify(new Error(errorMessage), "openai-codex-responses");
-		let nextSibling = 0;
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => {
-					if (options?.apiKey === "credential-D") {
-						ok(stream);
-						return;
-					}
-					stream.push({ type: "start", partial: assistant() });
-					stream.push({
-						type: "error",
-						reason: "error",
-						error: assistantError(errorMessage, undefined, errorId),
-					});
-				});
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? pool[0] : pool[++nextSibling];
-			},
-		});
-		for await (const event of stream) {
-			eventTypes.push(event.type);
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(pool);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, true, true, true]);
-		expect(eventTypes).toEqual(["start", "text_start", "text_delta", "text_end", "done"]);
-	});
-
-	it("stops replay-safe usage rotation when the resolver cycles to an attempted credential", async () => {
-		const keys: unknown[] = [];
-		const resolved = ["credential-A", "credential-B", "credential-A"];
-		let resolveIndex = 0;
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => {
-					stream.push({ type: "start", partial: assistant() });
-					stream.push({
-						type: "error",
-						reason: "error",
-						error: assistantError("You have hit your ChatGPT usage limit (pro plan). Try again later.", 429),
-					});
-				});
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async () => resolved[resolveIndex++],
-		});
-		for await (const _event of stream) {
-			// drain
-		}
-
-		expect((await stream.result()).stopReason).toBe("error");
-		expect(keys).toEqual(["credential-A", "credential-B"]);
-	});
-
-	it("rotates before emitting content for quota and billing-cap payloads", async () => {
+	it("preserves quota and billing-cap errors for the fallback layer", async () => {
 		const payloads: Array<{ message: string; status?: number }> = [
 			{ message: "429", status: 429 },
 			{ message: '{"error":{"code":"insufficient_quota","message":"quota exhausted"}}' },
@@ -918,10 +574,6 @@ describe("streamSimple resolver auth retry", () => {
 				pushKey(keys, options);
 				const stream = new AssistantMessageEventStream();
 				queueMicrotask(() => {
-					if (options?.apiKey === "credential-B") {
-						ok(stream);
-						return;
-					}
 					stream.push({ type: "start", partial: assistant() });
 					stream.push({
 						type: "error",
@@ -942,17 +594,17 @@ describe("streamSimple resolver auth retry", () => {
 			const stream = streamSimple(model(), context, {
 				apiKey: async ctx => {
 					if (ctx.error !== undefined) retryContexts.push(ctx);
-					return ctx.error === undefined ? "credential-A" : ctx.lastChance ? "credential-B" : "credential-A";
+					return ctx.error === undefined ? "credential-A" : "credential-B";
 				},
 			});
 			for await (const event of stream) {
 				eventTypes.push(event.type);
 			}
 
-			expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-			expect(keys).toEqual(["credential-A", "credential-B"]);
-			expect(eventTypes).toEqual(["start", "text_start", "text_delta", "text_end", "done"]);
-			expect(retryContexts.map(ctx => ctx.lastChance)).toEqual([true]);
+			expect((await stream.result()).errorMessage).toBe(payload.message);
+			expect(keys).toEqual(["credential-A"]);
+			expect(eventTypes).toEqual(["start", "error"]);
+			expect(retryContexts).toEqual([]);
 		}
 	});
 
@@ -1010,52 +662,7 @@ describe("streamSimple resolver auth retry", () => {
 		}
 	});
 
-	it("rotates on short Google account capacity exhaustion before content", async () => {
-		const keys: unknown[] = [];
-		const retryContexts: ApiKeyResolveContext[] = [];
-		registerCustomApi(
-			API,
-			(_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
-				pushKey(keys, options);
-				const stream = new AssistantMessageEventStream();
-				queueMicrotask(() => {
-					if (options?.apiKey === "next-key") {
-						ok(stream);
-						return;
-					}
-					stream.push({ type: "start", partial: assistant() });
-					stream.push({
-						type: "error",
-						reason: "error",
-						error: assistantError(GOOGLE_CAPACITY_EXHAUSTED_MESSAGE, 429),
-					});
-				});
-				return stream;
-			},
-			SOURCE_ID,
-		);
-
-		const stream = streamSimple(model(), context, {
-			apiKey: async ctx => {
-				if (ctx.error !== undefined) retryContexts.push(ctx);
-				return ctx.error === undefined ? "old-key" : ctx.lastChance ? "next-key" : "old-key";
-			},
-		});
-		for await (const _event of stream) {
-			// drain
-		}
-
-		expect((await stream.result()).content).toEqual([{ type: "text", text: "ok" }]);
-		expect(keys).toEqual(["old-key", "next-key"]);
-		expect(retryContexts.map(ctx => ({ lastChance: ctx.lastChance, hasError: ctx.error !== undefined }))).toEqual([
-			{ lastChance: true, hasError: true },
-		]);
-		const retryError = retryContexts[0]?.error;
-		if (!(retryError instanceof Error)) throw new Error("Expected credential retry error");
-		expect(retryError.message).toContain("exhausted your capacity");
-	});
-
-	it("surfaces the original error when the resolver declines every retry", async () => {
+	it("surfaces a thrown quota error without asking for another credential", async () => {
 		const keys: unknown[] = [];
 		const original = usageLimitError();
 		registerCustomApi(
@@ -1070,8 +677,7 @@ describe("streamSimple resolver auth retry", () => {
 		);
 
 		const stream = streamSimple(model(), context, {
-			// Decline all retries: no sibling credential to rotate to.
-			apiKey: async ctx => (ctx.error === undefined ? "old-key" : undefined),
+			apiKey: async ctx => (ctx.error === undefined ? "old-key" : "unexpected"),
 		});
 
 		let caught: unknown;

@@ -1,11 +1,5 @@
-import {
-	type ApiKeyResolution,
-	type ApiKeyResolver,
-	createOAuthProvenance,
-	refreshReasonFor,
-	resolveAfterRotation,
-} from "@oh-my-pi/pi-ai/auth-retry";
-import type { AuthApiKeyOptions, AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
+import { type ApiKeyResolution, type ApiKeyResolver, refreshingApiKeyResolver } from "@oh-my-pi/pi-ai/auth-retry";
+import type { AuthApiKeyOptions } from "@oh-my-pi/pi-ai/auth-storage";
 import type { Api, Model } from "@oh-my-pi/pi-ai/types";
 
 /** Model slice accepted by the model-form `resolver(model, sessionId)` overload. */
@@ -33,11 +27,8 @@ export interface ApiKeyResolverRegistry {
 		sessionId?: string,
 		options?: AuthApiKeyOptions,
 	): Promise<ApiKeyResolution>;
-	authStorage: Pick<AuthStorage, "limits">;
 	/**
-	 * Build an {@link ApiKeyResolver} implementing the central a/b/c auth-retry
-	 * policy: initial → resolve; step (b) → force-refresh same account; step (c)
-	 * → rotate to a sibling and re-resolve, unless quota exhaustion has no sibling.
+	 * Resolve or refresh a credential for a request.
 	 *
 	 * Two call forms: `resolver(provider, options?)` for provider-scoped keys,
 	 * and `resolver(model, sessionId?)` which derives `baseUrl`/`modelId` from
@@ -54,50 +45,12 @@ export interface ApiKeyResolverRegistry {
  * Also usable standalone for structural registries that don't carry the method.
  */
 export function createApiKeyResolver(
-	registry: Pick<ApiKeyResolverRegistry, "getApiKeyWithCredentialForProvider" | "authStorage">,
+	registry: Pick<ApiKeyResolverRegistry, "getApiKeyWithCredentialForProvider">,
 	provider: string,
 	options: ApiKeyResolverOptions = {},
 ): ApiKeyResolver {
 	const { sessionId, baseUrl, modelId } = options;
-	// One resolver serves many requests, and they fail out of order, so the
-	// token a 401 rejected is looked up from the bearer that request sent.
-	const provenance = createOAuthProvenance();
-	const resolveKey = async (request: AuthApiKeyOptions): Promise<ApiKeyResolution> => {
-		const resolved = await registry.getApiKeyWithCredentialForProvider(provider, sessionId, {
-			baseUrl,
-			modelId,
-			...request,
-		});
-		provenance.record(resolved);
-		return resolved;
-	};
-	return async ({ lastChance, error, signal, previousKey, serviceTier }) => {
-		const rejectedAccessToken = provenance.accessFor(previousKey);
-		if (error === undefined) {
-			return resolveKey({ serviceTier });
-		}
-		if (lastChance) {
-			// Account constraint (401 / usage / account-rate-limit): rotate to a
-			// sibling credential. We do NOT honor the failed account's retry-after
-			// here — if a sibling exists we switch immediately, and `rotate` itself
-			// sleeps out a sibling block that clears within seconds. Longer
-			// no-sibling backoff is owned by `markUsageLimitReached` (default +
-			// server usage-report reset) and the outer whole-turn retry layer.
-			const rotation = await registry.authStorage.limits.rotate(provider, sessionId, {
-				error,
-				modelId,
-				baseUrl,
-				signal,
-				apiKey: previousKey,
-			});
-			return resolveAfterRotation(rotation, error, () => resolveKey({ serviceTier }));
-		}
-		return resolveKey({
-			forceRefresh: true,
-			signal,
-			refreshReason: refreshReasonFor(error),
-			rejectedAccessToken,
-			serviceTier,
-		});
-	};
+	return refreshingApiKeyResolver(request =>
+		registry.getApiKeyWithCredentialForProvider(provider, sessionId, { baseUrl, modelId, ...request }),
+	);
 }

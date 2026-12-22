@@ -273,7 +273,6 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		fs.writeFileSync(tokenFile, "FAIL");
 
 		const refreshed = await registry.resolver(model)({
-			lastChance: false,
 			error: Object.assign(new Error("401 authentication_error"), { status: 401 }),
 			previousKey: "stale-key",
 		});

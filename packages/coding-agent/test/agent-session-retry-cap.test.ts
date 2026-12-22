@@ -55,7 +55,7 @@ function lastAssistant(session: AgentSession): AssistantMessage {
 }
 
 function resolveInitialApiKey(apiKey: ApiKey | undefined): string {
-	const resolved = typeof apiKey === "function" ? apiKey({ lastChance: false, error: undefined }) : apiKey;
+	const resolved = typeof apiKey === "function" ? apiKey({ error: undefined }) : apiKey;
 	const bearer =
 		typeof resolved === "string" ? resolved : resolved && "apiKey" in resolved ? resolved.apiKey : undefined;
 	if (typeof bearer !== "string") {

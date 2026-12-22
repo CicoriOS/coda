@@ -1,12 +1,6 @@
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { $envExact, logger } from "@oh-my-pi/pi-utils";
-import {
-	type ApiKeyResolver,
-	createOAuthProvenance,
-	type ResolvedApiKey,
-	refreshReasonFor,
-	resolveAfterRotation,
-} from "../auth-retry";
+import { type ApiKeyResolver, refreshingApiKeyResolver, type ResolvedApiKey } from "../auth-retry";
 import * as AIError from "../error";
 import { getOAuthProvider, type OAuthProviderInterface } from "../registry/oauth";
 import type { SessionAffinity } from "./affinity";
@@ -21,7 +15,6 @@ import type {
 	AuthCredential,
 	AuthSource,
 	KeysApi,
-	LimitsApi,
 	OAuthCredential,
 	OAuthRequestIdentity,
 } from "./types";
@@ -148,8 +141,6 @@ export interface KeyCascadeDeps {
 	selector: CredentialSelector;
 	blocks: CredentialBlocks;
 	affinity: SessionAffinity;
-	/** LimitsApi.rotate, injected to avoid a cascade↔rotation import cycle. */
-	rotate: LimitsApi["rotate"];
 	sourceLabel?: string;
 }
 
@@ -503,50 +494,9 @@ export class KeyCascade implements KeysApi {
 		return undefined;
 	}
 
-	/**
-	 * Build an {@link ApiKeyResolver} backed by this storage, implementing the
-	 * central a/b/c auth-retry policy:
-	 *
-	 * - initial (`error: undefined`) → resolve the session credential.
-	 * - step (b) `!lastChance` → force-refresh the SAME session-sticky credential.
-	 * - step (c) `lastChance` → rotate to a sibling and re-resolve, unless quota exhaustion has no sibling.
-	 *
-	 * Used by web-search providers and other consumers that hold a KeyCascade
-	 * directly (no ModelRegistry in scope).
-	 */
 	resolver(provider: string, options?: { sessionId?: string; baseUrl?: string; modelId?: string }): ApiKeyResolver {
 		const { sessionId, baseUrl, modelId } = options ?? {};
-		// One resolver serves many requests, and they fail out of order, so the
-		// token a 401 rejected is looked up from the bearer that request sent.
-		const provenance = createOAuthProvenance();
-		const resolve = async (extra: AuthApiKeyOptions): Promise<ResolvedApiKey | undefined> => {
-			const resolved = await this.getWithCredential(provider, sessionId, { baseUrl, modelId, ...extra });
-			provenance.record(resolved);
-			return resolved;
-		};
-		return async ({ lastChance, error, signal, previousKey, serviceTier }) => {
-			const rejectedAccessToken = provenance.accessFor(previousKey);
-			if (error === undefined) {
-				return resolve({ signal, serviceTier });
-			}
-			if (lastChance) {
-				const rotation = await this.#deps.rotate(provider, sessionId, {
-					error,
-					modelId,
-					baseUrl,
-					signal,
-					apiKey: previousKey,
-				});
-				return resolveAfterRotation(rotation, error, () => resolve({ signal, serviceTier }));
-			}
-			return resolve({
-				forceRefresh: true,
-				refreshReason: refreshReasonFor(error),
-				rejectedAccessToken,
-				signal,
-				serviceTier,
-			});
-		};
+		return refreshingApiKeyResolver(request => this.getWithCredential(provider, sessionId, { baseUrl, modelId, ...request }));
 	}
 
 	/**

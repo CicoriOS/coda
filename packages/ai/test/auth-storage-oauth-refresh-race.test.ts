@@ -1186,25 +1186,25 @@ describe("AuthStorage OAuth refresh race", () => {
 		const resolver = authStorage.keys.resolver(provider, { sessionId: "shared" });
 
 		// Two requests share the resolver and both send access-0.
-		const first = await resolver({ lastChance: false, error: undefined });
-		const second = await resolver({ lastChance: false, error: undefined });
+		const first = await resolver({ error: undefined });
+		const second = await resolver({ error: undefined });
 		expect(first).toMatchObject({ apiKey: "access-0" });
 		expect(second).toMatchObject({ apiKey: "access-0" });
 
 		// The first 401 exchanges once; the resolver has now served access-1.
 		const unauthorized = Object.assign(new Error("401 revoked"), { status: 401 });
-		const recovered = await resolver({ lastChance: false, error: unauthorized, previousKey: "access-0" });
+		const recovered = await resolver({ error: unauthorized, previousKey: "access-0" });
 		expect(recovered).toMatchObject({ apiKey: "access-1" });
 		expect(interleaved.exchanges()).toBe(1);
 
 		// The second request's 401 arrives late and still names access-0: it adopts
 		// the peer's access-1 rather than exchanging the refresh token again.
-		const late = await resolver({ lastChance: false, error: unauthorized, previousKey: "access-0" });
+		const late = await resolver({ error: unauthorized, previousKey: "access-0" });
 		expect(late).toMatchObject({ apiKey: "access-1" });
 		expect(interleaved.exchanges()).toBe(1);
 
 		// A 401 on the token the resolver now serves does exchange again.
-		const current = await resolver({ lastChance: false, error: unauthorized, previousKey: "access-1" });
+		const current = await resolver({ error: unauthorized, previousKey: "access-1" });
 		expect(current).toMatchObject({ apiKey: "access-2" });
 		expect(interleaved.exchanges()).toBe(2);
 	});
@@ -1258,7 +1258,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		const singleUse = registerSingleUseProvider(provider);
 		const credentialId = await seedLogin(provider);
 		const resolver = authStorage.keys.resolver(provider, { sessionId: "peer-same-access" });
-		expect(await resolver({ lastChance: false, error: undefined })).toMatchObject({ apiKey: "access-0" });
+		expect(await resolver({ error: undefined })).toMatchObject({ apiKey: "access-0" });
 
 		// A peer rewrote the row without replacing its access token: only the expiry moved.
 		store.updateAuthCredential(credentialId, {
@@ -1268,7 +1268,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			expires: Date.now() + 2 * 3_600_000,
 		});
 		const unauthorized = Object.assign(new Error("401 revoked"), { status: 401 });
-		const recovered = await resolver({ lastChance: false, error: unauthorized, previousKey: "access-0" });
+		const recovered = await resolver({ error: unauthorized, previousKey: "access-0" });
 		expect(recovered).toMatchObject({ apiKey: "access-1" });
 		expect(singleUse.exchanges()).toBe(1);
 	});
@@ -1641,7 +1641,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		const joined = registerSingleUseProvider(provider);
 		await seedLogin(provider);
 		const resolver = authStorage.keys.resolver(provider, { sessionId: "shared" });
-		expect(await resolver({ lastChance: false, error: undefined })).toMatchObject({ apiKey: "access-0" });
+		expect(await resolver({ error: undefined })).toMatchObject({ apiKey: "access-0" });
 		const peerStore = await SqliteAuthCredentialStore.open(path.join(tempDir, "agent.db"));
 		const peer = new AuthStorage(peerStore);
 		try {
@@ -1653,14 +1653,14 @@ describe("AuthStorage OAuth refresh race", () => {
 				rejectedAccessToken: "access-0",
 			});
 			await authStorage.credentials.reload();
-			expect(await resolver({ lastChance: false, error: undefined })).toMatchObject({ apiKey: "access-1" });
+			expect(await resolver({ error: undefined })).toMatchObject({ apiKey: "access-1" });
 
 			// Both requests fail at once. The one that sent access-0 adopts access-1;
 			// the one that sent access-1 must not get access-1 back from that refresh.
 			const unauthorized = Object.assign(new Error("401 revoked"), { status: 401 });
 			const [, current] = await Promise.all([
-				resolver({ lastChance: false, error: unauthorized, previousKey: "access-0" }),
-				resolver({ lastChance: false, error: unauthorized, previousKey: "access-1" }),
+				resolver({ error: unauthorized, previousKey: "access-0" }),
+				resolver({ error: unauthorized, previousKey: "access-1" }),
 			]);
 			expect(current).toMatchObject({ apiKey: "access-2" });
 			expect(joined.exchanges()).toBe(2);

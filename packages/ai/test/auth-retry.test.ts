@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ApiKeyResolveContext, OAuthAccess, OAuthAccessSource } from "@oh-my-pi/pi-ai";
 import {
-	AUTH_RETRY_MAX_ATTEMPTS,
 	isApiKeyResolver,
 	isAuthRetryableError,
 	refreshReasonFor,
@@ -21,10 +20,6 @@ function usageLimitError(): Error & { status: number } {
 	});
 }
 
-function opaque429Error(): Error & { status: number } {
-	return Object.assign(new Error(""), { status: 429 });
-}
-
 describe("isApiKeyResolver / resolveApiKeyOnce", () => {
 	it("narrows resolver vs static key and resolves the initial value", async () => {
 		expect(isApiKeyResolver("static")).toBe(false);
@@ -41,7 +36,7 @@ describe("isApiKeyResolver / resolveApiKeyOnce", () => {
 		});
 		expect(resolved).toBe("minted");
 		// Initial resolve must look like an initial resolve, not a retry.
-		expect(seen).toEqual({ lastChance: false, error: undefined, signal: undefined });
+		expect(seen).toEqual({ error: undefined, signal: undefined });
 	});
 });
 
@@ -65,58 +60,19 @@ describe("isAuthRetryableError", () => {
 		).toBe(false);
 	});
 
-	it("treats 401/403 and usage-limit phrasing as retryable, everything else as not", () => {
+	it("refreshes rejected tokens, not quota or access denials", () => {
 		expect(isAuthRetryableError(authError(401))).toBe(true);
-		expect(isAuthRetryableError(usageLimitError())).toBe(true);
+		expect(isAuthRetryableError(usageLimitError())).toBe(false);
 		expect(
 			isAuthRetryableError(new ProviderHttpError("Generic provider failure", 429, { code: "insufficient_quota" })),
-		).toBe(true);
+		).toBe(false);
 		expect(
 			isAuthRetryableError(new ProviderHttpError("Generic provider failure", 429, { code: "rate_limit_error" })),
 		).toBe(false);
-		// A 429 whose body names the *account's* rate limit is rotatable (switch
-		// account), even though it isn't a 401 and isn't phrased "usage limit".
-		expect(
-			isAuthRetryableError(
-				Object.assign(
-					new Error(
-						'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}} retry-after-ms=9779000',
-					),
-					{ status: 429 },
-				),
-			),
-		).toBe(true);
-		// A generic (non-account) 429 rate limit is NOT rotatable — switching
-		// credentials won't help an org/global limit.
 		expect(isAuthRetryableError(Object.assign(new Error("429 too many requests"), { status: 429 }))).toBe(false);
 		expect(isAuthRetryableError("Error: 401 unauthorized")).toBe(true);
 		expect(isAuthRetryableError("Encountered invalidated oauth token for user, failing request")).toBe(true);
-		// xAI SuperGrok surfaces account exhaustion as 403 + "run out of credits" /
-		// spending-limit, not 429. Must rotate so multi-account xai-oauth pools work.
-		expect(
-			isAuthRetryableError(
-				Object.assign(
-					new Error(
-						"403 You have run out of credits or need a Grok subscription. Add credits at https://grok.com/?_s=usage or upgrade at https://grok.com/supergrok. (type=personal-team-blocked:spending-limit)",
-					),
-					{ status: 403 },
-				),
-			),
-		).toBe(true);
-		// Bare 403: token valid but access denied (plan/model/org policy) — a
-		// sibling account may not share the restriction, so rotate.
-		expect(isAuthRetryableError(authError(403))).toBe(true);
-		expect(isAuthRetryableError("Error: 403 forbidden")).toBe(true);
-		// Cline's client-surface gate (403) is per-model client policy, not a
-		// credential problem: sibling keys fail identically, so rotation would
-		// only burn them.
-		expect(
-			isAuthRetryableError(
-				new Error(
-					"Error 403: deepseek/deepseek-v4-flash is only available via Cline product surfaces. If you are using an old version of Cline, please update to the latest version",
-				),
-			),
-		).toBe(false);
+		expect(isAuthRetryableError(authError(403))).toBe(false);
 		expect(isAuthRetryableError(authError(500))).toBe(false);
 		expect(isAuthRetryableError(new Error("network blip"))).toBe(false);
 		expect(isAuthRetryableError(undefined)).toBe(false);
@@ -140,209 +96,28 @@ describe("withAuth", () => {
 		);
 	});
 
-	it("refreshes the same account, then switches, in order", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? "k0" : ctx.lastChance ? "k2" : "k1";
-			},
+	it("surfaces the second 401 without resolving a third credential", async () => {
+		const attempted: string[] = [];
+		const denied = authError();
+		await expect(withAuth(
+			() => String(attempted.length),
 			async key => {
-				keys.push(key);
-				if (key === "k2") return "success";
-				throw authError();
+				attempted.push(key);
+				throw attempted.length === 1 ? authError() : denied;
 			},
-		);
-		expect(result).toBe("success");
-		expect(keys).toEqual(["k0", "k1", "k2"]);
-		expect(contexts.map(ctx => ({ lastChance: ctx.lastChance, hasError: ctx.error !== undefined }))).toEqual([
-			{ lastChance: false, hasError: false },
-			{ lastChance: false, hasError: true },
-			{ lastChance: true, hasError: true },
-		]);
+		)).rejects.toBe(denied);
+		expect(attempted).toEqual(["0", "1"]);
 	});
 
-	it("rotates through every distinct sibling on pure 401 auth failures until one succeeds", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const pool = ["k0", "k1", "k2", "k3"];
-		let resolveIndex = 0;
-
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? pool[0] : pool[++resolveIndex];
-			},
+	it("does not replay a rejected request on a different stored login", async () => {
+		const denied = authError();
+		await expect(withAuth(
+			ctx => ctx.error ? { apiKey: "other", credentialId: 2 } : { apiKey: "first", credentialId: 1 },
 			async key => {
-				keys.push(key);
-				if (key === "k3") return "success";
-				throw authError();
+				if (key === "first") throw denied;
+				return key;
 			},
-		);
-
-		expect(result).toBe("success");
-		expect(keys).toEqual(pool);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, false, true, true]);
-	});
-
-	it("stops 401 rotation once the resolver cycles back to an attempted sibling", async () => {
-		const keys: string[] = [];
-		const pool = ["k0", "k1", "k2"];
-		let resolveIndex = 0;
-		let lastError: unknown;
-		let caught: unknown;
-
-		try {
-			await withAuth(
-				ctx => (ctx.error === undefined ? pool[0] : pool[++resolveIndex % pool.length]),
-				async key => {
-					keys.push(key);
-					lastError = authError();
-					throw lastError;
-				},
-			);
-		} catch (error) {
-			caught = error;
-		}
-
-		expect(caught).toBe(lastError);
-		expect(keys).toEqual(pool);
-	});
-
-	it("continues quota rotation when a refreshed 401 retry becomes a usage limit", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const pool = ["k0", "k1", "k2", "k3"];
-		let resolveIndex = 0;
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? pool[0] : pool[++resolveIndex];
-			},
-			async key => {
-				keys.push(key);
-				if (key === "k3") return "success";
-				if (key === "k0") throw authError();
-				throw usageLimitError();
-			},
-		);
-
-		expect(result).toBe("success");
-		expect(keys).toEqual(pool);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, false, true, true]);
-	});
-
-	it("retains the exhausted key's reset when every rotated API key rejects authentication", async () => {
-		const quota = usageLimitError();
-		const keys: string[] = [];
-		await expect(
-			withAuth(
-				ctx =>
-					ctx.error === undefined
-						? "exhausted"
-						: ctx.lastChance
-							? keys.length === 1
-								? "stale"
-								: undefined
-							: undefined,
-				async key => {
-					keys.push(key);
-					throw key === "exhausted" ? quota : authError();
-				},
-			),
-		).rejects.toBe(quota);
-		expect(keys).toEqual(["exhausted", "stale"]);
-	});
-
-	it("switches accounts before refreshing the same account on usage limits", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? "k0" : ctx.lastChance ? "k2" : "k1";
-			},
-			async key => {
-				keys.push(key);
-				if (key === "k2") return "success";
-				throw usageLimitError();
-			},
-		);
-		expect(result).toBe("success");
-		expect(keys).toEqual(["k0", "k2"]);
-		expect(contexts.map(ctx => ({ lastChance: ctx.lastChance, hasError: ctx.error !== undefined }))).toEqual([
-			{ lastChance: false, hasError: false },
-			{ lastChance: true, hasError: true },
-		]);
-	});
-
-	it("switches accounts before refreshing on opaque 429 usage outcomes", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? "k0" : ctx.lastChance ? "k2" : "k1";
-			},
-			async key => {
-				keys.push(key);
-				if (key === "k2") return "success";
-				throw opaque429Error();
-			},
-		);
-		expect(result).toBe("success");
-		expect(keys).toEqual(["k0", "k2"]);
-		expect(contexts.map(ctx => ({ lastChance: ctx.lastChance, hasError: ctx.error !== undefined }))).toEqual([
-			{ lastChance: false, hasError: false },
-			{ lastChance: true, hasError: true },
-		]);
-	});
-
-	it("rotates through every distinct sibling after consecutive usage limits", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const pool = ["k0", "k1", "k2", "k3"];
-		let nextSibling = 0;
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? pool[0] : pool[++nextSibling];
-			},
-			async key => {
-				keys.push(key);
-				if (key === "k3") return "success";
-				throw usageLimitError();
-			},
-		);
-
-		expect(result).toBe("success");
-		expect(keys).toEqual(pool);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, true, true, true]);
-	});
-
-	it("rotates through every distinct sibling on consecutive 403s without a refresh detour", async () => {
-		const keys: string[] = [];
-		const contexts: ApiKeyResolveContext[] = [];
-		const pool = ["k0", "k1", "k2", "k3"];
-		let nextSibling = 0;
-		const result = await withAuth(
-			ctx => {
-				contexts.push(ctx);
-				return ctx.error === undefined ? pool[0] : pool[++nextSibling];
-			},
-			async key => {
-				keys.push(key);
-				if (key === "k3") return "success";
-				throw authError(403);
-			},
-		);
-
-		expect(result).toBe("success");
-		expect(keys).toEqual(pool);
-		// All-`lastChance` rotation: a 403 is a valid-token denial, so the
-		// refresh-same step (b) is skipped like on usage limits.
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, true, true, true]);
+		)).rejects.toBe(denied);
 	});
 
 	it("refreshes the same login first when a 403 says the OAuth token was revoked", async () => {
@@ -365,8 +140,7 @@ describe("withAuth", () => {
 		);
 
 		expect(result).toBe("success");
-		// Step (b) refresh-same, as for a 401 — not the direct rotation other 403s get.
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false, false]);
+		expect(contexts[1]?.previousKey).toBe("revoked-key");
 		expect(refreshReasonFor(revoked)).toBe("auth-recovery");
 		expect(refreshReasonFor(authError(403))).toBeUndefined();
 	});
@@ -394,72 +168,13 @@ describe("withAuth", () => {
 		// The outer transient retry/backoff layer owns concurrency caps. The auth
 		// retry layer must not refresh or select a sibling credential.
 		expect(keys).toEqual(["k0"]);
-		expect(contexts.map(ctx => ctx.lastChance)).toEqual([false]);
-	});
-
-	it("surfaces the last 403 when every sibling is denied", async () => {
-		const errors = [authError(403), authError(403)];
-		const resolved = ["k0", "k1", "k0"];
-		let resolveIndex = 0;
-		let attemptIndex = 0;
-
-		await expect(
-			withAuth(
-				() => resolved[resolveIndex++],
-				async () => {
-					throw errors[Math.min(attemptIndex++, errors.length - 1)]!;
-				},
-			),
-		).rejects.toBe(errors[1]);
-	});
-
-	it("stops usage-limit rotation before retrying an already-attempted credential", async () => {
-		const keys: string[] = [];
-		const errors = [usageLimitError(), usageLimitError()];
-		const resolved = ["k0", "k1", "k0"];
-		let resolveIndex = 0;
-		let attemptIndex = 0;
-
-		await expect(
-			withAuth(
-				() => resolved[resolveIndex++],
-				async key => {
-					keys.push(key);
-					throw errors[Math.min(attemptIndex++, errors.length - 1)]!;
-				},
-			),
-		).rejects.toBe(errors[1]);
-		expect(keys).toEqual(["k0", "k1"]);
-	});
-
-	it("caps endlessly unique resolver retries", async () => {
-		const keys: string[] = [];
-		let resolveIndex = 0;
-		let lastError: unknown;
-		let caught: unknown;
-
-		try {
-			await withAuth(
-				() => `k${resolveIndex++}`,
-				async key => {
-					keys.push(key);
-					lastError = usageLimitError();
-					throw lastError;
-				},
-			);
-		} catch (error) {
-			caught = error;
-		}
-
-		expect(caught).toBe(lastError);
-		expect(keys).toHaveLength(AUTH_RETRY_MAX_ATTEMPTS);
-		expect(resolveIndex).toBe(AUTH_RETRY_MAX_ATTEMPTS);
+		expect(contexts.map(ctx => ctx.error)).toEqual([undefined]);
 	});
 
 	it("does not attempt a retry key resolved after abort", async () => {
 		const controller = new AbortController();
 		const keys: string[] = [];
-		const original = usageLimitError();
+		const original = authError();
 
 		await expect(
 			withAuth(
@@ -476,26 +191,6 @@ describe("withAuth", () => {
 			),
 		).rejects.toBe(original);
 		expect(keys).toEqual(["k0"]);
-	});
-
-	it("switches credentials when OpenRouter exhausts the daily free-model allowance", async () => {
-		const keys: string[] = [];
-		const result = await withAuth(
-			ctx => (ctx.error === undefined || !ctx.lastChance ? "exhausted-key" : "healthy-key"),
-			async key => {
-				keys.push(key);
-				if (key === "healthy-key") return "success";
-				throw Object.assign(
-					new Error(
-						"429 Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day",
-					),
-					{ status: 429 },
-				);
-			},
-		);
-
-		expect(result).toBe("success");
-		expect(keys).toEqual(["exhausted-key", "healthy-key"]);
 	});
 
 	it("stops retrying when the resolver returns undefined", async () => {
@@ -516,7 +211,6 @@ describe("withAuth", () => {
 	it("does not re-attempt when the re-resolved key is unchanged", async () => {
 		const keys: string[] = [];
 		const original = authError();
-		// refresh-same returns the same key (skip), switch returns the same key (skip).
 		await expect(
 			withAuth(
 				() => "same",
@@ -583,7 +277,7 @@ describe("withAuth", () => {
 		).rejects.toThrow(MissingApiKeyError);
 	});
 
-	it("keeps the original auth error when the resolver throws while rotating", async () => {
+	it("keeps the original auth error when the resolver throws during refresh", async () => {
 		const keys: string[] = [];
 		const original = authError();
 		await expect(
@@ -619,25 +313,17 @@ describe("withAuth", () => {
 
 describe("withOAuthAccess", () => {
 	type FakeStorage = OAuthAccessSource & {
-		calls: Array<{ forceRefresh: boolean | undefined } | "rotate">;
+		calls: Array<{ forceRefresh: boolean | undefined }>;
 	};
 
-	function fakeStorage(tokens: { initial?: OAuthAccess; forced?: OAuthAccess; rotated?: OAuthAccess }): FakeStorage {
+	function fakeStorage(tokens: { initial?: OAuthAccess; forced?: OAuthAccess }): FakeStorage {
 		const storage: FakeStorage = {
 			calls: [],
 			oauth: {
 				async access(_provider, _sessionId, options) {
 					storage.calls.push({ forceRefresh: options?.forceRefresh });
 					if (options?.forceRefresh) return tokens.forced;
-					// After a rotate, the next plain resolve yields the sibling.
-					if (storage.calls.includes("rotate")) return tokens.rotated;
 					return tokens.initial;
-				},
-			},
-			limits: {
-				async rotate() {
-					storage.calls.push("rotate");
-					return { switched: tokens.rotated !== undefined };
 				},
 			},
 		};
@@ -685,7 +371,6 @@ describe("withOAuthAccess", () => {
 		const storage = fakeStorage({
 			initial: access("stale", { credentialId: 7 }),
 			forced: access("fresh", { credentialId: 7 }),
-			rotated: access("sibling", { credentialId: 8 }),
 		});
 		const firstError = new OAuthError("First token expired before request", {
 			kind: "token-refresh",
@@ -709,7 +394,7 @@ describe("withOAuthAccess", () => {
 
 	it("honors a token-refresh request after an earlier 401 refresh", async () => {
 		const attempts: string[] = [];
-		const calls: Array<{ forceRefresh: boolean | undefined } | "rotate"> = [];
+		const calls: Array<{ forceRefresh: boolean | undefined }> = [];
 		const forced = [access("fresh-but-expired", { credentialId: 7 }), access("renewed", { credentialId: 7 })];
 		const storage: OAuthAccessSource = {
 			oauth: {
@@ -717,12 +402,6 @@ describe("withOAuthAccess", () => {
 					calls.push({ forceRefresh: options?.forceRefresh });
 					if (options?.forceRefresh) return forced.shift();
 					return access("stale", { credentialId: 7 });
-				},
-			},
-			limits: {
-				async rotate() {
-					calls.push("rotate");
-					return { switched: true };
 				},
 			},
 		};
@@ -743,179 +422,11 @@ describe("withOAuthAccess", () => {
 		expect(calls).toEqual([{ forceRefresh: undefined }, { forceRefresh: true }, { forceRefresh: true }]);
 	});
 
-	it("tries a refreshed bearer for the same credential id on 401 before rotating", async () => {
-		const storage = fakeStorage({
-			initial: access("stale", { credentialId: 7 }),
-			forced: access("fresh", { credentialId: 7 }),
-			rotated: access("sibling", { credentialId: 8 }),
-		});
-		const attempts: string[] = [];
-		const result = await withOAuthAccess(storage, "prov", async a => {
-			attempts.push(a.accessToken);
-			if (a.accessToken === "stale") throw authError();
-			return "ok";
-		});
-		expect(result).toBe("ok");
-		expect(attempts).toEqual(["stale", "fresh"]);
-		expect(storage.calls).toEqual([{ forceRefresh: undefined }, { forceRefresh: true }]);
-	});
-
-	it("rotates through every distinct OAuth sibling on pure 401 auth failures", async () => {
-		const attempts: string[] = [];
-		const calls: Array<{ forceRefresh: boolean | undefined } | "rotate"> = [];
-		const rotated = [access("sibling-1", { credentialId: 2 }), access("sibling-2", { credentialId: 3 })];
-		let rotateIndex = 0;
-		const storage: OAuthAccessSource = {
-			oauth: {
-				async access(_provider, _sessionId, options) {
-					calls.push({ forceRefresh: options?.forceRefresh });
-					if (options?.forceRefresh) return access("fresh", { credentialId: 1 });
-					if (rotateIndex > 0) return rotated[rotateIndex - 1];
-					return access("stale", { credentialId: 1 });
-				},
-			},
-			limits: {
-				async rotate() {
-					calls.push("rotate");
-					rotateIndex += 1;
-					return { switched: true };
-				},
-			},
-		};
-
-		const result = await withOAuthAccess(storage, "prov", async a => {
-			attempts.push(a.accessToken);
-			if (a.accessToken === "sibling-2") return "success";
-			throw authError();
-		});
-
-		expect(result).toBe("success");
-		expect(attempts).toEqual(["stale", "fresh", "sibling-1", "sibling-2"]);
-		expect(calls).toEqual([
-			{ forceRefresh: undefined },
-			{ forceRefresh: true },
-			"rotate",
-			{ forceRefresh: undefined },
-			"rotate",
-			{ forceRefresh: undefined },
-		]);
-	});
-
-	it("invalidates and rotates directly when upstream reports an invalidated OAuth token", async () => {
-		const storage = fakeStorage({
-			initial: access("dead", { credentialId: 1 }),
-			rotated: access("sibling", { credentialId: 2 }),
-		});
-		const attempts: string[] = [];
-		const result = await withOAuthAccess(storage, "prov", async a => {
-			attempts.push(a.accessToken);
-			if (a.accessToken === "dead") {
-				throw new Error("Encountered invalidated oauth token for user, failing request");
-			}
-			return "ok";
-		});
-
-		expect(result).toBe("ok");
-		expect(attempts).toEqual(["dead", "sibling"]);
-		expect(storage.calls).toEqual([{ forceRefresh: undefined }, "rotate", { forceRefresh: undefined }]);
-	});
-
-	it("rotates directly to a sibling on usage limits", async () => {
-		const storage = fakeStorage({
-			initial: access("dead"),
-			rotated: access("sibling"),
-		});
-		const attempts: string[] = [];
-		const result = await withOAuthAccess(storage, "prov", async a => {
-			attempts.push(a.accessToken);
-			if (a.accessToken === "dead") throw usageLimitError();
-			return "ok";
-		});
-		expect(result).toBe("ok");
-		// Usage-limit failures burn/rotate the exhausted account directly; a
-		// force-refresh of the same account would duplicate the failed side effect.
-		expect(attempts).toEqual(["dead", "sibling"]);
-		expect(storage.calls).toEqual([{ forceRefresh: undefined }, "rotate", { forceRefresh: undefined }]);
-	});
-	it("retains the quota reset when a rotated OAuth sibling rejects authentication", async () => {
+	it("never refreshes an exhausted login", async () => {
+		const storage = fakeStorage({ initial: access("limited"), forced: access("renewed") });
 		const quota = usageLimitError();
-		const storage = fakeStorage({
-			initial: access("exhausted", { credentialId: 1 }),
-			rotated: access("stale", { credentialId: 2 }),
-		});
-		const attempts: string[] = [];
-		await expect(
-			withOAuthAccess(storage, "prov", async a => {
-				attempts.push(a.accessToken);
-				throw a.accessToken === "exhausted" ? quota : authError();
-			}),
-		).rejects.toBe(quota);
-		expect(attempts).toEqual(["exhausted", "stale"]);
-	});
-
-	it("passes the failed OAuth bearer to rotation", async () => {
-		const rotationTargets: Array<{ apiKey: string | undefined; credentialId: number | undefined }> = [];
-		const storage: OAuthAccessSource = {
-			oauth: {
-				async access() {
-					return rotationTargets.length === 0
-						? access("dead", { credentialId: 17 })
-						: access("sibling", { credentialId: 18 });
-				},
-			},
-			limits: {
-				async rotate(_provider, _sessionId, options) {
-					rotationTargets.push({ apiKey: options?.apiKey, credentialId: options?.credentialId });
-					return { switched: true };
-				},
-			},
-		};
-		const attempts: string[] = [];
-		const result = await withOAuthAccess(storage, "prov", async a => {
-			attempts.push(a.accessToken);
-			if (a.accessToken === "dead") throw usageLimitError();
-			return "ok";
-		});
-
-		expect(result).toBe("ok");
-		expect(attempts).toEqual(["dead", "sibling"]);
-		expect(rotationTargets).toEqual([{ apiKey: "dead", credentialId: 17 }]);
-	});
-
-	it("caps endlessly unique OAuth rotation attempts", async () => {
-		const attempts: string[] = [];
-		let nextCredential = 0;
-		let rotateCalls = 0;
-		let lastError: unknown;
-		let caught: unknown;
-		const storage: OAuthAccessSource = {
-			oauth: {
-				async access() {
-					const credentialId = nextCredential++;
-					return access(`token-${credentialId}`, { credentialId });
-				},
-			},
-			limits: {
-				async rotate() {
-					rotateCalls += 1;
-					return { switched: true };
-				},
-			},
-		};
-
-		try {
-			await withOAuthAccess(storage, "prov", async a => {
-				attempts.push(a.accessToken);
-				lastError = usageLimitError();
-				throw lastError;
-			});
-		} catch (error) {
-			caught = error;
-		}
-
-		expect(caught).toBe(lastError);
-		expect(attempts).toHaveLength(AUTH_RETRY_MAX_ATTEMPTS);
-		expect(rotateCalls).toBe(AUTH_RETRY_MAX_ATTEMPTS - 1);
+		await expect(withOAuthAccess(storage, "prov", async () => { throw quota; })).rejects.toBe(quota);
+		expect(storage.calls).toEqual([{ forceRefresh: undefined }]);
 	});
 
 	it("propagates non-auth errors immediately and surfaces the last auth error when exhausted", async () => {

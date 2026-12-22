@@ -18,7 +18,6 @@ import {
 	type ApiKeyResolution,
 	createAuthRetryKeyState,
 	isApiKeyResolver,
-	preferAuthRetryError,
 	resolvedApiKeyBearer,
 	resolveNextAuthRetryKey,
 	SERVICE_TIER_UNAVAILABLE_FEATURE,
@@ -27,7 +26,6 @@ import {
 import { withProbedThinking } from "./thinking-probe";
 import * as AIError from "./error";
 import { ProviderHttpError } from "./error";
-import { isConcurrencyCapExclusion, isUsageLimitOutcome } from "./error/rate-limit";
 import { reachesOfficialEndpoint } from "./providers/anthropic-state";
 import type { AnthropicOptions } from "./providers/anthropic";
 import { perturbContext } from "./prompts/perturbation";
@@ -454,35 +452,6 @@ function extractStatusFromAssistantError(message: AssistantMessage): number | un
 	return AIError.status({ message: message.errorMessage });
 }
 
-function isRetryableUpstreamError(
-	model: Model<Api>,
-	error: unknown,
-	status: number | undefined,
-	message: string | undefined,
-): boolean {
-	if (AIError.isAuthRetryableError(error)) return true;
-	// 401 means the credential is bad; 403 is its valid-token twin (access
-	// denied by plan, model policy, or org restriction — a sibling account may
-	// not share it). Explicit account-scoped policy errors such as Codex
-	// `cyber_policy` are likewise rotatable. A denial of only the requested
-	// model (Codex ChatGPT account, Cursor plan, Anthropic model-not-found 404,
-	// agy `Unknown model ID`) is rotatable when its provider and requested model
-	// match.
-	// Usage-limit phrasing (Codex's
-	// "You have hit your ChatGPT usage limit", Anthropic's "usage_limit_reached",
-	// Google's "resource_exhausted", OpenAI's "insufficient_quota") and 429s
-	// without transient rate-limit wording mean this account is parked but a
-	// sibling credential can usually pick the request up. Both are rotatable
-	// via `onAuthError`, whose resolver hands the error to `limits.rotate` to
-	// choose between a credential block and invalidation. Transient 429s
-	// ("Too many requests", per-minute caps) classify as RATE_LIMIT_EXCEEDED in
-	// `parseRateLimitReason` and stay in the provider's own backoff layer
-	// instead of burning siblings.
-	if (AIError.isModelEntitlementDenial(error, model.provider, model.id)) return true;
-	if (status === 401 || (status === 403 && !isConcurrencyCapExclusion(status, message))) return true;
-	return isUsageLimitOutcome(status, message);
-}
-
 function createAssistantAuthError(message: AssistantMessage): Error {
 	const text = message.errorMessage ?? "Provider authentication failed";
 	const status = extractStatusFromAssistantError(message);
@@ -491,12 +460,6 @@ function createAssistantAuthError(message: AssistantMessage): Error {
 			? new AIError.ProviderResponseError(text, { kind: "runtime" })
 			: new ProviderHttpError(text, status);
 	return typeof message.errorId === "number" ? AIError.attach(error, message.errorId) : error;
-}
-
-function contextualizeAuthRetryError(model: Model<Api>, error: unknown): unknown {
-	if (!error || typeof error !== "object" || AIError.isAccountPolicyError(error)) return error;
-	const kinds = AIError.modelEntitlementDenialKinds(error, model.provider, model.id);
-	return kinds === 0 ? error : AIError.attach(error, AIError.create(kinds));
 }
 
 function emitBufferedEvents(stream: AssistantMessageEventStream, events: AssistantMessageEvent[]): void {
@@ -635,15 +598,10 @@ function streamSimpleRequest<TApi extends Api>(
 						!emittedReplayUnsafeEvent &&
 						event.type === "error" &&
 						!cgsReplayForbidden() &&
-						isRetryableUpstreamError(
-							model,
-							event.error,
-							extractStatusFromAssistantError(event.error),
-							event.error.errorMessage,
-						)
+						AIError.isAuthRetryableError(event.error)
 					) {
 						return {
-							error: contextualizeAuthRetryError(model, createAssistantAuthError(event.error)),
+							error: createAssistantAuthError(event.error),
 							bufferedEvents,
 							terminalEvent: event,
 						};
@@ -661,17 +619,8 @@ function streamSimpleRequest<TApi extends Api>(
 					outer.end(result);
 				}
 			} catch (error) {
-				if (
-					!emittedReplayUnsafeEvent &&
-					!cgsReplayForbidden() &&
-					isRetryableUpstreamError(
-						model,
-						error,
-						AIError.status(error),
-						error instanceof Error ? error.message : undefined,
-					)
-				) {
-					return { error: contextualizeAuthRetryError(model, error), bufferedEvents };
+				if (!emittedReplayUnsafeEvent && !cgsReplayForbidden() && AIError.isAuthRetryableError(error)) {
+					return { error, bufferedEvents };
 				}
 				flushBuffered();
 				outer.fail(error);
@@ -691,7 +640,7 @@ function streamSimpleRequest<TApi extends Api>(
 			let lastKey: string | undefined;
 			let initial: ApiKeyResolution;
 			try {
-				initial = await apiKeyResolver({ lastChance: false, error: undefined, signal });
+				initial = await apiKeyResolver({ error: undefined, signal });
 				lastKey = resolvedApiKeyBearer(initial);
 			} catch (error) {
 				// A thrown resolver is a broker/OAuth/network failure, not a missing
@@ -708,34 +657,13 @@ function streamSimpleRequest<TApi extends Api>(
 				outer.fail(new AIError.MissingApiKeyError(model.provider));
 				return;
 			}
-			const retryState = createAuthRetryKeyState(lastKey);
+			const retryState = createAuthRetryKeyState(lastKey, typeof initial === "object" ? initial.credentialId : undefined);
 			let failure = await runAttempt(initial);
-			if (!failure) return;
-			let reportedFailure = failure;
-			while (true) {
-				// Caller aborted between attempts: don't mint a fresh token or fire
-				// another doomed request — emit the captured failure instead.
-				if (signal?.aborted) break;
-				let nextResolved: ApiKeyResolution;
-				const nextKey = await resolveNextAuthRetryKey(
-					retryState,
-					apiKeyResolver,
-					failure.error,
-					signal,
-					resolved => {
-						nextResolved = resolved;
-					},
-				);
-				if (nextKey === undefined) break;
-				const next = await runAttempt(nextResolved);
-				if (!next) return;
-				reportedFailure =
-					preferAuthRetryError(reportedFailure.error, next.error) === reportedFailure.error
-						? reportedFailure
-						: next;
-				failure = next;
+			while (failure) {
+				const next = await resolveNextAuthRetryKey(retryState, apiKeyResolver, failure.error, signal);
+				if (!next) return emitFailure(failure);
+				failure = await runAttempt(next);
 			}
-			emitFailure(reportedFailure);
 		})();
 		return outer;
 	}

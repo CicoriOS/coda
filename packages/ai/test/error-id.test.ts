@@ -366,7 +366,7 @@ describe("error-id classification", () => {
 		expect(AIError.is(denialId, AIError.Flag.ContentBlocked)).toBe(false);
 		expect(AIError.retriable(denialId)).toBe(false);
 		expect(AIError.isAccountPolicyError(denial)).toBe(true);
-		expect(AIError.isAuthRetryableError(denial)).toBe(true);
+		expect(AIError.isAuthRetryableError(denial)).toBe(false);
 
 		const typedError = new AIError.AnthropicApiError(403, errorMessage, new Headers(), {
 			code: "oauth_not_allowed_for_organization",
@@ -375,7 +375,7 @@ describe("error-id classification", () => {
 		expect(AIError.is(classifiedTyped, AIError.Flag.AccountPolicy)).toBe(true);
 		expect(AIError.is(classifiedTyped, AIError.Flag.ContentBlocked)).toBe(false);
 		expect(AIError.isAccountPolicyError(typedError)).toBe(true);
-		expect(AIError.isAuthRetryableError(typedError)).toBe(true);
+		expect(AIError.isAuthRetryableError(typedError)).toBe(false);
 	});
 
 	it("classifies only Cursor plan-gate resource exhaustion as account policy", () => {

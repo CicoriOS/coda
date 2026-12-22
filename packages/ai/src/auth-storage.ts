@@ -321,7 +321,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			selector,
 			blocks,
 			affinity,
-			rotate: (provider, sessionId, rotateOptions) => limits.rotate(provider, sessionId, rotateOptions),
 			sourceLabel,
 		});
 		const oauth = new OAuthAccounts({ pool, overrides, selector, affinity, refresher });

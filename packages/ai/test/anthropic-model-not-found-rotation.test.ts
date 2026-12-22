@@ -7,12 +7,10 @@ import { deriveClaudeDeviceId } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { AssistantMessage, FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { getInstallId } from "@oh-my-pi/pi-utils";
 import { anthropicChunks, captureFetch, type CapturedRequest } from "./helpers/factory-droid";
 
 const MODEL_ID = "claude-mythos-5-2";
-const OPUS_ID = getBundledModel("anthropic", "claude-opus-5-5").id;
 const TOKENS = ["sk-ant-oat01-test-A", "sk-ant-oat01-test-B", "sk-ant-oat01-test-C"] as const;
 const model = buildModel({
 	id: MODEL_ID,
@@ -39,7 +37,7 @@ function rejection(body: string, status = 404, headers?: Record<string, string>)
 	return new Response(body, { status, headers: { "Content-Type": "application/json", ...headers } });
 }
 
-describe("Anthropic OAuth model-not-found credential rotation", () => {
+describe("Anthropic model denials", () => {
 	let dir: string;
 	let store: SqliteAuthCredentialStore;
 	let storage: AuthStorage;
@@ -121,64 +119,8 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 		return rows.map(block => block.blockScope).sort();
 	}
 
-	it("retries a denied model on a sibling without denying the first account access to Opus", async () => {
-		const result = await turn((request, index) =>
-			index === 0 ? rejection(modelNotFoundBody(request.body.model)) : undefined,
-		);
-		expect(result.stopReason).toBe("stop");
-		expect(result.content).toEqual([{ type: "text", text: "ok" }]);
-		expect(bearers()).toEqual([`Bearer ${TOKENS[0]}`, `Bearer ${TOKENS[1]}`]);
-		expect(blocks(0)).toEqual([`model-policy:${MODEL_ID}`]);
-		expect(blocks(1)).toEqual([]);
-		expect(await storage.credentials.listDisabled("anthropic")).toEqual([]);
-		expect(await storage.keys.get("anthropic", "new-opus-session", { modelId: OPUS_ID })).toBe(TOKENS[0]);
-	});
-
-	it("tries each denied OAuth sibling before the third account serves the model", async () => {
-		const result = await turn((request, index) =>
-			index < 2 ? rejection(modelNotFoundBody(request.body.model)) : undefined,
-		);
-		expect(result.stopReason).toBe("stop");
-		expect(bearers()).toEqual(TOKENS.map(token => `Bearer ${token}`));
-	});
-
-	it("surfaces the original model 404 after every distinct OAuth account denies it", async () => {
-		const body = modelNotFoundBody();
-		const result = await turn(() => rejection(body));
-		expect(bearers()).toEqual(TOKENS.map(token => `Bearer ${token}`));
-		expect(new Set(bearers()).size).toBe(3);
-		expect(result.stopReason).toBe("error");
-		expect(result.errorStatus).toBe(404);
-		expect(result.errorMessage).toBe(`404 ${body}`);
-		expect(result.errorId).toBe(404);
-		expect(await storage.credentials.listDisabled("anthropic")).toEqual([]);
-	});
-
-	it("keeps usage exhaustion and a sibling's model denial in separate block scopes", async () => {
-		const result = await turn((request, index) => {
-			if (index === 0) {
-				return rejection(
-					JSON.stringify({
-						type: "error",
-						error: {
-							type: "rate_limit_error",
-							message: "This request would exceed your account's monthly spend limit. Please try again later.",
-						},
-					}),
-					429,
-					{ "retry-after": "120" },
-				);
-			}
-			return index === 1 ? rejection(modelNotFoundBody(request.body.model)) : undefined;
-		});
-		expect(result.stopReason).toBe("stop");
-		expect(bearers()).toEqual(TOKENS.map(token => `Bearer ${token}`));
-		expect(blocks(0)).toEqual([""]);
-		expect(blocks(1)).toEqual([`model-policy:${MODEL_ID}`]);
-		expect(blocks(2)).toEqual([]);
-	});
-
 	it.each([
+		{ name: "requested model not found", status: 404, body: modelNotFoundBody() },
 		{
 			name: "thread-not-found 404",
 			status: 404,
@@ -218,42 +160,9 @@ describe("Anthropic OAuth model-not-found credential rotation", () => {
 		expect(bearers()).toEqual([`Bearer ${TOKENS[0]}`]);
 		for (let index = 0; index < TOKENS.length; index++) expect(blocks(index)).toEqual([]);
 	});
-
-	it("preserves healthy session pins when a delayed model denial targets a different credential", async () => {
-		const rows = store.listAuthCredentials("anthropic");
-		expect(storage.sessions.pin("anthropic", "healthy-session", rows[2]!.id)).toBe(true);
-		const sessionId = "overlapping-model-404";
-		const result = await turn((_request, index) => {
-			if (index !== 0) return undefined;
-			// An overlapping request pins B after this attempt has already selected A.
-			expect(storage.sessions.pin("anthropic", sessionId, rows[1]!.id)).toBe(true);
-			return rejection(modelNotFoundBody());
-		}, sessionId);
-		expect(result.stopReason).toBe("stop");
-		expect(bearers()).toEqual([`Bearer ${TOKENS[0]}`, `Bearer ${TOKENS[1]}`]);
-		expect(await storage.keys.get("anthropic", "healthy-session", { modelId: MODEL_ID })).toBe(TOKENS[2]);
-		expect(await storage.keys.get("anthropic", sessionId, { modelId: OPUS_ID })).toBe(TOKENS[1]);
-	});
-
-	it("replaces the denying session's pin with the serving sibling without blocking other models", async () => {
-		const firstRow = store.listAuthCredentials("anthropic")[0]!;
-		const sessionId = "pinned-model-404";
-		expect(storage.sessions.pin("anthropic", sessionId, firstRow.id)).toBe(true);
-		expect(storage.sessions.pin("anthropic", "other-model-pin", firstRow.id)).toBe(true);
-		const result = await turn(
-			(_request, index) => (index === 0 ? rejection(modelNotFoundBody()) : undefined),
-			sessionId,
-		);
-		expect(result.stopReason).toBe("stop");
-		expect(bearers()).toEqual([`Bearer ${TOKENS[0]}`, `Bearer ${TOKENS[1]}`]);
-		expect(await storage.keys.get("anthropic", sessionId, { modelId: MODEL_ID })).toBe(TOKENS[1]);
-		// Pins are provider/session-scoped, not per-model: retry replaces the failed pin.
-		expect(await storage.keys.get("anthropic", sessionId, { modelId: OPUS_ID })).toBe(TOKENS[1]);
-		expect(await storage.keys.get("anthropic", "other-model-pin", { modelId: OPUS_ID })).toBe(TOKENS[0]);
-	});
 });
 
-describe("Anthropic pooled OAuth metadata identity", () => {
+describe("Anthropic OAuth metadata identity", () => {
 	const ACCOUNTS = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"] as const;
 	let dir: string;
 	let store: SqliteAuthCredentialStore;
@@ -272,30 +181,21 @@ describe("Anthropic pooled OAuth metadata identity", () => {
 		await fs.rm(dir, { recursive: true, force: true });
 	});
 
-	async function seed(accountIds: readonly (string | undefined)[]): Promise<void> {
-		await storage.credentials.set(
-			"anthropic",
-			accountIds.map((accountId, index) => ({
-				type: "oauth" as const,
-				access: TOKENS[index]!,
-				refresh: `test-refresh-${index}`,
-				expires: Date.now() + 3_600_000,
-				...(accountId ? { accountId } : {}),
-				email: `account-${index}@example.test`,
-			})),
-		);
+	async function seed(index: number, accountId?: string): Promise<void> {
+		await storage.credentials.set("anthropic", {
+			type: "oauth",
+			access: TOKENS[index]!,
+			refresh: `test-refresh-${index}`,
+			expires: Date.now() + 3_600_000,
+			accountId,
+		});
 	}
 
 	async function turn(
 		sessionId: string,
-		respond?: (index: number) => Response | undefined,
 		metadata?: Record<string, unknown>,
 	): Promise<AssistantMessage> {
-		const success = captureFetch(requests, anthropicChunks("ok"));
-		const fetch: FetchImpl = async (input, init) => {
-			const response = await success(input, init);
-			return respond?.(requests.length - 1) ?? response;
-		};
+		const fetch = captureFetch(requests, anthropicChunks("ok"));
 		return streamSimple(
 			model,
 			{ messages: [{ role: "user", content: "hello", timestamp: 1 }] },
@@ -319,15 +219,13 @@ describe("Anthropic pooled OAuth metadata identity", () => {
 		return userId;
 	}
 
-	it("gives each pooled account its own stable device_id and account_uuid", async () => {
-		await seed(ACCOUNTS);
-		const sessionId = "pooled-device-session";
-		// Account A serves two requests; a model denial then rotates the session to
-		// account B mid-conversation, which serves the retry and one more request.
-		expect((await turn(sessionId)).stopReason).toBe("stop");
-		const rotated = await turn(sessionId, index => (index === 1 ? rejection(modelNotFoundBody()) : undefined));
-		expect(rotated.stopReason).toBe("stop");
-		expect((await turn(sessionId)).stopReason).toBe("stop");
+	it("uses the current login for device_id and account_uuid after login replacement", async () => {
+		const sessionId = "device-session";
+		for (const [index, accountId] of ACCOUNTS.entries()) {
+			await seed(index, accountId);
+			expect((await turn(sessionId)).stopReason).toBe("stop");
+			expect((await turn(sessionId)).stopReason).toBe("stop");
+		}
 
 		expect(requests.map(request => request.headers.authorization)).toEqual([
 			`Bearer ${TOKENS[0]}`,
@@ -351,7 +249,7 @@ describe("Anthropic pooled OAuth metadata identity", () => {
 	});
 
 	it("keeps the install-wide device_id when the serving credential has no account id", async () => {
-		await seed([undefined]);
+		await seed(0);
 		const sessionId = "no-account-session";
 		expect((await turn(sessionId)).stopReason).toBe("stop");
 		expect(rawUserId(requests[0]!)).toBe(
@@ -359,33 +257,17 @@ describe("Anthropic pooled OAuth metadata identity", () => {
 		);
 	});
 
-	it("rebinds caller metadata that names another account once a rotation serves the request", async () => {
-		await seed(ACCOUNTS);
-		// The caller resolved its metadata for account A, as coding-agent's
-		// `buildSessionMetadata` does once per model call. A model-not-found denial
-		// then rotates the attempt to account B inside the same call.
+	it("rebinds caller metadata that names a previous account", async () => {
+		await seed(1, ACCOUNTS[1]);
 		const callerUserId = JSON.stringify({
 			device_id: deriveClaudeDeviceId(getInstallId(), ACCOUNTS[0]),
 			account_uuid: ACCOUNTS[0],
 			session_id: "caller-session",
 		});
-		const rotated = await turn(
-			"caller-rotation-session",
-			index => (index === 0 ? rejection(modelNotFoundBody()) : undefined),
-			{ user_id: callerUserId },
-		);
-		expect(rotated.stopReason).toBe("stop");
-		expect(requests.map(request => request.headers.authorization)).toEqual([
-			`Bearer ${TOKENS[0]}`,
-			`Bearer ${TOKENS[1]}`,
-		]);
+		const reply = await turn("caller-session", { user_id: callerUserId });
+		expect(reply.stopReason).toBe("stop");
+		expect(requests[0]!.headers.authorization).toBe(`Bearer ${TOKENS[1]}`);
 		expect(JSON.parse(rawUserId(requests[0]!))).toEqual({
-			device_id: deriveClaudeDeviceId(getInstallId(), ACCOUNTS[0]),
-			account_uuid: ACCOUNTS[0],
-			session_id: "caller-session",
-		});
-		// Account B's bearer must not carry account A's identity.
-		expect(JSON.parse(rawUserId(requests[1]!))).toEqual({
 			device_id: deriveClaudeDeviceId(getInstallId(), ACCOUNTS[1]),
 			account_uuid: ACCOUNTS[1],
 			session_id: "caller-session",

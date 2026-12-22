@@ -361,7 +361,7 @@ export async function searchAnthropic(params: SearchParams): Promise<SearchRespo
 	const searchApiKey = params.model.provider === "anthropic" ? $env.ANTHROPIC_SEARCH_API_KEY : undefined;
 	const keyOrResolver: ApiKey = searchApiKey
 		? async context => {
-				if (context.error === undefined && !context.lastChance) return searchApiKey;
+				if (context.error === undefined) return searchApiKey;
 				return (await registryResolver(context)) ?? searchApiKey;
 			}
 		: registryResolver;
