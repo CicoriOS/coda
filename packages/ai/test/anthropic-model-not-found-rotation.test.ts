@@ -8,7 +8,7 @@ import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { AssistantMessage, FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getInstallId } from "@oh-my-pi/pi-utils";
-import { anthropicChunks, captureFetch, type CapturedRequest } from "./helpers/factory-droid";
+import { anthropicChunks, captureFetch, type CapturedRequest } from "./helpers/capture-sse";
 
 const MODEL_ID = "claude-mythos-5-2";
 const TOKENS = ["sk-ant-oat01-test-A", "sk-ant-oat01-test-B", "sk-ant-oat01-test-C"] as const;

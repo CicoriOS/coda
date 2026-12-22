@@ -1,7 +1,5 @@
 import type { Api, AssistantMessage, Model } from "@oh-my-pi/pi-ai";
 import { renderDemotedThinking } from "@oh-my-pi/pi-ai/dialect/demotion";
-import { isFactoryDroidGeminiWire, keepsFactoryGeminiReasoning } from "@oh-my-pi/pi-ai/providers/factory-droid/gemini";
-import { ollamaChatDropsOwnThinking } from "@oh-my-pi/pi-ai/providers/ollama";
 import { completionsDropsOwnThinking, isLiteLLMThinkingSignature } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import {
 	getNativeResponsesHistoryItems,
@@ -276,12 +274,9 @@ export class Tokenizer {
 	readonly #filtersReasoningHistory: boolean;
 	/** Which turns the reader's encoder rebuilds a stripped reasoning item for, carrying the thinking text. */
 	readonly #rebuiltThinkingTurns: RebuiltThinkingTurns | null;
-	readonly #dropsOllamaThinking: boolean;
 	readonly #dropsCompletionsThinking: boolean;
 	/** Claude's own API and prefix-bound hosts keep another model's signature from their deployment. */
 	readonly #readsDeploymentSignatures: boolean;
-	/** Factory's Gemini generate wire, whose replay pass keeps only Google-origin reasoning. */
-	readonly #factoryGeminiWire: boolean;
 	readonly reasoningReplayKey: string;
 	/** How the reader bills replayed signed thinking (catalog `thinking-replay-tokens`). */
 	readonly thinkingReplayTokens: ThinkingReplayTokens;
@@ -320,17 +315,12 @@ export class Tokenizer {
 		this.#model = modelIdentity(model);
 		this.#filtersReasoningHistory = filtersReasoningHistory(model);
 		this.#rebuiltThinkingTurns = rebuiltThinkingTurns(model);
-		this.#dropsOllamaThinking = ollamaChatDropsOwnThinking(model);
 		this.#dropsCompletionsThinking = completionsDropsOwnThinking(model);
 		const compat = model?.compat;
 		this.#readsDeploymentSignatures =
 			model?.api === "anthropic-messages" &&
 			((compat !== undefined && "officialEndpoint" in compat && compat.officialEndpoint) ||
 				model.thinking?.prefixBinding === true);
-		this.#factoryGeminiWire =
-			model?.api === "factory-droid-agent" &&
-			model.id !== undefined &&
-			isFactoryDroidGeminiWire({ id: model.id, requestModelId: model.requestModelId });
 		this.reasoningReplayKey = reasoningReplayKey(model);
 		this.thinkingReplayTokens = resolveThinkingReplayTokens(model ?? {});
 		this.nativeHistoryReplay = options?.nativeHistoryReplay ?? true;
@@ -437,15 +427,13 @@ export class Tokenizer {
 	/**
 	 * Whether `message`'s opaque reasoning payload (thinking signatures, redacted
 	 * thinking) may reach this reader: everything except what `transformMessages`
-	 * certainly strips from another model's turn, or what Factory's Gemini wire
-	 * drops from a turn not of Google origin. Without a replay reader (no
+	 * certainly strips from another model’s turn. Without a replay reader (no
 	 * model, or a `filterReasoningHistory` target) every payload is charged,
 	 * which overcounts a filtering reader's foreign turns.
 	 */
 	#receivesReasoningPayload(message: AssistantMessage): boolean {
 		const reader = this.#reasoningReader;
 		if (reader === undefined) return true;
-		if (this.#factoryGeminiWire) return keepsFactoryGeminiReasoning(message);
 		return !dropsForeignReasoningPayload(message, reader);
 	}
 
@@ -509,8 +497,6 @@ export class Tokenizer {
 				// reaches the wire then (the payload items replay instead); a turn whose
 				// backend reported no reasoning tokens keeps the signature as its price.
 				const replayedReasoning = this.#replayedReasoningTokens(message);
-				const ollamaReader = this.#reasoningReader?.api === "ollama-chat" ? this.#reasoningReader : undefined;
-				const ownOllamaTurn = ollamaReader !== undefined && isSameModelTurn(message, ollamaReader);
 				const completionsReader = this.#dropsCompletionsThinking ? this.#reasoningReader : undefined;
 				const ownDroppedCompletionsTurn =
 					completionsReader !== undefined && isSameModelTurn(message, completionsReader);
@@ -563,13 +549,6 @@ export class Tokenizer {
 							if (ownThinkingRebuilt) fragments.push(block.thinking);
 							continue;
 						}
-						// `transformMessages` drops another model's empty thinking and demotes the
-						// rest to visible text; only the reader's own thinking stays native.
-						if (ollamaReader && !ownOllamaTurn) {
-							if (block.thinking.trim()) fragments.push(renderDemotedThinking(ollamaReader.id, block.thinking));
-							continue;
-						}
-						if (this.#dropsOllamaThinking && ownOllamaTurn) continue;
 						// Chat-completions drops it unless LiteLLM replays it in `thinking_blocks`
 						// or signed `reasoning_details` text replays with it.
 						if (
@@ -715,7 +694,6 @@ export class Tokenizer {
 			filtersReasoningHistory(model) === this.#filtersReasoningHistory &&
 			rebuiltThinkingTurns(model) === this.#rebuiltThinkingTurns &&
 			resolveThinkingReplayTokens(model ?? {}) === this.thinkingReplayTokens &&
-			ollamaChatDropsOwnThinking(model) === this.#dropsOllamaThinking &&
 			completionsDropsOwnThinking(model) === this.#dropsCompletionsThinking &&
 			(options?.nativeHistoryReplay ?? true) === this.nativeHistoryReplay
 		);

@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the standalone Factory Droid and Ollama chat clients.
 - Removed Cursor execution callbacks from stream options.
 - Removed the standalone Bedrock, Apple Foundation Models, Antigravity CLI, Cursor, Devin, GitLab Duo, Kiro, Kimi, Synthetic and pi-native clients.
 - Usage and rate limits identify the login by its durable ID, not a position in an account list.

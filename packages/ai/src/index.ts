@@ -28,7 +28,6 @@ export type * from "./providers/google";
 export type * from "./providers/google-gemini-cli";
 export type * from "./providers/google-vertex";
 export type * from "./providers/mock";
-export type * from "./providers/ollama";
 export type * from "./providers/openai-codex-responses";
 export type * from "./providers/openai-codex-state";
 export type * from "./providers/openai-completions";

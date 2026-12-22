@@ -6,7 +6,7 @@ import {
 	type CapturedRequest,
 	captureFetch,
 	completionsChunks,
-} from "./helpers/factory-droid";
+} from "./helpers/capture-sse";
 
 const CONTEXT: Context = {
 	messages: [{ role: "user", content: "hi", timestamp: 1 }],
