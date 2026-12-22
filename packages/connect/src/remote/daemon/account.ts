@@ -16,7 +16,6 @@ import {
   type SubscriptionQuotaPool,
   type TokenManager,
 } from "../../account.ts";
-import type { ThirdPartyQuotaSnapshot } from "../../providers/third-party.ts";
 import { diagnosticFields, type DiagnosticSink } from "../../diagnostics.ts";
 
 export const SYNC_INTERVAL_MS = 30 * 60_000;
@@ -37,7 +36,6 @@ export interface AccountSnapshot {
   instant?: InstantQuota | null;
   subscriptionPools?: SubscriptionQuotaPool[];
   safeguardEligible?: boolean;
-  /** Absent for a quota-only snapshot: third-party quotas exist even when no CGS account is signed in. */
   displayName?: string;
   email?: string;
   avatarUrl?: string;
@@ -49,11 +47,6 @@ export interface AccountSnapshot {
   stale?: boolean;
   /** Unix milliseconds. */
   fetchedAt?: number;
-  /**
-   * Redacted third-party quota snapshots (ADR 0073 section 4). Only `providerId`, display metadata and percentages;
-   * no token, cookie or raw account header. Absent when no account has a usable window.
-   */
-  providerQuotas?: ThirdPartyQuotaSnapshot[];
 }
 
 /** The two periodic jobs of the poller; tests fire them by hand. */

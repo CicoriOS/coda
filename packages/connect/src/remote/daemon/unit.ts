@@ -28,27 +28,9 @@ import {
 } from "../wire/index.ts";
 import { RemoteStateFile, lockDurationMs, type RemoteState } from "./store.ts";
 import type { DesktopCompactPolicy, ModelCapability } from "../../contracts.ts";
-import {
-  CliProviderCommands,
-  ProviderService,
-  cliBase,
-  type OAuthStartResult,
-  type ProviderCommandPort,
-  type ProviderServiceEvent,
-  type ProvidersView,
-  type ThirdPartyQuotaSnapshot,
-} from "../../providers/third-party.ts";
 
 /** The daemon-facing shell passes the same `who` the host defines (ADR 0047). */
 export type { Who } from "../host/index.ts";
-
-/** Machine facts the provider backend needs before (or without) a CGS account: where omp stores third-party logins. */
-export interface ProviderConfigure {
-  agentDir: string;
-  /** The omp command whose CLI is reused for login, logout and usage. */
-  command: string[];
-  env: Record<string, string>;
-}
 
 /** What the omp process knows and the daemon must not guess: the account, the device and how to launch a session. */
 export interface Configure {
@@ -116,10 +98,6 @@ export interface UnitDeps {
   gatewayWebSocket?: (url: string, init: SocketInit) => WebSocket;
   /** Optional RTC negotiation, ICE servers and peer factory. */
   rtc?: RtcPeerConfig;
-  /** Third-party provider commands: tests inject a fake; the default runs this cgs CLI so omp owns OAuth and storage. */
-  providerCommands?: ProviderCommandPort;
-  /** How often logged-in third-party quotas are probed; default 5 minutes (ADR 0073). */
-  providerQuotaIntervalMs?: number;
   /** Optional compiled bench extension loader (ADR 0086); omitted/null keeps bench routes inert. */
   benchExtension?: () => Promise<BenchExtensionModule | null>;
   deviceKind?: string;
@@ -173,7 +151,6 @@ export class RemoteUnit {
   #cfg: Configure | null = null;
   #identity: { agentDir: string; site: string; userId?: number; deviceId?: number } | null = null;
   #reportsRequireStoredAccount = false;
-  #providerCfg: ProviderConfigure | null = null;
   #link: Link | null = null;
   #host: Host | null = null;
   #refused: number | null = null;
@@ -187,12 +164,6 @@ export class RemoteUnit {
   readonly #infers = new Set<DaemonInferChannel>();
   readonly #gateways = new Map<string, { client: GatewayMuxClient; router: RouterImpl }>();
   #accountPoller: AccountPoller | null = null;
-  #providers: ProviderService | null = null;
-  #providerQuotas: ThirdPartyQuotaSnapshot[] = [];
-  #desktopQuotas: (ThirdPartyQuotaSnapshot & { email?: string })[] = [];
-  #providerTimer: unknown = null;
-  #providerGeneration = 0;
-  #providerDrain: Promise<void> | undefined;
   constructor(deps: UnitDeps) {
     this.#deps = deps;
     this.#live = deps.live?.() ?? new LiveRegistry(() => this.#cfg?.deviceName ?? "this computer", {
@@ -254,7 +225,6 @@ export class RemoteUnit {
     this.#reportsRequireStoredAccount = (sameIdentity && this.#reportsRequireStoredAccount) || stored !== null;
     this.#cfg = cfg;
     this.#bench.setDeviceKind(cfg.deviceKind ?? this.#deps.deviceKind);
-    this.#providerCfg = { agentDir: cfg.agentDir, command: cfg.command, env: cfg.env };
     // ADR 0065 §2: a configured warm workspace starts the standby now, not on the first desktop request.
     if (cfg.warmCwd) {
       if (this.#host) this.#host.setActiveWorkspace(cfg.warmCwd);
@@ -265,23 +235,10 @@ export class RemoteUnit {
       this.#stopLink();
       // New credentials: the old poller's last value and revoked flag belong to the old account.
       this.#stopAccount();
-      this.#stopProviders("identity_change");
       if (prior) this.#broadcastAccount(null);
     }
     this.#syncLink();
     this.#startAccount();
-    this.#startProviders();
-    return this.status();
-  }
-
-  /** Provider-only configuration: the desktop can manage third-party logins before a CGS account exists. */
-  async configureProviders(cfg: ProviderConfigure): Promise<UnitStatus> {
-    const same = this.#providerCfg !== null && this.#providerCfg.agentDir === cfg.agentDir && this.#providerCfg.command.join("\u0000") === cfg.command.join("\u0000");
-    this.#providerCfg = cfg;
-    if (!same) {
-      this.#stopProviders("provider_config_change");
-    }
-    this.#startProviders();
     return this.status();
   }
 
@@ -387,9 +344,8 @@ export class RemoteUnit {
     return { connections };
   }
 
-  /** The account the desktop shows; null when signed out and no third-party quota exists (local-channel.md section 7). */
   account(): AccountSnapshot | null {
-    return withProviderQuotas(this.#accountPoller?.snapshot() ?? null, this.#providerQuotas);
+    return this.#accountPoller?.snapshot() ?? null;
   }
 
   /** Only exposed through the local daemon module, not the host or remote relay. */
@@ -415,41 +371,6 @@ export class RemoteUnit {
     }
   }
 
-  // ---- third-party providers (ADR 0073): all work stays in this process's local CLI, never on the CGS gateway ----
-
-  async providersRead(): Promise<ProvidersView> {
-    return this.#providerService().read();
-  }
-
-  async providersOAuthStart(params: unknown): Promise<OAuthStartResult> {
-    return this.#providerService().startOAuth(providerParam(params, "providerId"));
-  }
-
-  providersOAuthSubmitInput(params: unknown): { accepted: true } {
-    return this.#providerService().submitOAuthInput(providerParam(params, "flowId"), providerParam(params, "value"));
-  }
-
-  providersOAuthCancel(params: unknown): { cancelled: true } {
-    return this.#providerService().cancelOAuth(providerParam(params, "flowId"));
-  }
-
-  async providersLogout(params: unknown): Promise<ProvidersView> {
-    return this.#providerService().logout(providerParam(params, "providerId"));
-  }
-
-  async providersSaveCustom(params: unknown): Promise<ProvidersView> {
-    return this.#providerService().saveCustom(objectParam(params).provider);
-  }
-
-  async providersRemoveCustom(params: unknown): Promise<ProvidersView> {
-    return this.#providerService().removeCustom(providerParam(params, "id"));
-  }
-
-  async providersRefreshQuotas(): Promise<{ quotas: ThirdPartyQuotaSnapshot[] }> {
-    const quotas = await this.#providerService().refreshQuotas();
-    return { quotas };
-  }
-
   /** Signing out: stop polling and the children started with the old credential; the host is recreated on next use. */
   async unconfigure(): Promise<void> {
     this.#cfg = null;
@@ -458,17 +379,10 @@ export class RemoteUnit {
     this.#stopLink();
     this.#stopAccount();
     this.#stopGateways();
-    const drain = this.#stopProviders("sign_out");
     const host = this.#host;
     this.#host = null;
-    try {
-      if (host) await host.shutdown();
-      else this.#pluginAdaptor.hostExtension.onShutdown?.();
-    } finally {
-      await drain;
-    }
-    // Third-party accounts are independent of the CGS login: keep their last snapshots and let settings open a
-    // fresh provider service, but stop the background probe until a device is configured again.
+    if (host) await host.shutdown();
+    else this.#pluginAdaptor.hostExtension.onShutdown?.();
     if (!this.#cfg) this.#broadcastAccount(null);
   }
 
@@ -490,23 +404,17 @@ export class RemoteUnit {
   async stop(): Promise<void> {
     this.#cfg = null;
     this.#identity = null;
-    this.#providerCfg = null;
     this.#stopLink();
     this.#stopAccount();
-    const drain = this.#stopProviders("stop");
     for (const channel of [...this.#locals]) channel.shutdown();
     this.#stopGateways();
     // The registration is local (ADR 0047 section 6), so only the unit stopping ends it.
     this.#live.closeAll();
     const host = this.#host;
     this.#host = null;
-    try {
-      await this.#bench.dispose();
-      if (host) await host.shutdown();
-      else this.#pluginAdaptor.hostExtension.onShutdown?.();
-    } finally {
-      await drain;
-    }
+    await this.#bench.dispose();
+    if (host) await host.shutdown();
+    else this.#pluginAdaptor.hostExtension.onShutdown?.();
   }
 
   #current(): RemoteState {
@@ -574,10 +482,10 @@ export class RemoteUnit {
         if (benchRes !== undefined) return benchRes;
         const adapted = this.#pluginAdaptor.handleUnitRequest(req, who);
         if (adapted !== undefined) return adapted;
-        if (req.method === "GET" && url.pathname === "/api/account") return this.#accountResponse(who);
+        if (req.method === "GET" && url.pathname === "/api/account") return this.#accountResponse();
         if (req.method === "POST" && url.pathname === "/api/account/refresh") {
           await this.#accountPoller?.refreshAccount();
-          return this.#accountResponse(who);
+          return this.#accountResponse();
         }
         if (req.method === "GET" && url.pathname === "/api/capabilities") return this.#capabilitiesResponse(who, url);
         if (req.method === "POST" && url.pathname === "/api/children") {
@@ -662,10 +570,8 @@ export class RemoteUnit {
     };
   }
 
-  #accountResponse(who: Who | undefined): HostResponse {
-    const account = who?.kind === "desktop" || who?.remoteDesktop
-      ? withProviderQuotas(this.#accountPoller?.snapshot() ?? null, this.#desktopQuotas)
-      : this.account();
+  #accountResponse(): HostResponse {
+    const account = this.account();
     return account ? { status: 200, body: account } : { status: 404, body: { error: "not_signed_in" } };
   }
 
@@ -848,98 +754,7 @@ export class RemoteUnit {
   }
 
   #broadcastAccount(snapshot: AccountSnapshot | null): void {
-    const merged = withProviderQuotas(snapshot, this.#desktopQuotas);
-    for (const channel of this.#locals) channel.event("account", merged);
-  }
-
-  #providerService(): ProviderService {
-    const cfg = this.#providerCfg;
-    if (!cfg) throw new Error("not_configured");
-    if (this.#providers) return this.#providers;
-    const service = new ProviderService({
-      agentDir: cfg.agentDir,
-      commands:
-        this.#deps.providerCommands ??
-        new CliProviderCommands(cliBase(cfg.command), { cwd: cfg.agentDir, env: cfg.env }),
-      now: this.#deps.now,
-      ready: this.#providerDrain,
-      warn: this.#deps.warn,
-      generation: ++this.#providerGeneration,
-      onEvent: (event) => {
-        if (this.#providers === service) this.#providerEvent(event);
-      },
-    });
-    this.#providers = service;
-    return service;
-  }
-
-  #providerEvent(event: ProviderServiceEvent): void {
-    if (event.type === "providerOAuth") {
-      for (const channel of this.#locals) channel.event("providerOAuth", event.data);
-      return;
-    }
-    if (event.type === "providerQuotas") {
-      this.#providerQuotas = event.data;
-      // Never attach an identity to a cross-account aggregate. Only desktop channels get individual rows.
-      this.#desktopQuotas = [];
-      for (const { providerId, displayName, email, plan, windows, stale, fetchedAt } of event.accounts) {
-        if (!windows.length) continue;
-        this.#desktopQuotas.push({
-          providerId, displayName, ...(email ? { email } : {}), ...(plan ? { plan } : {}),
-          windows, stale: stale === true, fetchedAt: fetchedAt ?? event.fetchedAt,
-        });
-      }
-      this.#broadcastAccount(this.#accountPoller?.snapshot() ?? null);
-      return;
-    }
-    // OAuth login/logout or a models.yml edit changed the local provider set: make the standby reload it.
-    // Running children keep their process; the next new session loads the new configuration (ADR 0073).
-    this.#host?.refreshWarm();
-    for (const channel of this.#locals) channel.event("providers", event.data);
-  }
-
-  #startProviders(): void {
-    if (!this.#providerCfg || this.#providerTimer !== null) return;
-    const service = this.#providerService();
-    const generation = this.#providerGeneration;
-    const interval = this.#deps.providerQuotaIntervalMs ?? 5 * 60_000;
-    const handler = (): void => {
-      if (this.#providers !== service) {
-        this.#deps.warn?.(`Cicori Conduit: provider quota query generation=${generation} source=interval outcome=skipped_old_timer`);
-        return;
-      }
-      void service.refreshQuotas("interval").catch(() => {});
-    };
-    if (this.#deps.timers) {
-      this.#providerTimer = this.#deps.timers.setInterval(handler, interval);
-    } else {
-      const timer = setInterval(handler, interval) as unknown as { unref?: () => void };
-      timer.unref?.();
-      this.#providerTimer = timer;
-    }
-    void service.refreshQuotas("start").catch(() => {});
-  }
-
-  /** A CGS sign-out leaves independent local subscriptions intact. */
-  #stopProviders(reason: "identity_change" | "provider_config_change" | "sign_out" | "stop"): Promise<void> | undefined {
-    if (reason !== "sign_out") {
-      this.#providerQuotas = [];
-      this.#desktopQuotas = [];
-    }
-    if (this.#providerTimer !== null) {
-      if (this.#deps.timers) this.#deps.timers.clearInterval(this.#providerTimer);
-      else clearInterval(this.#providerTimer as ReturnType<typeof setInterval>);
-      this.#providerTimer = null;
-    }
-    const service = this.#providers;
-    this.#providers = null;
-    if (!service) return this.#providerDrain;
-    this.#deps.warn?.(`Cicori Conduit: provider quota generation=${this.#providerGeneration} stopped reason=${reason}`);
-    const drain = Promise.all([this.#providerDrain, service.dispose()]).then(() => {
-      if (this.#providerDrain === drain) this.#providerDrain = undefined;
-    });
-    this.#providerDrain = drain;
-    return drain;
+    for (const channel of this.#locals) channel.event("account", snapshot);
   }
 
   #syncLink(): void {
@@ -1033,13 +848,6 @@ function jsonBody(body: unknown): unknown {
   return JSON.parse(JSON.stringify(body ?? null));
 }
 
-/** A quota-only snapshot still reaches the desktop/PWA when no CGS account is signed in (ADR 0073 section 4). */
-function withProviderQuotas(snapshot: AccountSnapshot | null, quotas: readonly ThirdPartyQuotaSnapshot[]): AccountSnapshot | null {
-  if (!snapshot) return quotas.length > 0 ? { providerQuotas: [...quotas] } : null;
-  if (quotas.length === 0) return snapshot;
-  return { ...snapshot, providerQuotas: [...quotas] };
-}
-
 type CapabilityProjection = Omit<ModelCapability, "source" | "thinking_levels" | "reasoning">;
 
 const INPUT_MODALITIES: Record<string, true> = { text: true, image: true, audio: true, video: true, pdf: true };
@@ -1058,14 +866,6 @@ function projectCapability(value: ModelCapability): CapabilityProjection | null 
     ...(value.auto_compact ? { auto_compact: value.auto_compact } : {}),
   };
   return Object.keys(out).length > 0 ? out : null;
-}
-
-function objectParam(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
-
-function providerParam(params: unknown, name: string): unknown {
-  return objectParam(params)[name];
 }
 
 /**

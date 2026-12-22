@@ -393,14 +393,6 @@ class Sidecar {
   async #configureUnit(port: UnitPort): Promise<void> {
     const account = readAccount(this.#agentDir);
     if (!account) {
-      // Third-party providers are managed locally even while CGS is signed out (ADR 0073).
-      await port
-        .call("configureProviders", {
-          agentDir: this.#agentDir,
-          command: sessionCommand(this.#argv),
-          env: inheritedEnv(this.#env),
-        })
-        .catch(() => {});
       this.#setState({ phase: "signed-out", protocol: SIDECAR_PROTOCOL, cli: this.#state.cli });
       return;
     }

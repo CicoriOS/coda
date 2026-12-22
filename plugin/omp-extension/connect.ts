@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isInternalProviderCommand } from "../../packages/connect/src/providers/third-party.ts";
 import { LIVE_BUSY_LINE, LIVE_READY_LINE, REMOTE_ATTACHED_LINE, REMOTE_DETACHED_LINE, RPC_INPUT_PREFIX, REFUSE_PREFIX, TAKEN_OVER_LINE, YIELD_PREFIX } from "../../packages/connect/src/remote/daemon/live.ts";
 import { readAccount, type Account } from "./account.ts";
 import type { createBackgroundNotices } from "./background-notices.ts";
@@ -165,7 +164,6 @@ async function openDaemonUnit(file: string): Promise<UnitPort> {
 
 /** Opens a binary `infer:` tunnel to the shared `cgsconnect` daemon unit, or returns null when running on stock omp without P12. */
 export async function openDaemonInferTunnel(file: string, channel: string): Promise<TunnelPort | null> {
-  if (isInternalProviderCommand()) return null;
   // Host-exported daemonClient only exists in patched cgs/omp builds (P12) and is absent in standalone extension tests.
   const host = (await import("@oh-my-pi/pi-coding-agent").catch(() => ({}))) as { daemonClient?: () => Promise<DaemonClientLike> };
   if (typeof host.daemonClient !== "function") return null;
@@ -258,7 +256,6 @@ export interface Connect {
 
 export function createConnect(o: ConnectOptions): Connect {
   const env = o.env ?? process.env;
-  const internal = isInternalProviderCommand(env);
   const file = remoteStateFile(o.agentDir);
   const now = o.now ?? Date.now;
   const open = o.openUnit ?? openDaemonUnit;
@@ -292,7 +289,7 @@ export function createConnect(o: ConnectOptions): Connect {
 
   /** Registers the TUI as a live session: one daemon tunnel, no child process. Independent of remote access (ADR 0047). */
   async function registerTui(port?: UnitPort): Promise<void> {
-    if (internal || stopped) return;
+    if (stopped) return;
     const a = account();
     const event = tui;
     if (!event || registration || registering || !a) return;
@@ -395,7 +392,7 @@ export function createConnect(o: ConnectOptions): Connect {
   }
 
   function tuiAttach(event: TuiAttachEvent, ctx: TuiContext): void {
-    if (internal || stopped) return;
+    if (stopped) return;
     tui = event;
     tuiCtx = ctx;
     notices?.attach(ctx.ui);
@@ -428,7 +425,7 @@ export function createConnect(o: ConnectOptions): Connect {
 
   /** Opens the unit once per process and (re)configures it with the current account. */
   async function ready(a: Account): Promise<UnitPort | undefined> {
-    if (internal || stopped) return;
+    if (stopped) return;
     unit ??= open(file).catch((e) => { unit = undefined; throw e; });
     const port = await unit;
     if (stopped) return;
@@ -536,7 +533,7 @@ export function createConnect(o: ConnectOptions): Connect {
 
   return {
     async resume() {
-      if (internal || stopped) return;
+      if (stopped) return;
       try {
         const a = account();
         if (!a) return;
@@ -552,7 +549,7 @@ export function createConnect(o: ConnectOptions): Connect {
       }
     },
     async run(args, ctx) {
-      if (internal || stopped) return;
+      if (stopped) return;
       const a = account();
       if (a?.isChinaMainland) return ctx.ui.notify("Cicori Conduit is unavailable for this account.", "error");
       if (!a) return ctx.ui.notify("Not logged in to Chorus: use /login first.", "error");

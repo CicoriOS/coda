@@ -261,6 +261,7 @@ test("hello is the first line; call/callres, events and MuxMessages follow", asy
   await output.until(() => output.find((m) => m.type === "callres" && m.id === "a1") !== undefined, "account callres");
   expect(output.find((m) => m.type === "callres" && m.id === "a1")).toEqual({ type: "callres", id: "a1", ok: true, result: null });
   expect(output.find((m) => m.type === "event" && m.name === "state" && (m.data as { phase?: string }).phase === "signed-out")).toBeDefined();
+  expect(client.calls.some(({ method }) => method === "configureProviders")).toBe(false);
 
   // A unit event and a MuxMessage both reach the main process as they are.
   client.tunnel.push({ type: "event", name: "account", data: { displayName: "Alice" } });

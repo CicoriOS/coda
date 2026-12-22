@@ -376,14 +376,3 @@ test("shutdown during origin selection releases the lease and blocks late config
   expect(unit.calls).toEqual([]);
 });
 
-test("internal provider commands cannot read credentials or start a daemon lease", async () => {
-  const readAccount = vi.fn(() => null);
-  const openUnit = vi.fn(async () => fakeUnit(status()).port);
-  const c = createConnect({ agentDir: agentDir(), readAccount, openUnit, env: { CGS_INTERNAL_PROVIDER_COMMAND: "1" } });
-  const u = ui([]);
-  c.tuiAttach({ session: () => ({ cwd: "/test" }), attach: () => ({ receive() {}, close() {} }) }, u.ctx);
-  await c.resume();
-  await c.run("status", u.ctx);
-  expect(readAccount).not.toHaveBeenCalled();
-  expect(openUnit).not.toHaveBeenCalled();
-});
