@@ -164,33 +164,10 @@ export interface CompiledCollapse {
 	providerAliases: Record<string, Record<string, string>>;
 }
 
-/** The discovery vocabulary. */
-export interface CompiledDiscovery {
-	canonicalRecovery: string[];
-	responsesHintGroups: string[][];
-	responsesRouteModels: Record<string, string[]>;
-	billingVariantSuffixes: string[];
-	/** Routing/quantization markers resellers append without changing identity. */
-	trailingMarkers: string[];
-	/** Markers stripped only for proxy-reference recovery, never canonical coalescing. */
-	referenceOnlyTrailingMarkers: string[];
-	/** Provider → reviewed base ids the generator projects `-pro` reasoning aliases from. */
-	proReasoningAliases: Record<string, string[]>;
-	/** Providers swept for stale generated pro aliases during regeneration. */
-	proReasoningSweep: string[];
-	/** Vendor-lineage tokens anchoring canonical-family extraction and version-separator insertion. */
-	canonicalFamilyTokens: string[];
-	/** Reseller wrapper prefixes stripped during canonical candidate expansion. */
-	wrapperPrefixes: string[];
-	/** Synthetic namespace prefixes (`hf:`) stripped during canonical candidate expansion. */
-	syntheticPrefixes: string[];
-}
-
-/** Compiled taxonomy: identity classes plus collapse/discovery vocabularies. */
+/** Compiled model identity and wire variants. */
 export interface CompiledTaxonomy {
 	classes: CompiledClass[];
 	collapse: CompiledCollapse;
-	discovery: CompiledDiscovery;
 }
 
 /** One compiled `models` selector alternative. */

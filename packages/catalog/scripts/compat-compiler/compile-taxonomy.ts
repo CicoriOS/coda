@@ -1,11 +1,7 @@
 /**
  * Compiles `rules/taxonomy/*.kdl` into {@link CompiledTaxonomy}.
  *
- * Faithful port of the o2 reference (`taxonomy.rs`): class membership
- * matchers, product families, revision extraction, reviewed identity
- * overrides, and the collapse/discovery vocabularies, with the same
- * validation rules (unique class names, override ids/selectors, exactly one
- * non-empty collapse, at most one discovery).
+ * Compiles class and family matchers, revisions, identity overrides and wire variants.
  */
 
 import { isEffortTier, isThinkingMode } from "../../src/compat/axes";
@@ -13,7 +9,6 @@ import { formatRevision, parseRevision, parseRevisionConstraint } from "../../sr
 import {
 	type CompiledClass,
 	type CompiledCollapse,
-	type CompiledDiscovery,
 	type CompiledFamily,
 	type CompiledIdentityOverride,
 	type CompiledMatcher,
@@ -408,134 +403,10 @@ function parseVariantFamily(node: KdlNodeView): CompiledVariantFamily {
 	return family;
 }
 
-function parseDiscovery(node: KdlNodeView): CompiledDiscovery {
-	validateProps(node, []);
-	if (node.args.length > 0 || !node.children) malformed(node);
-	const discovery: CompiledDiscovery = {
-		canonicalRecovery: [],
-		responsesHintGroups: [],
-		responsesRouteModels: {},
-		billingVariantSuffixes: [],
-		trailingMarkers: [],
-		referenceOnlyTrailingMarkers: [],
-		proReasoningAliases: {},
-		proReasoningSweep: [],
-		canonicalFamilyTokens: [],
-		wrapperPrefixes: [],
-		syntheticPrefixes: [],
-	};
-	const grouped = new Set<string>();
-	for (const child of node.children) {
-		validateProps(child, []);
-		const args = positionalStrings(child);
-		if (args.length === 0 || args.some(value => !value) || child.children) malformed(child);
-		switch (child.name) {
-			case "recover-canonical-params":
-				for (const provider of args.map(value => value.toLowerCase())) {
-					if (discovery.canonicalRecovery.includes(provider)) malformed(child);
-					discovery.canonicalRecovery.push(provider);
-				}
-				break;
-			case "borrow-responses-route": {
-				const group: string[] = [];
-				for (const provider of args.map(value => value.toLowerCase())) {
-					if (grouped.has(provider)) malformed(child);
-					grouped.add(provider);
-					group.push(provider);
-				}
-				discovery.responsesHintGroups.push(group);
-				break;
-			}
-			case "responses-route-models": {
-				const [provider, ...models] = args;
-				if (models.length === 0) malformed(child);
-				const key = provider.toLowerCase();
-				if (key in discovery.responsesRouteModels) malformed(child);
-				const unique = new Set<string>();
-				discovery.responsesRouteModels[key] = models.map(model => {
-					const lower = model.toLowerCase();
-					if (unique.has(lower)) malformed(child);
-					unique.add(lower);
-					return lower;
-				});
-				break;
-			}
-			case "billing-variant-suffix":
-				for (const suffix of args.map(value => value.toLowerCase())) {
-					if (suffix === "-" || discovery.billingVariantSuffixes.includes(suffix)) malformed(child);
-					discovery.billingVariantSuffixes.push(suffix);
-				}
-				break;
-			case "trailing-marker":
-				for (const marker of args.map(value => value.toLowerCase())) {
-					if (!marker || discovery.trailingMarkers.includes(marker)) malformed(child);
-					discovery.trailingMarkers.push(marker);
-				}
-				break;
-			case "reference-only-trailing-marker":
-				for (const marker of args.map(value => value.toLowerCase())) {
-					if (!marker || discovery.referenceOnlyTrailingMarkers.includes(marker)) malformed(child);
-					discovery.referenceOnlyTrailingMarkers.push(marker);
-				}
-				break;
-			case "pro-reasoning-alias": {
-				const [provider, ...bases] = args;
-				if (bases.length === 0) malformed(child);
-				const key = provider.toLowerCase();
-				if (key in discovery.proReasoningAliases) malformed(child);
-				const unique = new Set<string>();
-				discovery.proReasoningAliases[key] = bases.map(base => {
-					const lower = base.toLowerCase();
-					if (unique.has(lower)) malformed(child);
-					unique.add(lower);
-					return lower;
-				});
-				break;
-			}
-			case "pro-reasoning-sweep":
-				for (const provider of args.map(value => value.toLowerCase())) {
-					if (discovery.proReasoningSweep.includes(provider)) malformed(child);
-					discovery.proReasoningSweep.push(provider);
-				}
-				break;
-			case "canonical-family-token":
-				for (const token of args.map(value => value.toLowerCase())) {
-					if (!token || discovery.canonicalFamilyTokens.includes(token)) malformed(child);
-					discovery.canonicalFamilyTokens.push(token);
-				}
-				break;
-			case "wrapper-prefix":
-				for (const prefix of args.map(value => value.toLowerCase())) {
-					if (!prefix || discovery.wrapperPrefixes.includes(prefix)) malformed(child);
-					discovery.wrapperPrefixes.push(prefix);
-				}
-				break;
-			case "synthetic-prefix":
-				for (const prefix of args.map(value => value.toLowerCase())) {
-					if (!prefix || discovery.syntheticPrefixes.includes(prefix)) malformed(child);
-					discovery.syntheticPrefixes.push(prefix);
-				}
-				break;
-			default:
-				unexpected(child, "discovery");
-		}
-	}
-	if (
-		discovery.canonicalRecovery.length === 0 &&
-		discovery.responsesHintGroups.length === 0 &&
-		Object.keys(discovery.responsesRouteModels).length === 0 &&
-		discovery.billingVariantSuffixes.length === 0
-	) {
-		malformed(node);
-	}
-	return discovery;
-}
-
 /** Compiles every taxonomy source (`file` is rules-relative) into one taxonomy. */
 export function compileTaxonomy(sources: readonly { file: string; text: string }[]): CompiledTaxonomy {
 	const classes: CompiledClass[] = [];
 	let collapse: CompiledCollapse | undefined;
-	let discovery: CompiledDiscovery | undefined;
 	const classNames = new Set<string>();
 	const overrideIds = new Set<string>();
 	const overrideKeys = new Set<string>();
@@ -570,10 +441,6 @@ export function compileTaxonomy(sources: readonly { file: string; text: string }
 					if (collapse) throw new CompatCompileError(file, node.line, "duplicate `collapse` definition");
 					collapse = parseCollapse(node);
 					break;
-				case "discovery":
-					if (discovery) throw new CompatCompileError(file, node.line, "duplicate `discovery` definition");
-					discovery = parseDiscovery(node);
-					break;
 				default:
 					unexpected(node, "taxonomy");
 			}
@@ -586,18 +453,5 @@ export function compileTaxonomy(sources: readonly { file: string; text: string }
 	return {
 		classes,
 		collapse,
-		discovery: discovery ?? {
-			canonicalRecovery: [],
-			responsesHintGroups: [],
-			responsesRouteModels: {},
-			billingVariantSuffixes: [],
-			trailingMarkers: [],
-			referenceOnlyTrailingMarkers: [],
-			proReasoningAliases: {},
-			proReasoningSweep: [],
-			canonicalFamilyTokens: [],
-			wrapperPrefixes: [],
-			syntheticPrefixes: [],
-		},
 	};
 }

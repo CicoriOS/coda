@@ -1,7 +1,7 @@
 /**
  * Runtime model-identity taxonomy: classifies wire model ids into
  * `(class, family, revision)` ranks, applies reviewed identity overrides, and
- * exposes the collapse/discovery vocabularies.
+ * exposes the wire variant vocabulary.
  *
  * Faithful port of the o2 reference (`taxonomy.rs` / `classify.rs`):
  * matchers rank `exact(4) > bounded(3) > namespace(2) > prefix(1) > glob(0)`
@@ -485,20 +485,6 @@ function classifyModelUncached(provider: string, modelId: string, opts?: Classif
 	if (collapsed.logicalId !== trimmed) identity.logicalId = collapsed.logicalId;
 	return identity;
 }
-
-/**
- * Strips a declared billing-variant suffix (`-free`, `-contributor`) from a
- * wire identifier, returning the base id it shares a transport with.
- */
-export function billingVariantPlain(wireModel: string): string | undefined {
-	for (const suffix of rules.taxonomy.discovery.billingVariantSuffixes) {
-		const split = wireModel.length - suffix.length;
-		if (split <= 0) continue;
-		if (wireModel.slice(split).toLowerCase() === suffix) return wireModel.slice(0, split);
-	}
-	return undefined;
-}
-
 /**
  * Returns the plain wire identifier when `wireModel` is a declared
  * provider-scoped routing variant (`gpt-5.6-luna-wm` → `gpt-5.6-luna`).
@@ -518,23 +504,6 @@ export function routingVariantPlain(provider: string, wireModel: string): string
 export function hasRoutingVariants(provider: string): boolean {
 	const lower = provider.toLowerCase();
 	return rules.taxonomy.collapse.routingVariants.some(rule => rule.providers.includes(lower));
-}
-
-/** Whether `provider`'s discovery recovers canonical intrinsic parameters. */
-export function recoversCanonicalParams(provider: string): boolean {
-	const lower = provider.toLowerCase();
-	return rules.taxonomy.discovery.canonicalRecovery.includes(lower);
-}
-
-/** The full responses-route hint group containing `provider`, when declared. */
-export function responsesHintGroup(provider: string): readonly string[] | undefined {
-	const lower = provider.toLowerCase();
-	return rules.taxonomy.discovery.responsesHintGroups.find(group => group.includes(lower));
-}
-
-/** Exact model ids authored onto a provider's responses route. */
-export function responsesRouteModels(provider: string): readonly string[] | undefined {
-	return rules.taxonomy.discovery.responsesRouteModels[provider.toLowerCase()];
 }
 
 /** Whether `provider` declares dynamic effort-sibling families. */
@@ -564,9 +533,4 @@ export function stripEffortLane(provider: string, model: string): string {
 /** The declared collapse suffix vocabulary (read-only view for collapse logic). */
 export function collapseVocabulary() {
 	return rules.taxonomy.collapse;
-}
-
-/** The declared discovery vocabulary (read-only view). */
-export function discoveryVocabulary() {
-	return rules.taxonomy.discovery;
 }
