@@ -1,4 +1,3 @@
-import { $flag } from "@oh-my-pi/pi-utils";
 import type { Model, ProviderSessionState } from "../types";
 import type {
 	OpenAIResponsesChainState,
@@ -29,38 +28,12 @@ export function openAIResponsesReplaysNativeHistory(
 	return !(compat && "connectionBoundNativeHistory" in compat && compat.connectionBoundNativeHistory);
 }
 
-/** Host per-provider storage defaults; see {@link configureProviderStoreResponses}. */
-let configuredProviderStoreResponses: Readonly<Record<string, boolean>> = {};
-
-/**
- * Set the process-wide storage default per provider id, used when a request
- * leaves `storeResponses` unset. Hosts call this from their settings so every
- * request follows the setting, including direct `streamSimple`/`completeSimple`
- * side calls that do not pass per-request options. `PI_MUSE_STORE_RESPONSES`
- * still overrides it.
- */
-export function configureProviderStoreResponses(byProvider: Readonly<Record<string, boolean>> | undefined): void {
-	configuredProviderStoreResponses = byProvider ?? {};
-}
-
-/**
- * Whether this request stores its result server-side. Only hosts whose rule
- * sets `store-responses` (they finish runs after a client disconnect, so a
- * dropped stream can be resumed) are eligible, and storage is opt-in:
- * `options.storeResponses`, then `PI_MUSE_STORE_RESPONSES`, then the host
- * default ({@link configureProviderStoreResponses}), else off. Privacy: stored
- * runs retain prompts and outputs on the provider. Off also disables resume and
- * the `previous_response_id` chaining that needs storage.
- */
+/** Server-side retention requires both host support and explicit request consent. */
 export function storesResponsesServerSide(
 	model: Model<"openai-responses">,
 	options: OpenAIResponsesOptions | undefined,
 ): boolean {
-	if (model.compat.storeResponses !== true) return false;
-	return (
-		options?.storeResponses ??
-		$flag("PI_MUSE_STORE_RESPONSES", configuredProviderStoreResponses[model.provider] ?? false)
-	);
+	return model.compat.storeResponses === true && options?.storeResponses === true;
 }
 
 /** Forget server-side append baselines while preserving the chain's failure history. */

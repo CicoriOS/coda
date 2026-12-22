@@ -1,6 +1,6 @@
 /**
  * Contract: `createSettingsAwareStreamFn` layers session provider settings
- * (`providers.openrouterVariant`, `providers.antigravityEndpoint`,
+ * (`providers.openrouterVariant`,
  * `providers.stream*TimeoutSeconds`, `providers.maxInFlightRequests`,
  * `model.loopGuard.*`, `textVerbosity` for Responses-family requests)
  * options win — the same wiring the main agent and the advisor agent share so
@@ -9,25 +9,16 @@
  */
 import { describe, expect, it } from "bun:test";
 import type { StreamFn } from "@oh-my-pi/pi-agent-core";
-import { type Context, type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
-import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
+import type { Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgProvidersMuseCodeStoreResponses } from "@oh-my-pi/pi-coding-agent/session/settings";
 import {
 	createSettingsAwareStreamFn,
 	resolveWebsocketPreference,
 } from "@oh-my-pi/pi-coding-agent/session/settings-stream-fn";
-
-/** Settings whose global (persisted) layer holds `storeResponses`; a runtime override would outrank the env var. */
-function persistedStore(value: boolean | undefined): Settings {
-	const settings = Settings.isolated();
-	if (value !== undefined) cfgProvidersMuseCodeStoreResponses.set(settings, value);
-	return settings;
-}
 
 function captureBase(): { fn: StreamFn; calls: Array<{ options?: SimpleStreamOptions }> } {
 	const calls: Array<{ options?: SimpleStreamOptions }> = [];
@@ -122,7 +113,6 @@ describe("createSettingsAwareStreamFn", () => {
 	it("applies provider settings to the forwarded options when caller omits them", () => {
 		const settings = Settings.isolated({
 			"providers.openrouterVariant": "floor",
-			"providers.antigravityEndpoint": "sandbox",
 			"providers.maxInFlightRequests": { openrouter: 4 },
 			"model.loopGuard.enabled": true,
 			"model.loopGuard.checkAssistantContent": true,
@@ -134,7 +124,6 @@ describe("createSettingsAwareStreamFn", () => {
 
 		const options = calls[0]?.options;
 		expect(options?.openrouterVariant).toBe("floor");
-		expect(options?.antigravityEndpointMode).toBe("sandbox");
 		expect(options?.maxInFlightRequests).toEqual({ openrouter: 4 });
 		expect(options?.loopGuard).toEqual({ enabled: true, checkAssistantContent: true });
 		// caller's own option is preserved
@@ -232,7 +221,6 @@ describe("createSettingsAwareStreamFn", () => {
 	it("lets caller-supplied options override the session settings", () => {
 		const settings = Settings.isolated({
 			"providers.openrouterVariant": "floor",
-			"providers.antigravityEndpoint": "sandbox",
 			"providers.maxInFlightRequests": { openrouter: 4 },
 			"model.loopGuard.enabled": true,
 		});
@@ -241,7 +229,6 @@ describe("createSettingsAwareStreamFn", () => {
 
 		wrapped(stubModel, stubContext, {
 			openrouterVariant: "nitro",
-			antigravityEndpointMode: "production",
 			maxInFlightRequests: { openrouter: 1 },
 			loopGuard: { enabled: false },
 			hideThinkingSummary: false,
@@ -249,7 +236,6 @@ describe("createSettingsAwareStreamFn", () => {
 
 		const options = calls[0]?.options;
 		expect(options?.openrouterVariant).toBe("nitro");
-		expect(options?.antigravityEndpointMode).toBe("production");
 		expect(options?.maxInFlightRequests).toEqual({ openrouter: 1 });
 		// Loop guard merges per-field: caller wins on `enabled`, settings fill
 		// the rest (the inline closure the main agent used has the same shape).
@@ -465,101 +451,6 @@ describe("createSettingsAwareStreamFn", () => {
 			});
 
 			expect(calls[0]?.options?.fallbacks).toEqual([{ model: "claude-sonnet-5" }]);
-		});
-	});
-
-	describe("providers.muse-code.storeResponses (opt-in)", () => {
-		const museModel = getBundledModel("muse-code", "muse-spark-1.3");
-		if (!museModel) throw new Error("Expected bundled muse-code model");
-		const museCredential = JSON.stringify({ oauthAccessToken: "meta-access", apiKey: "LLM|key" });
-		const message = {
-			id: "msg_1",
-			type: "message",
-			status: "completed",
-			role: "assistant",
-			content: [{ type: "output_text", text: "ok", annotations: [] }],
-		};
-		// A streamed text item, so the turn completes on the first POST (no empty-completion retry).
-		const sseBody = [
-			{
-				type: "response.output_item.added",
-				output_index: 0,
-				item: { ...message, status: "in_progress", content: [] },
-			},
-			{ type: "response.output_text.delta", output_index: 0, item_id: "msg_1", content_index: 0, delta: "ok" },
-			{ type: "response.output_item.done", output_index: 0, item: message },
-			{
-				type: "response.completed",
-				response: {
-					id: "resp_store",
-					status: "completed",
-					output: [message],
-					usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-				},
-			},
-		]
-			.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`)
-			.join("");
-
-		const context: Context = { messages: [{ role: "user", content: "hi", timestamp: 0 }] };
-
-		/** Send one real request via `send` with a capturing fetch; return the wire `store` field. */
-		async function wireStore(
-			env: string | undefined,
-			send: (options: SimpleStreamOptions) => Promise<unknown>,
-		): Promise<unknown> {
-			const previous = process.env.PI_MUSE_STORE_RESPONSES;
-			if (env === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-			else process.env.PI_MUSE_STORE_RESPONSES = env;
-			try {
-				const bodies: Array<Record<string, unknown>> = [];
-				const fetch = (async (_url: unknown, init?: RequestInit) => {
-					bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-					return new Response(sseBody, { headers: { "content-type": "text/event-stream" } });
-				}) as FetchImpl;
-				await send({ apiKey: museCredential, fetch });
-				return bodies[0]?.store;
-			} finally {
-				if (previous === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-				else process.env.PI_MUSE_STORE_RESPONSES = previous;
-			}
-		}
-
-		/** A session turn: the settings-aware stream over the real `streamSimple`. */
-		const viaSession = (settings: Settings, model: Model) => async (options: SimpleStreamOptions) => {
-			const stream = await createSettingsAwareStreamFn(settings)(model, context, options);
-			return stream.result();
-		};
-
-		it.each([
-			["stays off by default", undefined, undefined, false],
-			["stores when the setting is on", true, undefined, true],
-			["lets PI_MUSE_STORE_RESPONSES=1 override the setting", false, "1", true],
-		] as const)("%s", async (_label, stored, env, expected) => {
-			expect(await wireStore(env, viaSession(persistedStore(stored), museModel))).toBe(expected);
-		});
-
-		it("does not opt other storing hosts into retention", async () => {
-			const otherHost = { ...museModel, provider: "custom-store-host" } as Model;
-			const settings = Settings.isolated({ "providers.muse-code.storeResponses": true });
-			expect(await wireStore(undefined, viaSession(settings, otherHost))).toBe(false);
-		});
-
-		it("applies to direct side requests through the bound settings", async () => {
-			// Titles, commit messages, and memories call `completeSimple`/`streamSimple`
-			// without the settings-aware stream; the process-wide effect covers them.
-			const settings = Settings.isolated();
-			const release = bindEffects(settings);
-			const direct = (options: SimpleStreamOptions) => streamSimple(museModel, context, options).result();
-			try {
-				expect(await wireStore(undefined, direct)).toBe(false);
-				// Turning the setting on mid-process reaches the next direct request.
-				cfgProvidersMuseCodeStoreResponses.set(settings, true);
-				expect(await wireStore(undefined, direct)).toBe(true);
-			} finally {
-				release();
-				configureProviderStoreResponses(undefined);
-			}
 		});
 	});
 

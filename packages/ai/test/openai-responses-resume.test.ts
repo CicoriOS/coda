@@ -3,7 +3,6 @@ import {
 	pollOpenAIResponsesResultForCompletion,
 	streamOpenAIResponses,
 } from "@oh-my-pi/pi-ai/providers/openai-responses";
-import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import type { AssistantMessageEvent, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
@@ -150,19 +149,6 @@ function dropScenario(
 const context: Context = { messages: [{ role: "user", content: "hi", timestamp: 1 }], tools: [] };
 // Poll sleeps and transient-retry backoff go through the injectable wait seam.
 const noWait = async (): Promise<void> => {};
-
-/** Run `fn` with PI_MUSE_STORE_RESPONSES set to `value` (unset when undefined), then restore it. */
-async function withStoreEnv(value: string | undefined, fn: () => Promise<void>): Promise<void> {
-	const previous = process.env.PI_MUSE_STORE_RESPONSES;
-	if (value === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-	else process.env.PI_MUSE_STORE_RESPONSES = value;
-	try {
-		await fn();
-	} finally {
-		if (previous === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-		else process.env.PI_MUSE_STORE_RESPONSES = previous;
-	}
-}
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -325,35 +311,21 @@ describe("openai-responses socket-drop resume", () => {
 		expect(scenario.gets).toEqual([]);
 	});
 
-	it.each([
-		["stays off by default", undefined, undefined, undefined, false],
-		["follows the host default when the request leaves it unset", undefined, true, undefined, true],
-		["lets PI_MUSE_STORE_RESPONSES=0 override the host default", "0", true, undefined, false],
-		["follows PI_MUSE_STORE_RESPONSES=1 when the option is unset", "1", undefined, undefined, true],
-		["lets the option override PI_MUSE_STORE_RESPONSES", "1", undefined, false, false],
-	] as const)("storage %s", async (_label, env, hostDefault, storeResponses, stored) => {
-		// Privacy: storage is opt-in. Off sends `store: false` and skips the resume
-		// poll, so the drop fails fast with no GETs; on adopts the stored result.
-		configureProviderStoreResponses(hostDefault === undefined ? undefined : { "muse-code": hostDefault });
-		try {
-			await withStoreEnv(env, async () => {
-				const scenario = dropScenario("resp_resume8", [
-					() => new Response(JSON.stringify(completedResult("resp_resume8")), { status: 200 }),
-				]);
-				const result = await streamOpenAIResponses(bundledModel("muse-code"), context, {
-					fetch: scenario.fetchImpl,
-					apiKey: "test-key",
-					providerRetryWait: noWait,
-					storeResponses,
-				}).result();
+	it.each([undefined, false, true])("only stores and polls with explicit opt-in (%s)", async storeResponses => {
+		const stored = storeResponses === true;
+		const scenario = dropScenario("resp_resume8", [
+			() => new Response(JSON.stringify(completedResult("resp_resume8")), { status: 200 }),
+		]);
+		const result = await streamOpenAIResponses(bundledModel("muse-code"), context, {
+			fetch: scenario.fetchImpl,
+			apiKey: "test-key",
+			providerRetryWait: noWait,
+			storeResponses,
+		}).result();
 
-				expect(scenario.postBodies[0]).toMatchObject({ store: stored });
-				expect(result.stopReason).toBe(stored ? "stop" : "error");
-				expect(scenario.gets.length > 0).toBe(stored);
-			});
-		} finally {
-			configureProviderStoreResponses(undefined);
-		}
+		expect(scenario.postBodies[0]).toMatchObject({ store: stored });
+		expect(result.stopReason).toBe(stored ? "stop" : "error");
+		expect(scenario.gets.length > 0).toBe(stored);
 	});
 
 	it("keeps storage off across chained stateful turns and the strict-tools fallback", async () => {
@@ -362,94 +334,87 @@ describe("openai-responses socket-drop resume", () => {
 		// request, even when the caller explicitly asks for stateful turns. A storing
 		// host with strict tool schemas (custom providers can set `store-responses`)
 		// exercises the fallback; the shipped muse-code row disables strict mode.
-		const previous = process.env.PI_MUSE_STORE_RESPONSES;
-		delete process.env.PI_MUSE_STORE_RESPONSES;
-		try {
-			const postBodies: Array<Record<string, unknown>> = [];
-			let rejectStrict = true;
-			const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
-				const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-				postBodies.push(body);
-				// Reject strict tool schemas once so the fallback rebuilds the params.
-				if (rejectStrict) {
-					rejectStrict = false;
-					return Response.json(
-						{ error: { message: "Invalid schema for function 'lookup': strict mode unsupported" } },
-						{ status: 400 },
-					);
-				}
-				const id = `resp_optout_${postBodies.length}`;
-				return new Response(
-					sseFrame({
-						type: "response.completed",
-						response: {
-							id,
-							status: "completed",
-							output: [
-								{
-									id: `msg_${postBodies.length}`,
-									type: "message",
-									status: "completed",
-									role: "assistant",
-									content: [{ type: "output_text", text: "ok", annotations: [] }],
-								},
-							],
-							usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-						},
-					} as { type: string }),
-					{ status: 200, headers: { "content-type": "text/event-stream" } },
+		const postBodies: Array<Record<string, unknown>> = [];
+		let rejectStrict = true;
+		const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+			const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+			postBodies.push(body);
+			// Reject strict tool schemas once so the fallback rebuilds the params.
+			if (rejectStrict) {
+				rejectStrict = false;
+				return Response.json(
+					{ error: { message: "Invalid schema for function 'lookup': strict mode unsupported" } },
+					{ status: 400 },
 				);
-			}) as FetchImpl;
-			const base = bundledModel("muse-code");
-			const model: Model<"openai-responses"> = { ...base, compat: { ...base.compat, supportsStrictMode: true } };
-			const tools: Context["tools"] = [
-				{
-					name: "lookup",
-					description: "Look something up",
-					parameters: { type: "object", properties: { q: { type: "string" } }, required: ["q"] } as never,
-				},
-			];
-			const options = {
-				fetch: fetchImpl,
-				apiKey: "test-key",
-				providerRetryWait: noWait,
-				statefulResponses: true,
-				sessionId: "optout-session",
-				providerSessionState: new Map(),
-			};
-			const first = await streamOpenAIResponses(
-				model,
-				{ messages: [{ role: "user", content: "hi", timestamp: 1 }], tools },
-				options,
-			).result();
-			// A second turn on the same session is where chaining would add
-			// `previous_response_id` and force storage.
-			await streamOpenAIResponses(
-				model,
-				{
-					messages: [
-						{ role: "user", content: "hi", timestamp: 1 },
-						first,
-						{ role: "user", content: "again", timestamp: 2 },
-					],
-					tools,
-				},
-				options,
-			).result();
-
-			// Every path ran: the strict request, the non-strict fallback retry,
-			// and the second turn's request (carrying the first turn's history).
-			const strictFlags = postBodies.map(body => (body.tools as Array<{ strict?: boolean }>)[0].strict);
-			expect(strictFlags[0]).toBe(true);
-			expect(strictFlags.slice(1).every(strict => strict !== true)).toBe(true);
-			expect(postBodies.some(body => Array.isArray(body.input) && body.input.length > 1)).toBe(true);
-			for (const body of postBodies) {
-				expect(body.store).toBe(false);
-				expect(body.previous_response_id).toBeUndefined();
 			}
-		} finally {
-			if (previous === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-			else process.env.PI_MUSE_STORE_RESPONSES = previous;
+			const id = `resp_optout_${postBodies.length}`;
+			return new Response(
+				sseFrame({
+					type: "response.completed",
+					response: {
+						id,
+						status: "completed",
+						output: [
+							{
+								id: `msg_${postBodies.length}`,
+								type: "message",
+								status: "completed",
+								role: "assistant",
+								content: [{ type: "output_text", text: "ok", annotations: [] }],
+							},
+						],
+						usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+					},
+				} as { type: string }),
+				{ status: 200, headers: { "content-type": "text/event-stream" } },
+			);
+		}) as FetchImpl;
+		const base = bundledModel("muse-code");
+		const model: Model<"openai-responses"> = { ...base, compat: { ...base.compat, supportsStrictMode: true } };
+		const tools: Context["tools"] = [
+			{
+				name: "lookup",
+				description: "Look something up",
+				parameters: { type: "object", properties: { q: { type: "string" } }, required: ["q"] } as never,
+			},
+		];
+		const options = {
+			fetch: fetchImpl,
+			apiKey: "test-key",
+			providerRetryWait: noWait,
+			statefulResponses: true,
+			sessionId: "optout-session",
+			providerSessionState: new Map(),
+		};
+		const first = await streamOpenAIResponses(
+			model,
+			{ messages: [{ role: "user", content: "hi", timestamp: 1 }], tools },
+			options,
+		).result();
+		// A second turn on the same session is where chaining would add
+		// `previous_response_id` and force storage.
+		await streamOpenAIResponses(
+			model,
+			{
+				messages: [
+					{ role: "user", content: "hi", timestamp: 1 },
+					first,
+					{ role: "user", content: "again", timestamp: 2 },
+				],
+				tools,
+			},
+			options,
+		).result();
+
+		// Every path ran: the strict request, the non-strict fallback retry,
+		// and the second turn's request (carrying the first turn's history).
+		const strictFlags = postBodies.map(body => (body.tools as Array<{ strict?: boolean }>)[0].strict);
+		expect(strictFlags[0]).toBe(true);
+		expect(strictFlags.slice(1).every(strict => strict !== true)).toBe(true);
+		expect(postBodies.some(body => Array.isArray(body.input) && body.input.length > 1)).toBe(true);
+		for (const body of postBodies) {
+			expect(body.store).toBe(false);
+			expect(body.previous_response_id).toBeUndefined();
 		}
 	});
 });

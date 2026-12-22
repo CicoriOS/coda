@@ -26,7 +26,6 @@ import {
 	cfgProvidersAnthropicSlowMode,
 	cfgProvidersCacheRetention,
 	cfgProvidersMaxInFlightRequests,
-	cfgProvidersMuseCodeStoreResponses,
 	cfgProvidersOpenaiCodexDaybreak,
 	cfgProvidersOpenaiLiveSteering,
 	cfgProvidersOpenaiResponsesWebsockets,
@@ -135,11 +134,6 @@ export function createSettingsAwareStreamFn(
 						onLane: slowModeContext?.onLane,
 					})
 				: undefined;
-		// Opt-in: storage keeps prompts and outputs on Meta's side. The setting
-		// also reads PI_MUSE_STORE_RESPONSES, which overrides it while set.
-		const storeResponses =
-			streamOptions?.storeResponses ??
-			(model.provider === "muse-code" ? cfgProvidersMuseCodeStoreResponses.get(settings) : undefined);
 		// Per request from this session's settings: the process-wide default in
 		// pi-ai follows whichever session bound effects last.
 		const codexAccessPrograms =
@@ -182,7 +176,6 @@ export function createSettingsAwareStreamFn(
 			// An off switch, not a default: the agent loop always offers its queue.
 			liveSteering: cfgProvidersOpenaiLiveSteering.get(settings) ? streamOptions?.liveSteering : undefined,
 			...(fallbacks !== undefined ? { fallbacks } : {}),
-			...(storeResponses !== undefined ? { storeResponses } : {}),
 			// A per-call worker never switches models: no fallback chain, including a
 			// caller-supplied one, and Factory drops its own refusal chain.
 			...((typeof slowModeContext?.disableServerSideFallback === "function"

@@ -4,6 +4,8 @@
 
 ### Removed
 
+- Removed the Muse Code response-storage setting and its environment override.
+- Usage preflight and low-priority mode no longer check other logins before acting.
 - Removed startup quota probes and account selection by model discovery.
 - Removed the auth broker, gateway, credential transfer commands and upstream account and reset controls. `coda usage --history` reads local data.
 - Removed upstream login presets, provider pause settings and saved quota redemption from `/usage`.
