@@ -8,7 +8,7 @@ function makeModel(id: string, metadata: Partial<Pick<Model, "api" | "kind" | "w
 	return buildModel({
 		id,
 		name: id,
-		api: "ollama-chat",
+		api: "openai-completions",
 		provider: "fixture",
 		baseUrl: "https://example.com",
 		reasoning: false,
@@ -26,11 +26,8 @@ const groundedChat = makeModel("grounded-chat", { webSearch: "gemini" });
 const tiny = makeModel("tiny", { kind: "tiny" });
 const image = makeModel("image", { kind: "image" });
 const search = makeModel("search", { kind: "search" });
-const speech = makeModel("speech", { kind: "tts" });
-const localDictation = makeModel("local-dictation", { api: "local-inference", kind: "stt" });
-const cloudDictation = makeModel("cloud-dictation", { api: "openai-transcriptions", kind: "stt" });
 const judge = makeModel("judge", { kind: "judge" });
-const fixtures = [chat, explicitChat, groundedChat, tiny, image, search, speech, localDictation, cloudDictation, judge];
+const fixtures = [chat, explicitChat, groundedChat, tiny, image, search, judge];
 
 function acceptedIds(role: string, settings: Settings): string[] {
 	return fixtures.filter(getRoleInfo(role, settings).accepts).map(model => model.id);
@@ -41,13 +38,11 @@ describe("getRoleInfo", () => {
 		const settings = Settings.isolated({});
 
 		expect(acceptedIds("default", settings)).toEqual(["chat", "explicit-chat", "grounded-chat"]);
-		expect(acceptedIds("tiny", settings)).toEqual(["chat", "explicit-chat", "grounded-chat", "tiny"]);
-		expect(acceptedIds("memory", settings)).toEqual(["chat", "explicit-chat", "grounded-chat", "tiny"]);
+		expect(acceptedIds("tiny", settings)).toEqual(["chat", "explicit-chat", "grounded-chat"]);
+		expect(acceptedIds("memory", settings)).toEqual(["chat", "explicit-chat", "grounded-chat"]);
 		expect(acceptedIds("image", settings)).toEqual(["image"]);
 		expect(acceptedIds("web", settings)).toEqual(["grounded-chat", "search"]);
-		expect(acceptedIds("speech", settings)).toEqual(["speech"]);
-		expect(acceptedIds("dictation", settings)).toEqual(["local-dictation", "cloud-dictation"]);
-		expect(acceptedIds("judge", settings)).toEqual(["chat", "explicit-chat", "grounded-chat", "tiny", "judge"]);
+		expect(acceptedIds("judge", settings)).toEqual(["chat", "explicit-chat", "grounded-chat"]);
 	});
 
 	test("custom metadata overrides presentation without widening model acceptance", () => {

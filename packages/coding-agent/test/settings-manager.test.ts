@@ -17,7 +17,6 @@ import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
 
 import * as discovery from "@oh-my-pi/pi-coding-agent/discovery";
 import { editVariantForModel } from "@oh-my-pi/pi-coding-agent/utils/edit-mode";
-import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
 import { getAgentDbPath, getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import * as fileLock from "@oh-my-pi/pi-utils/file-lock";
@@ -1809,103 +1808,41 @@ describe("Settings", () => {
 	});
 
 	describe("kind role settings migration", () => {
-		type LegacyMigrationCase = readonly [
-			name: string,
-			path: string,
-			value: unknown,
-			expectedRoles: Record<string, string>,
-			expectedChains: Record<string, string[]>,
+		const cases: readonly [string, unknown][] = [
+			["providers.webSearchOrder", ["gemini", "exa"]],
+			["providers.webSearchExclude", ["xai", "public"]],
+			["providers.webSearchGeminiModel", "gemini-custom"],
+			["providers.webSearch", "exa"],
+			["providers.imageOrder", ["openai", "xai"]],
+			["providers.image", "xai"],
+			["providers.judgmentProvider", "llm"],
+			["providers.autoThinkingModel", "qwen3-1.7b"],
+			["providers.unexpectedStopModel", "gemma-3-1b"],
+			["providers.tinyModel", "lfm2-350m"],
+			["providers.memoryModel", "lfm2-1.2b"],
+			["tts.localModel", "phonon-31m"],
+			["stt.modelName", "fast"],
+			["speech.enabled", true],
 		];
 
-		const MODEL_PRIO = roleDefaultModels();
-		const imageOrderedHead = [
-			"openai/gpt-image-2",
-			"openai-codex/gpt-image-2",
-			"google-antigravity/gemini-3-pro-image",
-			"xai/grok-imagine-image",
-			"openrouter/google/gemini-3-pro-image",
-			"google/gemini-3-pro-image",
-			"deepinfra/black-forest-labs/FLUX-2-pro",
-		];
-		const imageOrderedCandidates = [
-			...imageOrderedHead,
-			...MODEL_PRIO.image.filter(selector => !imageOrderedHead.includes(selector)),
-		];
-		const imageXaiCandidates = [
-			"xai/grok-imagine-image",
-			...MODEL_PRIO.image.filter(selector => selector !== "xai/grok-imagine-image"),
-		];
-		const cases: LegacyMigrationCase[] = [
-			["retired web search order", "providers.webSearchOrder", ["gemini", "exa"], {}, {}],
-			["retired web search exclusions", "providers.webSearchExclude", ["xai", "public"], {}, {}],
-			["Gemini web model override", "providers.webSearchGeminiModel", "gemini-custom", {}, {}],
-			[
-				"image order",
-				"providers.imageOrder",
-				["openai", "openai-codex", "antigravity", "xai", "openrouter", "gemini", "deepinfra"],
-				{ image: imageOrderedCandidates[0] },
-				{ image: imageOrderedCandidates.slice(1) },
-			],
-			[
-				"judgment provider",
-				"providers.judgmentProvider",
-				"llm",
-				{ judge: "@tiny" },
-				{ judge: ["@smol", "@default"] },
-			],
-			[
-				"auto-thinking model",
-				"providers.autoThinkingModel",
-				"qwen3-1.7b",
-				{ judge: "typesafe/jev-1.14.0" },
-				{ judge: ["local/qwen3-1.7b", "@tiny", "@smol", "@default"] },
-			],
-			[
-				"unexpected-stop model",
-				"providers.unexpectedStopModel",
-				"gemma-3-1b",
-				{ judge: "typesafe/jev-1.14.0" },
-				{ judge: ["local/gemma-3-1b", "@tiny", "@smol", "@default"] },
-			],
-			["tiny model", "providers.tinyModel", "lfm2.5-230m", { tiny: "local/lfm2.5-230m" }, {}],
-			["memory model", "providers.memoryModel", "lfm2-1.2b", { memory: "local/lfm2-1.2b" }, {}],
-			["local speech model", "tts.localModel", "phonon-31m", {}, {}],
-			["fast dictation model", "stt.modelName", "fast", { dictation: "local/whisper-base" }, {}],
-			["balanced dictation model", "stt.modelName", "balanced", { dictation: "local/whisper-small" }, {}],
-			["turbo dictation model", "stt.modelName", "turbo", { dictation: "local/whisper-large-v3-turbo" }, {}],
-			["retired web search preference", "providers.webSearch", "exa", {}, {}],
-			[
-				"older image preference",
-				"providers.image",
-				"xai",
-				{ image: imageXaiCandidates[0] },
-				{ image: imageXaiCandidates.slice(1) },
-			],
-		];
+		it.each(cases)("discards nested and flat %s without reviving a provider", async (legacyPath, value) => {
+			const [root, key] = legacyPath.split(".");
+			for (const input of [{ [root]: { [key]: value } }, { [legacyPath]: value }]) {
+				await writeSettings(input);
+				const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-		it.each(cases)(
-			"migrates nested and flat %s settings",
-			async (_name, legacyPath, value, expectedRoles, expectedChains) => {
-				const [root, key] = legacyPath.split(".");
-				for (const input of [{ [root]: { [key]: value } }, { [legacyPath]: value }]) {
-					await writeSettings(input);
-					const settings = await Settings.init({ cwd: projectDir, agentDir });
+				expect(cfgModelRoles.get(settings)).toEqual({});
+				expect(cfgRetryFallbackChains.get(settings)).toEqual({});
 
-					expect(cfgModelRoles.get(settings)).toEqual(expectedRoles);
-					expect(cfgRetryFallbackChains.get(settings)).toEqual(expectedChains);
-
-					cfgDisplayShowTokenUsage.set(settings, true);
-					await settings.flush();
-					const saved = await readSettings();
-					expect(saved.modelRoles ?? {}).toEqual(expectedRoles);
-					expect((saved.retry as Record<string, unknown> | undefined)?.fallbackChains ?? {}).toEqual(
-						expectedChains,
-					);
-					expect(Object.hasOwn(saved, legacyPath)).toBe(false);
-					expect(Object.hasOwn((saved[root] as Record<string, unknown> | undefined) ?? {}, key)).toBe(false);
-				}
-			},
-		);
+				cfgDisplayShowTokenUsage.set(settings, true);
+				await settings.flush();
+				const saved = await readSettings();
+				expect(saved.modelRoles ?? {}).toEqual({});
+				expect((saved.retry as Record<string, unknown> | undefined)?.fallbackChains ?? {}).toEqual({});
+				expect(Object.hasOwn(saved, legacyPath)).toBe(false);
+				expect(Object.hasOwn((saved[root] as Record<string, unknown> | undefined) ?? {}, key)).toBe(false);
+			}
+		});
 
 		it("does not rewrite explicit fallback chains using retired search defaults", async () => {
 			await writeSettings({
@@ -2005,7 +1942,7 @@ describe("Settings", () => {
 			expect(Object.hasOwn(saved, "providers.webSearchOrder")).toBe(false);
 		});
 
-		it("preserves explicit roles and empty chains while prepending local tiny and memory models", async () => {
+		it("preserves explicit roles and empty chains without prepending retired local models", async () => {
 			await writeSettings({
 				modelRoles: {
 					web: "custom/web",
@@ -2040,8 +1977,8 @@ describe("Settings", () => {
 				speech: "custom/speech",
 				dictation: "custom/dictation",
 				judge: "custom/judge",
-				tiny: "local/lfm2.5-230m,custom/tiny,@smol",
-				memory: "local/lfm2-1.2b,custom/memory",
+				tiny: "custom/tiny,@smol",
+				memory: "custom/memory",
 			});
 			expect(cfgRetryFallbackChains.get(settings)).toEqual({
 				web: [],
@@ -2197,33 +2134,6 @@ describe("Settings", () => {
 			cfgDisplayShowTokenUsage.set(settings, true);
 			await settings.flush();
 			expect((await readSettings()).computer).toEqual({ enabled: true });
-		});
-
-		it("normalizes retired local tiny title models before role migration", async () => {
-			await writeSettings({ providers: { tinyModel: "lfm2-350m" } });
-
-			const settings = await Settings.init({ cwd: projectDir, agentDir });
-
-			expect(settings.getModelRole("tiny")).toBe("local/lfm2.5-350m");
-			cfgDisplayShowTokenUsage.set(settings, true);
-			await settings.flush();
-			const saved = await readSettings();
-			expect(saved.modelRoles).toEqual({ tiny: "local/lfm2.5-350m" });
-			expect(saved.providers).toBeUndefined();
-		});
-
-		it("normalizes retired flat tiny title keys before role migration", async () => {
-			await Bun.write(getConfigPath(), '"providers.tinyModel": lfm2-350m\n');
-
-			const settings = await Settings.init({ cwd: projectDir, agentDir });
-
-			expect(settings.getModelRole("tiny")).toBe("local/lfm2.5-350m");
-			cfgDisplayShowTokenUsage.set(settings, true);
-			await settings.flush();
-			const saved = await readSettings();
-			expect(saved.modelRoles).toEqual({ tiny: "local/lfm2.5-350m" });
-			expect(saved.providers).toBeUndefined();
-			expect("providers.tinyModel" in saved).toBe(false);
 		});
 
 		it("maps removed atom edit mode settings to hashline", async () => {

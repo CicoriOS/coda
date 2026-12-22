@@ -14,9 +14,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
-import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
 import {
 	expandTilde,
 	getAgentDbPath,
@@ -3288,44 +3285,6 @@ export class Settings {
 			}
 		}
 
-		// providers.parallelFetch (boolean) replaced by the providers.fetch reader
-		// priority enum. The new default ("auto") supersedes both old values —
-		// Parallel is now a deep fallback in the auto chain rather than the first
-		// choice — so drop the legacy key (flat and nested) and let the enum
-		// default apply.
-		const providersObj = raw.providers as Record<string, unknown> | undefined;
-		if (providersObj && "parallelFetch" in providersObj) {
-			delete providersObj.parallelFetch;
-		}
-		delete raw["providers.parallelFetch"];
-
-		// Retired local title models (replaced by the LFM2.5/Falcon refresh) map to
-		// their closest current equivalents. Without this a pinned retired key
-		// passes through as a stale string and title generation silently skips
-		// every turn instead of falling back (no online fallback by design).
-		const RETIRED_TINY_TITLE_MODELS: Record<string, string> = {
-			"lfm2-350m": "lfm2.5-350m",
-			"lfm2-700m": "lfm2.5-350m",
-			"qwen3-0.6b": "lfm2.5-350m",
-			"qwen2.5-0.5b": "lfm2.5-230m",
-			"gemma-270m": "falcon-h1-90m",
-		};
-		const migrateTinyModelValue = (value: unknown): string | undefined =>
-			typeof value === "string" ? RETIRED_TINY_TITLE_MODELS[value] : undefined;
-		// Quoted-dotted flat keys (`"providers.tinyModel"` in YAML/legacy JSON)
-		// promote into the nested setting; nested wins when both are present.
-		const flatTinyModel = migrateTinyModelValue(raw["providers.tinyModel"]);
-		if (flatTinyModel !== undefined) {
-			const providersRoot = isRecord(raw.providers) ? raw.providers : {};
-			if (typeof providersRoot.tinyModel !== "string") providersRoot.tinyModel = flatTinyModel;
-			raw.providers = providersRoot;
-			delete raw["providers.tinyModel"];
-		}
-		if (providersObj) {
-			const migrated = migrateTinyModelValue(providersObj.tinyModel);
-			if (migrated !== undefined) providersObj.tinyModel = migrated;
-		}
-
 		// Map legacy `memories.enabled` boolean to the explicit `memory.backend`
 		// enum if the latter hasn't been set yet. Idempotent: subsequent
 		// migrations are no-ops once memory.backend is materialised.
@@ -3631,161 +3590,33 @@ export class Settings {
 		delete raw["mcp.discoveryMode"];
 		delete raw["mcp.discoveryDefaultServers"];
 
-		// Retired provider/model selectors now live in modelRoles plus explicit
-		// retry chains. Read nested and quoted-dotted forms from the same layer;
-		// an owned nested key wins even when its value is undefined. Every legacy
-		// key is removed after inspection so it cannot leak back into config.yml.
-		function migrateKindRoleSettings(): void {
-			const providerSettings = isRecord(raw.providers) ? raw.providers : undefined;
-			const ttsSettings = isRecord(raw.tts) ? raw.tts : undefined;
-			const sttSettings = isRecord(raw.stt) ? raw.stt : undefined;
-			const legacy = (root: Record<string, unknown> | undefined, key: string, flatKey: string): unknown =>
-				root && Object.hasOwn(root, key) ? root[key] : raw[flatKey];
-			const removeLegacy = (root: Record<string, unknown> | undefined, key: string, flatKey: string): void => {
-				if (root) delete root[key];
-				delete raw[flatKey];
-			};
-			const dedupe = (values: readonly string[]): string[] => [...new Set(values)];
-
-			const roles = isRecord(raw.modelRoles) ? raw.modelRoles : {};
-			const retrySettings = isRecord(raw.retry) ? raw.retry : {};
-			const fallbackChains = isRecord(retrySettings.fallbackChains) ? retrySettings.fallbackChains : {};
-			let rolesChanged = false;
-			let fallbackChainsChanged = false;
-			const setRoleChain = (role: string, candidates: readonly string[]): void => {
-				if (candidates.length === 0) return;
-				if (!Object.hasOwn(roles, role)) {
-					roles[role] = candidates[0];
-					rolesChanged = true;
-				}
-				if (!Object.hasOwn(fallbackChains, role)) {
-					fallbackChains[role] = candidates.slice(1);
-					fallbackChainsChanged = true;
-				}
-			};
-
-			const bundledSelector = (
-				provider: string,
-				pick: (model: Model<Api>) => string | undefined,
-			): string | undefined => {
-				for (const model of getBundledModels(provider as GeneratedProvider)) {
-					const id = pick(model);
-					if (id) return `${provider}/${id}`;
-				}
-				return undefined;
-			};
-			const legacyImage = legacy(providerSettings, "image", "providers.image");
-			const legacyImageOrder = legacy(providerSettings, "imageOrder", "providers.imageOrder");
-			const legacyImageProviders: Record<string, string> = {
-				openai: "openai",
-				"openai-codex": "openai-codex",
-				antigravity: "google-antigravity",
-				xai: "xai",
-				gemini: "google",
-				deepinfra: "deepinfra",
-			};
-			const imageSelector = (provider: string): string | undefined => {
-				// OpenRouter rows carry no gemini image-model swap (the gemini class
-				// binds to Google transports only), so its legacy target stays literal.
-				if (provider === "openrouter") return "openrouter/google/gemini-3-pro-image";
-				const catalogProvider = legacyImageProviders[provider];
-				return catalogProvider ? bundledSelector(catalogProvider, model => model.imageModel) : undefined;
-			};
-			const orderedImageProviders = Array.isArray(legacyImageOrder)
-				? legacyImageOrder
-				: typeof legacyImage === "string" && legacyImage !== "auto"
-					? [legacyImage]
-					: [];
-			const orderedImageSelectors = orderedImageProviders.flatMap(value =>
-				typeof value === "string" ? (imageSelector(value) ?? []) : [],
-			);
-			if (orderedImageSelectors.length > 0) {
-				setRoleChain("image", dedupe([...orderedImageSelectors, ...roleDefaultModels().image]));
-			}
-
-			const legacySttModel = legacy(sttSettings, "modelName", "stt.modelName");
-			const dictationSelector =
-				legacySttModel === "fast" || legacySttModel === "whisper-base"
-					? "local/whisper-base"
-					: legacySttModel === "balanced" || legacySttModel === "whisper-small"
-						? "local/whisper-small"
-						: legacySttModel === "turbo" || legacySttModel === "whisper-large-v3-turbo"
-							? "local/whisper-large-v3-turbo"
-							: undefined;
-			if (dictationSelector && !Object.hasOwn(roles, "dictation")) {
-				roles.dictation = dictationSelector;
-				rolesChanged = true;
-			}
-
-			const legacyJudgmentProvider = legacy(providerSettings, "judgmentProvider", "providers.judgmentProvider");
-			const legacyAutoThinkingModel = legacy(providerSettings, "autoThinkingModel", "providers.autoThinkingModel");
-			const legacyUnexpectedStopModel = legacy(
-				providerSettings,
-				"unexpectedStopModel",
-				"providers.unexpectedStopModel",
-			);
-			const nonDefaultJudge =
-				(typeof legacyJudgmentProvider === "string" && legacyJudgmentProvider !== "auto") ||
-				(typeof legacyAutoThinkingModel === "string" && legacyAutoThinkingModel !== "online") ||
-				(typeof legacyUnexpectedStopModel === "string" && legacyUnexpectedStopModel !== "online");
-			if (nonDefaultJudge) {
-				const judgeCandidates: string[] = [];
-				if (legacyJudgmentProvider !== "llm") judgeCandidates.push("typesafe/jev-1.14.0");
-				if (typeof legacyAutoThinkingModel === "string" && legacyAutoThinkingModel !== "online") {
-					judgeCandidates.push(`local/${legacyAutoThinkingModel}`);
-				}
-				if (typeof legacyUnexpectedStopModel === "string" && legacyUnexpectedStopModel !== "online") {
-					judgeCandidates.push(`local/${legacyUnexpectedStopModel}`);
-				}
-				judgeCandidates.push("@tiny", "@smol", "@default");
-				setRoleChain("judge", dedupe(judgeCandidates));
-			}
-
-			const prependLocalRole = (role: "tiny" | "memory", model: unknown): void => {
-				if (typeof model !== "string" || model === "online" || model.length === 0) return;
-				const selector = `local/${model}`;
-				const configured = typeof roles[role] === "string" ? roles[role] : undefined;
-				const patterns = configured
-					? configured
-							.split(",")
-							.map(pattern => pattern.trim())
-							.filter(Boolean)
-					: [];
-				roles[role] = dedupe([selector, ...patterns]).join(",");
-				rolesChanged = true;
-			};
-			prependLocalRole("tiny", legacy(providerSettings, "tinyModel", "providers.tinyModel"));
-			prependLocalRole("memory", legacy(providerSettings, "memoryModel", "providers.memoryModel"));
-
-			for (const key of [
-				"webSearch",
-				"webSearchOrder",
-				"webSearchExclude",
-				"webSearchGeminiModel",
-				"image",
-				"imageOrder",
-				"tts",
-				"judgmentProvider",
-				"autoThinkingModel",
-				"unexpectedStopModel",
-				"tinyModel",
-				"memoryModel",
-			]) {
-				removeLegacy(providerSettings, key, `providers.${key}`);
-			}
-			removeLegacy(ttsSettings, "localModel", "tts.localModel");
-			removeLegacy(sttSettings, "modelName", "stt.modelName");
-
-			if (rolesChanged) raw.modelRoles = roles;
-			if (fallbackChainsChanged) {
-				retrySettings.fallbackChains = fallbackChains;
-				raw.retry = retrySettings;
-			}
-			if (providerSettings && Object.keys(providerSettings).length === 0) delete raw.providers;
-			if (ttsSettings && Object.keys(ttsSettings).length === 0) delete raw.tts;
-			if (sttSettings && Object.keys(sttSettings).length === 0) delete raw.stt;
+		// Discard retired selectors without creating local model roles or fallback chains.
+		const providerSettings = isRecord(raw.providers) ? raw.providers : undefined;
+		for (const key of [
+			"parallelFetch",
+			"webSearch",
+			"webSearchOrder",
+			"webSearchExclude",
+			"webSearchGeminiModel",
+			"image",
+			"imageOrder",
+			"tts",
+			"judgmentProvider",
+			"autoThinkingModel",
+			"unexpectedStopModel",
+			"tinyModel",
+			"tinyModelDevice",
+			"tinyModelDtype",
+			"memoryModel",
+		]) {
+			if (providerSettings) delete providerSettings[key];
+			delete raw[`providers.${key}`];
 		}
-		migrateKindRoleSettings();
+		if (providerSettings && Object.keys(providerSettings).length === 0) delete raw.providers;
+		for (const domain of ["stt", "tts", "speech", "speechgen"]) delete raw[domain];
+		for (const key in raw) {
+			if (/^(?:stt|tts|speech|speechgen)\./.test(key)) delete raw[key];
+		}
 
 		// Consolidate the retired Exa suite toggles onto the sole remaining
 		// provider switch. The old runtime required both `enabled` and

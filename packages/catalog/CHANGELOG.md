@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Removed speech, dictation and dedicated judgment models from role defaults.
+
 ## [19.2.1] - 2026-11-25
 
 ### Fixed
