@@ -22,7 +22,6 @@ export const OMP_BUILTIN_TOOL_NAMES: readonly string[] = [
   "rewind",
   "context_notes",
   "new_context",
-  "security_scan",
   "task",
   "wait",
   "todo",

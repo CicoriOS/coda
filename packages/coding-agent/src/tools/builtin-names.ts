@@ -18,7 +18,6 @@ export const BUILTIN_TOOL_NAMES = [
 	"rewind",
 	"context_notes",
 	"new_context",
-	"security_scan",
 	"task",
 	"wait",
 	"todo",
@@ -79,7 +78,6 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	memory_edit: { summary: "Edit or forget long-term memories", defaultState: "off" },
 	learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
 	manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
-	security_scan: { summary: "Run security scans", defaultState: "off" },
 };
 
 export const HIDDEN_TOOL_NAMES = ["yield", "goal", "think"] as const;

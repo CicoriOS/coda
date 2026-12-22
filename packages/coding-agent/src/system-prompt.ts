@@ -598,8 +598,6 @@ export interface BuildSystemPromptOptions {
 	workspaceTree?: WorkspaceTree | Promise<WorkspaceTree>;
 	/** Active `memory.backend` id; undefined when memory is off. */
 	memoryBackend?: string;
-	/** Whether the read-only security:// resource namespace is active. */
-	securityEnabled?: boolean;
 	/** Whether the user approves `cfg://` writes for this session; gates advertising `cfg://`. */
 	settingsApproval?: boolean;
 	/** Whether `out://` writes reach the user as transcript replies; gates advertising `out://`. */
@@ -754,7 +752,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		scoutAvailable = true,
 		delegationBias = "balanced",
 		memoryBackend,
-		securityEnabled = false,
 		settingsApproval = false,
 		outReplies = false,
 		crossInstanceAgents = false,
@@ -1065,7 +1062,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		skillUriAccess: hasSkillUriAccess,
 		ruleCount: rules?.length ?? 0,
 		memoryBackend,
-		securityEnabled,
 		settingsApproval,
 		outReplies,
 		crossInstanceAgents,

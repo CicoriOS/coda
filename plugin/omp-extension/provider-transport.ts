@@ -3,7 +3,7 @@ import { CGSCONNECT_ORIGIN, CHANNEL_API, channelOfPath } from "@cgscli/connect";
 
 // Client tools eligible for case/prefix normalization, not Anthropic server tools.
 const CLIENT_TOOLS: Record<string, true> = {
-  read: true, security_scan: true, bash: true, edit: true, ast_grep: true, ast_edit: true, ask: true,
+  read: true, bash: true, edit: true, ast_grep: true, ast_edit: true, ask: true,
   debug: true, eval: true, github: true, glob: true, grep: true, find: true, lsp: true, checkpoint: true,
   rewind: true, context_notes: true, new_context: true, task: true, wait: true, todo: true,
   web_search: true, write: true, memory_edit: true, retain: true, recall: true, reflect: true,

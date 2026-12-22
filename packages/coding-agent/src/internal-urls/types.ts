@@ -157,7 +157,6 @@ export interface SchemeHost {
 	ruleCount: number;
 	/** Active `memory.backend` id; undefined when memory is off. */
 	memoryBackend?: string;
-	securityEnabled: boolean;
 	/** The user approves `cfg://` writes for this session (top-level TUI session). */
 	settingsApproval: boolean;
 	/** `out://` writes reach the user as transcript replies: `out.enabled` is on in the top-level TUI session. */

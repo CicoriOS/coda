@@ -12,7 +12,6 @@ afterAll(() => setCurrentTheme(restoreTheme));
 const host: SchemeHost = {
 	skillUriAccess: false,
 	ruleCount: 0,
-	securityEnabled: false,
 	settingsApproval: false,
 	outReplies: false,
 	subagent: false,
