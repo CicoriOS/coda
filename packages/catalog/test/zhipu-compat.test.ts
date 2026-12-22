@@ -1,9 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { zhipuCodingPlanModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 /**
  * Resolver-branch coverage for the `isZhipu` path added by the
@@ -148,103 +145,5 @@ describe("openai-completions compat — GLM coding-plan stream idle timeout", ()
 			baseUrl: "https://opencode.ai/zen/go/v1",
 		}).compat;
 		expect(kimi.streamIdleTimeoutMs).toBeUndefined();
-	});
-});
-
-describe("zhipu-coding-plan model discovery", () => {
-	it("uses the dedicated Coding Plan endpoint by default", async () => {
-		let requestedUrl = "";
-		const mockFetch: FetchImpl = Object.assign(
-			async (input: string | Request | URL): Promise<Response> => {
-				requestedUrl = input instanceof Request ? input.url : String(input);
-				return new Response(JSON.stringify({ data: [{ id: "glm-5.1", name: "GLM-5.1" }] }), {
-					headers: { "content-type": "application/json" },
-				});
-			},
-			{ preconnect: fetch.preconnect },
-		);
-
-		const options = zhipuCodingPlanModelManagerOptions({ apiKey: "test-key", fetch: mockFetch });
-		expect(typeof options.fetchDynamicModels).toBe("function");
-		expect(options.dynamicModelsAuthoritative).toBe(true);
-		const models = await options.fetchDynamicModels?.();
-
-		expect(requestedUrl).toBe("https://open.bigmodel.cn/api/coding/paas/v4/models");
-		expect(models?.[0]?.id).toBe("glm-5.1");
-		expect(models?.[0]?.baseUrl).toBe("https://open.bigmodel.cn/api/coding/paas/v4");
-	});
-
-	it("keeps FlashX reasoning and image support across bundled and discovered coding-plan models", async () => {
-		const mockFetch: FetchImpl = Object.assign(
-			async (): Promise<Response> =>
-				new Response(
-					JSON.stringify({
-						data: [
-							{ id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
-							{ id: "glm-5.3-flashx", name: "GLM-5.3-FlashX" },
-							{ id: "glm-4.7-flashx", name: "GLM-4.7-FlashX" },
-							{ id: "glm-4.7-flash", name: "GLM-4.7-Flash" },
-						],
-					}),
-					{ headers: { "content-type": "application/json" } },
-				),
-			{ preconnect: fetch.preconnect },
-		);
-
-		const options = zhipuCodingPlanModelManagerOptions({ apiKey: "test-key", fetch: mockFetch });
-		const models = await options.fetchDynamicModels?.();
-		const flash53 = models?.find(model => model.id === "glm-5.3-flash");
-		const flashx53 = models?.find(model => model.id === "glm-5.3-flashx");
-		const flashx47 = models?.find(model => model.id === "glm-4.7-flashx");
-		const bundled = getBundledModel<"openai-completions">("zhipu-coding-plan", "glm-5.3-flashx");
-
-		expect(bundled).toMatchObject({
-			api: "openai-completions",
-			baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
-			contextWindow: 1_000_000,
-			maxTokens: 131_072,
-			input: ["text", "image"],
-			thinking: { mode: "effort", efforts: ["low", "high", "max"], defaultLevel: "max", requiresEffort: true },
-		});
-		expect(flashx53 && buildModel(flashx53)).toMatchObject({
-			reasoning: true,
-			input: ["text", "image"],
-			contextWindow: 1_000_000,
-			maxTokens: 131_072,
-			thinking: { mode: "effort", efforts: ["low", "high", "max"], defaultLevel: "max", requiresEffort: true },
-		});
-		const flash47 = models?.find(model => model.id === "glm-4.7-flash");
-
-		expect(flash53?.reasoning).toBe(true);
-		expect(flash53 && buildModel(flash53).input).toEqual(["text", "image"]);
-		// Older flash SKUs claim no reasoning identity and stay text-only.
-		expect(flash47?.reasoning).toBeUndefined();
-		expect(flash47 && buildModel(flash47).input).toEqual(["text"]);
-		expect(flashx47?.reasoning).toBeUndefined();
-		expect(flashx47 && buildModel(flashx47).input).toEqual(["text"]);
-	});
-
-	it("ships GLM-5.4 with vision, 1M context, and the mandatory-thinking ladder on both coding plans", async () => {
-		const mockFetch: FetchImpl = Object.assign(
-			async (): Promise<Response> =>
-				new Response(JSON.stringify({ data: [{ id: "glm-5.4", name: "GLM-5.4" }] }), {
-					headers: { "content-type": "application/json" },
-				}),
-			{ preconnect: fetch.preconnect },
-		);
-		const discovered = (
-			await zhipuCodingPlanModelManagerOptions({ apiKey: "test-key", fetch: mockFetch }).fetchDynamicModels?.()
-		)?.find(model => model.id === "glm-5.4");
-		const expected = {
-			reasoning: true,
-			input: ["text", "image"],
-			contextWindow: 1_000_000,
-			maxTokens: 131_072,
-			thinking: { efforts: ["low", "high", "max"], defaultLevel: "max", requiresEffort: true },
-		};
-
-		expect(discovered && buildModel(discovered)).toMatchObject(expected);
-		expect(getBundledModel("zhipu-coding-plan", "glm-5.4")).toMatchObject(expected);
-		expect(getBundledModel("zai", "glm-5.4")).toMatchObject(expected);
 	});
 });

@@ -1349,10 +1349,9 @@ function resolveStyled(target: ResolveTarget): ResolvedAxes {
 function buildResolveTarget(
 	spec: CatalogPolicyInputs,
 	identity: ModelIdentity,
-	providerType = spec.providerType ?? ruleHostOf(spec.provider),
 ): ResolveTarget {
 	const target: ResolveTarget = {
-		provider: providerType,
+		provider: spec.providerType ?? ruleHostOf(spec.provider),
 		api: spec.api,
 		class: identity.class,
 		model: policyModelId(spec),
@@ -1365,13 +1364,6 @@ function buildResolveTarget(
 
 function specUsesApi<TApi extends Api>(spec: ModelSpec<Api>, api: TApi): spec is ModelSpec<TApi> {
 	return spec.api === api;
-}
-
-/** Resolve the request adapter assigned to a discovery backend before materialization. */
-export function resolveDiscoveryApi(spec: ModelSpec<Api>, providerType: string): Api {
-	const identity = resolveIdentity(spec);
-	const discoveryApi = resolveCascade(buildResolveTarget(spec, identity, providerType)).catalog.discoveryApi;
-	return typeof discoveryApi === "string" ? discoveryApi : spec.api;
 }
 
 /**

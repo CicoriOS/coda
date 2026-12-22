@@ -8,7 +8,6 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { __resetDirsFromEnvForTests, logger, removeWithRetries } from "@oh-my-pi/pi-utils";
 import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import { AsyncJobManager } from "../../src/async/job-manager";
@@ -278,7 +277,6 @@ afterEach(async () => {
 	IrcBus.resetGlobalForTests();
 	authStorage.close();
 	AgentStorage.close();
-	closeModelCache();
 	for (const key of ENV_KEYS) setEnv(key, savedEnv[key]);
 	__resetDirsFromEnvForTests();
 	await removeWithRetries(root);

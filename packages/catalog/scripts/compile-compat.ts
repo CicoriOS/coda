@@ -1,8 +1,7 @@
 /**
  * `bun run gen:compat` — compiles `src/compat/rules/` into
  * `src/compat/rules.json`, the committed compiled form the runtime engine
- * imports. Mirrors the models.json discipline: deterministic output,
- * regenerate + commit together with rule changes.
+ * imports. Regenerate and commit it together with rule changes.
  */
 import * as path from "node:path";
 import { compileCompatRules, renderAuthIds, renderProviderIds } from "./compat-compiler";

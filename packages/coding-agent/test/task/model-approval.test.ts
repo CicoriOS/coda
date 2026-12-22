@@ -4,8 +4,6 @@ import * as path from "node:path";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { factoryDroidRegistry } from "@oh-my-pi/pi-catalog/compat/factory-droid";
-import { buildFactoryDroidModel } from "@oh-my-pi/pi-catalog/discovery";
 import { getModelMatchPreferences, parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
@@ -53,13 +51,7 @@ const pinnedSonnet = parseModelPattern("openrouter/anthropic/claude-sonnet-4.5@a
 // Separate catalog models: the base costs 8x the `:low` variant's input price.
 const codingRouter = routerModel("nanogpt", "nanogpt/coding-router", "https://nano-gpt.com/api/v1");
 const codingRouterLow = routerModel("nanogpt", "nanogpt/coding-router:low", "https://nano-gpt.com/api/v1");
-const droidFable = buildModel(
-	buildFactoryDroidModel(
-		factoryDroidRegistry().find(entry => entry.spec.id === "claude-fable-5")!,
-		{ apiProviders: ["anthropic"] },
-	),
-);
-const chat = [target, other, bracketed, bracketImposter, sonnet, codingRouter, codingRouterLow, droidFable];
+const chat = [target, other, bracketed, bracketImposter, sonnet, codingRouter, codingRouterLow];
 const registry = {
 	getAll: () => [...chat, image],
 	getAvailable: (kind?: string) => (kind === "chat" ? chat : [...chat, image]),
@@ -226,12 +218,6 @@ const rows: Row[] = [
 			"task.perCallModelAllow": ["nanogpt/nanogpt/coding-router:low"],
 		},
 		model: codingRouterLow,
-		approved: true,
-	},
-	{
-		name: "a configured Factory chat role grants its model like any other provider",
-		settings: { modelRoles: { review: "factory-droid/claude-fable-5" } },
-		model: droidFable,
 		approved: true,
 	},
 	{

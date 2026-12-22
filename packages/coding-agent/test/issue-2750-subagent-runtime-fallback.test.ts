@@ -7,7 +7,6 @@ import type { Api, AssistantMessage, Model } from "@oh-my-pi/pi-ai";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
@@ -762,9 +761,8 @@ describe("subagent runtime fallback on a real provider error", () => {
 		vi.restoreAllMocks();
 		for (const key of ENV_KEYS) restoreEnvValue(key, savedEnv[key]);
 		__resetDirsFromEnvForTests();
-		// The child opened agent.db and models.db under root; Windows cannot delete open files.
+		// The child opened agent.db under root; Windows cannot delete open files.
 		AgentStorage.close();
-		closeModelCache();
 		await removeWithRetries(root);
 	});
 

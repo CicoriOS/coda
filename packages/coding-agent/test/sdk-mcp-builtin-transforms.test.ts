@@ -3,7 +3,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -41,7 +40,6 @@ describe("createAgentSession built-in MCP transforms", () => {
 
 	afterAll(() => {
 		authStorage.close();
-		closeModelCache();
 		setAgentDir(originalAgentDir);
 		if (fs.existsSync(isolatedHome)) removeSyncWithRetries(isolatedHome);
 	});

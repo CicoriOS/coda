@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { CfgProtocolHandler, setCfgApprovalHost } from "@oh-my-pi/pi-coding-agent/internal-urls/cfg-protocol";
 import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
@@ -62,7 +61,6 @@ describe("cfg:// approval prompt wiring", () => {
 		AgentStorage.close();
 		HistoryStorage.close();
 		closeSessionIndex();
-		closeModelCache();
 		await fs.rm(tmp, { recursive: true, force: true });
 	});
 

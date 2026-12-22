@@ -22,7 +22,7 @@ import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { CompactionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { Message } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -45,6 +45,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 		// Default context windows: without its own settings the registry reads the
 		// process-global ones, which an earlier file may have loaded from the user's config.
 		modelRegistry = new ModelRegistry(authStorage, { settings: Settings.isolated() });
+		registerTestModels(modelRegistry, "anthropic");
 		sessionManager = SessionManager.inMemory();
 
 		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
@@ -184,9 +185,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 
 	it("rejects non-shrinking remote/soft auto-compactions instead of committing tokensAfter >= tokensBefore", async () => {
 		const customSessionManager = SessionManager.inMemory();
-		const model = modelRegistry.find("anthropic", "claude-haiku-5-5");
-		if (!model) throw new Error("Expected anthropic/claude-haiku-5-5 model in registry");
-		expect(model.contextWindow).toBe(100_000);
+		const model = { ...getBundledModel("anthropic", "claude-haiku-5-5"), contextWindow: 100_000 };
 
 		// Under testEnv byteEstimate (4 chars/token), 4 chars = 1 token.
 		const seed: Message[] = [
@@ -295,9 +294,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 
 	it("compacts a 100k-window session at its configured 40% trigger and lands the result in the recovery band", async () => {
 		const customSessionManager = SessionManager.inMemory();
-		const model = modelRegistry.find("anthropic", "claude-haiku-5-5");
-		if (!model) throw new Error("Expected anthropic/claude-haiku-5-5 model in registry");
-		expect(model.contextWindow).toBe(100_000);
+		const model = { ...getBundledModel("anthropic", "claude-haiku-5-5"), contextWindow: 100_000 };
 
 		const agent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
@@ -396,8 +393,6 @@ describe("AgentSession snapcompact no-reduction guard on a resumed session that 
 		authStorage?.close();
 		vi.restoreAllMocks();
 		setAgentDir(originalAgentDir);
-		// The model registry opened `<agentDir>/models.db`; Windows cannot delete an open database.
-		closeModelCache();
 		await tempDir?.remove();
 	});
 
@@ -439,6 +434,7 @@ describe("AgentSession snapcompact no-reduction guard on a resumed session that 
 		authStorage = await AuthStorage.create(":memory:");
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected bundled claude-sonnet-4-5 model");
 		const model = { ...bundled, contextWindow: 200_000, maxTokens: 64_000 };

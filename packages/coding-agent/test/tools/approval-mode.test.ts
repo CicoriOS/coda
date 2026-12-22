@@ -3,7 +3,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
@@ -72,9 +71,8 @@ describe("tools.approvalMode setting", () => {
 	afterAll(async () => {
 		await session.dispose();
 		authStorage.close();
-		// The session opened `<agentDir>/agent.db` and `models.db`; Windows cannot delete open databases.
+		// The session opened `<agentDir>/agent.db`; Windows cannot delete open databases.
 		AgentStorage.close();
-		closeModelCache();
 		removeSyncWithRetries(tempDir);
 	});
 

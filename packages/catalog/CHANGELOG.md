@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed provider managers, model discovery, the models.dev fallback, on-disk catalog caches and upstream catalog generation.
 - Removed the persistent endpoint cache for thinking probes.
 - Removed speech, dictation and dedicated judgment models from role defaults.
 

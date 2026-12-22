@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readlinePromises from "node:readline/promises";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
@@ -141,8 +140,6 @@ afterEach(async () => {
 	setProjectDir(originalProject);
 	for (const key of ENV_KEYS) restoreEnvValue(key, originalEnv[key]);
 	__resetDirsFromEnvForTests();
-	// Startup opens `<agent>/models.db` under the temp root; Windows cannot remove it while it is open.
-	closeModelCache();
 	await tempDir.remove();
 });
 

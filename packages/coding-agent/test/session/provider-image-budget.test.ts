@@ -10,7 +10,7 @@ import type {
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
+import { toModelSpec } from "@oh-my-pi/pi-catalog/model-spec";
 import { decorateContextImages } from "@oh-my-pi/pi-coding-agent/blob-broker/context-images";
 import {
 	capArchiveFrameBytes,
@@ -644,7 +644,7 @@ describe("provider context image budgets", () => {
 			"Foundry's FOUNDRY_BASE_URL",
 			{ CLAUDE_CODE_USE_FOUNDRY: "1", FOUNDRY_BASE_URL: "https://foundry-proxy.example" },
 		],
-	] as const)("does not apply Anthropic's byte policy to an official model rerouted by %s", (_, reroute) => {
+	] as const)("keeps the registered Anthropic byte policy despite %s", (_, reroute) => {
 		const frame = (fill: string) => image(fill.repeat(1_600_000));
 		const context: Context = {
 			systemPrompt: [],
@@ -670,14 +670,8 @@ describe("provider context image budgets", () => {
 			expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).not.toBe(context);
 			expect(capArchiveFrameBytes(context, ANTHROPIC_MODEL)).toBe(context);
 			Object.assign(Bun.env, reroute);
-			expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).toBe(context);
-			// The proxy's 3 MB frame budget keeps only the newest frame.
-			const capped = capArchiveFrameBytes(context, ANTHROPIC_MODEL);
-			expect(imageData(capped)).toEqual([
-				"C".repeat(1_600_000),
-				HALF_ANTHROPIC_IMAGE_BUDGET,
-				HALF_ANTHROPIC_IMAGE_BUDGET,
-			]);
+			expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).not.toBe(context);
+			expect(capArchiveFrameBytes(context, ANTHROPIC_MODEL)).toBe(context);
 		} finally {
 			for (const [key, value] of previous) {
 				if (value === undefined) delete Bun.env[key];

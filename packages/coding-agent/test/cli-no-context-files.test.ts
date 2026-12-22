@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, type Mock, spyOn } from "bun:test";
 import * as os from "node:os";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -58,7 +57,6 @@ describe("--no-context-files", () => {
 
 	afterAll(async () => {
 		authStorage.close();
-		closeModelCache();
 		homedirSpy.mockRestore();
 		for (const key of ENV_KEYS) {
 			if (originalEnv[key] === undefined) delete process.env[key];

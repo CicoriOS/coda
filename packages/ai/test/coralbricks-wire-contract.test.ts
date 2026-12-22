@@ -10,9 +10,7 @@
 import { describe, expect, it } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import { coralbricksModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
 
 const CORALBRICKS_BASE_URL = "https://inference.coralbricks.ai/v1";
 
@@ -126,47 +124,6 @@ describe("CoralBricks wire contract", () => {
 		// clamping to the lowest effort like the GLM SKUs.
 		const off = await captureRequest(requireBundled("deepseek-v4.1-flash-fast"), { disableReasoning: true });
 		expect(off.payload.reasoning_effort).toBe("none");
-	});
-
-	it("uses discovery metadata to encode effort and off for models without KDL entries", async () => {
-		const options = coralbricksModelManagerOptions({
-			apiKey: "cb-test-key",
-			fetch: async () =>
-				Response.json({
-					data: [
-						{
-							id: "coral-future-optional",
-							supports_reasoning: true,
-							context_length: 32768,
-							reasoning: {
-								supported_efforts: ["low", "high", "max"],
-								default_effort: "none",
-								mandatory: false,
-								disable: { reasoning_effort: "none" },
-							},
-						},
-						{
-							id: "coral-future-mandatory",
-							supports_reasoning: true,
-							context_length: 32768,
-							reasoning: {
-								supported_efforts: ["low", "high", "max"],
-								default_effort: "max",
-								mandatory: true,
-								disable: null,
-							},
-						},
-					],
-				}),
-		});
-		const models = (await options.fetchDynamicModels?.())?.map(model => buildModel(model));
-		const optional = models?.find(model => model.id === "coral-future-optional");
-		const mandatory = models?.find(model => model.id === "coral-future-mandatory");
-		if (!optional || !mandatory) throw new Error("Expected discovered reasoning models");
-		expect((await captureRequest(optional, { reasoning: "high" })).payload.reasoning_effort).toBe("high");
-		expect((await captureRequest(optional, { disableReasoning: true })).payload.reasoning_effort).toBe("none");
-		expect((await captureRequest(optional, {})).payload.reasoning_effort).toBeUndefined();
-		expect((await captureRequest(mandatory, { disableReasoning: true })).payload.reasoning_effort).toBe("low");
 	});
 
 	it("parses streamed reasoning_content into a thinking block ahead of content", async () => {

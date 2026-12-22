@@ -5,10 +5,8 @@ import * as path from "node:path";
 import type { AgentState } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import type { ScopedModel } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import * as pluginHelpers from "@oh-my-pi/pi-coding-agent/discovery/helpers";
 import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
@@ -131,7 +129,6 @@ describe("startup model fallback notice after first-run setup", () => {
 			throw err;
 		}
 		closeSessionIndex();
-		closeModelCache();
 		await fs.rm(tmp, { recursive: true, force: true });
 	});
 
@@ -168,7 +165,6 @@ describe("startup model fallback notice after first-run setup", () => {
 			mode = this;
 			throw interrupted;
 		});
-		spyOn(ModelRegistry.prototype, "refreshInBackground").mockImplementation(() => {});
 		spyOn(pluginHelpers, "preloadPluginRoots").mockResolvedValue(undefined);
 		beginStartupComposer({
 			driver: memoryTerminal({ columns: 80, rows: 24 }).options,

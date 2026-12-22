@@ -1,4 +1,4 @@
-import { toModelSpec } from "../provider-models/bundled-references";
+import { toModelSpec } from "../model-spec";
 import type { Model } from "../types";
 import { onCascadeRulesChange } from "./cascade";
 import { resolveCatalogAxes } from "./resolve";

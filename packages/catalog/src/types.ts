@@ -5,7 +5,7 @@ import type { DatedCostCard } from "./pricing";
 // Re-exported from @oh-my-pi/pi-utils so the whole workspace shares one
 // `fetch`-compatible signature (tls-fetch's wrappers produce/accept it).
 export type { FetchImpl } from "@oh-my-pi/pi-utils";
-export type { KnownProvider } from "./provider-models/descriptors";
+export type { KnownProvider } from "./compat/provider-ids";
 
 export type KnownApi =
 	| "openai-completions"

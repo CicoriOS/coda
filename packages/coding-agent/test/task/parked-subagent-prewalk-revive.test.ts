@@ -10,7 +10,6 @@ import * as path from "node:path";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { Effort, type Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -69,7 +68,6 @@ afterEach(async () => {
 	for (const key of ENV_KEYS) restoreEnvValue(key, savedEnv[key]);
 	__resetDirsFromEnvForTests();
 	AgentStorage.close();
-	closeModelCache();
 	setInteractiveHost(savedInteractiveHost);
 	await removeWithRetries(root);
 });
@@ -265,7 +263,6 @@ it("revives a parked per-call worker on its exact model, not on a session-local 
 	);
 	const catalogAvailable = modelRegistry.getAvailable.bind(modelRegistry);
 	vi.spyOn(modelRegistry, "getAvailable").mockImplementation(kind => [exact, switched, ...catalogAvailable(kind)]);
-	vi.spyOn(modelRegistry, "awaitBackgroundRefresh").mockResolvedValue(undefined);
 	// Both models are operator-approved, so only the revive's model choice can move the worker.
 	const settings = Settings.isolated({
 		"task.agentIdleTtlMs": 0,
