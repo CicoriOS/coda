@@ -598,27 +598,22 @@ export const cfgFindVerifyModel = register({
 		group: "Find",
 		label: "Find Verification Model",
 		description:
-			"Model selector (e.g. openrouter/liquid/d1-ultra) tried first for find's passage verification, before the judge role; filename and sketch ranking stay on the judge role. Unset: the judge role verifies too",
+			"Model selector tried first for find's passage verification, before the judge role; filename and sketch ranking stay on the judge role. Unset: the judge role verifies too",
 	},
 });
 
 export const cfgFindEnabled = register({
 	id: "find.enabled",
 	type: "enum",
-	values: ["auto", "on", "off"] as const,
-	default: "auto",
+	values: ["on", "off"] as const,
+	default: "off",
 	ui: {
 		tab: "tools",
 		group: "Available Tools",
 		label: "Find (semantic grep)",
 		description:
-			"Enable the find tool: natural-language search for files and line ranges, judged by the judge model role. Auto enables it when the first usable judge is native",
+			"Enable the find tool: natural-language search for files and line ranges, judged by the judge model role",
 		options: [
-			{
-				value: "auto",
-				label: "Auto",
-				description: "Enable when the first usable judge is native",
-			},
 			{ value: "on", label: "On", description: "Always enable, whichever model the judge role resolves to" },
 			{ value: "off", label: "Off", description: "Disable the find tool" },
 		],
@@ -627,8 +622,7 @@ export const cfgFindEnabled = register({
 
 /**
  * Verified-passage probability at or above which `find` reports a file as a hit, and the floor for the
- * line ranges it lists. Unset keeps the cascade's built-in threshold (0.2), which suits TypeSafe Jev; other
- * decision models calibrate differently, so a judge that scores unrelated passages high needs a higher one.
+ * line ranges it lists. Unset keeps the cascade's built-in threshold.
  */
 export const cfgFindHitThreshold = register({
 	id: "find.hitThreshold",

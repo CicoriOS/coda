@@ -12,14 +12,7 @@ import { ToolError } from "../tool-errors";
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { sessionResolveContext } from "../../internal-urls/context";
 import { InternalUrlFilesystem } from "../../internal-urls/url-filesystem";
-import {
-	hasNativeJudge,
-	type JudgeDeps,
-	journalJudgmentUsage,
-	nativeJudgeRejection,
-	resolveJudge,
-	sharedJudgmentCache,
-} from "../../judgment";
+import { type JudgeDeps, journalJudgmentUsage, resolveJudge } from "../../judgment";
 import findDescription from "../../prompts/tools/find.md" with { type: "text" };
 import { SPOTLIGHT_ENTRY } from "../../spotlight/types";
 import type { ToolSession } from "..";
@@ -53,19 +46,8 @@ const RANGES_SHOWN = 3;
 /** Wall-clock budget for one `find` call; a stalled judge ends it with the hits verified so far instead of blocking the turn. */
 export const FIND_TIMEOUT_MS = 20_000;
 
-/**
- * Resolve `find.enabled` for a session: `auto` enables `find` only when the
- * judge role is backed by a working native System One model ({@link hasNativeJudge})
- * rather than a prompted small model or a native route that rejected the account.
- * Gates tool creation and the `find` hints in sibling tool prompts.
- */
 export function isFindEnabled(session: ToolSession): boolean {
-	const mode = cfgFindEnabled.get(session.settings);
-	if (mode !== "auto") return mode === "on";
-	return (
-		session.modelRegistry !== undefined &&
-		hasNativeJudge(session.settings, session.modelRegistry, session.getActiveModel?.())
-	);
+	return cfgFindEnabled.get(session.settings) === "on";
 }
 
 /**
@@ -119,8 +101,6 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 		const registry = this.session.modelRegistry;
 		if (!registry) throw new ToolError("find has no model registry to resolve a judge from");
 		const sessionModel = this.session.getActiveModel?.();
-		const rejected = nativeJudgeRejection(this.session.settings, registry, sessionModel);
-		if (rejected) throw new ToolError(`find is disabled for this session: judge ${rejected}. Use grep.`);
 		const judgeDeps: JudgeDeps = {
 			settings: this.session.settings,
 			registry,
@@ -129,7 +109,6 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 			purpose: "find",
 			onUsage: journalJudgmentUsage(this.session.sessionManager),
 			telemetry: this.session.getTelemetry?.(),
-			cache: sharedJudgmentCache(),
 			costGate: this.session.costGate,
 		};
 		const judge = resolveJudge(judgeDeps);
@@ -211,13 +190,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 		};
 		const where = scopePath === undefined ? "" : ` in ${scopePath}`;
 		const out: string[] = [];
-		const disabled =
-			coverage === "unavailable" ? nativeJudgeRejection(this.session.settings, registry, sessionModel) : undefined;
-		if (disabled) {
-			out.push(
-				`find is disabled for this session: judge ${disabled}. Nothing was judged for "${query}"${where}; use grep.`,
-			);
-		} else if (coverage === "unavailable") {
+		if (coverage === "unavailable") {
 			out.push(
 				`find unavailable for "${query}"${where}: all ${stats.requests} judge requests failed, nothing was judged. This is not evidence of absence; use grep.`,
 			);

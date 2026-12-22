@@ -48,11 +48,6 @@ function acceptsWeb(model: Model): boolean {
 	return kind === "search" || (kind === "chat" && model.webSearch !== undefined);
 }
 
-function acceptsJudge(model: Model): boolean {
-	const kind = modelKind(model);
-	return kind === "judge" || kind === "tiny" || kind === "chat";
-}
-
 export const MODEL_ROLES: Record<ModelRole, ModelRoleInfo> = {
 	default: { tag: "DEFAULT", name: "Default", color: "success", section: "chat", accepts: acceptsChat },
 	smol: { tag: "SMOL", name: "Fast", color: "warning", section: "chat", accepts: acceptsChat },
@@ -87,7 +82,7 @@ export const MODEL_ROLES: Record<ModelRole, ModelRoleInfo> = {
 		section: "kind",
 		accepts: model => modelKind(model) === "stt",
 	},
-	judge: { tag: "JUDGE", name: "Judge", color: "muted", section: "kind", accepts: acceptsJudge },
+	judge: { tag: "JUDGE", name: "Judge", color: "muted", section: "kind", accepts: acceptsChat },
 };
 
 export type RoleInfo = ModelRoleInfo;

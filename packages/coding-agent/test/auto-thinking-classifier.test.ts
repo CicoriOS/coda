@@ -16,8 +16,6 @@ import {
 	resolveProvisionalAutoLevel,
 	resolveTaskEffortLevel,
 } from "@oh-my-pi/pi-coding-agent/thinking/levels";
-import type { TinyMemoryLocalModelKey } from "@oh-my-pi/pi-coding-agent/tiny/models";
-import { tinyModelClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 describe("auto thinking classifier helpers", () => {
@@ -33,119 +31,12 @@ describe("auto thinking classifier helpers", () => {
 		return registry;
 	}
 
-	function createLocalClassifierFixture(autoThinkingModel: TinyMemoryLocalModelKey) {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-6");
-		if (!model) throw new Error("Expected bundled Claude Sonnet 4.6 model");
-		const judge = getBundledModel("local", autoThinkingModel);
-		if (!judge) throw new Error(`Expected bundled local judge ${autoThinkingModel}`);
-
-		return {
-			settings: Settings.isolated({ modelRoles: { judge: `local/${autoThinkingModel}` } }),
-			registry: createRegistry([judge]),
-			model,
-		};
-	}
-
 	it("parses configured thinking without widening provider-facing thinking selectors", () => {
 		expect(parseConfiguredThinkingLevel(AUTO_THINKING)).toBe(AUTO_THINKING);
 		expect(parseConfiguredThinkingLevel(Effort.High)).toBe(Effort.High);
 		expect(parseConfiguredThinkingLevel("bogus")).toBeUndefined();
 		expect(parseThinkingLevel(AUTO_THINKING)).toBeUndefined();
 		expect(parseThinkingLevel(ThinkingLevel.Off)).toBe(ThinkingLevel.Off);
-	});
-
-	it("expands the local reasoning classifier budget", async () => {
-		let maxTokens: number | undefined;
-		const fixture = createLocalClassifierFixture("qwen3-1.7b");
-		vi.spyOn(tinyModelClient, "complete").mockImplementation(async (_modelKey, _prompt, options) => {
-			maxTokens = options?.maxTokens;
-			return "moderate";
-		});
-
-		const effort = await classifyDifficulty({ request: "fix the local classifier token budget" }, fixture);
-
-		expect(effort).toBe(Effort.High);
-		expect(maxTokens).toBe(1024);
-	});
-
-	it.each([
-		["trivial", Effort.Low],
-		["moderate", Effort.High],
-		["hard", Effort.XHigh],
-	] as const)("maps the local %s bucket to its stable effort boundary", async (answer, expected) => {
-		const fixture = createLocalClassifierFixture("qwen3-1.7b");
-		vi.spyOn(tinyModelClient, "complete").mockResolvedValue(answer);
-
-		expect(
-			await classifyDifficulty(
-				{ request: "classify this task" },
-				{
-					...fixture,
-					model: buildLadderModel("bucket-target", XHIGH_LADDER),
-				},
-			),
-		).toBe(expected);
-	});
-
-	it("keeps the local classifier capped at xhigh even when opted in to max", async () => {
-		// The local backend only ever emits trivial/moderate/hard, so a sparse
-		// ladder must not let the opt-in ceiling snap `hard` up to a tier the
-		// on-device model never selected. `max` is the model's only tier at or
-		// above Low, and the local ceiling hides it, so nothing is eligible —
-		// falling through to `minimal` would breach the Low floor.
-		const fixture = createLocalClassifierFixture("qwen3-1.7b");
-		const sparse = buildLadderModel("mock-minimal-max", [Effort.Minimal, Effort.Max]);
-		vi.spyOn(tinyModelClient, "complete").mockResolvedValue("hard");
-		const settings = Settings.isolated({
-			modelRoles: { judge: "local/qwen3-1.7b" },
-			"providers.autoThinkingMaxEffort": "max",
-		});
-
-		expect(
-			await classifyDifficulty(
-				{ request: "cut over the storage layer" },
-				{
-					settings,
-					registry: fixture.registry,
-					model: sparse,
-				},
-			),
-		).toBeUndefined();
-	});
-
-	it("uses a larger local non-reasoning classifier floor", async () => {
-		let maxTokens: number | undefined;
-		const fixture = createLocalClassifierFixture("qwen2.5-1.5b");
-		vi.spyOn(tinyModelClient, "complete").mockImplementation(async (_modelKey, _prompt, options) => {
-			maxTokens = options?.maxTokens;
-			return "moderate";
-		});
-
-		const effort = await classifyDifficulty({ request: "rename a local helper" }, fixture);
-
-		expect(effort).toBe(Effort.High);
-		expect(maxTokens).toBe(16);
-	});
-
-	it("uses shared tiny-message preprocessing before local classification", async () => {
-		let classifierPrompt = "";
-		const fixture = createLocalClassifierFixture("qwen2.5-1.5b");
-		vi.spyOn(tinyModelClient, "complete").mockImplementation(async (_modelKey, promptText) => {
-			classifierPrompt = promptText;
-			return "moderate";
-		});
-
-		await classifyDifficulty(
-			{
-				request:
-					"\u001b[31minvestigate failure\u001b[0m 54783db3f0f17c74cae81976f0e825a909deb71e\n```\nnoisy code\n```",
-			},
-			fixture,
-		);
-
-		expect(classifierPrompt).toContain("investigate failure 54783db");
-		expect(classifierPrompt).not.toContain("54783db3f0f17c74cae81976f0e825a909deb71e");
-		expect(classifierPrompt).not.toContain("noisy code");
 	});
 
 	it("uses a reasoning-safe online classifier budget when the catalog disables reasoning", async () => {

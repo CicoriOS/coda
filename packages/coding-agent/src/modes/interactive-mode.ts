@@ -346,7 +346,6 @@ import {
 	cfgTuiVimYankToClipboard,
 } from "./settings";
 import { pickTableChart } from "../auto-graph/planner";
-import { hasNativeJudge } from "../judgment";
 import { setTableCharts } from "../session/transcript/table-chart";
 import {
 	cfgArchiveEnabled,
@@ -3499,22 +3498,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.composer.setMaxLines(this.shell.native() ? lines : Math.max(1, lines - 2));
 	}
 
-	/**
-	 * Charts under assistant tables per `tui.autoGraph`: `smart` picks charts through the session's judge,
-	 * `auto` only while the judge role resolves to a native backend (checked per table, so a login or
-	 * role change mid-session applies), else the local guess.
-	 */
 	#applyAutoGraphSetting(): void {
 		const mode = cfgTuiAutoGraph.get(this.settings);
-		if (mode === "off" || mode === "always") {
+		if (mode === "smart") {
+			setTableCharts("smart", request => pickTableChart(request, this.session.tableChartJudge()));
+		} else {
 			setTableCharts(mode);
-			return;
 		}
-		setTableCharts("smart", request =>
-			mode === "auto" && !hasNativeJudge(this.settings, this.session.modelRegistry, this.session.model)
-				? undefined
-				: pickTableChart(request, this.session.tableChartJudge()),
-		);
 	}
 
 	/** Transcript display settings the blocks read (`cfgTranscriptDisplay` and the Markdown look). */

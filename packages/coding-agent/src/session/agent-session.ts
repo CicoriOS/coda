@@ -209,7 +209,7 @@ import {
 	resolveLocalRoot,
 	sessionLocalProtocolOptions,
 } from "../internal-urls";
-import { type ChainJudge, hasNativeJudge, journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
+import { type ChainJudge, journalJudgmentUsage, resolveJudge } from "../judgment";
 import type { IrcMessage } from "../irc/irc-types";
 import type { JobWidgetEntry } from "../tools/details/job-widget";
 import type { DaemonCompletionEvent } from "../daemon/protocol";
@@ -4019,14 +4019,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/**
 	 * Judge for TTSR `question` rules per `ttsr.judge`, used by live judging and
-	 * `/omfg` validation. `auto` requires the judge role to resolve to a native
-	 * System One model, since every completed output may cost a request. Rebuilt
-	 * per call so model, credential, and session switches apply.
+	 * `/omfg` validation. Only explicit opt-in may trigger requests.
 	 */
 	ruleJudge(): Judge | undefined {
-		const mode = cfgTtsrJudge.get(this.settings);
-		if (mode === "off" || (mode === "auto" && !hasNativeJudge(this.settings, this.#modelRegistry, this.model)))
-			return undefined;
+		if (cfgTtsrJudge.get(this.settings) !== "on") return undefined;
 		return resolveJudge({
 			settings: this.settings,
 			registry: this.#modelRegistry,
@@ -4036,7 +4032,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			purpose: "ttsr",
 			onUsage: journalJudgmentUsage(this.sessionManager),
 			telemetry: this.agent.telemetry,
-			cache: sharedJudgmentCache(),
 		});
 	}
 
@@ -4055,7 +4050,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			purpose: "auto-graph",
 			onUsage: journalJudgmentUsage(this.sessionManager),
 			telemetry: this.agent.telemetry,
-			cache: sharedJudgmentCache(),
 		});
 	}
 
@@ -12902,7 +12896,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			purpose: "title-drift",
 			onUsage: journalJudgmentUsage(this.sessionManager),
 			telemetry: this.agent.telemetry,
-			cache: sharedJudgmentCache(),
 			costGate: this.#costGate,
 		});
 		const recent = buildTitleDriftTurns(this.agent.state.messages);

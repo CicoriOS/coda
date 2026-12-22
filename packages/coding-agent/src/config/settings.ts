@@ -3292,9 +3292,7 @@ export class Settings {
 			raw.inlineToolDescriptors = raw.inlineToolDescriptors ? "on" : "off";
 		}
 
-		// find.enabled: boolean -> enum (auto | on | off). Preserve an explicit
-		// choice; unset installs get `auto`, which enables `find` only when the
-		// judge role resolves to a native System One model.
+		// Preserve explicit boolean choices from legacy find settings.
 		const findObj = isRecord(raw.find) ? raw.find : undefined;
 		if (findObj && typeof findObj.enabled === "boolean") {
 			findObj.enabled = findObj.enabled ? "on" : "off";

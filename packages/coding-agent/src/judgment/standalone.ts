@@ -6,13 +6,13 @@
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { discoverAuthStorage, loadCliExtensionProviders } from "../sdk";
-import { type ChainJudge, type JudgeDeps, resolveJudge, sharedJudgmentCache } from ".";
+import { type ChainJudge, type JudgeDeps, resolveJudge } from ".";
 
 export interface StandaloneJudge {
 	judge: ChainJudge;
 	/** The project settings the judge was resolved from, for the command's own options. */
 	settings: Settings;
-	/** Another judge over the same registry, session, and cache that tries `leadModel` first. */
+	/** Try `leadModel` first on the same registry and session. */
 	leadJudge(leadModel: string): ChainJudge;
 	/** Release the auth store; the judge must not be used afterwards. */
 	close(): void;
@@ -20,8 +20,7 @@ export interface StandaloneJudge {
 
 /**
  * Resolve the `judge` role chain for `cwd`'s project settings and extensions.
- * No session ledger exists here, so `purpose` only labels telemetry; native
- * answers still go through the shared answer cache.
+ * Without a session ledger, `purpose` only labels telemetry.
  */
 export async function openStandaloneJudge(cwd: string, purpose: string): Promise<StandaloneJudge> {
 	const settings = await Settings.init({ cwd });
@@ -35,7 +34,6 @@ export async function openStandaloneJudge(cwd: string, purpose: string): Promise
 			registry,
 			sessionId: Bun.randomUUIDv7(),
 			purpose,
-			cache: sharedJudgmentCache(),
 		};
 		return {
 			judge: resolveJudge(deps),

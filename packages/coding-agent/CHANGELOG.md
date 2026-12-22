@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed native and on-device judges. Semantic find, judged rules and recall filtering require opt-in; table charts use the built-in guess unless Smart is selected.
 - Removed native-judge automatic prewalk and parallel task splitting. Explicit prewalk, configured handoffs and manual delegation remain available.
 - Removed the standard Responses WebSocket setting. Codex keeps its own transport preference.
 - `web_search` and `q` use only the Chorus web model. Removed local search providers, fallback chains, the `--model` override, and the Grok X reader.

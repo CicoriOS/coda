@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import type { Judge } from "@oh-my-pi/pi-ai";
 import type * as MnemopiNs from "@oh-my-pi/pi-mnemopi";
 import type {
 	MemoryFacadeStats,
@@ -20,7 +21,7 @@ import {
 	truncateRecallQuery,
 } from "../hindsight/content";
 import { countUserTurns, extractMessages } from "../hindsight/transcript";
-import { type ChainJudge, hasNativeJudge, journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
+import { journalJudgmentUsage, resolveJudge } from "../judgment";
 import {
 	findPersistedRecall,
 	type MemoryRecallChangesDetails,
@@ -289,7 +290,7 @@ export interface MnemopiSessionStateOptions {
 	lastRetainedTurn?: number;
 	hasRecalledForFirstTurn?: boolean;
 	/** Override the judge-role chain that `mnemopi.recallRelevance` consults. */
-	automaticRecallJudge?: Pick<ChainJudge, "withCandidate">;
+	automaticRecallJudge?: Judge;
 }
 
 /**
@@ -336,7 +337,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	unsubscribe?: () => void;
 	#retentionCursorLoaded = false;
 	#recallGeneration = 0;
-	readonly #automaticRecallJudge?: Pick<ChainJudge, "withCandidate">;
+	readonly #automaticRecallJudge?: Judge;
 
 	constructor(options: MnemopiSessionStateOptions) {
 		this.sessionId = options.sessionId;
@@ -692,11 +693,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		return { text, memories };
 	}
 
-	/**
-	 * Narrows `candidates` to the ones the judge answers relevant to `query`. `auto` accepts only a native
-	 * judge; a local judge asked one candidate at a time may answer only some before the deadline, and the
-	 * rest are dropped. Undefined when the check failed or the caller aborted.
-	 */
+	/** Undefined on abort or failure, so unchecked memories are never injected. */
 	async #filterAutomaticRecall<T extends { content: string }>(
 		query: string,
 		candidates: T[],
@@ -705,7 +702,6 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		if (signal?.aborted) return undefined;
 		if (candidates.length === 0) return candidates;
 		const { settings, modelRegistry } = this.session;
-		const nativeOnly = cfgMnemopiRecallRelevance.get(settings) === "auto";
 		try {
 			const judge =
 				this.#automaticRecallJudge ??
@@ -718,12 +714,10 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 					purpose: "memory-relevance",
 					onUsage: journalJudgmentUsage(this.session.sessionManager),
 					telemetry: this.session.agent.telemetry,
-					cache: sharedJudgmentCache(),
 				});
 			return await filterRelevantMemories(query, candidates, judge, {
 				signal,
 				timeoutMs: AUTOMATIC_RECALL_TIMEOUT_MS,
-				nativeOnly,
 			});
 		} catch (error) {
 			if (!signal?.aborted) {
@@ -738,11 +732,8 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		}
 	}
 
-	/** `off`, and `auto` without a native judge, recall exactly as before relevance filtering existed. */
 	#relevanceFilterActive(): boolean {
-		const { settings, modelRegistry, model } = this.session;
-		const mode = cfgMnemopiRecallRelevance.get(settings);
-		return mode === "on" || (mode === "auto" && hasNativeJudge(settings, modelRegistry, model));
+		return cfgMnemopiRecallRelevance.get(this.session.settings) === "on";
 	}
 
 	/**

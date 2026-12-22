@@ -14,8 +14,7 @@
  * The judge so weighs whole charts rather than a kind and its columns apart:
  * a kind and columns that make no sense together read as nonsense in the
  * description of what they draw, and lose to a chart comparing like with
- * like. An on-device judge answers the second round alone, over the charts of
- * the local reading.
+ * like.
  */
 import {
 	type Answer,
@@ -107,14 +106,13 @@ export async function pickTableChart(request: TableChartRequest, judge: ChainJud
 		table: request.markdown.slice(0, MAX_TABLE_CHARS),
 		columns: request.table.columns.map(column => ({ name: column.header, type: columnType(column) })),
 	};
-	return judge.withCandidate(async (candidate, kind) => {
+	return judge.withCandidate(async candidate => {
 		const ask = async (questions: Questions): Promise<Answers> =>
 			(await candidate.judge({ state, questions }, options)).answers;
-		// Keyword answers carry one pick: an on-device judge chooses among the charts of the local reading.
-		const reading = kind === "local" ? {} : await ask(readingQuestions(request));
+		const reading = await ask(readingQuestions(request));
 		const charts = candidateCharts(request, reading);
 		if (charts.length === 0) return null;
-		return chosenChart(charts, await ask(chartQuestions(charts, kind === "local" ? "chart" : "titled")), reading);
+		return chosenChart(charts, await ask(chartQuestions(charts)), reading);
 	}, options);
 }
 
@@ -880,17 +878,15 @@ function describeChart(spec: ChartSpec): string {
 
 /**
  * The second round's questions: `chart`, choosing among `candidates` (keyed
- * `A`, `B`, … in order) or `none`; and, when `titled`, per candidate with
- * takeaways the question `title<key>` picking the one that heads its chart.
- * An on-device judge answers one keyword: `chart` alone.
+ * `A`, `B`, … in order) or `none`, plus a title for each candidate with takeaways.
  */
-export function chartQuestions(candidates: readonly ChartCandidate[], scope: "chart" | "titled" = "titled"): Questions {
+export function chartQuestions(candidates: readonly ChartCandidate[]): Questions {
 	const charts: Record<string, string | null> = {};
 	const questions: Questions = {};
 	for (const [at, candidate] of candidates.entries()) {
 		const key = CANDIDATE_KEYS[at]!;
 		charts[key] = candidate.description;
-		if (scope === "chart" || candidate.takeaways.length === 0) continue;
+		if (candidate.takeaways.length === 0) continue;
 		const facts: Record<string, string | null> = {};
 		for (const fact of candidate.takeaways) facts[fact.key] = fact.text;
 		const question = renderQuestion(QUESTIONS.title, { chart: candidate.description });

@@ -20,8 +20,8 @@ export const cfgTtsrEnabled = register({
 export const cfgTtsrJudge = register({
 	id: "ttsr.judge",
 	type: "enum",
-	values: ["auto", "on", "off"] as const,
-	default: "auto",
+	values: ["on", "off"] as const,
+	default: "off",
 	ui: {
 		tab: "context",
 		group: "Rules (TTSR)",
@@ -29,11 +29,6 @@ export const cfgTtsrJudge = register({
 		description:
 			"Ask the judge model role each `question` rule about completed replies, reasoning, and tool calls; a yes injects the rule as a warning",
 		options: [
-			{
-				value: "auto",
-				label: "Auto",
-				description: "Judge only when the judge role resolves to a native TypeSafe jev model",
-			},
 			{ value: "on", label: "On", description: "Always judge, whichever model the judge role resolves to" },
 			{ value: "off", label: "Off", description: "Never judge; question rules stay inactive" },
 		],
