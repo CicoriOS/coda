@@ -181,11 +181,6 @@ function variantsFor(id: StatusLineSegmentId): readonly SegmentVariantSpec[] {
 				{ label: "rewound on a branch", facts: { treePosition: { branch: { index: 1, count: 2 }, ahead: 1 } } },
 				{ label: "hidden (tip of a single line)" },
 			];
-		case "collab":
-			return [
-				{ label: "host active", facts: { collab: { role: "host", participantCount: 3 } } },
-				{ label: "guest active", facts: { collab: { role: "guest", participantCount: 3 } } },
-			];
 		case "vim":
 			return [
 				{ label: "normal", facts: { vim: { mode: "normal", pending: "", selectedLines: 0, display: "text" } } },

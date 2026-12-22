@@ -4,10 +4,6 @@ import type { AssistantMessage, ImageContent, Model, Usage, UsageReport } from "
 import type { Accessor, JSXNode, KeyEvent, Signal, UiNode } from "@oh-my-pi/pi-tui";
 
 import type { TspText, TspTone } from "@oh-my-pi/pi-wire";
-import type { CollabController } from "../collab/controller";
-import type { CollabGuestLink } from "../collab/guest";
-import type { CollabHost } from "../collab/host";
-import type { CollabSessionState } from "../collab/protocol";
 import type { KeyId } from "../config/keybindings/key-id";
 import type { KeybindingsManager } from "../config/keybindings/keybindings";
 import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
@@ -200,8 +196,6 @@ export interface StatusLineModel extends StatusLineView {
 	setHookStatus(key: string, text: string | undefined): void;
 	/** An ask is waiting for the user's answer. */
 	setAwaitingAnswer(awaiting: boolean): void;
-	/** The collab segment (hosting or joined, participant count); `null` hides it. */
-	setCollabStatus(status: CollabStatus | null): void;
 	/** The running-subagents badge; returns whether the count changed. */
 	setRunningSubagents(agentIds: readonly string[]): boolean;
 	/** Read facts from another session (focus switch); `focusedAgentId` names a focused subagent. */
@@ -211,12 +205,6 @@ export interface StatusLineModel extends StatusLineView {
 	 * live preview); `undefined` drops the preview and re-reads the saved settings.
 	 */
 	previewSettings(settings: Partial<StatusLineSettings> | undefined): void;
-}
-
-/** The collab segment of the status line. */
-export interface CollabStatus extends NonNullable<StatusFacts["collab"]> {
-	/** Guest only: the host's footer snapshot, overriding locally computed facts (context usage). */
-	readonly stateOverride?: CollabSessionState | null;
 }
 
 /** What holds the status row's working row. */
@@ -352,8 +340,6 @@ export type TranscriptEntry =
 export interface InteractiveModeInitOptions {
 	suppressWelcomeIntro?: boolean;
 	clearInitialTerminalHistory?: boolean;
-	/** Opt into hosting when the caller owns outer startup readiness and shutdown. */
-	autoStartCollab?: boolean;
 	/** A command-line prompt runs once startup ends: report `working` from the first frame. */
 	startupRun?: boolean;
 }
@@ -366,7 +352,7 @@ export interface ResumeSessionOptions {
 	/**
 	 * The user chose this session to resume (picker, `/resume <id>`, welcome
 	 * card): when its conversation went on in another file, resume that copy.
-	 * Restoring a session the process itself left (collab) opens the path as given.
+	 * Restoring a session the process itself left opens the path as given.
 	 */
 	followContinuation?: boolean;
 	/**
@@ -578,14 +564,6 @@ export interface InteractiveModeContext {
 	historyStorage?: HistoryStorage;
 	mcpManager?: MCPManager;
 	lspServers?: LspStartupServerInfo[];
-	/** Owns hosting: manual `/collab`, `collab.autoStart`, and room rotation on session switch. */
-	collabController: CollabController;
-	/** Owned room; use {@link collabController}.host for current-session reuse and links. */
-	collabHost?: CollabHost;
-	/** The collab session this process joined as a guest; set with {@link setCollabGuest}. */
-	readonly collabGuest?: CollabGuestLink;
-	/** Join (`guest`) or leave (`undefined`) a collab session as a guest. */
-	setCollabGuest(guest: CollabGuestLink | undefined): void;
 	eventController: EventController;
 	eventBus?: EventBus;
 	/** Root-scoped bus carrying this session tree's `task:subagent:*` frames. */
@@ -937,7 +915,6 @@ export interface InteractiveModeContext {
 	// Command handling
 	handleExportCommand(text: string): Promise<void>;
 	handleTraceCommand(): Promise<void>;
-	handleShareCommand(): Promise<void>;
 	handleTodoCommand(args: string): Promise<void>;
 	handleSessionCommand(): Promise<void>;
 	handleAdvisorStatusCommand(): Promise<void>;

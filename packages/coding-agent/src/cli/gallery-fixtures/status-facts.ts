@@ -93,7 +93,6 @@ export function galleryStatusFacts(overrides: Partial<StatusFacts> = {}): Status
 		hostname: "gallery-host",
 		now: GALLERY_NOW,
 		plan: { enabled: true, paused: false },
-		collab: { role: "host", participantCount: 3 },
 		subagents: 0,
 		jobs: 0,
 		activeMs: 372_000,

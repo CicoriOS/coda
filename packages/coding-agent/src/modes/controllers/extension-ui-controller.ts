@@ -4,8 +4,6 @@ import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import type { CollabUiRequestDraft, CollabUiSelectItem } from "@oh-my-pi/pi-wire";
-import type { CollabHost } from "../../collab/host";
 import type {
 	CompactOptions,
 	ExtensionActions,
@@ -75,14 +73,6 @@ import { boundPromptTitle, type HookEditorOptions } from "../view-model/overlays
 import type { HookSelectorSlider } from "../view-model/overlays/hook-selector";
 import { extensionOverlay } from "./extension-ui-blocks";
 
-/**
- * Footer hint for a guest-rendered ask selector. The guest's selector handles
- * the keys, so the host can't know its bindings: advertise the defaults.
- */
-function guestAskHelpText(enterAction: string, extra = ""): string {
-	return `${formatKeyHints(["up", "down"])} navigate  ${formatKeyHint("enter")} ${enterAction}  ${extra}${formatKeyHint("escape")} cancel`;
-}
-
 const ASK_OTHER_OPTION = "Other (type your own)";
 const ASK_CHAT_OPTION = "Chat about this";
 const ASK_NEXT_OPTION = "Next →";
@@ -121,33 +111,6 @@ function withTerminalLauncher(uiContext: ExtensionUIContext, hasUI: boolean): Ex
 async function editDialogExternally(text: string): Promise<string | null> {
 	const command = getEditorCommand();
 	return command ? openInEditor(command, text) : null;
-}
-
-interface CollabWinner<T> {
-	source: "local" | "remote";
-	value: T | undefined;
-}
-/** Tagged result from a guest UI request, distinguishing a real answer (even
- *  one whose literal value is "unavailable"), an explicit guest cancel, and a
- *  transport-unavailable sentinel (collab teardown / abort). Replaces the old
- *  `string | "unavailable" | undefined` channel that let a guest answer of
- *  "unavailable" collide with the transport sentinel. */
-type GuestUiResult = { kind: "answered"; value: string } | { kind: "cancelled" } | { kind: "unavailable" };
-
-/** A guest's answer to one form field: its value (none for an unchecked choice), a cancel, or no guest. */
-type GuestFieldResult =
-	| { kind: "answered"; value: HtmlFormValue | undefined }
-	| { kind: "cancelled" }
-	| { kind: "unavailable" };
-
-function toWireSelectOptions(options: ExtensionUISelectItem[]): CollabUiSelectItem[] {
-	return options.map(option =>
-		typeof option === "string"
-			? option
-			: option.description
-				? { label: option.label, description: option.description }
-				: { label: option.label },
-	);
 }
 
 /** Overlay focus on the first node of `kinds` (in order of preference) inside the view, else its root. */
@@ -578,20 +541,7 @@ export class ExtensionUiController {
 		dialogOptions?: InteractiveSelectorDialogOptions,
 		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
 	): Promise<string | undefined> {
-		const request: CollabUiRequestDraft = {
-			kind: "select",
-			title,
-			options: toWireSelectOptions(options),
-			initialIndex: dialogOptions?.initialIndex,
-			selectionMarker: dialogOptions?.selectionMarker,
-			checkedIndices: dialogOptions?.checkedIndices ? [...dialogOptions.checkedIndices] : undefined,
-			markableCount: dialogOptions?.markableCount,
-			helpText: dialogOptions?.helpText,
-			...(extra?.kind === "permission" ? { approval: true } : {}),
-		};
-		return this.#raceCollabDialog(request, dialogOptions?.signal, signal =>
-			this.showHookSelector(title, options, { ...dialogOptions, signal }, extra),
-		);
+		return this.showHookSelector(title, options, dialogOptions, extra);
 	}
 
 	async showCollabAwareEditor(
@@ -600,10 +550,7 @@ export class ExtensionUiController {
 		dialogOptions?: ExtensionUIDialogOptions,
 		editorOptions?: { promptStyle?: boolean },
 	): Promise<string | undefined> {
-		const request: CollabUiRequestDraft = { kind: "editor", title, prefill };
-		return this.#raceCollabDialog(request, dialogOptions?.signal, signal =>
-			this.showHookEditor(title, prefill, { ...dialogOptions, signal }, editorOptions),
-		);
+		return this.showHookEditor(title, prefill, dialogOptions, editorOptions);
 	}
 
 	/**
@@ -624,12 +571,6 @@ export class ExtensionUiController {
 	): Promise<ExtensionApprovalAnswer> {
 		const sessionLabel = prompt.session;
 		const onceLabel = approvalOnceLabel(prompt);
-		const request: CollabUiRequestDraft = {
-			kind: "select",
-			title: prompt.full,
-			options: approvalChoiceLabels(prompt),
-			approval: true,
-		};
 		const session = this.ctx.session;
 		const agent = session.agent;
 		const pendingSteering = agent.peekSteeringQueue();
@@ -655,8 +596,7 @@ export class ExtensionUiController {
 		});
 		const signal = dialogOptions?.signal ? AbortSignal.any([dialogOptions.signal, steered.signal]) : steered.signal;
 		try {
-			const choice = await this.#raceCollabDialog(request, signal, localSignal =>
-				this.#presentDialog({ kind: "permission", msg: prompt.compact }, localSignal, settle => {
+			const choice = await this.#presentDialog({ kind: "permission", msg: prompt.compact }, signal, settle => {
 					const composer = this.ctx.composer;
 					const grants = prompt.grants ?? [];
 					const answer = (choice: ApprovalChoice): void => {
@@ -723,8 +663,7 @@ export class ExtensionUiController {
 						slot.clear();
 						this.#focusComposer();
 					};
-				}),
-			);
+			});
 			return approvalAnswerForChoice(prompt, choice);
 		} finally {
 			unsubscribe();
@@ -740,11 +679,7 @@ export class ExtensionUiController {
 		// strings/arrays here instead of throwing inside `sanitizeCarriageReturns`
 		// on the guest path or taking down the local render.
 		const normalized = normalizeDialogQuestions(questions);
-		return this.#raceGuestDialog(
-			dialogOptions,
-			options => this.#showLocalAskDialog(normalized, options),
-			(host, signal) => this.#runGuestAskDialog(host, normalized, signal),
-		);
+		return this.#showLocalAskDialog(normalized, dialogOptions);
 	}
 
 	/**
@@ -757,41 +692,7 @@ export class ExtensionUiController {
 		dialogOptions?: ExtensionUIDialogOptions,
 	): Promise<ExtensionFormDialogResult | undefined> {
 		const form = parseHtmlForm(html);
-		return this.#raceGuestDialog(
-			dialogOptions,
-			options => this.#showLocalFormDialog(form, options),
-			(host, signal) => this.#runGuestForm(host, form, signal),
-		);
-	}
-
-	/**
-	 * Race a local multi-step dialog against its guest mirror. First answer (or
-	 * cancel) wins and aborts the other side; a guest `unavailable` leaves the
-	 * local dialog running and returns its eventual result.
-	 */
-	async #raceGuestDialog<T>(
-		dialogOptions: ExtensionUIDialogOptions | undefined,
-		local: (dialogOptions: ExtensionUIDialogOptions | undefined) => Promise<T | undefined>,
-		remote: (host: CollabHost, signal: AbortSignal) => Promise<T | "unavailable" | undefined>,
-	): Promise<T | undefined> {
-		const host = this.ctx.collabHost;
-		if (!host) return local(dialogOptions);
-		const localAbort = new AbortController();
-		const remoteAbort = new AbortController();
-		const parentSignal = dialogOptions?.signal;
-		const localSignal = parentSignal ? AbortSignal.any([parentSignal, localAbort.signal]) : localAbort.signal;
-		const remoteSignal = parentSignal ? AbortSignal.any([parentSignal, remoteAbort.signal]) : remoteAbort.signal;
-		const localWinner = local({ ...dialogOptions, signal: localSignal }).then((value): CollabWinner<T> => ({
-			source: "local",
-			value,
-		}));
-		const remoteWinner: Promise<CollabWinner<T>> = remote(host, remoteSignal).then(result =>
-			result === "unavailable" ? localWinner : { source: "remote", value: result },
-		);
-		const winner = await Promise.race([localWinner, remoteWinner]);
-		if (winner.source === "remote") localAbort.abort();
-		else remoteAbort.abort();
-		return winner.value;
+		return this.#showLocalFormDialog(form, dialogOptions);
 	}
 
 	/**
@@ -978,148 +879,6 @@ export class ExtensionUiController {
 		});
 	}
 
-	/**
-	 * A guest's run through the form: every named field in order, each choice
-	 * group as a select (defaults preselected), each text field as an editor
-	 * prefilled with its value. An answer breaking the form's rules is asked
-	 * again with the reason; sending the same text again keeps it.
-	 */
-	async #runGuestForm(
-		host: CollabHost,
-		form: HtmlForm,
-		signal: AbortSignal,
-	): Promise<ExtensionFormDialogResult | "unavailable" | undefined> {
-		const questions = fieldQuestions(form);
-		const data: HtmlFormData = Object.fromEntries(form.hidden);
-		for (const field of form.fields) {
-			if (!field.name) continue;
-			const question = sanitizeCarriageReturns(questions.get(field) ?? field.name);
-			const result =
-				field.kind === "choice"
-					? await this.#runGuestFormChoice(host, field, question, signal)
-					: await this.#runGuestFormText(host, field, question, signal);
-			if (result.kind === "unavailable") return "unavailable";
-			if (result.kind === "cancelled") return undefined;
-			if (result.value !== undefined) data[field.name] = result.value;
-		}
-		return { data };
-	}
-
-	async #runGuestFormChoice(
-		host: CollabHost,
-		field: ChoiceField,
-		question: string,
-		signal: AbortSignal,
-	): Promise<GuestFieldResult> {
-		const enabled = field.options.flatMap((option, index) => (option.disabled ? [] : [index]));
-		// Nothing a guest could pick: the group contributes nothing, as in the local form.
-		if (enabled.length === 0 && !field.other) return { kind: "answered", value: undefined };
-		const checked = new Set(enabled.filter(index => field.options[index]!.checked));
-		const labels = disambiguateDisplayLabels(
-			enabled.map(index => {
-				const option = field.options[index]!;
-				return sanitizeCarriageReturns(spansText(option.label).trim() || option.value);
-			}),
-			[ASK_OTHER_OPTION, ASK_NEXT_OPTION],
-		);
-		// Radio and checkbox groups end with a free-text Other row.
-		const rows = field.other ? [...labels, ASK_OTHER_OPTION] : labels;
-		if (!field.multi) {
-			// Several checked radios: the last wins, as in the local form.
-			const preselected = enabled.findLastIndex(index => checked.has(index));
-			while (true) {
-				const choice = await this.#requestGuestUiString(
-					host,
-					{
-						kind: "select",
-						title: question,
-						options: rows,
-						initialIndex: Math.max(0, preselected),
-						selectionMarker: "radio",
-						helpText: guestAskHelpText("select"),
-					},
-					signal,
-				);
-				if (choice.kind !== "answered") return choice;
-				if (field.other && choice.value === ASK_OTHER_OPTION) {
-					const typed = await this.#requestGuestOtherText(host, question, signal);
-					if (typed.kind === "unavailable") return typed;
-					// A cancelled or blank Other answer re-shows the options.
-					if (typed.kind === "cancelled" || !typed.value.trim()) continue;
-					return { kind: "answered", value: choiceValue(field, new Set(), typed.value) };
-				}
-				const picked = enabled[labels.indexOf(choice.value)];
-				return { kind: "answered", value: choiceValue(field, new Set(picked === undefined ? [] : [picked])) };
-			}
-		}
-		let other: string | undefined;
-		while (true) {
-			const checkedIndices = enabled.flatMap((index, row) => (checked.has(index) ? [row] : []));
-			if (other !== undefined) checkedIndices.push(labels.length);
-			const choice = await this.#requestGuestUiString(
-				host,
-				{
-					kind: "select",
-					title: question,
-					options: [...rows, ASK_NEXT_OPTION],
-					selectionMarker: "checkbox",
-					checkedIndices,
-					markableCount: rows.length,
-					helpText: guestAskHelpText("toggle", `${ASK_NEXT_OPTION} continue  `),
-				},
-				signal,
-			);
-			if (choice.kind !== "answered") return choice;
-			if (choice.value === ASK_NEXT_OPTION) return { kind: "answered", value: choiceValue(field, checked, other) };
-			if (field.other && choice.value === ASK_OTHER_OPTION) {
-				if (other !== undefined) {
-					other = undefined;
-					continue;
-				}
-				const typed = await this.#requestGuestOtherText(host, question, signal);
-				if (typed.kind === "unavailable") return typed;
-				// A cancelled or blank Other answer leaves Other unchecked.
-				if (typed.kind === "answered" && typed.value.trim()) other = typed.value;
-				continue;
-			}
-			const toggled = enabled[labels.indexOf(choice.value)];
-			if (toggled === undefined) continue;
-			if (!checked.delete(toggled)) checked.add(toggled);
-		}
-	}
-
-	/** A guest's free-text "Other" answer to a choice group, on one line. */
-	async #requestGuestOtherText(host: CollabHost, question: string, signal: AbortSignal): Promise<GuestUiResult> {
-		const input = await this.#requestGuestUiString(host, { kind: "editor", title: question }, signal);
-		return input.kind === "answered" ? { kind: "answered", value: input.value.replace(/[\r\n]+/g, " ") } : input;
-	}
-
-	async #runGuestFormText(
-		host: CollabHost,
-		field: TextField,
-		question: string,
-		signal: AbortSignal,
-	): Promise<GuestFieldResult> {
-		let text = field.value;
-		let error: string | undefined;
-		while (true) {
-			const input = await this.#requestGuestUiString(
-				host,
-				{ kind: "editor", title: error ? `${question} (${error})` : question, prefill: text },
-				signal,
-			);
-			if (input.kind !== "answered") return input;
-			// A single-line input cannot hold line breaks.
-			const next = field.multiline ? input.value : input.value.replace(/[\r\n]+/g, " ");
-			const value = textValue(field, next);
-			// The reason is shown once; the same text sent back over it stands.
-			if (error !== undefined && next === text) return { kind: "answered", value };
-			text = next;
-			error = fieldError(field, value);
-			if (!error) return { kind: "answered", value };
-		}
-	}
-
 	#showLocalAskDialog(
 		questions: ExtensionAskDialogQuestion[],
 		dialogOptions?: ExtensionUIDialogOptions,
@@ -1247,187 +1006,6 @@ export class ExtensionUiController {
 				slot.unmount();
 			};
 		});
-	}
-
-	/**
-	 * Race the local hook dialog against a mirrored guest ask. First *answer*
-	 * wins and cancels the other side. A remote `unavailable` settlement
-	 * (collab teardown, relay drop, abort) is NOT an answer: the local dialog
-	 * keeps running — the host user may be mid-keystroke in it — and its
-	 * eventual result is returned.
-	 */
-	async #raceCollabDialog(
-		request: CollabUiRequestDraft,
-		signal: AbortSignal | undefined,
-		local: (signal: AbortSignal | undefined) => Promise<string | undefined>,
-	): Promise<string | undefined> {
-		const host = this.ctx.collabHost;
-		if (!host) return local(signal);
-		const localAbort = new AbortController();
-		const remoteAbort = new AbortController();
-		const remote = host.requestGuestUi(
-			request,
-			signal ? AbortSignal.any([signal, remoteAbort.signal]) : remoteAbort.signal,
-			{ retainOnReconnect: true },
-		);
-		if (!remote) return local(signal);
-		const localWinner = local(signal ? AbortSignal.any([signal, localAbort.signal]) : localAbort.signal).then(
-			(value): CollabWinner<string> => ({ source: "local", value }),
-		);
-		const remoteWinner: Promise<CollabWinner<string>> = remote.then(result =>
-			result.kind === "answered" ? { source: "remote", value: result.value } : localWinner,
-		);
-		const winner = await Promise.race([localWinner, remoteWinner]);
-		if (winner.source === "remote") localAbort.abort();
-		else remoteAbort.abort();
-		return winner.value;
-	}
-
-	async #runGuestAskDialog(
-		host: CollabHost,
-		questions: ExtensionAskDialogQuestion[],
-		signal: AbortSignal,
-	): Promise<ExtensionAskDialogResult | "unavailable" | undefined> {
-		const results: ExtensionAskDialogResultItem[] = [];
-		for (const question of questions) {
-			const result = await this.#runGuestAskQuestion(host, question, signal);
-			if (result === "unavailable" || result === undefined) return result;
-			if (result === "chat") return { kind: "chat" };
-			results.push(result);
-		}
-		return { kind: "submit", results };
-	}
-
-	async #runGuestAskQuestion(
-		host: CollabHost,
-		question: ExtensionAskDialogQuestion,
-		signal: AbortSignal,
-	): Promise<ExtensionAskDialogResultItem | "chat" | "unavailable" | undefined> {
-		const selected = new Set<string>();
-		let customInput: string | undefined;
-		// Sanitize display copies for the guest wire (same degeneration as
-		// the local dialog). `selected` and results keep the ORIGINAL labels
-		// so both race winners echo identical correlation values. Display
-		// labels are unique and sentinel-safe; the suffix maps back below.
-		const displayLabels = disambiguateDisplayLabels(
-			question.options.map(option => option.label),
-			[ASK_OTHER_OPTION, ASK_CHAT_OPTION, ASK_NEXT_OPTION],
-		);
-		const originalByDisplay = new Map<string, string>();
-		question.options.forEach((option, index) => {
-			originalByDisplay.set(displayLabels[index]!, option.label);
-		});
-		// Map a guest answer (a display label, suffix included) back to the
-		// original correlation value; unknown values pass through and are
-		// ignored at result build, as before.
-		const resolveGuestLabel = (value: string): string => originalByDisplay.get(value) ?? value;
-		const displayQuestion = sanitizeCarriageReturns(question.question);
-		const baseOptions: CollabUiSelectItem[] = question.options.map((option, index) =>
-			option.description?.trim()
-				? { label: displayLabels[index]!, description: sanitizeCarriageReturns(option.description.trim()) }
-				: displayLabels[index]!,
-		);
-		if (question.multi) {
-			while (true) {
-				const checkedIndices = question.options
-					.map((option, index) => (selected.has(option.label) ? index : -1))
-					.filter(index => index >= 0);
-				// Next is always offered: an empty answer is the guest's to give, as in the local dialog.
-				const options = [...baseOptions, ASK_OTHER_OPTION, ASK_NEXT_OPTION, ASK_CHAT_OPTION];
-				const choice = await this.#requestGuestUiString(
-					host,
-					{
-						kind: "select",
-						title: displayQuestion,
-						options,
-						selectionMarker: "checkbox",
-						checkedIndices,
-						markableCount: question.options.length,
-						helpText: guestAskHelpText("toggle", `${ASK_NEXT_OPTION} continue  `),
-					},
-					signal,
-				);
-				if (choice.kind === "unavailable") return "unavailable";
-				if (choice.kind === "cancelled") return undefined;
-				if (choice.value === ASK_CHAT_OPTION) return "chat";
-				if (choice.value === ASK_NEXT_OPTION) break;
-				if (choice.value === ASK_OTHER_OPTION) {
-					const input = await this.#requestGuestUiString(
-						host,
-						{ kind: "editor", title: boundPromptTitle("Custom answer: ", displayQuestion) },
-						signal,
-					);
-					if (input.kind === "unavailable") return "unavailable";
-					// Guest cancelled the Other editor: keep the ask open and
-					// return to the option list instead of cancelling the whole ask.
-					if (input.kind === "cancelled") continue;
-					customInput = input.value;
-					break;
-				}
-				const picked = resolveGuestLabel(choice.value);
-				if (selected.has(picked)) selected.delete(picked);
-				else selected.add(picked);
-			}
-		} else {
-			const recommended =
-				typeof question.recommended === "number" && Number.isInteger(question.recommended)
-					? question.recommended
-					: 0;
-			const initialIndex = Math.max(0, Math.min(recommended, Math.max(0, question.options.length - 1)));
-			while (true) {
-				const choice = await this.#requestGuestUiString(
-					host,
-					{
-						kind: "select",
-						title: displayQuestion,
-						options: [...baseOptions, ASK_OTHER_OPTION, ASK_CHAT_OPTION],
-						initialIndex,
-						selectionMarker: "radio",
-						markableCount: question.options.length,
-						helpText: guestAskHelpText("select"),
-					},
-					signal,
-				);
-				if (choice.kind === "unavailable") return "unavailable";
-				if (choice.kind === "cancelled") return undefined;
-				if (choice.value === ASK_CHAT_OPTION) return "chat";
-				if (choice.value === ASK_OTHER_OPTION) {
-					const input = await this.#requestGuestUiString(
-						host,
-						{ kind: "editor", title: boundPromptTitle("Custom answer: ", displayQuestion) },
-						signal,
-					);
-					if (input.kind === "unavailable") return "unavailable";
-					// Guest cancelled the Other editor: re-show the select list
-					// instead of cancelling the whole ask.
-					if (input.kind === "cancelled") continue;
-					customInput = input.value;
-				} else {
-					selected.add(resolveGuestLabel(choice.value));
-				}
-				break;
-			}
-		}
-		return {
-			id: question.id,
-			question: question.question,
-			options: question.options.map(option => option.label),
-			multi: question.multi ?? false,
-			selectedOptions: question.options.map(option => option.label).filter(label => selected.has(label)),
-			customInput,
-		};
-	}
-
-	async #requestGuestUiString(
-		host: CollabHost,
-		request: CollabUiRequestDraft,
-		signal: AbortSignal,
-	): Promise<GuestUiResult> {
-		const remote = host.requestGuestUi(request, signal, { retainOnReconnect: true });
-		if (!remote) return { kind: "unavailable" };
-		const result = await remote;
-		if (result.kind === "unavailable") return { kind: "unavailable" };
-		return typeof result.value === "string" ? { kind: "answered", value: result.value } : { kind: "cancelled" };
 	}
 
 	/**
@@ -1726,19 +1304,6 @@ export class ExtensionUiController {
 		await this.ctx.sessionManager.setSessionName(name, "user");
 	}
 
-	/**
-	 * Collab guest: the replica session only mirrors the host, and mirrored host
-	 * lifecycle events (`agent_end`, `turn_end`, …) reach guest extensions. An
-	 * extension reacting to them must not start or queue a turn on the replica —
-	 * it would run on the guest's local model and diverge from the host. Refuse
-	 * like typed prompts are refused (input-controller); true when dropped.
-	 */
-	#rejectGuestExtensionTurn(): boolean {
-		if (!this.ctx.collabGuest) return false;
-		this.ctx.showStatus("Extension-initiated turns are host-only during a collab session");
-		return true;
-	}
-
 	#sendExtensionMessage: SendMessageHandler = (message, options) => {
 		const normalized = normalizeCustomMessagePayload(message);
 		// A row kept out of context never starts a turn, whatever its options ask (see `sendCustomMessage`).
@@ -1748,7 +1313,6 @@ export class ExtensionUiController {
 				options?.deliverAs === "steer" ||
 				options?.deliverAs === "followUp" ||
 				options?.deliverAs === "aside");
-		if (startsTurn && this.#rejectGuestExtensionTurn()) return;
 		const wasStreaming = this.ctx.session.isStreaming;
 		const messageCountBefore = this.ctx.session.messages.length;
 		this.ctx.session
@@ -1767,11 +1331,6 @@ export class ExtensionUiController {
 
 	/** Every `sendUserMessage` form prompts or queues a user turn (see `AgentSession.sendUserMessage`). */
 	#sendExtensionUserMessage: SendUserMessageHandler = (content, options) => {
-		if (this.#rejectGuestExtensionTurn()) {
-			const denied = Promise.reject(new Error("Extension-initiated turns are host-only during a collab session"));
-			denied.catch(() => {});
-			return denied;
-		}
 		const task = this.ctx.session.sendUserMessage(content, options);
 		task.catch((err: unknown) => {
 			this.ctx.showError(`Extension sendUserMessage failed: ${err instanceof Error ? err.message : String(err)}`);

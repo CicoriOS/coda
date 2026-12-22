@@ -81,10 +81,6 @@ export type OverlayInput =
 
 /** Side-panel requests the extension forwards to the relay ({@link PANEL_PROTOCOL_VERSION}). */
 export type PanelCall =
-	/** Live local omp sessions published to the collab registry, as {@link PanelCollabHost}s. */
-	| { op: "collabHosts" }
-	/** A full-control browser link for the host with `instanceId`, as `{ url: string }`. */
-	| { op: "collabLink"; instanceId: string }
 	/** Registered extension install folders, as {@link PanelInstall}s. */
 	| { op: "installs" };
 
@@ -95,21 +91,6 @@ export interface PanelInstall {
 	version: string | null;
 	/** The folder no longer exists or has no manifest. */
 	missing: boolean;
-}
-
-/** One local omp session a panel can attach to; the relay's view of a collab registry entry, without links. */
-export interface PanelCollabHost {
-	instanceId: string;
-	generation: number;
-	pid: number;
-	sessionId: string;
-	sessionName: string | null;
-	cwd: string;
-	model: { provider: string; id: string } | null;
-	startedAt: number;
-	busy: boolean | null;
-	inputRequired: boolean;
-	access: "view" | "control";
 }
 
 /** Hello capability of an extension that draws the page overlay and answers `overlay` RPCs. */

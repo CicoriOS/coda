@@ -2639,12 +2639,9 @@ export class SelectorController {
 			...this.ctx.keybindings.keysFor("app.agents.hub"),
 			...this.ctx.keybindings.keysFor("app.session.observe"),
 		];
-		const remote = this.ctx.collabGuest?.hubRemote;
 		const sessionFile = this.ctx.sessionManager.getSessionFile() ?? null;
 		const runtime = createAgentHubRuntime({
 			settings: this.ctx.settings,
-			registry: this.ctx.collabGuest?.agentRegistry,
-			remote,
 			sessionFile,
 		});
 		const size = this.ctx.shell.size;
@@ -2665,7 +2662,6 @@ export class SelectorController {
 					agentId,
 					transcript: runtime.transcript,
 					registry: runtime.registry,
-					remote,
 					observers,
 					lifecycle: () => AgentLifecycleManager.global(),
 					terminalRows: () => size().rows,
@@ -2703,7 +2699,6 @@ export class SelectorController {
 						rows: () => size().rows,
 						focusAgent: id => this.ctx.focusAgentSession(id),
 						openTranscript,
-						remote,
 						sessionFile,
 						onDone: done,
 						ref: hub => {

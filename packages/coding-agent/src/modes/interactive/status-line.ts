@@ -31,7 +31,7 @@ import { cgsCurrencyPrefix, isCgsProvider } from "../../cgs-currency";
 import type { AgentViewSession } from "../../session/agent-session-handle";
 import { latestJobWidget } from "../../tools/details/job-widget";
 import { BRAND_FADE_MS, type StatusFacts, type StatusLineSettings } from "../../ui/status/facts";
-import type { CollabStatus, StatusLineModel } from "../types";
+import type { StatusLineModel } from "../types";
 import { statusLineHost } from "../status-line-host";
 import type { LoopConditionConfig, LoopLimitRuntime } from "../view-model/status-line/loop";
 import {
@@ -127,7 +127,6 @@ export class SessionStatusLine implements StatusLineModel {
 	readonly #preview = signal<Partial<StatusLineSettings> | undefined>(undefined);
 	readonly #hooks = signal<ReadonlyMap<string, string>>(new Map());
 	readonly #awaiting = signal(false);
-	readonly #collab = signal<CollabStatus | null>(null);
 	/** The running subagents the agents badge counts. */
 	readonly #subagents = signal<ReadonlySet<string>>(new Set());
 	readonly #modes = signal<StatusModes>({});
@@ -396,10 +395,6 @@ export class SessionStatusLine implements StatusLineModel {
 		this.#awaiting.set(awaiting);
 	}
 
-	setCollabStatus(status: CollabStatus | null): void {
-		this.#collab.set(status);
-	}
-
 	setRunningSubagents(agentIds: readonly string[]): boolean {
 		const current = this.#subagents.peek();
 		if (current.size === agentIds.length && agentIds.every(id => current.has(id))) return false;
@@ -564,13 +559,6 @@ export class SessionStatusLine implements StatusLineModel {
 		let tokens = usage?.tokens ?? 0;
 		let percent: number | null =
 			usage?.percent === null || contextWindow === 0 ? null : (tokens / contextWindow) * 100;
-		const collab = this.#collab();
-		const override = collab?.stateOverride?.contextUsage;
-		if (override) {
-			contextWindow = override.contextWindow || contextWindow;
-			tokens = override.tokens ?? tokens;
-			percent = override.percent ?? percent;
-		}
 		return previous?.tokens === tokens && previous.window === contextWindow && previous.percent === percent
 			? previous
 			: { tokens, window: contextWindow, percent };
@@ -585,7 +573,6 @@ export class SessionStatusLine implements StatusLineModel {
 		const model = session.state.model ?? session.model;
 		const segments = [...(settings.leftSegments ?? []), ...(settings.rightSegments ?? [])];
 		const stats = session.sessionManager.getUsageStatistics();
-		const collab = this.#collab();
 		const autoCompact = this.#autoCompact();
 
 		const advisorOverview = session.getAdvisorStatusOverview?.();
@@ -677,7 +664,6 @@ export class SessionStatusLine implements StatusLineModel {
 			...(modes.vibe ? { vibe: true } : {}),
 			...(modes.loop ? { loop: modes.loop } : {}),
 			...(modes.vim ? { vim: modes.vim } : {}),
-			...(collab ? { collab: { role: collab.role, participantCount: collab.participantCount } } : {}),
 			...(modes.stream ? { stream: modes.stream } : {}),
 			...(modes.recording ? { recording: true } : {}),
 			subagents: subagents.size,

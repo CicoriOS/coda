@@ -342,18 +342,6 @@ export function SettingsSheet(props: {
 		<Sheet title="Settings" full onClose={props.onClose}>
 			<Connection relay={props.relay} />
 			<Section title="Sessions">
-				<div className="pn-set-row pn-set-row--stack">
-					<span>New chats</span>
-					<Segmented
-						label="New chats"
-						value={settings.newChat}
-						options={[
-							{ value: "attach", label: "Attach to newest omp" },
-							{ value: "panel", label: "New panel session" },
-						]}
-						onChange={(newChat) => update({ newChat })}
-					/>
-				</div>
 				<label className="pn-form-row">
 					<span className="pn-form-label">Panel sessions start in</span>
 					<input

@@ -744,7 +744,6 @@ async function runInteractiveMode(
 	subagentEventBus?: EventBus,
 	initialMessage?: string,
 	initialImages?: ImageContent[],
-	joinLink?: string,
 	startDeferredStartupWork?: (mode: InteractiveMode) => void,
 	startupLease?: ComposerLease,
 	startupGoal?: string,
@@ -809,13 +808,12 @@ async function runInteractiveMode(
 			await setupWizard.markSetupWizardComplete(settings);
 		}
 		playStartupSplash = showStartupSplash && setupScenes.length === 0;
-		const offersStartupWorktree = !resuming && joinLink === undefined;
+		const offersStartupWorktree = !resuming;
 
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({
 				suppressWelcomeIntro: resuming || setupScenes.length > 0 || playStartupSplash,
 				clearInitialTerminalHistory: true,
-				autoStartCollab: joinLink === undefined,
 				// Setup scenes and the startup worktree question wait on the user before any
 				// prompt runs, so they keep the boot `idle`. The worktree check runs before its
 				// async git check, so a folder where the question never shows also keeps `idle`.
@@ -892,28 +890,8 @@ async function runInteractiveMode(
 			await mode.maybeAutoCreateWorktree();
 		}
 
-		// `omp join <link>`: dispatch through the same builtin path as a typed
-		// `/join` so collab guards and error rendering stay in one place.
-		if (joinLink !== undefined) {
-			const executeBuiltinSlashCommand = await loadBuiltinSlashCommandExecutor();
-			await executeBuiltinSlashCommand(`/join ${joinLink}`, { ctx: mode });
-			// Join failure returns to the local session; success still needs the
-			// controller observing its eventual restoration without hosting replicas.
-			mode.collabController.autoStart();
-		}
-		// Keep guest mutations gated through setup dialogs and transcript replay,
-		// not just init. Only a successful outer startup opens the room for input.
-		mode.collabController.startupComplete();
 	} catch (error) {
-		// Init publishes before startup dialogs, so any later startup failure
-		// must withdraw the room before restoring the terminal.
-		try {
-			await mode.collabController.shutdown("startup failed");
-		} catch (cleanupError) {
-			logger.warn("Failed to stop collaboration after startup failure", { error: String(cleanupError) });
-		} finally {
-			mode.stop();
-		}
+		mode.stop();
 		throw error;
 	}
 
@@ -3051,7 +3029,6 @@ export async function runRootCommand(
 						subagentEventBus,
 						initialMessage,
 						initialImages,
-						parsedArgs.join,
 						startDeferredStartupWork,
 						startupLease,
 						initialArgs.goal,

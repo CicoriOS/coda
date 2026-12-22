@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { importRoomKey } from "@oh-my-pi/pi-coding-agent/collab/crypto";
-import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@oh-my-pi/pi-coding-agent/collab/protocol";
-import * as registry from "@oh-my-pi/pi-coding-agent/collab/registry";
-import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
 import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -26,7 +22,6 @@ import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } f
 import type { StartupPreferences } from "../src/modes/interactive/startup-cache";
 import type { StatusPrediction } from "../src/modes/interactive/status-prediction";
 import { initTheme } from "../src/ui/theme/service";
-import { installInMemoryRelay, uninstallInMemoryRelay } from "./collab/helpers/in-memory-relay";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 import { createTestSession } from "./utilities";
 
@@ -53,188 +48,6 @@ beforeEach(() => {
 afterEach(() => {
 	clearOmpExtensionCliRoots();
 	setInteractiveHost(savedInteractiveHost);
-});
-
-describe("outer startup collaboration gate", () => {
-	it.each(["completes", "fails"] as const)("keeps guest mutations gated until outer startup %s", async result => {
-		const originalProject = getProjectDir();
-		const originalIsTTY = process.stdin.isTTY;
-		resetSettingsForTest();
-		await initTheme();
-		const testSession = await createTestSession({
-			inMemory: true,
-			settingsOverrides: {
-				"collab.autoStart": "control",
-				"collab.relayUrl": "ws://localhost:8788",
-				"collab.webUrl": "https://collab.example",
-			},
-		});
-		setProjectDir(testSession.tempDir);
-		const activeSettings = await Settings.init({ inMemory: true, cwd: testSession.tempDir });
-		cfgStartupCheckUpdate.override(activeSettings, false);
-		cfgStartupChangelogMode.override(activeSettings, "hidden");
-		cfgStartupSetupWizard.override(activeSettings, false);
-		cfgStartupShowSplash.override(activeSettings, false);
-		cfgMarketplaceAutoUpdate.override(activeSettings, "off");
-		installInMemoryRelay();
-		const publish = registry.publishCollabHost;
-		vi.spyOn(registry, "publishCollabHost").mockImplementation((source, options) =>
-			publish(source, { ...options, dir: testSession.tempDir }),
-		);
-		vi.spyOn(ModelRegistry.prototype, "refreshInBackground").mockImplementation(() => {});
-		vi.spyOn(pluginHelpers, "preloadPluginRoots").mockResolvedValue(undefined);
-		const enteredReplay = Promise.withResolvers<InteractiveMode>();
-		const releaseReplay = Promise.withResolvers<void>();
-		const enteredCleanup = Promise.withResolvers<void>();
-		const releaseCleanup = Promise.withResolvers<void>();
-		const startupFailure = new Error("initial replay failed");
-		const finished = new Error("finished observing startup");
-		const renderInitialMessages = InteractiveMode.prototype.renderInitialMessages;
-		vi.spyOn(InteractiveMode.prototype, "renderInitialMessages").mockImplementation(
-			async function (this: InteractiveMode, options) {
-				await renderInitialMessages.call(this, options);
-				enteredReplay.resolve(this);
-				await releaseReplay.promise;
-				if (result === "fails") throw startupFailure;
-			},
-		);
-		vi.spyOn(InteractiveMode.prototype, "getUserInput").mockRejectedValue(finished);
-		type GuestOutcome = "refused" | "prompt" | "abort" | "agent";
-		let outcome = Promise.withResolvers<GuestOutcome>();
-		vi.spyOn(testSession.session, "prompt").mockResolvedValue(true);
-		const prompt = vi.spyOn(testSession.session, "promptCustomMessage").mockImplementation(async () => {
-			outcome.resolve("prompt");
-			return true;
-		});
-		const abort = vi.spyOn(testSession.session, "abort").mockImplementation(async () => {
-			outcome.resolve("abort");
-		});
-		const ensureLive = vi.spyOn(AgentLifecycleManager.global(), "ensureLive").mockImplementation(async () => {
-			outcome.resolve("agent");
-			return testSession.session;
-		});
-		Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
-		const authStorage = await AuthStorage.create(path.join(testSession.tempDir, "startup-auth.db"));
-		beginStartupComposer({
-			driver: memoryTerminal({ columns: 80, rows: 24 }).options,
-			version: "test",
-			cache: false,
-		});
-		const rawArgs = ["--no-session", "--no-extensions", "--no-skills", "--no-rules", "--no-tools", "--no-lsp"];
-		const running = runRootCommand(parseArgs(rawArgs), rawArgs, {
-			settings: activeSettings,
-			discoverAuthStorage: async () => authStorage,
-			createAgentSession: async options => {
-				if (!options?.preloadedExtensions || !options.eventBus) throw new Error("Missing startup context");
-				await options.sessionManager?.close();
-				return {
-					session: testSession.session,
-					setToolUIContext: () => {},
-					extensionsResult: options.preloadedExtensions,
-					eventBus: options.eventBus,
-				};
-			},
-		}).then(
-			() => undefined,
-			error => error,
-		);
-		let mode: InteractiveMode | undefined;
-		let writer: CollabSocket | undefined;
-		try {
-			mode = await Promise.race([
-				enteredReplay.promise,
-				running.then(error => {
-					throw error ?? new Error("startup exited before replay");
-				}),
-			]);
-			await mode.collabController.idle();
-			const host = mode.collabHost;
-			if (!host) throw new Error("early startup room missing");
-			expect(await registry.listCollabHosts({ dir: testSession.tempDir })).toMatchObject([{ access: "control" }]);
-			const link = parseCollabLink(host.link);
-			if ("error" in link) throw new Error(link.error);
-			const welcomed = Promise.withResolvers<boolean>();
-			const asked = Promise.withResolvers<number>();
-			writer = new CollabSocket({ wsUrl: link.wsUrl, role: "guest", key: await importRoomKey(link.key) });
-			writer.onFrame = frame => {
-				if (frame.t === "welcome") welcomed.resolve(frame.readOnly === true);
-				if (frame.t === "error") outcome.resolve("refused");
-				if (frame.t === "ui-request") asked.resolve(frame.request.reqId);
-			};
-			const guest = writer;
-			guest.onOpen = () =>
-				guest.send({
-					t: "hello",
-					proto: COLLAB_PROTO,
-					name: "writer",
-					writeToken: link.writeToken ? Buffer.from(link.writeToken).toString("base64url") : undefined,
-				});
-			guest.connect();
-			expect(await welcomed.promise).toBe(false);
-			const mutations: CollabFrame[] = [
-				{ t: "prompt", text: "during replay" },
-				{ t: "abort" },
-				{ t: "agent-cmd", cmd: "chat", agentId: "startup-agent", text: "during replay" },
-			];
-			for (const frame of mutations) {
-				outcome = Promise.withResolvers<GuestOutcome>();
-				guest.send(frame);
-				expect(await outcome.promise).toBe("refused");
-			}
-			expect(prompt).not.toHaveBeenCalled();
-			expect(abort).not.toHaveBeenCalled();
-			expect(ensureLive).not.toHaveBeenCalled();
-			const answer = host.requestGuestUi({ kind: "select", title: "Startup question", options: ["Yes", "No"] });
-			if (!answer) throw new Error("startup dialog unavailable");
-			guest.send({ t: "ui-response", reqId: await asked.promise, value: "Yes" });
-			expect(await answer).toEqual({ kind: "answered", value: "Yes" });
-
-			if (result === "fails") {
-				const shutdown = mode.collabController.shutdown.bind(mode.collabController);
-				vi.spyOn(mode.collabController, "shutdown").mockImplementation(async reason => {
-					enteredCleanup.resolve();
-					await releaseCleanup.promise;
-					await shutdown(reason);
-				});
-			}
-			releaseReplay.resolve();
-			if (result === "fails") {
-				await enteredCleanup.promise;
-				outcome = Promise.withResolvers<GuestOutcome>();
-				guest.send({ t: "prompt", text: "during failure cleanup" });
-				expect(await outcome.promise).toBe("refused");
-				expect(prompt).not.toHaveBeenCalled();
-				releaseCleanup.resolve();
-				expect(await running).toBe(startupFailure);
-				expect(await registry.listCollabHosts({ dir: testSession.tempDir })).toEqual([]);
-			} else {
-				expect(await running).toBe(finished);
-				outcome = Promise.withResolvers<GuestOutcome>();
-				guest.send({ t: "prompt", text: "after startup" });
-				expect(await outcome.promise).toBe("prompt");
-				expect(prompt).toHaveBeenCalledWith(
-					expect.objectContaining({ content: "after startup", attribution: "user" }),
-					expect.objectContaining({ streamingBehavior: "steer" }),
-				);
-			}
-		} finally {
-			releaseReplay.resolve();
-			releaseCleanup.resolve();
-			await running;
-			writer?.close();
-			await mode?.collabController.shutdown("test cleanup");
-			mode?.stop();
-			stopPendingStartupComposer();
-			vi.restoreAllMocks();
-			uninstallInMemoryRelay();
-			authStorage.close();
-			// setProjectDir chdir'd into tempDir; Windows cannot delete the process cwd.
-			setProjectDir(originalProject);
-			await testSession.cleanup();
-			resetSettingsForTest();
-			Object.defineProperty(process.stdin, "isTTY", { value: originalIsTTY, configurable: true });
-		}
-	});
 });
 
 describe("startup prepaint frame", () => {

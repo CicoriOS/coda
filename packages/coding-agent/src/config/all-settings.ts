@@ -38,8 +38,6 @@ import * as secretsSettings from "../secrets/settings";
 import * as ttsSettings from "../tts/settings";
 import * as sttSettings from "../stt/settings";
 import * as liveSettings from "../live/settings";
-import * as collabSettings from "../collab/settings";
-import * as commandsSettings from "../commands/settings";
 import * as streamSettings from "../stream/settings";
 import * as commitSettings from "../commit/settings";
 import * as cliGcSettings from "../cli/gc-settings";
@@ -81,8 +79,6 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 	blobBrokerSettings,
 	secretsSettings,
 	sttSettings,
-	collabSettings,
-	commandsSettings,
 	streamSettings,
 	commitSettings,
 	cliGcSettings,

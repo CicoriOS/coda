@@ -2,7 +2,7 @@
  * The worker's own panel request handlers: relay status and calls, tabs, captures, activity, groups and rpc sessions.
  * Feature modules (schedules, Teach, GIF export) register theirs through the same {@link WorkerContext}.
  */
-import type { PanelCollabHost, PanelInstall } from "../../../coding-agent/src/tools/browser/relay/protocol";
+import type { PanelInstall } from "../../../coding-agent/src/tools/browser/relay/protocol";
 import type { TabContext, WorkerContext } from "../messages";
 import { captureTab } from "./capture";
 import { enqueueGroupOp, groupPanelTabs } from "./groups";
@@ -12,10 +12,6 @@ import { contextOf, focusTab, tabContext } from "./tabs";
 
 function hasString<K extends string>(value: unknown, key: K): value is Record<K, string> {
 	return typeof value === "object" && value !== null && key in value && typeof Reflect.get(value, key) === "string";
-}
-
-function isCollabHosts(value: unknown): value is PanelCollabHost[] {
-	return Array.isArray(value) && value.every(host => hasString(host, "instanceId") && hasString(host, "cwd"));
 }
 
 function isInstalls(value: unknown): value is PanelInstall[] {
@@ -31,16 +27,6 @@ export async function activeTabContext(windowId: number): Promise<TabContext | n
 /** Register the worker's panel request handlers on `ctx`. */
 export function installPanelHandlers(ctx: WorkerContext, rpcSessions: RpcSessions): void {
 	ctx.handle("relayStatus", async () => relayStatus());
-	ctx.handle("collabHosts", async () => {
-		const hosts = await callRelay({ op: "collabHosts" });
-		if (!isCollabHosts(hosts)) throw new Error("omp relay answered collabHosts with an unexpected shape");
-		return hosts;
-	});
-	ctx.handle("collabLink", async ({ instanceId }) => {
-		const link = await callRelay({ op: "collabLink", instanceId });
-		if (!hasString(link, "url")) throw new Error("omp relay answered collabLink without a url");
-		return { url: link.url };
-	});
 	ctx.handle("installs", async () => {
 		const installs = await callRelay({ op: "installs" });
 		if (!isInstalls(installs)) throw new Error("omp relay answered installs with an unexpected shape");

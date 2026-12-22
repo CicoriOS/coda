@@ -8,11 +8,11 @@
  * this file only re-exports the shapes the extension shares with it.
  */
 import type { ImageContent } from "@oh-my-pi/pi-wire";
-import type { OverlayInput, PanelCollabHost, PanelInstall } from "../../coding-agent/src/tools/browser/relay/protocol";
+import type { OverlayInput, PanelInstall } from "../../coding-agent/src/tools/browser/relay/protocol";
 
 export { NATIVE_HOST, OVERLAY_HOST_TAG } from "../../coding-agent/src/tools/browser/relay/protocol";
 export type { FromNativeHost, ToNativeHost } from "../../coding-agent/src/tools/browser/relay/protocol";
-export type { OverlayInput, PanelCollabHost, PanelInstall };
+export type { OverlayInput, PanelInstall };
 
 // ---- shared shapes -------------------------------------------------------------
 
@@ -167,8 +167,6 @@ export interface PanelSettings {
 	theme: "system" | "light" | "dark";
 	/** Directory new panel sessions start in. */
 	defaultCwd: string;
-	/** Where “New chat” goes: the newest running omp session, or a new panel session. */
-	newChat: "attach" | "panel";
 	overlay: { enabled: boolean; arrow: boolean; edge: boolean };
 }
 
@@ -192,8 +190,6 @@ export interface GifFrame {
 /** Request name → [request fields, result]. */
 export interface PanelRequestMap {
 	relayStatus: [{}, RelayStatus];
-	collabHosts: [{}, PanelCollabHost[]];
-	collabLink: [{ instanceId: string }, { url: string }];
 	/** Forwarded to the relay as the `installs` call. */
 	installs: [{}, PanelInstall[]];
 	activeTab: [{ windowId: number }, TabContext | null];

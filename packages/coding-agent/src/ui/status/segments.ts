@@ -769,17 +769,6 @@ export function segmentView(
 		}
 		case "usage":
 			return usageSeg(input);
-		case "collab": {
-			const collab = facts.collab;
-			if (!collab) return null;
-			const label = `collab${collab.role === "host" ? "" : " guest"}:${collab.participantCount}`;
-			return view(
-				input,
-				[span(label, nativeAccent(input, "accent"))],
-				[{ t: `⇄ ${label}`, s: lookAccent(input, "accent") }],
-				"collab",
-			);
-		}
 		case "stream": {
 			const live = facts.stream ? [`LIVE ${facts.stream.viewers}`] : [];
 			if (facts.recording) live.push("REC");

@@ -7,7 +7,6 @@ import { type PanelSettings, SETTINGS_KEY, SHORTCUTS_KEY, type Shortcut, SUGGEST
 export const DEFAULT_SETTINGS: PanelSettings = {
 	theme: "system",
 	defaultCwd: "~",
-	newChat: "attach",
 	overlay: { enabled: true, arrow: true, edge: true },
 };
 
@@ -31,7 +30,6 @@ export function normalizeSettings(raw: unknown): PanelSettings {
 			typeof raw.defaultCwd === "string" && raw.defaultCwd.trim() !== ""
 				? raw.defaultCwd
 				: DEFAULT_SETTINGS.defaultCwd,
-		newChat: raw.newChat === "panel" ? "panel" : "attach",
 		overlay: {
 			enabled: overlay.enabled !== false,
 			arrow: overlay.arrow !== false,

@@ -195,11 +195,6 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.playHelp,
 	},
 	{
-		name: "share",
-		load: () => import("./commands/share").then(m => m.default),
-		help: commandHelp.shareHelp,
-	},
-	{
 		name: "session",
 		load: () => import("./commands/session").then(m => m.default),
 		help: commandHelp.sessionHelp,
@@ -397,7 +392,7 @@ function leadingSubcommandIndex(argv: string[]): number {
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
 		if (arg === "--") return -1;
-		if (!arg.startsWith("-")) return isSubcommand(arg) || arg === "join" || arg === "collab" ? index : -1;
+		if (!arg.startsWith("-")) return isSubcommand(arg) ? index : -1;
 		if (flagConsumesValue(arg, argv[index + 1])) index += 1;
 	}
 	return -1;
@@ -462,8 +457,6 @@ export function resolveCliArgv(argv: string[]): ResolvedCliArgv {
 	const subIndex = leadingSubcommandIndex(argv);
 	if (subIndex >= 0) {
 		const sub = argv[subIndex];
-		// Legacy join links contain credentials: never forward a retired command to launch as a prompt.
-		if (sub === "join" || sub === "collab") return { error: "Live collaboration has moved to cgsconnect." };
 		const leading = argv.slice(0, subIndex);
 		const trailing = argv.slice(subIndex + 1);
 		const forwardedLeading = LAUNCH_FLAG_COMMANDS[sub] === true ? leading : stripLaunchGlobalFlags(leading);

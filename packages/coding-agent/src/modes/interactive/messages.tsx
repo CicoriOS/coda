@@ -12,7 +12,6 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { type Accessor, type JSXNode, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { AdvisorMessageDetails } from "../../advisor";
-import { COLLAB_PROMPT_MESSAGE_TYPE } from "../../collab/protocol";
 import type { MessageRenderer } from "../../extensibility/extensions/render-types";
 import { LAUNCH_COMPLETION_MESSAGE_TYPE } from "../../session/launch-completion";
 import {
@@ -29,7 +28,6 @@ import {
 } from "../../session/transcript/messages";
 import { imageContent, textContent } from "../../session/transcript/transcript-entry";
 import { extensionTheme, isCompactOutput, renderExtension } from "../../ui/extensions/render-output";
-import { CollabPrompt } from "../../ui/transcript/figures/collab";
 import { AdvisorMessage } from "../../ui/transcript/messages/advisor-message";
 import {
 	AsyncNotify,
@@ -171,10 +169,6 @@ function customFace(message: CustomOrHookMessage, env: MessageFaceEnv): MessageF
 	if (customType === ASYNC_NOTIFY_MESSAGE_TYPE) {
 		const details = (message as CustomMessage<AsyncNotifyDetails>).details;
 		return { face: () => <AsyncNotify details={details} visible={env.activityVisible} />, presented: message };
-	}
-	if (customType === COLLAB_PROMPT_MESSAGE_TYPE) {
-		const prompt = message as CustomMessage<{ from?: string }>;
-		return { face: () => <CollabPrompt message={prompt} /> };
 	}
 	if (customType === SKILL_PROMPT_MESSAGE_TYPE) {
 		const skill = message as CustomMessage<SkillPromptDetails>;

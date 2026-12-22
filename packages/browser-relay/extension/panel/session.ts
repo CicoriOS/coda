@@ -1,7 +1,6 @@
 /**
- * The conversation the side panel shows. Two implementations share it: `sessions/collab.ts` joins a running
- * interactive omp as a collab guest, `sessions/rpc.ts` drives a worker-owned `omp --mode rpc` through the native
- * host. The UI renders only this interface and never knows which one it has.
+ * The conversation the side panel shows: `sessions/rpc.ts` drives a worker-owned `omp --mode rpc` through the
+ * native host. The UI renders only this interface.
  */
 import type { GuestSnapshot } from "@oh-my-pi/collab-web/src/lib/client";
 import type { CollabUiResponseValue, ImageContent } from "@oh-my-pi/pi-wire";
@@ -65,8 +64,8 @@ export interface QueuedDraft {
 }
 
 export interface PanelSession {
-	readonly kind: "collab" | "rpc";
-	/** Collab instance id or rpc session key; stable for the session's life. */
+	readonly kind: "rpc";
+	/** Rpc session key; stable for the session's life. */
 	readonly id: string;
 	/** Display name: session name, else cwd basename. */
 	readonly title: string;
@@ -81,15 +80,14 @@ export interface PanelSession {
 	deliverQueue(): void;
 	/**
 	 * Stop the running turn, as omp's Esc: queued messages come back, oldest first, instead of running later. Resolves
-	 * once the host acknowledged, rejects when it can't reach the host. A collab host keeps its queue (it may hold the
-	 * host's own messages), so collab sessions resolve with none.
+	 * once the host acknowledged, rejects when it can't reach the host.
 	 */
 	abort(): Promise<readonly QueuedDraft[]>;
 	/** Answer the pending `uiRequest`; `undefined` cancels it. */
 	answer(reqId: number, value: CollabUiResponseValue): void;
 	/**
 	 * Models the session can switch to, fetched once and shared by every caller; a failed fetch is retried on the next
-	 * call. Absent when the host doesn't allow switching (collab guests).
+	 * call.
 	 */
 	listModels?(): Promise<readonly PanelModel[]>;
 	/**
@@ -101,13 +99,13 @@ export interface PanelSession {
 	setModel?(model: PanelModel, options?: { thinkingLevel?: ConfiguredThinkingLevel; role?: string }): Promise<void>;
 	/** Set the thinking selector; absent when the host doesn't allow it. */
 	setThinkingLevel?(level: ConfiguredThinkingLevel): Promise<void>;
-	/** Compact the context now; absent when the host doesn't allow it (collab guests). */
+	/** Compact the context now; absent when the host doesn't allow it. */
 	compact?(): Promise<void>;
 	/**
 	 * Stop showing the session without ending it: drop listeners and connections this object holds. The panel calls it
 	 * when switching to another session or unmounting; the session keeps running and can be reopened.
 	 */
 	detach(): void;
-	/** End the session. A collab host keeps running (the guest leaves); an rpc session's process is stopped. */
+	/** End the session: an rpc session's process is stopped. */
 	close(): void;
 }

@@ -275,7 +275,6 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 		markActivityEnd: vi.fn(),
 		setHookStatus: vi.fn(),
 		setAwaitingAnswer: vi.fn(),
-		setCollabStatus: vi.fn(),
 		setRunningSubagents: vi.fn(() => false),
 		setSession: vi.fn(),
 		previewSettings: vi.fn(),

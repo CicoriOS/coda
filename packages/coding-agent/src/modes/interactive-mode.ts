@@ -38,9 +38,6 @@ import {
 import chalk from "@oh-my-pi/pi-utils/chalk";
 
 import { restartArgv } from "../cli/flag-tables";
-import type { CollabGuestLink } from "../collab/guest";
-import { CollabController } from "../collab/controller";
-import type { CollabHost } from "../collab/host";
 import {
 	formatModelStringWithRouting,
 	type ResolvedModelRoleValue,
@@ -251,7 +248,6 @@ import { hintUsage } from "../utils/usage-counter";
 import {
 	getInspectableSubagentCount,
 	getRunningSubagentBadgeAgentIds,
-	getRunningSubagentBadgeRegistry,
 } from "./view-model/overlays/running-subagent-badge";
 import { SessionObserverRegistry } from "../task/session-observer-registry";
 import { createSessionTeardown, type SessionTeardown } from "./session-teardown";
@@ -1025,11 +1021,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 	/** Stop agent `id` for good from the tray, as cancelling its task job from the jobs sheet does. */
 	#stopTrayAgent(id: string): void {
-		const remote = this.collabGuest?.hubRemote;
-		if (remote) {
-			remote.kill(id);
-			return;
-		}
 		const scope = { agentRegistry: AgentRegistry.global(), agentLifecycle: () => AgentLifecycleManager.global() };
 		stopAgentRun(scope, this.session.asyncJobManager, id, USER_INTERRUPT_LABEL).then(
 			outcome => {
@@ -1124,25 +1115,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	fileSlashCommands: Set<string> = new Set();
 	skillCommands: Map<string, Skill> = new Map();
 	oauthManualInput: OAuthManualInputManager = new OAuthManualInputManager();
-	/** Owns hosting: manual `/collab`, `collab.autoStart`, and room rotation on session switch. */
-	readonly collabController: CollabController;
-	/** Owned room; use {@link collabController}.host for current-session reuse and links. */
-	collabHost?: CollabHost;
-	#collabGuest: CollabGuestLink | undefined;
-	/** Set with {@link setCollabGuest}. */
-	get collabGuest(): CollabGuestLink | undefined {
-		return this.#collabGuest;
-	}
-	/**
-	 * A guest's transcript is the host's and draws stock cards. Joining replays the host's next
-	 * ({@link renderInitialMessages} drops the local presenters then), so the local blocks keep their
-	 * drawing meanwhile; leaving restored the local transcript while the guest still held it, so its
-	 * blocks are asked again.
-	 */
-	setCollabGuest(guest: CollabGuestLink | undefined): void {
-		this.#collabGuest = guest;
-		if (!guest) this.#syncTranscriptPresenters();
-	}
 	#streamPublisher: StreamPublisher | undefined;
 	#recorder: SessionRecorder | undefined;
 	#recorderStarting = false;
@@ -1541,7 +1513,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			trailer: () => this.#workingRowTrailer(),
 			runStartedAt: () => this.viewSession.runStartedAt,
 			retryHintWanted: () =>
-				!this.collabGuest && !this.viewSession.isStreaming && this.viewSession.hasAbortedToolCallTail,
+				!this.viewSession.isStreaming && this.viewSession.hasAbortedToolCallTail,
 			retryKey: () => this.keybindings.keysFor("app.retry")[0] ?? "f5",
 		});
 		this.hud.status.onInterrupt = () => this.interruptFromPointer();
@@ -1584,12 +1556,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				input: () =>
 					collectTrayInput({
 						observers: this.#observerRegistry,
-						refs: getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global()).list(),
+						refs: AgentRegistry.global().list(),
 						manager: this.session.asyncJobManager,
 						snapshot: () => this.session.getAsyncJobSnapshot({ recentLimit: Number.POSITIVE_INFINITY }),
 						irc: IrcBus.existing(),
 						showAgents: cfgDisplayPinnedAgents.get(settings) !== "off",
-						canFocus: this.collabGuest === undefined,
+						canFocus: true,
 						reviving: this.#trayReviving,
 					}),
 				main: () => this.#trayMain.state(id => runsInlineAgent(this.#observerRegistry.getSessions(), id)),
@@ -1677,7 +1649,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController = new SelectorController(this);
 		this.#focusController = new SessionFocusController(this);
 		this.#inputController = new InputController(this);
-		this.collabController = new CollabController(this);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
 		// The composer hint follows the ask above, running agents and the conversation's start.
@@ -2269,7 +2240,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		// The relay connection proceeds in the background and never blocks init.
 		// The owning caller keeps guest mutations gated through its full outer
 		// startup; early dialog answers do not require that readiness signal.
-		if (options.autoStartCollab === true) this.collabController.autoStart();
 
 		// Initialize hooks with TUI-based UI context
 		await logger.time("InteractiveMode.init:hooks", () => this.initHooksAndCustomTools());
@@ -3866,7 +3836,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * they changed. A focused subagent's transcript and a collab guest's draw stock cards instead.
 	 */
 	#applyTranscriptPresenters(): boolean {
-		const runner = this.viewSession === this.session && !this.collabGuest ? this.session.extensionRunner : undefined;
+		const runner = this.viewSession === this.session ? this.session.extensionRunner : undefined;
 		return this.#presenter.setPresenters(runner?.getTranscriptPresenters() ?? []);
 	}
 
@@ -3953,7 +3923,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#subagentTreeCost = 0;
 
 	syncRunningSubagentBadge(): boolean {
-		const registry = getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global());
+		const registry = AgentRegistry.global();
 		if (this.#agentRegistrySubscriptionTarget !== registry) {
 			this.#agentRegistryUnsubscribe?.();
 			this.#agentRegistrySubscriptionTarget = registry;
@@ -3972,17 +3942,14 @@ export class InteractiveMode implements InteractiveModeContext {
 		const inspectableChanged = inspectable !== this.#inspectableSubagentCount;
 		this.#inspectableSubagentCount = inspectable;
 		const agentsChanged = this.statusLine.setRunningSubagents(agentIds);
-		let treeCost = 0;
-		if (!this.collabGuest) {
-			const rootSessionFile = this.sessionManager.getSessionFile() ?? undefined;
-			this.#hydratePersistedSubagentCosts(rootSessionFile);
-			treeCost = sumSubagentTreeCost({
-				refs: AgentRegistry.global().list(),
-				observers: this.#observerRegistry,
-				rootSessionFile,
-				sessionCosts: this.#subagentSessionCosts,
-			});
-		}
+		const rootSessionFile = this.sessionManager.getSessionFile() ?? undefined;
+		this.#hydratePersistedSubagentCosts(rootSessionFile);
+		const treeCost = sumSubagentTreeCost({
+			refs: AgentRegistry.global().list(),
+			observers: this.#observerRegistry,
+			rootSessionFile,
+			sessionCosts: this.#subagentSessionCosts,
+		});
 		const costChanged = this.#subagentTreeCost !== treeCost;
 		this.#subagentTreeCost = treeCost;
 		if (costChanged) this.statusLine.setModes({ subagentTreeCost: treeCost });
@@ -7183,9 +7150,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#streamPublisher = undefined;
 			await this.#recorder?.stop();
 			this.#recorder = undefined;
-			// Guests get goodbye and the registry entry disappears before the
-			// session is disposed, under the same still-closing progress notice.
-			await this.collabController.shutdown("host exited");
 			await this.#liveCommandController.stop();
 			await this.#btwController.dispose();
 			this.#omfgController.dispose();
@@ -7861,10 +7825,6 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	handleDebugTranscriptCommand(): Promise<void> {
 		return this.#commandController.handleDebugTranscriptCommand();
-	}
-
-	handleShareCommand(): Promise<void> {
-		return this.#commandController.handleShareCommand();
 	}
 
 	handleTodoCommand(args: string): Promise<void> {

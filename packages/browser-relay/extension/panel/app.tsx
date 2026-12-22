@@ -9,7 +9,6 @@ import { ImagePlus, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
 	GifFrame,
-	PanelCollabHost,
 	PanelEvent,
 	RelayStatus,
 	RpcSessionInfo,
@@ -19,11 +18,11 @@ import type {
 	TeachStep,
 } from "../messages";
 import { Composer, type ComposerCommand, type ComposerHandle, type Outgoing, type Strip } from "./composer";
-import { type Attached, Header, hostTitle } from "./header";
+import { type Attached, Header } from "./header";
 import { imageSize } from "./images";
 import { useModelList } from "./model-picker";
 import type { PanelSession, PanelSnapshot } from "./session";
-import { openCollabSession, openRpcSession } from "./sessions/index";
+import { openRpcSession } from "./sessions/index";
 import { SettingsSheet } from "./sheets/settings";
 import { type ShortcutDraft, ShortcutSheet } from "./sheets/shortcut";
 import { TeachSheet, teachPromptText, teachShots } from "./sheets/teach";
@@ -42,8 +41,6 @@ import { ActiveTabContext, latestRunShots, Transcript } from "./transcript";
 import { Favicon, type MenuEntry, useEscapeFallback } from "./ui";
 import type { WorkerClient } from "./worker-client";
 
-/** Name the panel joins collab rooms under; the terminal shows it next to panel prompts. */
-const GUEST_NAME = "chrome";
 /** chrome.storage.local key (panel-owned): directories recent panel sessions started in, newest first. */
 const RECENT_DIRS_KEY = "omp.recentDirs";
 /** chrome.storage.session key (panel-owned): tabs and tab group of each conversation, by session id. */
@@ -94,11 +91,6 @@ function basename(path: string): string {
 function titleFrom(prompt: string): string {
 	const words = prompt.replace(/\s+/g, " ").trim().split(" ").slice(0, 6).join(" ");
 	return words.length > 40 ? `${words.slice(0, 39)}…` : words || "New chat";
-}
-
-/** The most recently started omp the panel may control. */
-function newestHost(hosts: readonly PanelCollabHost[]): PanelCollabHost | undefined {
-	return hosts.filter(host => host.access === "control").sort((a, b) => b.startedAt - a.startedAt)[0];
 }
 
 function useSnapshot(session: PanelSession | null): PanelSnapshot | null {
@@ -235,7 +227,6 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 
 	const [relay, setRelay] = useState<RelayStatus | null>(null);
 	const [activeTab, setActiveTab] = useState<TabContext | null>(null);
-	const [hosts, setHosts] = useState<PanelCollabHost[]>([]);
 	const [rpcSessions, setRpcSessions] = useState<RpcSessionInfo[]>([]);
 	const [session, setSession] = useState<PanelSession | null>(null);
 	const [attached, setAttached] = useState<Attached | null>(null);
@@ -334,22 +325,6 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 		[idleTabs],
 	);
 
-	const attachHost = useCallback(
-		async (host: PanelCollabHost): Promise<void> => {
-			try {
-				const { url } = await worker.request("collabLink", { instanceId: host.instanceId });
-				show(openCollabSession(url, GUEST_NAME), { kind: "collab", instanceId: host.instanceId });
-			} catch (error) {
-				setStrip({
-					tone: "error",
-					message: `Couldn’t attach to ${hostTitle(host)}: ${errorMessage(error)}`,
-					action: { label: "Retry", run: () => void attachHost(host) },
-				});
-			}
-		},
-		[worker, show],
-	);
-
 	const openRpc = useCallback(
 		(info: RpcSessionInfo): PanelSession => {
 			const next = openRpcSession(worker, info);
@@ -371,68 +346,41 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 	);
 
 	const newChat = useCallback((): void => {
-		// Already on the newest omp: a new chat is then a blank panel chat, never a hop to some other terminal.
-		const host = settings.value.newChat === "attach" ? newestHost(hosts) : undefined;
-		if (host !== undefined && !(attached?.kind === "collab" && attached.instanceId === host.instanceId))
-			void attachHost(host);
-		else show(null, null);
+		show(null, null);
 		composerRef.current?.focus();
-	}, [attached, settings.value.newChat, hosts, attachHost, show]);
-
-	const refreshHosts = useCallback((): Promise<PanelCollabHost[]> => {
-		return worker.request("collabHosts", {}).then(
-			list => {
-				setHosts(list);
-				return list;
-			},
-			// No relay, no running omp to list.
-			() => {
-				setHosts([]);
-				return [];
-			},
-		);
-	}, [worker]);
+	}, [show]);
 
 	// ---- worker state ----
 	const refresh = useCallback(async (): Promise<{
 		tab: TabContext | null;
 		sessions: RpcSessionInfo[];
-		hostList: PanelCollabHost[];
 	}> => {
-		const [status, tab, sessions, hostList] = await Promise.all([
+		const [status, tab, sessions] = await Promise.all([
 			worker.request("relayStatus", {}).catch(() => null),
 			worker.request("activeTab", { windowId }).catch(() => null),
 			worker.request("rpcSessions", {}).catch((): RpcSessionInfo[] => []),
-			refreshHosts(),
 		]);
 		setRelay(status);
 		setActiveTab(drivableTab(tab));
 		setRpcSessions(sessions);
-		return { tab, sessions, hostList };
-	}, [worker, windowId, refreshHosts]);
+		return { tab, sessions };
+	}, [worker, windowId]);
 
 	// Boot: land on the conversation this tab already belongs to, else the configured default.
 	useEffect(() => {
 		if (booted || !settings.ready) return;
 		let alive = true;
-		void refresh().then(({ tab, sessions, hostList }) => {
+		void refresh().then(({ tab, sessions }) => {
 			if (!alive) return;
 			setBooted(true);
 			const mine =
 				tab === null ? undefined : sessions.find(info => info.exited === undefined && info.tabIds[0] === tab.tabId);
-			if (mine !== undefined) {
-				openRpc(mine);
-				return;
-			}
-			const owned =
-				tab !== null && sessions.some(info => info.exited === undefined && info.tabIds.includes(tab.tabId));
-			const host = settings.value.newChat === "attach" && !owned ? newestHost(hostList) : undefined;
-			if (host !== undefined) void attachHost(host);
+			if (mine !== undefined) openRpc(mine);
 		});
 		return () => {
 			alive = false;
 		};
-	}, [booted, settings.ready, settings.value.newChat, refresh, openRpc, attachHost]);
+	}, [booted, settings.ready, refresh, openRpc]);
 
 	const stop = useCallback((): void => {
 		const target = sessionRef.current;
@@ -456,7 +404,6 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			switch (event.event) {
 				case "relay":
 					setRelay(event.status);
-					if (event.status.connected) void refreshHosts();
 					break;
 				case "activeTab":
 					if (event.windowId === windowId) setActiveTab(drivableTab(event.tab));
@@ -495,15 +442,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			offEvent();
 			offConnection();
 		};
-	}, [worker, windowId, refresh, refreshHosts, openRpc, stop]);
-	// The switcher shows live state: poll the registry while it is open.
-	useEffect(() => {
-		if (!switcherOpen) return;
-		void refreshHosts();
-		const timer = window.setInterval(() => void refreshHosts(), 4000);
-		return () => window.clearInterval(timer);
-	}, [switcherOpen, refreshHosts]);
-
+	}, [worker, windowId, refresh, openRpc, stop]);
 	// ---- page overlay activity ----
 	const verb = working ? liveVerb(view) : "";
 	const waiting = view.uiRequest !== null;
@@ -924,14 +863,12 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			<Header
 				title={title}
 				working={working}
-				hosts={hosts}
 				rpcSessions={rpcSessions}
 				attached={attached}
 				recentDirs={recentDirs.value}
 				defaultCwd={settings.value.defaultCwd}
 				switcherOpen={switcherOpen}
 				onSwitcher={setSwitcherOpen}
-				onAttach={host => void attachHost(host)}
 				onOpenRpc={openRpc}
 				onNewIn={cwd => {
 					startRpc(cwd, basename(cwd), activeTab === null ? [] : [activeTab.tabId]).catch(error =>
