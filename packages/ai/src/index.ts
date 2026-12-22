@@ -4,13 +4,10 @@ export * from "./cgs-inference";
 export * from "./auth-retry";
 export * from "./auth-storage";
 export * from "./error/rate-limit";
-export * from "./embeddings";
 export * from "./images";
 export * from "./judgment";
-export * from "./rerank";
 export * from "./speech";
 export * from "./transcription";
-export * from "./video";
 export * from "./oneshot-retry";
 export * from "./provider-details";
 // Provider-specific runtime APIs are imported from their providers/* subpaths.
