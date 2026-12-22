@@ -470,7 +470,6 @@ describe("SnapcompactInlineTransformer", () => {
 			data: "dG9vbC1pbWFnZS1ieXRlcw==",
 			mimeType: "image/webp",
 			detail: "original",
-			providerFile: { provider: "anthropic", id: "file_tool_source" },
 			url: "https://images.example.invalid/tool-source.webp",
 		};
 		const secondToolImage: ImageContent = {

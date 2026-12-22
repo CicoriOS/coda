@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Image requests use URL mirrors or inline data instead of vendor-specific uploaded file handles.
 - Anthropic fallback iterations no longer look up a vendor rate card. They use the registered request model’s rates.
 - Chat requests no longer send separate thinking-capability probes.
 - Removed audio transcription and its standalone API client.

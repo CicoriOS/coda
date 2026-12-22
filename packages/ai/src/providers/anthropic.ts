@@ -696,8 +696,7 @@ function decodeAnthropicToolName(name: string, isOAuthToken: boolean, escapeBuil
 
 type AnthropicImageSource =
 	| { type: "base64"; media_type: AnthropicImageMediaType; data: string }
-	| { type: "url"; url: string }
-	| { type: "file"; file_id: string };
+	| { type: "url"; url: string };
 
 type AnthropicToolResultContent =
 	| string
@@ -738,9 +737,7 @@ function convertContentBlocks(
 		}
 
 		let source: AnthropicImageSource;
-		if (block.providerFile?.provider === "anthropic" && block.providerFile.id) {
-			source = { type: "file", file_id: block.providerFile.id };
-		} else if (block.url) {
+		if (block.url) {
 			source = { type: "url", url: block.url };
 		} else {
 			const mediaType = normalizeAnthropicImageMediaType(block.mimeType);

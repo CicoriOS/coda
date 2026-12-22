@@ -6,7 +6,7 @@ import { convertAnthropicMessages } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { convertMessages as convertGoogleMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { convertResponsesInputContent } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { Context, FetchImpl, Message, Model, ProviderFileReference, UserMessage } from "@oh-my-pi/pi-ai/types";
+import type { Context, FetchImpl, Message, Model } from "@oh-my-pi/pi-ai/types";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
 const PNG_B64 = Buffer.from("not-actually-a-png, but bytes are opaque here").toString("base64");
@@ -21,75 +21,7 @@ const userMessage: Message = {
 	timestamp: 0,
 };
 
-function withProviderFile(providerFile: ProviderFileReference): UserMessage {
-	return {
-		role: "user",
-		content: [
-			{ type: "text", text: "what is in this?" },
-			{ type: "image", data: PNG_B64, mimeType: "image/png", url: BLOB_URL, providerFile },
-		],
-		timestamp: 0,
-	};
-}
-
 describe("image url parts", () => {
-	it("anthropic prefers its provider file over the url and base64 payload", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5") as Model<"anthropic-messages">;
-		const params = convertAnthropicMessages(
-			[withProviderFile({ provider: "anthropic", id: "file_anthropic_123" })],
-			model,
-			false,
-		);
-
-		const content = params[0].content as Array<{ type: string; source?: Record<string, unknown> }>;
-		expect(content.find(block => block.type === "image")?.source).toEqual({
-			type: "file",
-			file_id: "file_anthropic_123",
-		});
-	});
-
-	it("openai responses prefer its provider file over the url and base64 payload", () => {
-		const message = withProviderFile({ provider: "openai", id: "file_openai_123" });
-		if (!Array.isArray(message.content)) {
-			throw new Error("expected array content");
-		}
-		const converted = convertResponsesInputContent(message.content, true, true);
-
-		expect(converted?.find(part => part.type === "input_image")).toEqual({
-			type: "input_image",
-			detail: "auto",
-			file_id: "file_openai_123",
-		});
-	});
-
-	it("google prefers its provider file over the url and base64 payload", () => {
-		const model = getBundledModel("google", "gemini-2.5-flash") as Model<"google-generative-ai">;
-		const contents = convertGoogleMessages(model, {
-			messages: [
-				withProviderFile({ provider: "google", uri: "https://generativelanguage.googleapis.com/v1/files/abc" }),
-			],
-		});
-
-		expect(contents[0].parts?.find(part => part.fileData !== undefined)).toEqual({
-			fileData: {
-				fileUri: "https://generativelanguage.googleapis.com/v1/files/abc",
-				mimeType: "image/png",
-			},
-		});
-	});
-
-	it("ignores a provider file for a different provider and falls back to the url", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5") as Model<"anthropic-messages">;
-		const params = convertAnthropicMessages(
-			[withProviderFile({ provider: "openai", id: "file_openai_123" })],
-			model,
-			false,
-		);
-
-		const content = params[0].content as Array<{ type: string; source?: Record<string, unknown> }>;
-		expect(content.find(block => block.type === "image")?.source).toEqual({ type: "url", url: BLOB_URL });
-	});
-
 	it("anthropic sends a url source for decorated blocks and base64 for the rest", () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5") as Model<"anthropic-messages">;
 		const params = convertAnthropicMessages([userMessage], model, false);

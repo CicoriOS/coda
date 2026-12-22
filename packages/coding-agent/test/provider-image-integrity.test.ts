@@ -42,9 +42,9 @@ const BROKEN_IMAGE: ImageContent = { type: "image", data: MIDDLE_ELIDED_PNG, mim
 const OPENAI_RESPONSES_MODEL = buildModel({
 	id: "gpt-4.1",
 	name: "GPT 4.1",
-	api: "openai-responses",
-	provider: "openai",
-	baseUrl: "https://api.openai.com/v1",
+	api: "openai-codex-responses",
+	provider: "cgs-codex",
+	baseUrl: "https://relay.example/v1",
 	reasoning: false,
 	input: ["text", "image"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -167,13 +167,9 @@ describe("dropUnreadableContextImages", () => {
 		expect(await dropUnreadableContextImages(context, OPENAI_RESPONSES_MODEL)).toBe(context);
 	});
 
-	test("degrades empty inline data and provider references unusable by the active API", async () => {
+	test("degrades empty inline data and URLs unusable by the active API", async () => {
 		const emptyInline: ImageContent = { type: "image", data: "", mimeType: "image/png" };
-		const foreignReference: ImageContent = {
-			...BROKEN_IMAGE,
-			providerFile: { provider: "anthropic", id: "file-anthropic" },
-		};
-		const context: Context = { messages: [userMessage([emptyInline, foreignReference])] };
+		const context: Context = { messages: [userMessage([emptyInline, BROKEN_IMAGE])] };
 
 		const guarded = await dropUnreadableContextImages(context, OPENAI_RESPONSES_MODEL);
 		const message = guarded.messages[0];
@@ -207,13 +203,7 @@ describe("dropUnreadableContextImages", () => {
 		expect(textOf(message.content[1])).toContain("contains image/png");
 	});
 
-	/**
-	 * The reviewer's repro. A reference-backed block carries EMPTY `data` on
-	 * purpose — `functionOutputContent()` builds `{ data: "", url }` /
-	 * `{ data: "", providerFile }`, and the lazy snapcompact frame sink builds
-	 * `{ data: "", url }` before this guard even runs. Decoding those bytes yields
-	 * "empty image data" and would delete a perfectly good image.
-	 */
+	// Lazy frames have empty bytes until the URL is fetched.
 	test("leaves reference-backed images alone instead of decoding bytes that never travel", async () => {
 		const urlBacked: ImageContent = {
 			type: "image",
@@ -221,14 +211,8 @@ describe("dropUnreadableContextImages", () => {
 			mimeType: "image/png",
 			url: "https://blobs.example/sc:deadbeef:0",
 		};
-		const fileBacked: ImageContent = {
-			type: "image",
-			data: "",
-			mimeType: "application/octet-stream",
-			providerFile: { provider: "openai", id: "file-abc123" },
-		};
 		const context: Context = {
-			messages: [userMessage([urlBacked, fileBacked]), toolResult([urlBacked, fileBacked])],
+			messages: [userMessage([urlBacked]), toolResult([urlBacked])],
 		};
 
 		const guarded = await dropUnreadableContextImages(context, OPENAI_RESPONSES_MODEL);

@@ -367,7 +367,7 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 /**
  * Drops oldest inline image blocks so their base64 fits the deployment's request-body budget: its inline-image byte
  * budget and, where the host sets a `request-body-byte-limit`, what the request's other bytes leave of that limit.
- * Runs after URL/provider-file decoration: blocks the provider receives as references carry no inline bytes.
+ * Runs after URL decoration: blocks the provider receives as references carry no inline bytes.
  */
 export function clampProviderContextImageBytes(context: Context, model: Model): Context {
 	if (!model.input.includes("image")) return context;
@@ -451,57 +451,9 @@ async function unreadableImageReason(image: ImageContent): Promise<string | null
 	return reason;
 }
 
-/**
- * True when this block's inline `data` is what actually travels on the wire.
- *
- * An `ImageContent` may legitimately carry EMPTY `data` beside an external
- * reference, and it is the reference — never those bytes — that the provider
- * receives. Provider-file references displace inline bytes only on an API that
- * understands that provider's reference shape; another API falls back to data.
- * Two producers make the empty reference-backed shape:
- *   - `openai-responses-server.ts` `functionOutputContent()` represents a
- *     native `input_image` URL / file id as `{ data: "", url }` or
- *     `{ data: "", providerFile }`;
- *   - `blob-broker/service.ts` `frameSink` publishes lazy snapcompact frames as
- *     `{ data: "", url }` whose PNG renders only when a provider fetches it —
- *     and `SnapcompactInlineTransformer` runs BEFORE this guard in `sdk.ts`, so
- *     those placeholders are already reference-shaped when we see them.
- * `openai-shared.ts` `convertResponsesInputImage()` prefers `providerFile`, then
- * `url`, and only falls back to `data:<mime>;base64,<data>`. Decoding a
- * reference-backed block would therefore destroy a perfectly good image over
- * bytes the provider is never sent.
- */
+/** Lazy frames have empty data: the URL, not those bytes, travels on the wire. */
 function sendsInlineImageBytes(image: ImageContent, model: Model): boolean {
-	const reference = image.providerFile;
-	if (reference) {
-		switch (reference.provider) {
-			case "openai":
-				if (
-					reference.id &&
-					(model.api === "openai-responses" ||
-						model.api === "openai-codex-responses" ||
-						model.api === "azure-openai-responses")
-				) {
-					return false;
-				}
-				break;
-			case "anthropic":
-				if (reference.id && model.api === "anthropic-messages") return false;
-				break;
-			case "google":
-				if (
-					reference.uri &&
-					(model.api === "google-generative-ai" ||
-						model.api === "google-gemini-cli" ||
-						model.api === "google-vertex")
-				) {
-					return false;
-				}
-				break;
-		}
-	}
-	if (image.url && supportsRemoteImageUrls(model)) return false;
-	return true;
+	return !image.url || !supportsRemoteImageUrls(model);
 }
 
 /**

@@ -1719,9 +1719,6 @@ function clampResponsesImageDetail(
 
 function convertResponsesInputImage(image: ImageContent, supportsImageDetailOriginal: boolean): ResponseInputImage {
 	const detail = clampResponsesImageDetail(image.detail, supportsImageDetailOriginal);
-	if (image.providerFile?.provider === "openai" && image.providerFile.id) {
-		return { type: "input_image", detail, file_id: image.providerFile.id };
-	}
 	return {
 		type: "input_image",
 		detail,

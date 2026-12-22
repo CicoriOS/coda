@@ -36,9 +36,6 @@ export { normalizeSchemaForGoogle };
 type GoogleApiType = "google-generative-ai" | "google-gemini-cli" | "google-vertex";
 
 function convertGoogleImagePart(image: ImageContent): Part {
-	if (image.providerFile?.provider === "google" && image.providerFile.uri) {
-		return { fileData: { fileUri: image.providerFile.uri, mimeType: image.mimeType } };
-	}
 	return image.url
 		? { fileData: { fileUri: image.url, mimeType: image.mimeType } }
 		: { inlineData: { mimeType: image.mimeType, data: image.data } };

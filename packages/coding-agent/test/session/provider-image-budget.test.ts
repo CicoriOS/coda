@@ -536,7 +536,7 @@ describe("provider context image budgets", () => {
 		expect(imageData(clampProviderContextImageBytes(context, ANTHROPIC_MODEL))).toEqual([screenshot, fresh]);
 	});
 
-	it("does not charge URL or Anthropic file references for inline bytes", () => {
+	it("does not charge URL mirrors for inline bytes", () => {
 		const referenceData = HALF_ANTHROPIC_IMAGE_BUDGET;
 		const context: Context = {
 			systemPrompt: [],
@@ -546,8 +546,8 @@ describe("provider context image budgets", () => {
 					role: "user",
 					content: [
 						{ ...image(referenceData), url: "https://example.com/picture.png" },
-						{ ...image(referenceData), providerFile: { provider: "anthropic", id: "file_123" } },
-						{ ...image(referenceData), providerFile: { provider: "anthropic", id: "file_456" } },
+						image(referenceData),
+						{ ...image(referenceData), url: "https://example.com/mirror.png" },
 					],
 					timestamp: 0,
 				},

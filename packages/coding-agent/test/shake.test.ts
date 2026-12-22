@@ -8,12 +8,12 @@ import type {
 	AssistantMessage,
 	ImageContent,
 	Model,
-	ProviderSessionState,
 	ToolResultMessage,
 	UserMessage,
 } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -61,6 +61,7 @@ describe("AgentSession shake", () => {
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		sessionManager = SessionManager.create(tempDir.path(), tempDir.path());
 		events = [];
 
@@ -183,7 +184,6 @@ describe("AgentSession shake", () => {
 				data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
 				mimeType: "image/png",
 				detail: "original",
-				providerFile: { provider: "openai", id: "file_shake_image" },
 				url: "https://images.example.invalid/shake.png",
 			};
 			const imageSnapshot = structuredClone(image);
@@ -928,14 +928,11 @@ describe("AgentSession shake", () => {
 			expect(anchoredRewrite).not.toHaveBeenCalled();
 		});
 
-		it("drops an answer-only turn a cold session rebuilds from content", async () => {
-			// Cold: the builder replays native items only when nothing in them is
-			// bound to one connection, and an answer item carrying an id is bound, so
-			// the turn is rebuilt from `content` and its thinking does leave the
-			// transcript's wire form.
-			const model = bundled("github-copilot", "gpt-5.4");
+		it("drops thinking on an answer-only turn rebuilt after a Codex model switch", async () => {
+			const model = bundled("openai-codex", "gpt-6.1-sol");
 			session.agent.setModel(model);
 			const rebuilt = nativeTurn(model, {
+				modelId: "gpt-6-sol",
 				thinking: "reasoning rebuilt from content ".repeat(1_000),
 				answer: "answer",
 				items: [
@@ -962,12 +959,11 @@ describe("AgentSession shake", () => {
 			expect(result.tokensFreed).toBe(before - tokenizer.countMessage(rebuilt, { excludeEncryptedReasoning: true }));
 		});
 
-		it("still drops thinking a cold Responses session rebuilds from content", async () => {
-			// GitHub Copilot binds native items to one connection, so the session
-			// starts cold and the turn is rebuilt from `content`.
-			const model = bundled("github-copilot", "gpt-5.4");
+		it("drops thinking on a turn with encrypted reasoning rebuilt after a Codex model switch", async () => {
+			const model = bundled("openai-codex", "gpt-6.1-sol");
 			session.agent.setModel(model);
 			const rebuilt = nativeTurn(model, {
+				modelId: "gpt-6-sol",
 				thinking: "reasoning rebuilt from content ".repeat(1_000),
 				answer: "answer",
 				items: [
@@ -989,17 +985,8 @@ describe("AgentSession shake", () => {
 			expect(result.tokensFreed).toBe(before - tokenizer.countMessage(rebuilt, { excludeEncryptedReasoning: true }));
 		});
 
-		it("leaves plaintext reasoning a cold session replays in place", async () => {
-			const model = bundled("openai", "gpt-5");
-			// A warmed-then-closed session: cold, and nothing in the items is bound
-			// to a connection, so the plaintext reasoning still replays.
-			const cold: ProviderSessionState & { nativeHistoryReplayWarmed: boolean } = {
-				close: () => {},
-				nativeHistoryReplayWarmed: false,
-			};
-			session.agent.providerSessionState = new Map<string, ProviderSessionState>([
-				["openai-responses:openai", cold],
-			]);
+		it("leaves replayed plaintext reasoning in place", async () => {
+			const model = bundled("openai-codex", "gpt-6.1-sol");
 			session.agent.setModel(model);
 			const replayed = nativeTurn(model, {
 				thinking: "plaintext reasoning ".repeat(1_000),

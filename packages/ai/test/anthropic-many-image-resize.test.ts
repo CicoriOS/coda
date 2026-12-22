@@ -35,8 +35,7 @@ const emptyUsage: Usage = {
 
 type AnthropicImageSourceWire =
 	| { type: "base64"; media_type: string; data: string }
-	| { type: "url"; url: string }
-	| { type: "file"; file_id: string };
+	| { type: "url"; url: string };
 
 type AnthropicImageBlock = {
 	type: "image";
@@ -226,7 +225,7 @@ describe("Anthropic many-image payload resizing", () => {
 	});
 
 	it("clamps referenced images and drops the reference when the bytes change", async () => {
-		// Anthropic fetches a URL mirror or file reference and then validates the
+		// Anthropic fetches a URL mirror and then validates the
 		// image, so an oversized referenced block 400s exactly like inline bytes.
 		// Narrow on purpose: the assertion is the height clamp, and two
 		// full-height encoder passes per image are the slow part of this file.
@@ -237,24 +236,17 @@ describe("Anthropic many-image payload resizing", () => {
 			mimeType: "image/png",
 			url: "https://blobs.test/tall.png",
 		};
-		const referenced: ImageContent = {
-			type: "image",
-			data: tallData,
-			mimeType: "image/png",
-			providerFile: { provider: "anthropic", id: "file_tall" },
-		};
 
-		const payload = await capturePayload(makeToolResultContext([mirrored, referenced]));
+		const payload = await capturePayload(makeToolResultContext([mirrored]));
 
 		const images = extractToolResultImages(payload);
-		expect(images).toHaveLength(2);
+		expect(images).toHaveLength(1);
 		for (const image of images) {
 			expect(image.source.data).not.toBe(tallData);
 			const { height } = await new Bun.Image(Buffer.from(image.source.data, "base64")).metadata();
 			expect(height).toBe(8000);
 		}
 		expect(mirrored.url).toBe("https://blobs.test/tall.png");
-		expect(referenced.providerFile?.id).toBe("file_tall");
 	});
 
 	it("keeps the reference on a referenced image already inside the caps", async () => {

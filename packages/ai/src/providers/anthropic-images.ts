@@ -157,9 +157,7 @@ async function resizeAnthropicImageBlock(block: ImageContent, caps: AnthropicIma
 		const data = Buffer.from(best.buffer).toString("base64");
 		// An image inside the pixel cap is only worth replacing if it shrank.
 		if (!overDimension && data.length >= block.data.length) return block;
-		// The rebuilt block carries no `url` or `providerFile`: those reference
-		// the original bytes, and Anthropic validates a referenced image after
-		// fetching it, so keeping either would resend the oversized copy.
+		// The mirror still serves the oversized original, not these resized bytes.
 		return {
 			type: "image",
 			data,
