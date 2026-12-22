@@ -249,7 +249,7 @@ export function unmeteredMessage(model: Model<Api>, text: string): AssistantMess
  * @param firstMessage The first user message
  * @param registry Model registry
  * @param settings Settings used to resolve the smol role
- * @param sessionId Optional session id for sticky API key selection
+ * @param sessionId Optional provider session id for title requests
  * @param currentModel Current model (used to derive title model)
  * @param metadataResolver Optional resolver evaluated after credential selection
  *   to produce request metadata (e.g. user_id for session attribution). Using a
@@ -257,8 +257,6 @@ export function unmeteredMessage(model: Model<Api>, text: string): AssistantMess
  *   reflects the credential actually selected for this request.
  * @param customSystemPrompt Optional title-specific system prompt override
  * @param signal Session-lifecycle cancellation for background title requests
- * @param credentialSourceSessionId Optional foreground session whose selected
- *   OAuth credential should seed an isolated title-request session.
  * @param onUsage Optional reporter for every title attempt the provider billed
  *   and for a local model's title, so the caller can journal the request on
  *   the session's cost ledger.
@@ -273,7 +271,6 @@ export async function generateSessionTitle(
 	metadataResolver?: (provider: string) => Record<string, unknown> | undefined,
 	customSystemPrompt?: string,
 	signal?: AbortSignal,
-	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
 	titleLanguage?: string | null,
 	headers?: Record<string, string>,
@@ -305,7 +302,6 @@ export async function generateSessionTitle(
 			metadataResolver,
 			signal,
 			titleSystemPrompt,
-			credentialSourceSessionId,
 			onUsage,
 			language,
 			headers,
@@ -373,7 +369,6 @@ export async function generateTitleOnline(
 	metadataResolver?: (provider: string) => Record<string, unknown> | undefined,
 	signal?: AbortSignal,
 	customSystemPrompt?: string,
-	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
 ): Promise<string | null> {
 	const models = getTitleModels(registry, settings, currentModel);
@@ -389,7 +384,6 @@ export async function generateTitleOnline(
 		metadataResolver,
 		signal,
 		customSystemPrompt,
-		credentialSourceSessionId,
 		onUsage,
 	);
 }
@@ -402,7 +396,6 @@ async function generateTitleOnlineWithModels(
 	metadataResolver?: (provider: string) => Record<string, unknown> | undefined,
 	signal?: AbortSignal,
 	customSystemPrompt?: string,
-	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
 	language?: string,
 	headers?: Record<string, string>,
@@ -437,14 +430,6 @@ async function generateTitleOnlineWithModels(
 		}
 
 		try {
-			if (credentialSourceSessionId && sessionId && credentialSourceSessionId !== sessionId) {
-				const foregroundCredential = registry.authStorage.oauth
-					.accounts(model.provider, credentialSourceSessionId)
-					.find(account => account.active);
-				if (foregroundCredential) {
-					registry.authStorage.sessions.pin(model.provider, sessionId, foregroundCredential.credentialId);
-				}
-			}
 			const apiKey = await registry.getApiKey(model, sessionId);
 			if (!apiKey) {
 				logger.warn("title-generator: no API key", { ...modelContext, reason: "missing-api-key" });

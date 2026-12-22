@@ -12928,7 +12928,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				provider => buildSessionMetadata(sessionId, provider, this.#modelRegistry.authStorage),
 				customSystemPrompt ?? this.#titleSystemPrompt,
 				titleSignal,
-				parentSessionId,
 				(message, prompt) => {
 					costGate.record(message.usage.cost.total);
 					this.#reportTitleUsage(usageOwner, "title", message, prompt);

@@ -187,10 +187,6 @@ export type AuthStorageProtocol = {
 		OAuthAccess | undefined
 	>;
 	"oauth.accessAll": RpcMethod<[provider: string, options?: AuthApiKeyOptions], OAuthAccessResolution[]>;
-	"oauth.accessById": RpcMethod<
-		[provider: string, credentialId: number, options?: AuthApiKeyOptions],
-		OAuthAccessResolution | undefined
-	>;
 	"oauth.accounts": RpcMethod<[provider: string, sessionId?: string], OAuthAccountSummary[]>;
 	"oauth.identity": RpcMethod<[provider: string, sessionId?: string], OAuthAccountIdentity | undefined>;
 	"oauth.policy": RpcMethod<[provider: string, identity: OAuthAccountIdentity], AuthAccountPolicy | undefined>;

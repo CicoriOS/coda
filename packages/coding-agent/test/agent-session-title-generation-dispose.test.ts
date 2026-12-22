@@ -50,19 +50,13 @@ const TOKENIZER_REPLY =
 	"The screenshot shows a TypeError thrown by the tokenizer. It happens because the input stream is read after it was already closed, so the next token lookup dereferences an undefined buffer. Guarding the read and resetting the cursor when the stream closes should fix it without changing the public API.";
 
 describe("AgentSession title generation disposal", () => {
-	it("isolates the title provider session without changing credentials and aborts it during disposal", async () => {
+	it("isolates the title provider session and aborts it during disposal", async () => {
 		const store = new SqliteAuthCredentialStore(new Database(":memory:"));
 		await store.saveOAuth("anthropic", {
 			access: "account-a-token",
 			refresh: "account-a-refresh",
-			expires: Date.now() + 60_000,
+			expires: Date.now() + 3_600_000,
 			accountId: "account-a",
-		});
-		await store.saveOAuth("anthropic", {
-			access: "account-b-token",
-			refresh: "account-b-refresh",
-			expires: Date.now() + 60_000,
-			accountId: "account-b",
 		});
 		const storage = new AuthStorage(store);
 		authStorage = storage;
@@ -82,18 +76,7 @@ describe("AgentSession title generation disposal", () => {
 			initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
 			streamFn: createMockModel({ handler: { content: ["Done"] } }).stream,
 		});
-		const pinnedAccount = storage.oauth.accounts("anthropic").find(account => account.accountId === "account-b");
-		if (!pinnedAccount) throw new Error("Expected account-b credential");
-		expect(storage.sessions.pin("anthropic", providerSessionId, pinnedAccount.credentialId)).toBe(true);
-		let titleProvider: string | undefined;
-		let titleCredentialId: number | undefined;
-		const getApiKey = vi.spyOn(modelRegistry, "getApiKey").mockImplementation(async (requestModel, sessionId) => {
-			titleProvider = requestModel.provider;
-			titleCredentialId = storage.oauth
-				.accounts(requestModel.provider, sessionId)
-				.find(account => account.active)?.credentialId;
-			return "test-key";
-		});
+		const getApiKey = vi.spyOn(modelRegistry, "getApiKey");
 		const resolver = vi.spyOn(modelRegistry, "resolver");
 		session = new AgentSession({
 			agent,
@@ -102,9 +85,6 @@ describe("AgentSession title generation disposal", () => {
 			modelRegistry,
 			providerSessionId,
 		});
-		expect(storage.oauth.accounts("anthropic", providerSessionId).find(account => account.active)?.credentialId).toBe(
-			pinnedAccount.credentialId,
-		);
 		const started = Promise.withResolvers<void>();
 		const response = Promise.withResolvers<ai.AssistantMessage>();
 		let requestSignal: AbortSignal | undefined;
@@ -121,8 +101,7 @@ describe("AgentSession title generation disposal", () => {
 		expect(titleSessionId).toBeTruthy();
 		expect(titleSessionId).not.toBe(providerSessionId);
 		expect(resolver.mock.calls[0]?.[1]).toBe(titleSessionId);
-		expect(titleProvider).toBe("anthropic");
-		expect(titleCredentialId).toBe(pinnedAccount.credentialId);
+		expect(await getApiKey.mock.results[0]?.value).toBe("account-a-token");
 		session.beginDispose();
 
 		expect(requestSignal?.aborted).toBe(true);

@@ -1,6 +1,4 @@
-import { describe, expect, it, vi } from "bun:test";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
+import { describe, expect, it } from "bun:test";
 import type {
 	Api,
 	ApiKeyResolver,
@@ -11,17 +9,10 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
-import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
-import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { type BenchSummary, runBenchCommand } from "@oh-my-pi/pi-coding-agent/cli/bench-cli";
 import { type BenchModelRegistry, resolveBenchTargets } from "@oh-my-pi/pi-coding-agent/cli/bench-runtime";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { getModelDbPath, TempDir } from "@oh-my-pi/pi-utils";
-import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
-import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 function fakeModel(provider: string, id: string): Model<Api> {
 	return buildModel({
@@ -72,21 +63,6 @@ function emptyStream(): AssistantMessageEventStream {
 	return Object.assign(iterator, { result: async () => message }) as unknown as AssistantMessageEventStream;
 }
 
-/** A stream that records the key its request resolves before replaying {@link fakeStream}. */
-function keyRecordingStream(options: SimpleStreamOptions | undefined, keys: unknown[]): AssistantMessageEventStream {
-	const stream = new AssistantMessageEventStream();
-	void (async () => {
-		try {
-			if (typeof options?.apiKey !== "function") throw new Error("Missing resolver");
-			keys.push(await options.apiKey({ error: undefined, lastChance: false }));
-			for await (const event of fakeStream()) stream.push(event);
-		} catch (error) {
-			stream.fail(error);
-		}
-	})();
-	return stream;
-}
-
 interface FakeRegistryOptions {
 	models: Model<Api>[];
 	authedProviders: string[];
@@ -125,281 +101,15 @@ async function runBench(
 	);
 	return { summary, stderr: stderr.join("") };
 }
-describe("bench discovery fallback", () => {
-	it("awaits a cache-aware discovery refresh and retries before failing on a cache-missed selector", async () => {
-		const model = fakeModel("lm-studio", "local-27b");
-		let models: Model<Api>[] = [];
-		let refreshCalls = 0;
-		const registry: BenchModelRegistry = {
-			getAll: () => models,
-			getAvailable: () => models,
-			hasConfiguredAuth: () => false,
-			getApiKey: async () => undefined,
-			resolver: () => (() => Promise.resolve("sk-test")) as unknown as ApiKeyResolver,
-			getDiscoverableProviders: () => ["lm-studio"],
-			refresh: async () => {
-				refreshCalls += 1;
-				models = [model];
-			},
-		};
-		const [target] = await resolveBenchTargets(["local-27b"], registry, undefined, () => {});
-		expect(refreshCalls).toBe(1);
-		expect(target.model.id).toBe("local-27b");
-	});
-
-	it("throws the original per-selector errors after the refreshed catalog still misses them", async () => {
-		let refreshCalls = 0;
-		const registry: BenchModelRegistry = {
-			getAll: () => [],
-			getAvailable: () => [],
-			hasConfiguredAuth: () => false,
-			getApiKey: async () => undefined,
-			resolver: () => (() => Promise.resolve("sk-test")) as unknown as ApiKeyResolver,
-			getDiscoverableProviders: () => ["lm-studio"],
-			refresh: async () => {
-				refreshCalls += 1;
-			},
-		};
-		await expect(resolveBenchTargets(["local-27b"], registry, undefined, () => {})).rejects.toThrow(/local-27b/);
-		expect(refreshCalls).toBe(1);
-	});
-	it("re-resolves already-resolved selectors from the refreshed catalog, dropping stale rows", async () => {
-		const staleSpec: ModelSpec<"openai-completions"> = {
-			provider: "lm-studio",
-			id: "model-a",
-			name: "model-a",
-			api: "openai-completions",
-			baseUrl: "https://stale.test/v1",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			maxTokens: 4096,
-			contextWindow: 128_000,
-		};
-		const stale = buildModel(staleSpec);
-		const fresh = buildModel({
-			...staleSpec,
-			baseUrl: "https://fresh.test/v1",
-		});
-		let models: Model<Api>[] = [stale];
-		let refreshCalls = 0;
-		const registry: BenchModelRegistry = {
-			getAll: () => models,
-			getAvailable: () => models,
-			hasConfiguredAuth: () => true,
-			getApiKey: async () => "sk-test",
-			resolver: () => (() => Promise.resolve("sk-test")) as unknown as ApiKeyResolver,
-			getDiscoverableProviders: () => ["lm-studio"],
-			refresh: async () => {
-				refreshCalls += 1;
-				models = [fresh, fakeModel("lm-studio", "model-b")];
-			},
-		};
-
-		const [targetA, targetB] = await resolveBenchTargets(["model-a", "model-b"], registry, undefined, () => {});
-
-		expect(refreshCalls).toBe(1);
-		expect(targetA.model.baseUrl).toBe(fresh.baseUrl);
-		expect(targetB.model.id).toBe("model-b");
-	});
-
-	it("repeats no redirect warning when the fallback pass re-resolves an already-resolved selector", async () => {
-		let models: Model<Api>[] = [
-			fakeModel("groq", "openai/gpt-oss-20b"),
-			fakeModel("openrouter", "openai/gpt-oss-20b"),
-		];
-		const stderr: string[] = [];
-		const registry: BenchModelRegistry = {
-			getAll: () => models,
-			getAvailable: () => models.filter(model => model.provider === "openrouter"),
-			hasConfiguredAuth: model => model.provider === "openrouter",
-			getApiKey: async model => (model.provider === "openrouter" ? "sk-test" : undefined),
-			resolver: () => (() => Promise.resolve("sk-test")) as unknown as ApiKeyResolver,
-			getDiscoverableProviders: () => ["openrouter"],
-			refresh: async () => {
-				models = [...models, fakeModel("acme", "other")];
-			},
-		};
-
-		const [redirected] = await resolveBenchTargets(["openai/gpt-oss-20b", "other"], registry, undefined, text =>
-			stderr.push(text),
-		);
-
-		expect(redirected.model.provider).toBe("openrouter");
-		expect(stderr.filter(text => text.includes("no credentials for")).length).toBe(1);
-	});
-
-	it("drops the first-pass redirect warning when the refreshed catalog no longer redirects", async () => {
-		let models: Model<Api>[] = [
-			fakeModel("groq", "openai/gpt-oss-20b"),
-			fakeModel("openrouter", "openai/gpt-oss-20b"),
-		];
-		const stderr: string[] = [];
-		const registry: BenchModelRegistry = {
-			getAll: () => models,
-			getAvailable: () => models.filter(model => model.provider === "openrouter"),
-			hasConfiguredAuth: model => model.provider === "openrouter",
-			getApiKey: async model => (model.provider === "openrouter" ? "sk-test" : undefined),
-			resolver: () => (() => Promise.resolve("sk-test")) as unknown as ApiKeyResolver,
-			getDiscoverableProviders: () => ["openrouter"],
-			refresh: async () => {
-				models = [fakeModel("groq", "openai/gpt-oss-20b"), fakeModel("acme", "other")];
-			},
-		};
-
-		const [pinned] = await resolveBenchTargets(["openai/gpt-oss-20b", "other"], registry, undefined, text =>
-			stderr.push(text),
-		);
-
-		expect(pinned.model.provider).toBe("groq");
-		expect(stderr).toEqual([]);
-	});
-});
-
-describe("default bench runtime", () => {
-	it("hydrates credential-scoped model caches before selector resolution", async () => {
-		const tempDir = TempDir.createSync("@omp-bench-runtime-");
-		const apiKey = "bench-cache-test-key";
-		const modelId = "cached-bench-model";
-		const cacheDbPath = getModelDbPath(tempDir.path());
-		await fs.mkdir(path.dirname(cacheDbPath), { recursive: true });
-		try {
-			writeModelCache(
-				resolveModelCacheProviderId("opencode-go", { apiKey }),
-				Date.now(),
-				[
-					buildModel({
-						id: modelId,
-						name: "Cached Bench Model",
-						provider: "opencode-go",
-						api: "openai-completions",
-						baseUrl: "https://opencode.ai/zen/go/v1",
-						reasoning: false,
-						input: ["text"],
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-						contextWindow: 128_000,
-						maxTokens: 4096,
-					}),
-				],
-				true,
-				"",
-				cacheDbPath,
-			);
-			const script = `
-				import { createDefaultBenchRuntime, resolveBenchTargets } from "./packages/coding-agent/src/cli/bench-runtime.ts";
-				const runtime = await createDefaultBenchRuntime();
-				try {
-				const [target] = await resolveBenchTargets(
-						["opencode-go/${modelId}"],
-						runtime.modelRegistry,
-						runtime.settings,
-						() => {},
-					);
-					console.log(target.model.provider + "/" + target.model.id);
-				} finally {
-					runtime.close?.();
-				}
-			`;
-			const child = Bun.spawn([process.execPath, "-e", script], {
-				cwd: path.resolve(import.meta.dir, "../../.."),
-				env: {
-					...process.env,
-					NO_COLOR: "1",
-					OPENCODE_API_KEY: apiKey,
-					PI_CODING_AGENT_DIR: tempDir.path(),
-				},
-				stdout: "pipe",
-				stderr: "pipe",
-			});
-			const [stdout, stderr, exitCode] = await Promise.all([
-				new Response(child.stdout).text(),
-				new Response(child.stderr).text(),
-				child.exited,
-			]);
-
-			expect(exitCode).toBe(0);
-			expect(stderr).toBe("");
-			expect(stdout.trim()).toBe(`opencode-go/${modelId}`);
-		} finally {
-			await tempDir.remove();
-		}
-	});
-});
-
-describe("bench OAuth account selection", () => {
-	it("uses the selected account for every request instead of rotating", async () => {
-		const auth = createInMemoryAuthStorage();
-		try {
-			await auth.credentials.set(
-				"anthropic",
-				["a", "b"].map(suffix => ({
-					type: "oauth" as const,
-					access: `access-${suffix}`,
-					refresh: `refresh-${suffix}`,
-					expires: Date.now() + 3_600_000,
-					accountId: suffix,
-					email: `${suffix}@example.com`,
-					orgId: suffix,
-				})),
-			);
-			const model = fakeModel("anthropic", "test-model");
-			const registry = fakeRegistry({ models: [model], authedProviders: ["anthropic"] });
-			const keys: unknown[] = [];
-			const summary = await runBenchCommand(
-				{ models: ["anthropic/test-model"], flags: { account: 2, runs: 2, json: true } },
-				{
-					createRuntime: async () => ({ modelRegistry: registry, oauth: auth.oauth }),
-					writeStdout: () => {},
-					writeStderr: () => {},
-					setExitCode: () => {},
-					streamSimple: (_model, _context, options) => keyRecordingStream(options, keys),
-				},
-			);
-			expect(summary.failures).toBe(0);
-			expect(keys).toEqual(["access-b", "access-b"]);
-		} finally {
-			auth.close();
-		}
-	});
-
-	it("sends a structured-credential provider's encoded key for the selected account", async () => {
-		// Antigravity is paused in its auth rules; account selection stays for when it is turned back on.
-		vi.spyOn(compatAuth, "providerDisabledReason").mockReturnValue(undefined);
-		const auth = createInMemoryAuthStorage();
-		try {
-			await auth.credentials.set(
-				"google-antigravity",
-				["a", "b"].map(suffix => ({
-					type: "oauth" as const,
-					access: `access-${suffix}`,
-					refresh: `refresh-${suffix}`,
-					expires: Date.now() + 3_600_000,
-					projectId: `project-${suffix}`,
-					email: `${suffix}@example.com`,
-				})),
-			);
-			const model = fakeModel("google-antigravity", "test-model");
-			const registry = fakeRegistry({ models: [model], authedProviders: ["google-antigravity"] });
-			const keys: unknown[] = [];
-			const summary = await runBenchCommand(
-				{ models: ["google-antigravity/test-model"], flags: { account: 2, runs: 1, json: true } },
-				{
-					createRuntime: async () => ({ modelRegistry: registry, oauth: auth.oauth }),
-					writeStdout: () => {},
-					writeStderr: () => {},
-					setExitCode: () => {},
-					streamSimple: (_model, _context, options) => keyRecordingStream(options, keys),
-				},
-			);
-			expect(summary.failures).toBe(0);
-			expect(keys.map(key => JSON.parse(String(key)))).toEqual([
-				expect.objectContaining({ token: "access-b", projectId: "project-b", refreshToken: "refresh-b" }),
-			]);
-		} finally {
-			auth.close();
-			vi.restoreAllMocks();
-		}
-	});
+it("reports missing benchmark models without probing for new providers", () => {
+	const registry = {
+		...fakeRegistry({ models: [], authedProviders: [] }),
+		getDiscoverableProviders: () => ["local"],
+		refresh: () => { throw new Error("Unexpected provider discovery"); },
+	};
+	expect(() => resolveBenchTargets(["missing-a", "missing-b"], registry, undefined, () => {})).toThrow(
+		/missing-a[\s\S]*missing-b/,
+	);
 });
 
 describe("bench credential-aware provider selection", () => {
@@ -563,9 +273,9 @@ describe("bench Codex provider state", () => {
 	});
 });
 
-describe("bench standard Responses transport", () => {
+describe("bench Responses transport", () => {
 	it.each([false, true])(
-		"uses the standard Responses setting %s before falling back to HTTP on an HTTP-only gateway",
+		"honors model WebSocket preference %s before falling back on an HTTP-only gateway",
 		async enabled => {
 			let posts = 0;
 			let upgrades = 0;
@@ -607,26 +317,23 @@ describe("bench standard Responses transport", () => {
 			});
 			try {
 				const model = buildModel({
-					provider: "openai",
+					provider: "cgs-codex",
 					id: "gpt-5.4",
-					name: "OpenAI gateway",
-					api: "openai-responses",
+					name: "Codex gateway",
+					api: "openai-codex-responses",
 					baseUrl: `http://127.0.0.1:${server.port}/v1`,
-					preferWebsockets: true,
+					preferWebsockets: enabled,
 					reasoning: false,
 					input: ["text"],
 					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 					contextWindow: 8192,
 					maxTokens: 64,
 				});
-				const registry = fakeRegistry({ models: [model], authedProviders: ["openai"] });
+				const registry = fakeRegistry({ models: [model], authedProviders: ["cgs-codex"] });
 				const summary = await runBenchCommand(
-					{ models: ["openai/gpt-5.4"], flags: { runs: 1, maxTokens: 8, json: true } },
+					{ models: ["cgs-codex/gpt-5.4"], flags: { runs: 1, maxTokens: 8, json: true } },
 					{
-						createRuntime: async () => ({
-							modelRegistry: registry,
-							settings: Settings.isolated({ "providers.openaiResponsesWebsockets": enabled }),
-						}),
+						createRuntime: async () => ({ modelRegistry: registry }),
 						writeStdout: () => {},
 						writeStderr: () => {},
 						setExitCode: () => {},
@@ -644,38 +351,34 @@ describe("bench standard Responses transport", () => {
 	);
 
 	it("does not report a WebSocket handshake as per-generation response-cache evidence", async () => {
-		const fixture = responsesEndpoint(undefined, {
-			upgradeHeaders: { "cf-aig-cache-status": "HIT", "x-request-id": "handshake-not-generation" },
-		});
-		try {
-			const model = {
-				...getBundledModel("openai", "gpt-5-mini"),
-				baseUrl: `${fixture.server.url.origin}/v1`,
-			};
-			const registry = fakeRegistry({ models: [model], authedProviders: ["openai"] });
-			const summary = await runBenchCommand(
-				{ models: ["openai/gpt-5-mini"], flags: { cache: true, json: true } },
-				{
-					createRuntime: async () => ({
-						modelRegistry: registry,
-						settings: Settings.isolated({ "providers.openaiResponsesWebsockets": true }),
-					}),
-					writeStdout: () => {},
-					writeStderr: () => {},
-					setExitCode: () => {},
-					stdoutIsTTY: false,
+		const model = fakeModel("cgs-openai", "test-model");
+		const registry = fakeRegistry({ models: [model], authedProviders: [model.provider] });
+		const summary = await runBenchCommand(
+			{ models: ["cgs-openai/test-model"], flags: { cache: true, json: true } },
+			{
+				createRuntime: async () => ({ modelRegistry: registry }),
+				streamSimple: (_model, _context, options) => {
+					void options?.onResponse?.({
+						status: 101,
+						requestId: "handshake-not-generation",
+						headers: { "cf-aig-cache-status": "HIT" },
+						metadata: { transport: "websocket" },
+					});
+					return fakeStream();
 				},
-			);
-			expect(summary.failures).toBe(0);
-			expect(summary.models[0]?.stats?.outputTokens).toBe(3);
-			const pair = summary.models[0]?.cachePairs?.[0];
-			expect(pair?.cold.result).toMatchObject({ ok: true, transport: "websocket" });
-			expect(pair?.cold.requestIdObserved).toBe(false);
-			expect(pair?.cold.observations).not.toContain("response_cache_hit_observed");
-			expect(fixture.requests).toHaveLength(2);
-		} finally {
-			await fixture.server.stop(true);
-		}
+				writeStdout: () => {},
+				writeStderr: () => {},
+				setExitCode: () => {},
+				stdoutIsTTY: false,
+			},
+		);
+		expect(summary.failures).toBe(0);
+		expect(summary.models[0]?.stats?.outputTokens).toBe(20);
+		const pair = summary.models[0]?.cachePairs?.[0];
+		expect(pair?.cold.result).toMatchObject({ ok: true, transport: "websocket" });
+		expect(pair?.warm.result).toMatchObject({ ok: true, transport: "websocket" });
+		expect(pair?.cold.requestIdObserved).toBe(false);
+		expect(pair?.cold.observations).not.toContain("response_cache_hit_observed");
 	});
 });
 

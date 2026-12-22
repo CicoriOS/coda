@@ -15,25 +15,19 @@ import type { AuthStorage } from "../session/auth-storage";
 async function resolveManagedMcpOAuthToken(
 	authStorage: AuthStorage,
 	provider: string,
-	options: { credentialId?: number; forceRefresh?: boolean } = {},
+	forceRefresh: boolean,
 ): Promise<string | undefined> {
-	const row = authStorage.credentials
-		.list(provider)
-		.find(
-			entry =>
-				entry.credential.type === "oauth" &&
-				(options.credentialId === undefined || entry.id === options.credentialId),
-		);
+	const row = authStorage.credentials.list(provider).find(entry => entry.credential.type === "oauth");
 	if (row?.credential.type !== "oauth") return undefined;
 	const before = row.credential;
 	const result = await refreshStoredManagedMcpOAuthCredential(authStorage, provider, {
-		...options,
+		forceRefresh,
 		recoverServerUrlFromCredentialId: true,
 	});
 	const credential = result.credential;
 	if (!credential || Date.now() >= credential.expires) return undefined;
 	if (
-		options.forceRefresh &&
+		forceRefresh &&
 		!result.refreshed &&
 		credential.access === before.access &&
 		credential.refresh === before.refresh &&
@@ -48,7 +42,7 @@ export default class Token extends Command {
 	static description = commandHelp.description;
 	static args = {
 		provider: Args.string({
-			description: "Provider ID (e.g. anthropic, openai)",
+			description: "Provider or managed MCP credential ID",
 			required: true,
 		}),
 	};
@@ -62,24 +56,7 @@ export default class Token extends Command {
 			description: "Force refresh the OAuth token even if it has not expired",
 			default: false,
 		}),
-		account: Flags.integer({
-			char: "a",
-			description: "Select the Nth OAuth account (1-based) in stored order instead of the round-robin default",
-		}),
-		list: Flags.boolean({
-			char: "l",
-			description: "List the provider's OAuth accounts (index + identity) and exit",
-			default: false,
-		}),
 	};
-
-	static examples = [
-		"# Get API key for Anthropic\n  omp token anthropic",
-		"# Get raw Copilot credential JSON\n  omp token github-copilot --raw",
-		"# Force refresh and get an Antigravity token\n  omp token google-antigravity --force-refresh",
-		"# List Anthropic OAuth accounts\n  omp token anthropic --list",
-		"# Get the 2nd Anthropic OAuth account's token\n  omp token anthropic --account 2",
-	];
 
 	async run(): Promise<void> {
 		const { args, flags } = await this.parse(Token);
@@ -99,88 +76,18 @@ export default class Token extends Command {
 
 		const authStorage = await discoverAuthStorage();
 		try {
-			if (flags.list || flags.account !== undefined) {
-				const accounts = authStorage.oauth.accounts(provider);
-				if (accounts.length === 0) {
-					process.stderr.write(`${chalk.red(`No OAuth accounts found for provider "${providerName}".`)}\n`);
-					process.stderr.write("--account/--list select among OAuth accounts; this provider has none stored.\n");
-					process.exitCode = 1;
-					return;
-				}
-				if (flags.list) {
-					for (const acct of accounts) {
-						const base =
-							acct.email ??
-							acct.accountId ??
-							acct.projectId ??
-							acct.enterpriseUrl ??
-							`credential #${acct.credentialId}`;
-						const org = acct.orgName ?? acct.orgId;
-						const label = org && org !== base ? `${base} (${org})` : base;
-						process.stdout.write(`${acct.position + 1}. ${label}\n`);
-					}
-					return;
-				}
-				const n = flags.account;
-				if (n === undefined || n < 1 || n > accounts.length) {
-					process.stderr.write(
-						`${chalk.red(`Invalid --account ${n ?? "(missing)"}.`)} Provider "${providerName}" has ${accounts.length} OAuth account(s) (1-${accounts.length}).\n`,
-					);
-					process.exitCode = 1;
-					return;
-				}
-				const resolution = managedMcpOAuth
-					? await resolveManagedMcpOAuthToken(authStorage, provider, {
-							credentialId: accounts[n - 1]?.credentialId,
-							forceRefresh: flags["force-refresh"],
-						})
-					: await authStorage.oauth.accessById(provider, accounts[n - 1]!.credentialId, {
-							forceRefresh: flags["force-refresh"],
-						});
-				if (typeof resolution === "string") {
-					process.stdout.write(`${resolution}\n`);
-					return;
-				}
-				if (!resolution?.ok) {
-					const reason = resolution && !resolution.ok ? resolution.error : "no OAuth credential available";
-					process.stderr.write(
-						`${chalk.red(`Could not get token for account ${n} of "${providerName}": ${reason}`)}\n`,
-					);
-					process.exitCode = 1;
-					return;
-				}
-				process.stdout.write(`${resolution.accessToken}\n`);
-				return;
-			}
-
-			const modelRegistry = new ModelRegistry(authStorage);
-
 			let apiKey: string | undefined;
 			if (managedMcpOAuth) {
-				apiKey = await resolveManagedMcpOAuthToken(authStorage, provider, {
-					forceRefresh: flags["force-refresh"],
-				});
+				apiKey = await resolveManagedMcpOAuthToken(authStorage, provider, flags["force-refresh"]);
 			} else {
-				apiKey = await modelRegistry.getApiKeyForProvider(provider, undefined, {
+				apiKey = await new ModelRegistry(authStorage).getApiKeyForProvider(provider, undefined, {
 					forceRefresh: flags["force-refresh"],
 				});
 			}
 
 			if (!isAuthenticated(apiKey)) {
-				// Find all active/configured providers
-				const activeProviders = new Set<string>();
-				const all = authStorage.credentials.all();
-				for (const p in all) {
-					if (authStorage.keys.source(p) !== undefined) {
-						activeProviders.add(p);
-					}
-				}
-
 				const msg = `No active credential found for provider "${providerName}".`;
 				process.stderr.write(`${chalk.red(msg)}\n`);
-				if (activeProviders.size > 0) {
-					process.stderr.write(`Configured providers: ${Array.from(activeProviders).sort().join(", ")}\n`);
-				}
 				process.exitCode = 1;
 				return;
 			}

@@ -640,8 +640,6 @@ export type OAuthAccessResolution = ({ ok: true; apiKey: string } & OAuthAccess)
 
 /**
  * Read-only identity of one stored OAuth account, in stable storage order.
- * Returned by {@link AuthStorage.oauth.accounts}; `position` (0-based) is the
- * selector accepted by {@link AuthStorage.oauth.accessById}.
  */
 export interface OAuthAccountSummary {
 	position: number;
@@ -1091,27 +1089,8 @@ export interface OAuthApi {
 	 */
 	accessAll(provider: string, options?: AuthApiKeyOptions): Promise<OAuthAccessResolution[]>;
 	/**
-	 * Resolve one stored OAuth credential by its durable storage row id.
-	 *
-	 * Unlike the normal session resolver, this method never ranks, rotates, or
-	 * falls back to sibling credentials. A generic forced refresh re-mints only the
-	 * requested row; with `refreshReason: "auth-recovery"` it may instead reuse a
-	 * still-usable recent mint of that row. Either way exact-account affinity holds
-	 * for operations whose provenance and policy boundary are tied to one workspace.
-	 *
-	 * Returns `undefined` when the row does not exist for `provider` or an
-	 * explicit runtime/config API-key override suppresses OAuth.
-	 */
-	accessById(
-		provider: string,
-		credentialId: number,
-		options?: AuthApiKeyOptions,
-	): Promise<OAuthAccessResolution | undefined>;
-	/**
 	 * Read-only list of stored OAuth accounts for `provider` in stable storage
-	 * order, WITHOUT refreshing any token. The array position (0-based) is the
-	 * selector accepted by {@link AuthStorage.oauth.accessById}; a "pick the Nth
-	 * account" UI should render `position + 1`.
+	 * order, without refreshing any token.
 	 *
 	 * When `sessionId` is supplied, the session-sticky OAuth credential is marked
 	 * `active`. No account is active before that session has resolved or pinned a

@@ -128,8 +128,6 @@ export interface BenchCommandArgs {
 		prompt?: string;
 		/** Service-tier setting value (`none` omits); overrides the configured `serviceTier` setting. */
 		serviceTier?: string;
-		/** One-based OAuth account position for each selected provider. */
-		account?: number;
 		json?: boolean;
 		par?: number;
 		/** Benchmark workload: a challenge kind (default `chat`), or `mix` to rotate through every kind. */
@@ -707,8 +705,6 @@ async function runBenchRequest(
 			disableReasoning: options.disableReasoning,
 			serviceTier: options.serviceTier,
 			providerSessionState,
-			// Keep Codex bench runs on WS as before; the settings wrapper still
-			// gates standard Responses on `providers.openaiResponsesWebsockets`.
 			preferWebsockets: true,
 			// pi-ai opts every OpenRouter request into response caching (1h TTL).
 			// Bench sends a byte-identical request each run, so within the TTL
@@ -1170,7 +1166,6 @@ export async function runBenchCommand(command: BenchCommandArgs, deps: BenchDepe
 		else writeStdout(`${text}\n`);
 	};
 
-	if (command.flags.account !== undefined) normalizePositiveInteger("account", command.flags.account, 1);
 	const runtime = await (deps.createRuntime ?? createDefaultBenchRuntime)();
 	const settings = runtime.settings ?? Settings.isolated({});
 	const streamFn: StreamSimpleFn = (model, context, options) =>
@@ -1179,7 +1174,7 @@ export async function runBenchCommand(command: BenchCommandArgs, deps: BenchDepe
 			preferWebsockets: resolveWebsocketPreference(settings, model, options?.preferWebsockets),
 		});
 	try {
-		const targets = await resolveBenchTargets(command.models, runtime.modelRegistry, runtime.settings, writeStderr);
+		const targets = resolveBenchTargets(command.models, runtime.modelRegistry, runtime.settings, writeStderr);
 		if (cacheMode) assertCacheModeSupported(targets);
 		// Explicit `--service-tier` (a single value broadcast across families) wins;
 		// otherwise fall back to the configured per-family `tier.*` settings. Each
@@ -1214,36 +1209,11 @@ export async function runBenchCommand(command: BenchCommandArgs, deps: BenchDepe
 			// This matches the old sequential break behavior exactly and avoids launching/printing
 			// multiple failures.
 			const testSessionId = randomSessionId();
-			let selectedResolver: ApiKeyResolver | undefined;
-			if (command.flags.account !== undefined) {
-				const oauth = runtime.oauth;
-				if (!oauth) throw new Error("OAuth account selection is unavailable");
-				const accounts = oauth.accounts(model.provider);
-				const account = accounts[command.flags.account - 1];
-				if (!account) {
-					throw new Error(
-						`Invalid --account ${command.flags.account}: provider "${model.provider}" has ${accounts.length} OAuth account(s)`,
-					);
-				}
-				selectedResolver = async ({ error, lastChance }) => {
-					if (lastChance) return undefined;
-					const result = await oauth.accessById(model.provider, account.credentialId, {
-						forceRefresh: error !== undefined,
-					});
-					if (!result?.ok)
-						throw new Error(
-							`Could not get token for account ${command.flags.account} of "${model.provider}": ${result?.error ?? "no OAuth credential available"}`,
-						);
-					return result.apiKey;
-				};
-			}
-			const preflightKey = selectedResolver
-				? await selectedResolver({ error: undefined, lastChance: false })
-				: await runtime.modelRegistry.getApiKey(model, testSessionId);
+			const preflightKey = await runtime.modelRegistry.getApiKey(model, testSessionId);
 			if (!preflightKey) {
 				const failure: BenchRunFailure = {
 					ok: false,
-					error: `No credentials for provider "${model.provider}". Run \`coda\` and use /login, or set the provider API key.`,
+					error: `No credentials for provider "${model.provider}". Run \`coda\` and use /login.`,
 				};
 				results.push(failure);
 				if (!json) print(formatRunLine(failure, 0, runs, { tagKind }));
@@ -1274,8 +1244,7 @@ export async function runBenchCommand(command: BenchCommandArgs, deps: BenchDepe
 						// Provider-session state is still recreated by runBenchRequest and
 						// stateful Responses chaining is disabled below.
 						const credentialAffinitySessionId = pairIndex === 0 ? testSessionId : randomSessionId();
-						const credentialResolver =
-							selectedResolver ?? runtime.modelRegistry.resolver(model, credentialAffinitySessionId);
+						const credentialResolver = runtime.modelRegistry.resolver(model, credentialAffinitySessionId);
 						const coldResult = await runBenchRequest(
 							model,
 							{
@@ -1378,7 +1347,7 @@ export async function runBenchCommand(command: BenchCommandArgs, deps: BenchDepe
 						...(await runBenchRequest(
 							model,
 							{
-								apiKey: selectedResolver ?? runtime.modelRegistry.resolver(model, sessionId),
+								apiKey: runtime.modelRegistry.resolver(model, sessionId),
 								sessionId,
 								messages: challenge.messages,
 								maxTokens: challenge.maxTokens,

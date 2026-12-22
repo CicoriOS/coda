@@ -116,7 +116,6 @@ describe("title generator", () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				"Chinese (Simplified)",
 			),
 		).toBe("修复缓存失效");
@@ -156,7 +155,6 @@ describe("title generator", () => {
 				"Investigate the resolver",
 				registry,
 				settings,
-				undefined,
 				undefined,
 				undefined,
 				undefined,

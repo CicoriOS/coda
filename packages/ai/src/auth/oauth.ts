@@ -272,34 +272,6 @@ export class OAuthAccounts implements OAuthApi {
 	}
 
 	/**
-	 * Resolve one stored OAuth credential by its durable storage row id.
-	 *
-	 * Unlike the normal session resolver, this method never ranks, rotates, or
-	 * falls back to sibling credentials. A generic forced refresh re-mints only the
-	 * requested row; with `refreshReason: "auth-recovery"` it may instead reuse a
-	 * still-usable recent mint of that row. Either way exact-account affinity holds
-	 * for operations whose provenance and policy boundary are tied to one workspace.
-	 *
-	 * Returns `undefined` when the row does not exist for `provider` or an
-	 * explicit runtime/config API-key override suppresses OAuth.
-	 */
-	async accessById(
-		provider: string,
-		credentialId: number,
-		options?: AuthApiKeyOptions,
-	): Promise<OAuthAccessResolution | undefined> {
-		if (this.#deps.overrides.has(provider)) {
-			return undefined;
-		}
-		const selection = this.#getStoredOAuthSelections(provider).find(
-			candidate => candidate.credentialId === credentialId,
-		);
-		if (!selection) return undefined;
-		const providerKey = providerTypeKey(provider, "oauth");
-		return this.#resolveStoredOAuthAccess(provider, selection, providerKey, options);
-	}
-
-	/**
 	 * Get the OAuth account identity for a provider, preferring the credential that
 	 * is session-sticky for `sessionId`. This is a read-only lookup for display and
 	 * metadata paths; it does not refresh tokens, rank usage, or advance selection.

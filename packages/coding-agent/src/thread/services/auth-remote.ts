@@ -349,13 +349,6 @@ class RemoteOAuth implements OAuthApi {
 	accessAll(provider: string, options?: AuthApiKeyOptions): Promise<OAuthAccessResolution[]> {
 		return this.#remote.call("oauth.accessAll", provider, options);
 	}
-	accessById(
-		provider: string,
-		credentialId: number,
-		options?: AuthApiKeyOptions,
-	): Promise<OAuthAccessResolution | undefined> {
-		return this.#remote.call("oauth.accessById", provider, credentialId, options);
-	}
 	accounts(provider: string, sessionId?: string): OAuthAccountSummary[] {
 		return this.#remote.callSync("oauth.accounts", provider, sessionId);
 	}
