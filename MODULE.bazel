@@ -192,26 +192,8 @@ crate.from_cargo(
     ],
 )
 
-# opusic-sys builds its bundled Opus via `cmake` and selects Ninja from PATH.
-# The target-specific toolchain keeps MSVC cross builds on the wrapper
-# compiler/linker; CFLAGS keeps Zig cross builds free of host UBSan links.
-crate.annotation(
-    build_script_env = {
-        "CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc": "$${pwd}/external/+msvc_cc_repository+msvc_cc/toolchain.cmake",
-        "CMAKE_TOOLCHAIN_FILE_aarch64_pc_windows_msvc": "$${pwd}/external/+msvc_cc_repository+msvc_cc_arm64/toolchain.cmake",
-        "CFLAGS": "-fno-sanitize=undefined",
-        "PATH": "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/run/current-system/sw/bin",
-    },
-    crate = "opusic-sys",
-    patch_args = ["-p1"],
-    # CMake explicitly installs to lib; the upstream host-Linux lib64 search
-    # points at a nonexistent directory even when cross-compiling for macOS.
-    patches = ["//bazel/patches:opusic-sys-install-libdir.patch"],
-    version = "0.7.5",
-)
-
 # wasmtime-c-api-impl (tree-sitter's `wasm` feature) runs `cmake -P` to install
-# the C API headers tree-sitter compiles against; same host PATH as opusic-sys.
+# the C API headers tree-sitter compiles against.
 crate.annotation(
     build_script_env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/run/current-system/sw/bin",
@@ -302,26 +284,17 @@ msvc_cc(
 # rules_rust build-script runner. The leading entry is the canonical repo path
 # of @msvc_cc (`+<repo rule>+<name>`) — keep in sync if the rule or repo in
 # this section is ever renamed. On non-msvc targets the dir simply does not
-# exist and the rest of the PATH matches the opusic-sys annotation above.
+# exist and the host PATH is used.
 crate.annotation(
     build_script_env = {
         "PATH": "$${pwd}/external/+msvc_cc_repository+msvc_cc/bin:/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin",
     },
     crate = "blake3",
 )
-# ring 0.17 compiles windows-aarch64 C/asm with GNU-driver `clang` from PATH
-# (never clang-cl); @msvc_cc_arm64's bin/clang wrapper translates the toolchain
-# CFLAGS and adds the xwin includes. Absent (and unused) for other targets.
-crate.annotation(
-    build_script_env = {
-        "PATH": "$${pwd}/external/+msvc_cc_repository+msvc_cc_arm64/bin:/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin",
-    },
-    crate = "ring",
-)
 # psm (via wasmtime and stacker) assembles windows-aarch64 from its GAS source
 # off a Windows host, but preprocesses that source only for GNU-style
 # compilers; under clang-cl its GLOBL/FUNCTION macros stay unexpanded. Hand it
-# @msvc_cc_arm64's GNU-driver clang (see the ring note). Absent elsewhere.
+# @msvc_cc_arm64's GNU-driver clang. Absent elsewhere.
 crate.annotation(
     build_script_env = {
         "CC_aarch64_pc_windows_msvc": "$${pwd}/external/+msvc_cc_repository+msvc_cc_arm64/bin/clang",
@@ -359,19 +332,4 @@ darwin_cc(
     arch = "x86_64",
 )
 
-# Swift toolchains for the Apple Foundation Models bridge in omp-natives: the
-# host probe for mac exec hosts, the pinned swift.org release for linux ones.
-applefm_swift = use_repo_rule("//bazel/toolchains/swift:applefm.bzl", "applefm_swift_repository")
-
-applefm_swift(name = "applefm_swift")
-
-swift_linux = use_repo_rule("//bazel/toolchains/swift:linux.bzl", "swift_linux_repository")
-
-swift_linux(name = "swift_linux")
-
-# Cheap host-path overlay; unlike the pinned Swift download it must not be
-# repo-content-cached because its symlinks point into other repositories.
-swift_darwin_resources = use_repo_rule("//bazel/toolchains/swift:linux.bzl", "swift_darwin_resources_repository")
-
-swift_darwin_resources(name = "swift_darwin_resources")
 # --- end darwin cross toolchain -------------------------------------------------

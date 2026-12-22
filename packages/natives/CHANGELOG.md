@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed microphone capture, audio playback, the live WebRTC peer and the Apple Foundation Models bridge.
 - Removed Phonon speech synthesis and SmolLM word completion. N-gram and macOS spelling completion remain available.
 
 ## [19.2.1] - 2026-11-25

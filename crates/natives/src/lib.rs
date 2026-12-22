@@ -24,9 +24,7 @@
 
 pub mod altgr;
 pub mod appearance;
-pub mod applefm;
 pub mod ast;
-pub mod audio;
 pub mod block;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod bundled_libc;
@@ -55,7 +53,6 @@ pub mod ipc;
 pub mod js;
 pub mod keys;
 pub mod line_match;
-pub mod live;
 pub mod memory;
 pub mod mermaid;
 pub mod oauth_callback;

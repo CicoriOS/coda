@@ -14,7 +14,6 @@ members = [
    "crates/shell",
    "crates/vcs",
    "crates/vfs",
-   "crates/voice",
    "crates/xfs",
    "crates/vendor/cfg_aliases",
    "crates/vendor/grep-searcher",
@@ -270,7 +269,6 @@ omp-edit = { path = "crates/edit" }
 omp-iso = { path = "crates/iso" }
 omp-shell = { path = "crates/shell" }
 omp-predict = { path = "crates/predict" }
-omp-voice = { path = "crates/voice" }
 omp-xfs = { path = "crates/xfs" }
 omp-vcs = { path = "crates/vcs" }
 omp-vfs = { path = "crates/vfs" }
@@ -341,12 +339,6 @@ smallvec = { version = "1.16.1", features = [
 # Hashing
 # ──────────────────────────────────────────────────────────────────────────────
 xxhash-rust = { version = "0.8", features = ["xxh64", "xxh32"] }
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Audio & Realtime Media
-# ──────────────────────────────────────────────────────────────────────────────
-opus = "0.4.0"
-webrtc = "0.17.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # System & Platform
