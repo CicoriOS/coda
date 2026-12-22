@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
 import * as fs from "node:fs";
 import type { Model, ProviderSessionState, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { buildRequest as buildGeminiRequest } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { buildParams as buildResponsesParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -187,10 +186,6 @@ describe("task sibling prompt-cache routing", () => {
 		async (_name, provider, modelId, parentCacheKey, parentTaskKey, expected) => {
 			using directory = TempDir.createSync("@omp-task-cache-");
 			vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network is disabled in this test"));
-			// Antigravity is paused in its auth rules; its transport stays for when it is turned back on.
-			if (provider === "google-antigravity") {
-				vi.spyOn(compatAuth, "providerDisabledReason").mockReturnValue(undefined);
-			}
 			const authStorage = await AuthStorage.create(directory.join("auth.db"));
 			const parentOverride = unoptedParentLanes[_name];
 			const [parentProvider, parentModelId] = parentOverride ?? [provider, modelId];
@@ -261,13 +256,6 @@ describe("task sibling prompt-cache routing", () => {
 									cacheOptions,
 								)
 							).prompt_cache_key;
-						} else if (requestModel.api === "openai-responses") {
-							wireKey = buildResponsesParams(
-								requestModel as Model<"openai-responses">,
-								context,
-								cacheOptions,
-								undefined,
-							).params.prompt_cache_key;
 						} else if (requestModel.api === "google-gemini-cli") {
 							const request = buildGeminiRequest(
 								requestModel as Model<"google-gemini-cli">,
@@ -277,6 +265,8 @@ describe("task sibling prompt-cache routing", () => {
 								true,
 							);
 							wireKey = JSON.stringify(request).includes('"prompt_cache_key"');
+						} else {
+							wireKey = getOpenAIPromptCacheKey(cacheOptions);
 						}
 						requests.push({
 							modelId: requestModel.id,
@@ -472,12 +462,7 @@ describe("task sibling prompt-cache routing", () => {
 						promptCacheKey: streamOptions?.promptCacheKey,
 						providerSessionState: streamOptions?.providerSessionState,
 					};
-					const wireKey = buildResponsesParams(
-						requestModel as Model<"openai-responses">,
-						context,
-						cacheOptions,
-						undefined,
-					).params.prompt_cache_key;
+					const wireKey = getOpenAIPromptCacheKey(cacheOptions);
 					requests.push({
 						sessionId: streamOptions?.sessionId,
 						cacheKey: streamOptions?.promptCacheKey,
@@ -614,8 +599,7 @@ describe("task sibling prompt-cache routing", () => {
 					requests.push({
 						sessionId: options?.sessionId,
 						cacheKey: options?.promptCacheKey,
-						wireKey: buildResponsesParams(model as Model<"openai-responses">, context, cacheOptions, undefined)
-							.params.prompt_cache_key,
+						wireKey: getOpenAIPromptCacheKey(cacheOptions),
 						state: options?.providerSessionState,
 					});
 					return (inTaskExecute ? taskMock : chatMock).stream(model, context, options);
@@ -845,8 +829,7 @@ describe("task sibling prompt-cache routing", () => {
 										cacheOptions,
 									)
 								).prompt_cache_key
-							: buildResponsesParams(model as Model<"openai-responses">, context, cacheOptions, undefined).params
-									.prompt_cache_key;
+							: getOpenAIPromptCacheKey(cacheOptions);
 					requests.push({ provider: model.provider, options, wireKey });
 					return mock.stream(model, context, options);
 				},

@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from "bun:test";
-import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import * as autoThinking from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -84,8 +83,7 @@ it("shares Vibe sibling cache routing by worker type while keeping conversations
 					sessionId: options?.sessionId,
 					promptCacheKey: options?.promptCacheKey,
 				};
-				const body = buildParams(model as Model<"openai-responses">, context, cacheOptions, undefined).params;
-				requests.push({ key: body.prompt_cache_key, sessionId: options?.sessionId });
+				requests.push({ key: getOpenAIPromptCacheKey(cacheOptions), sessionId: options?.sessionId });
 				return mock.stream(model, context, options);
 			},
 			slow,

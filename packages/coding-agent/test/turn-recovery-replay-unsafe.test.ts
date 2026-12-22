@@ -335,7 +335,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	it("keeps visible partial output when the full-replay timeout recovery is vetoed", async () => {
 		const message = {
 			...makeMessage([{ type: "text", text: "Visible partial answer" }], model),
-			api: "openai-responses" as const,
+			api: "openai-codex-responses" as const,
 			errorStatus: 408,
 			errorMessage: "Timed out reading request body.",
 			requestBodyReadTimeoutFullReplay: true,
@@ -349,7 +349,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	it("keeps tool-call output when the full-replay timeout recovery is vetoed", async () => {
 		const message = {
 			...makeMessage([{ type: "toolCall", id: "call-1", name: "bash", arguments: { command: "pwd" } }], model),
-			api: "openai-responses" as const,
+			api: "openai-codex-responses" as const,
 			errorStatus: 408,
 			errorMessage: "Timed out reading request body.",
 			requestBodyReadTimeoutFullReplay: true,
@@ -363,7 +363,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	it("ignores a stale full-replay marker on an aborted turn", async () => {
 		const message = {
 			...makeMessage([], model),
-			api: "openai-responses" as const,
+			api: "openai-codex-responses" as const,
 			stopReason: "aborted" as const,
 			errorStatus: 408,
 			errorMessage: "Timed out reading request body.",
@@ -376,7 +376,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	describe("full-replay timeout one-shot lifecycle", () => {
 		const timeoutTurn = (): AssistantMessage => ({
 			...makeMessage([], model),
-			api: "openai-responses" as const,
+			api: "openai-codex-responses" as const,
 			errorStatus: 408,
 			errorMessage: "Timed out reading request body.",
 			requestBodyReadTimeoutFullReplay: true,

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "bun:test";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { buildResponsesInput, getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -55,6 +55,7 @@ it.each([
 						promptCacheKey: options?.promptCacheKey,
 						providerSessionState: options?.providerSessionState,
 					};
+					const responsesModel = model as Model<"openai-responses">;
 					const body =
 						model.api === "openai-codex-responses"
 							? await buildTransformedCodexRequestBody(
@@ -62,7 +63,16 @@ it.each([
 									context,
 									cacheOptions,
 								)
-							: buildParams(model as Model<"openai-responses">, context, cacheOptions, undefined).params;
+						: {
+								prompt_cache_key: getOpenAIPromptCacheKey(cacheOptions),
+								tools: context.tools?.map(({ name, description, parameters }) => ({ name, description, parameters })),
+								input: buildResponsesInput({
+									model: responsesModel,
+									context,
+									strictResponsesPairing: responsesModel.compat.strictResponsesPairing,
+									supportsImageDetailOriginal: responsesModel.compat.supportsImageDetailOriginal,
+								}),
+							};
 					requests.push({
 						stage,
 						provider: model.provider,

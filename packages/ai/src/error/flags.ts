@@ -194,7 +194,7 @@ export function isResponsesRequestBodyReadTimeout(message: {
 	requestBodyReadTimeoutFullReplay?: boolean;
 }): boolean {
 	return (
-		message.api === "openai-responses" &&
+		message.api === "openai-codex-responses" &&
 		message.requestBodyReadTimeoutFullReplay === true &&
 		isRequestBodyReadTimeout(message.errorStatus, message.errorMessage)
 	);

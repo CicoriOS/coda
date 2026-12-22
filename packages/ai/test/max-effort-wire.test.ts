@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "bun:test";
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { transformRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
@@ -30,19 +29,6 @@ function chatSse(): Response {
 		status: 200,
 		headers: { "content-type": "text/event-stream" },
 	});
-}
-
-function responsesSse(): Response {
-	return new Response(
-		`data: ${JSON.stringify({
-			type: "response.completed",
-			response: {
-				status: "completed",
-				usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 } },
-			},
-		})}\n\n`,
-		{ status: 200, headers: { "content-type": "text/event-stream" } },
-	);
 }
 
 describe("first-class max reasoning tier wire coverage", () => {
@@ -79,41 +65,6 @@ describe("first-class max reasoning tier wire coverage", () => {
 			if (event.type === "done" || event.type === "error") break;
 		}
 		expect(body?.reasoning_effort).toBe("max");
-	});
-
-	it("sends reasoning.effort:max on the Responses surface", async () => {
-		const model: Model<"openai-responses"> = buildModel({
-			id: "max-wire-responses",
-			name: "Max Wire Responses",
-			api: "openai-responses",
-			provider: "custom-responses",
-			baseUrl: "https://responses.example.test/v1",
-			reasoning: true,
-			compat: {
-				supportsReasoningParams: true,
-				supportsReasoningEffort: true,
-			},
-			thinking: { mode: "effort", efforts: MAX_LADDER },
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 128_000,
-			maxTokens: 16_384,
-		});
-
-		let body: Record<string, unknown> | undefined;
-		const fetchMock: FetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
-			body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<string, unknown>;
-			return responsesSse();
-		});
-		for await (const event of streamOpenAIResponses(model, context, {
-			apiKey: "k",
-			fetch: fetchMock,
-			reasoning: "max",
-		})) {
-			if (event.type === "done" || event.type === "error") break;
-		}
-		const reasoningParam = body?.reasoning as { effort?: string } | undefined;
-		expect(reasoningParam?.effort).toBe("max");
 	});
 
 	it("sends reasoning.effort:max through the Codex request transformer", async () => {

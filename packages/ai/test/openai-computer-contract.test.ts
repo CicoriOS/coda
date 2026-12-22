@@ -6,11 +6,6 @@ import {
 	convertOpenAICodexResponsesTools,
 	normalizeCodexToolChoice,
 } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import {
-	buildParams,
-	convertTools,
-	mapOpenAIResponsesToolChoiceForTools,
-} from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { ResponseStreamEvent } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import {
 	appendResponsesToolResultMessages,
@@ -74,81 +69,7 @@ async function* events(items: unknown[]): AsyncIterable<ResponseStreamEvent> {
 }
 
 describe("OpenAI GA computer contract", () => {
-	test("gates models and emits the exact native request tool and forced choice", () => {
-		const supported = model("openai-responses");
-		const unsupported = model("openai-responses", "gpt-5.3");
-		expect(supported.supportsComputerUse).toBe(true);
-		expect(unsupported.supportsComputerUse).toBe(false);
-		expect(convertTools([computerTool], true, supported)).toEqual([{ type: "computer" }]);
-		expect(convertTools([computerTool], true, unsupported)).toMatchObject([{ type: "function", name: "computer" }]);
-		expect(mapOpenAIResponsesToolChoiceForTools({ type: "computer" }, [computerTool], supported)).toEqual({
-			type: "computer",
-		});
-		const functionOnlyTool: Tool = { ...computerTool, name: "inspect", native: undefined };
-		expect(mapOpenAIResponsesToolChoiceForTools({ type: "computer" }, [functionOnlyTool], supported)).toBeUndefined();
-		const { params } = buildParams(
-			supported,
-			{ messages: [{ role: "user", content: "inspect", timestamp: 1 }], tools: [computerTool] },
-			{ toolChoice: { type: "computer" }, include: ["computer_call_output.output.image_url"] },
-			undefined,
-		);
-		expect(JSON.parse(JSON.stringify(params))).toMatchObject({
-			tools: [{ type: "computer" }],
-			tool_choice: { type: "computer" },
-			include: expect.arrayContaining(["computer_call_output.output.image_url"]),
-		});
-		expect(JSON.stringify(params)).not.toContain("display_width");
-		expect(JSON.stringify(params)).not.toContain("display_height");
-	});
-
-	test("reconciles a queued computer choice after direct and proxy model switches", () => {
-		const direct = model("openai-responses");
-		const proxy = buildModel({
-			...direct,
-			baseUrl: "https://proxy.example.com/v1",
-			compat: direct.compatConfig,
-		} as ModelSpec<"openai-responses">);
-		const context: Context = {
-			messages: [{ role: "user", content: "inspect", timestamp: 1 }],
-			tools: [computerTool],
-		};
-
-		expect(direct.supportsComputerUse).toBe(true);
-		expect(proxy.supportsComputerUse).toBe(false);
-		const directRequest = buildParams(
-			direct,
-			context,
-			{ toolChoice: { type: "function", name: "computer" } },
-			undefined,
-		);
-		expect(directRequest.params.tools).toEqual([{ type: "computer" }]);
-		expect(directRequest.params.tool_choice).toEqual({ type: "computer" });
-
-		const proxyRequest = buildParams(proxy, context, { toolChoice: { type: "computer" } }, undefined);
-		expect(proxyRequest.params.tools).toMatchObject([{ type: "function", name: "computer" }]);
-		expect(proxyRequest.params.tool_choice).toEqual({ type: "function", name: "computer" });
-	});
-
 	test("serializes the computer tool as a named function tool for unsupported models", () => {
-		const unsupported = model("openai-responses", "gpt-5.3");
-		const tools = convertTools([computerTool], true, unsupported);
-		expect(tools).toHaveLength(1);
-		const serialized = JSON.parse(JSON.stringify(tools[0])) as Record<string, unknown>;
-		expect(serialized.type).toBe("function");
-		expect(serialized.name).toBe("computer");
-		expect(serialized.description).toBe("Control the host desktop");
-		expect(serialized.parameters).toMatchObject({ type: "object" });
-		expect(JSON.stringify(tools)).not.toContain('{"type":"computer"}');
-		// Forcing the fallback uses a plain named function choice.
-		expect(
-			mapOpenAIResponsesToolChoiceForTools({ type: "function", name: "computer" }, [computerTool], unsupported),
-		).toEqual({ type: "function", name: "computer" });
-		// A queued native choice is reconciled to the emitted function fallback.
-		expect(mapOpenAIResponsesToolChoiceForTools({ type: "computer" }, [computerTool], unsupported)).toEqual({
-			type: "function",
-			name: "computer",
-		});
-
 		const codexUnsupported = model("openai-codex-responses", "gpt-5.3");
 		expect(codexUnsupported.supportsComputerUse).not.toBe(true);
 		const codexTools = convertOpenAICodexResponsesTools([computerTool], codexUnsupported);

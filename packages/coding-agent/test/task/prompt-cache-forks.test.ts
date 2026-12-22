@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "bun:test";
 import type { Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -59,7 +59,7 @@ async function fixture() {
 								context,
 								cacheOptions,
 							)
-						: buildParams(model as Model<"openai-responses">, context, cacheOptions, undefined).params;
+						: { prompt_cache_key: getOpenAIPromptCacheKey(cacheOptions) };
 				requests.push({
 					key: body.prompt_cache_key,
 					sessionId: options?.sessionId,

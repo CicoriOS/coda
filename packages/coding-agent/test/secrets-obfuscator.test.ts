@@ -12,7 +12,7 @@ import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { buildOpenAiNativeHistory } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Context, Message, TextContent } from "@oh-my-pi/pi-ai";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type {
 	ResponseFileSearchToolCall,
 	ResponseFunctionWebSearch,
@@ -4146,8 +4146,7 @@ describe("native replay secret obfuscation", () => {
 			} satisfies ResponseInputItem.AdditionalTools,
 		},
 	])("discovers regex values only in $source ($kind) before encoding earlier history", ({ source, item }) => {
-		const model = getBundledModel<"openai-responses">("openai", "gpt-5.4");
-		if (!model || model.api !== "openai-responses") throw new Error("Expected bundled OpenAI Responses model");
+		const model = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
 		const obfuscator = new SecretObfuscator([
 			{ type: "plain", content: "OTHERSECRET", friendlyName: "TOKABC123" },
 			{ type: "regex", content: "tok_[a-z0-9]+", mode: "replace", replacement: "[hidden]" },
@@ -4181,7 +4180,7 @@ describe("native replay secret obfuscation", () => {
 		expect(values).toEqual(new Set(["tok_abc123"]));
 		const scrubbed = obfuscateMessages(obfuscator, messages);
 		const retained = scrubbed[1] as typeof replay;
-		const input = buildParams(model, { messages: scrubbed }, undefined, undefined).params.input;
+		const input = convertCodexResponsesMessages(model, { messages: scrubbed });
 		const responsesInput = buildResponsesInput({
 			model,
 			context: { messages: scrubbed },

@@ -5,12 +5,6 @@ import {
 	convertOpenAICodexResponsesTools as convertCodexTools,
 	normalizeCodexToolChoice,
 } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import {
-	buildParams,
-	convertTools,
-	mapOpenAIResponsesToolChoiceForTools,
-	supportsFreeformApplyPatch,
-} from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { ResponseStreamEvent } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import {
 	appendResponsesToolResultMessages,
@@ -83,90 +77,18 @@ function hasCustomTool(tools: unknown): boolean {
 	);
 }
 
-const unionBranches = [
-	{
-		type: "object",
-		properties: { type: { enum: ["insert"] }, text: { type: "string" } },
-		required: ["type", "text"],
-	},
-	{
-		type: "object",
-		properties: { type: { enum: ["delete"] }, start: { type: "integer" } },
-		required: ["type", "start"],
-	},
-];
-
-function makeUnionTool(strict: boolean): Tool {
-	return {
-		name: "batch_update_doc",
-		description: "batch update",
-		strict,
-		parameters: {
-			type: "object",
-			properties: {
-				operations: {
-					type: "array",
-					items: {
-						oneOf: unionBranches,
-					},
-				},
-			},
-			required: ["operations"],
-		},
-	} as unknown as Tool;
-}
-
-describe("supportsFreeformApplyPatch", () => {
-	test("flag is the sole signal — id/baseUrl are irrelevant", () => {
-		expect(
-			supportsFreeformApplyPatch(
-				makeModel({ id: "gpt-4", baseUrl: "https://proxy.example/", applyPatchToolType: "freeform" }),
-			),
-		).toBe(true);
-		expect(supportsFreeformApplyPatch(makeModel({ id: "gpt-4", baseUrl: "https://api.openai.com/v1" }))).toBe(false);
-	});
-});
-
-describe("convertTools: freeform emission", () => {
-	const freeformModel = makeModel({ applyPatchToolType: "freeform" });
-
-	test("muse-code keeps the edit tool a function — api.meta.ai/v1 rejects custom tools", () => {
-		// Verified 2026-09-05: POST /v1/responses with a `custom` tool 400s with
-		// "`custom` tools are not supported on this endpoint" on muse-code; the
-		// same model as a function tool returns 200. The catalog must not re-add
-		// apply-patch-tool-type "freeform" for this provider.
-		const museSpec = {
-			id: "muse-spark-1.3-contributor",
-			name: "Muse Spark 1.3 (C)",
-			api: "openai-responses",
-			baseUrl: "https://api.meta.ai/v1",
-			reasoning: true,
-			input: ["text", "image"],
-			cost: { input: 0.1, output: 0.2, cacheRead: 0.002, cacheWrite: 0 },
-			contextWindow: 1_048_576,
-			maxTokens: 131_072,
-		};
-		const muse = buildModel({ ...museSpec, provider: "muse-code" } as ModelSpec<"openai-responses">);
-		expect(supportsFreeformApplyPatch(muse)).toBe(false);
-		const [out] = convertTools([editTool], false, muse) as unknown as Array<Record<string, unknown>>;
-		expect(out.type).toBe("function");
-
-		// Same model id on the direct Meta API key provider is also function.
-		const meta = buildModel({ ...museSpec, provider: "meta" } as ModelSpec<"openai-responses">);
-		expect(supportsFreeformApplyPatch(meta)).toBe(false);
-		const [functionOut] = convertTools([editTool], false, meta) as unknown as Array<Record<string, unknown>>;
-		expect(functionOut.type).toBe("function");
-	});
+describe("Codex freeform emission", () => {
+	const freeformModel = makeCodexModel({ applyPatchToolType: "freeform" });
 
 	test("edit tool with customFormat becomes a custom grammar tool", () => {
-		const [out] = convertTools([editTool], false, freeformModel) as unknown as Array<Record<string, unknown>>;
+		const [out] = convertCodexTools([editTool], freeformModel) as unknown as Array<Record<string, unknown>>;
 		expect(out.type).toBe("custom");
 		expect(out.name).toBe("apply_patch"); // wire name from tool.customWireName
 		expect(out.format).toEqual({ type: "grammar", syntax: "lark", definition: COMPACT_GRAMMAR });
 	});
 
 	test("regular tools remain function-type alongside a custom one", () => {
-		const out = convertTools([editTool, plainTool], false, freeformModel) as unknown as Array<
+		const out = convertCodexTools([editTool, plainTool], freeformModel) as unknown as Array<
 			Record<string, unknown>
 		>;
 		expect(out[0].type).toBe("custom");
@@ -174,85 +96,12 @@ describe("convertTools: freeform emission", () => {
 		expect(out[1].name).toBe("read_file");
 	});
 
-	test("falls back to function tool when flag is absent", () => {
-		const [out] = convertTools([editTool], false, makeModel({ id: "gpt-4" })) as unknown as Array<
-			Record<string, unknown>
-		>;
-		expect(out.type).toBe("function");
-		expect(out.name).toBe("edit");
-	});
-
 	test("applyPatchToolType=function explicitly disables", () => {
-		const [out] = convertTools(
+		const [out] = convertCodexTools(
 			[editTool],
-			false,
-			makeModel({ id: "gpt-4", applyPatchToolType: "function" }),
+			makeCodexModel({ id: "gpt-4", applyPatchToolType: "function" }),
 		) as unknown as Array<Record<string, unknown>>;
 		expect(out.type).toBe("function");
-	});
-
-	test("rewrites oneOf to anyOf for non-strict Responses tool schemas", () => {
-		const unionTool = makeUnionTool(false);
-
-		const [out] = convertTools([unionTool], true, makeModel()) as unknown as Array<{
-			parameters: { properties: { operations: { items: Record<string, unknown> } } };
-			strict?: boolean;
-		}>;
-
-		const items = out.parameters.properties.operations.items;
-		// Author-set `strict: false` MUST survive to the wire (#4336) — providers
-		// distinguish it from an omitted flag when generating optional-arg values.
-		expect(out.strict).toBe(false);
-		expect(items.oneOf).toBeUndefined();
-		// Normalization adds the `enum`-implied `type`; the input fixture is no longer
-		// mutated in place, so the wire shape is asserted explicitly.
-		expect(items.anyOf).toEqual([
-			{
-				type: "object",
-				properties: { type: { enum: ["insert"], type: "string" }, text: { type: "string" } },
-				required: ["type", "text"],
-			},
-			{
-				type: "object",
-				properties: { type: { enum: ["delete"], type: "string" }, start: { type: "integer" } },
-				required: ["type", "start"],
-			},
-		]);
-	});
-
-	test("rewrites oneOf to anyOf before strict schema enforcement", () => {
-		const unionTool = makeUnionTool(true);
-
-		const [out] = convertTools([unionTool], true, makeModel()) as unknown as Array<{
-			parameters: { properties: { operations: { items: Record<string, unknown> } } };
-			strict?: boolean;
-		}>;
-
-		const items = out.parameters.properties.operations.items;
-		expect(out.strict).toBe(true);
-		expect(items.oneOf).toBeUndefined();
-		expect(items.anyOf).toMatchObject(unionBranches);
-		expect((items.anyOf as Array<Record<string, unknown>>)[0]?.additionalProperties).toBe(false);
-	});
-});
-
-describe("tool choice mapping: freeform emission", () => {
-	const freeformModel = makeModel({ applyPatchToolType: "freeform" });
-
-	test("forced internal edit choice targets custom wire name", () => {
-		expect(mapOpenAIResponsesToolChoiceForTools({ type: "tool", name: "edit" }, [editTool], freeformModel)).toEqual({
-			type: "custom",
-			name: "apply_patch",
-		});
-	});
-
-	test("regular forced choices remain function choices", () => {
-		expect(
-			mapOpenAIResponsesToolChoiceForTools({ type: "tool", name: "read_file" }, [plainTool], freeformModel),
-		).toEqual({
-			type: "function",
-			name: "read_file",
-		});
 	});
 
 	test("codex backend forced internal edit choice targets custom wire name", () => {
@@ -270,18 +119,6 @@ describe("tool choice mapping: freeform emission", () => {
 });
 
 describe("request params: freeform custom tools", () => {
-	test("openai responses leaves parallel tool calls unset", () => {
-		const { params } = buildParams(
-			makeModel({ applyPatchToolType: "freeform" }),
-			{ messages: [{ role: "user", content: "edit", timestamp: 0 }], tools: [editTool] },
-			undefined,
-			undefined,
-		);
-
-		expect(hasCustomTool(params.tools)).toBe(true);
-		expect(params.parallel_tool_calls).toBeUndefined();
-	});
-
 	test("codex responses leaves parallel tool calls unset for custom tools", async () => {
 		const params = await buildTransformedCodexRequestBody(
 			makeCodexModel({ applyPatchToolType: "freeform" }),
@@ -643,12 +480,6 @@ describe("custom_tool_call stream receive", () => {
 });
 
 describe("codex-backend convertTools (chatgpt.com/backend-api)", () => {
-	test("wire shape matches direct-OpenAI convertTools (single serializer contract)", () => {
-		const [codexOut] = convertCodexTools([editTool], makeCodexModel({ applyPatchToolType: "freeform" }));
-		const [openaiOut] = convertTools([editTool], false, makeModel({ applyPatchToolType: "freeform" }));
-		expect(codexOut).toEqual(openaiOut as unknown as typeof codexOut);
-	});
-
 	test("falls back to function tool when flag is absent", () => {
 		const [out] = convertCodexTools([editTool], makeCodexModel({ id: "gpt-4" }));
 		expect(out.type).toBe("function");

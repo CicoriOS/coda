@@ -12,7 +12,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { ResponseInput, ResponseOutputItem } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -431,13 +431,8 @@ describe("isolated auto-learn capture", () => {
 		expect(JSON.stringify(refusal?.content)).not.toContain("file contents");
 	});
 
-	const replayCases = [
-		{ api: "openai-responses", history: "native" },
-		{ api: "openrouter", history: "native" },
-		{ api: "openai-responses", history: "signature-only" },
-		{ api: "openai-responses", history: "cross-model" },
-	] as const;
-	for (const { api, history } of replayCases) {
+	const api = "openai-codex-responses";
+	for (const history of ["native", "signature-only", "cross-model"] as const) {
 		it(`keeps inherited ${api} ${history} history stable after a capture tool round`, async () => {
 			const model = buildModel({
 				id: "gpt-5-mini",
@@ -564,27 +559,15 @@ describe("isolated auto-learn capture", () => {
 						...options,
 						convertToLlm,
 						streamFn: (_model, context, streamOptions) =>
-							streamOpenAIResponses(model as Model<"openai-responses">, context, {
+							streamOpenAICodexResponses(model as Model<"openai-codex-responses">, context, {
 								...streamOptions,
 								apiKey: "test-key",
 								fetch: fetchMock,
-								statefulResponses: false,
+								preferWebsockets: false,
 							}),
 					}),
 			});
-			const previousOpenRouterResponses = Bun.env.PI_OPENROUTER_RESPONSES;
-			if (api === "openrouter") Bun.env.PI_OPENROUTER_RESPONSES = "1";
-			try {
-				await runCapture("Record the lesson");
-			} finally {
-				if (api === "openrouter") {
-					if (previousOpenRouterResponses === undefined) {
-						delete Bun.env.PI_OPENROUTER_RESPONSES;
-					} else {
-						Bun.env.PI_OPENROUTER_RESPONSES = previousOpenRouterResponses;
-					}
-				}
-			}
+			await runCapture("Record the lesson");
 			expect(requests).toHaveLength(2);
 			const [first, second] = requests;
 			expect(second.input.slice(0, first.input.length)).toEqual(first.input);

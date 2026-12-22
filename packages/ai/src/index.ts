@@ -27,7 +27,6 @@ export type * from "./providers/mock";
 export type * from "./providers/openai-codex-responses";
 export type * from "./providers/openai-codex-state";
 export type * from "./providers/openai-completions";
-export type * from "./providers/openai-responses";
 export * from "./registry";
 export { resolveCacheRetention } from "./utils";
 export * from "./stream";

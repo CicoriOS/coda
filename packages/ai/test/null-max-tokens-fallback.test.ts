@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Context, FetchImpl, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -28,20 +27,6 @@ function completionsSse(): Response {
 	];
 	const payload = `${events.map(e => `data: ${typeof e === "string" ? e : JSON.stringify(e)}`).join("\n\n")}\n\n`;
 	return new Response(payload, { status: 200, headers: { "content-type": "text/event-stream" } });
-}
-
-function responsesSse(): Response {
-	const event = {
-		type: "response.completed",
-		response: {
-			status: "completed",
-			usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 } },
-		},
-	};
-	return new Response(`data: ${JSON.stringify(event)}\n\n`, {
-		status: 200,
-		headers: { "content-type": "text/event-stream" },
-	});
 }
 
 interface CapturedGoogleRequestBody {
@@ -184,36 +169,5 @@ describe("null maxTokens fallback wire tests", () => {
 		const generationConfig = capturedPayload!.request?.generationConfig;
 		expect(generationConfig?.maxOutputTokens).toBe(64000);
 		expect(generationConfig?.thinkingConfig?.thinkingBudget).toBe(8192);
-	});
-
-	it("verifies openai responses clamps to OPENAI_MAX_OUTPUT_TOKENS when maxTokens is null", async () => {
-		const spec: ModelSpec<"openai-responses"> = {
-			id: "gpt-responses-custom",
-			name: "GPT Responses Custom",
-			api: "openai-responses",
-			provider: "openai",
-			baseUrl: "https://api.openai.com/v1",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 100000,
-			maxTokens: null, // unknown limit
-		};
-		const model = buildModel(spec);
-
-		let capturedPayload: Record<string, unknown> | null = null;
-		const mockFetch: FetchImpl = async (_url, init) => {
-			capturedPayload = JSON.parse(init?.body as string) as Record<string, unknown>;
-			return responsesSse();
-		};
-
-		await streamOpenAIResponses(model, ctx, {
-			apiKey: "test-key",
-			maxTokens: 100000, // requested max tokens
-			fetch: mockFetch,
-		}).result();
-
-		expect(capturedPayload).not.toBeNull();
-		expect(capturedPayload!.max_output_tokens).toBe(64000); // clamps to OPENAI_MAX_OUTPUT_TOKENS
 	});
 });

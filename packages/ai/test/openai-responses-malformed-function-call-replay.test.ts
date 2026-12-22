@@ -1,28 +1,17 @@
 import { expect, it } from "bun:test";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { removeDsmlToolMarkupLeak } from "@oh-my-pi/pi-ai/utils/dsml-leak";
-import type { AssistantMessage, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai/types";
+import { createCodexModel } from "./helpers";
 
-const model: Model<"openai-responses"> = buildModel({
-	id: "gpt-5",
-	name: "GPT-5",
-	api: "openai-responses",
-	provider: "openai",
-	baseUrl: "https://api.openai.com/v1",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 100_000,
-	maxTokens: 10_000,
-} as ModelSpec<"openai-responses">);
+const model = createCodexModel("gpt-5");
 
 function assistantWithNativeHistory(items: Array<Record<string, unknown>>): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [],
-		api: "openai-responses",
-		provider: "openai",
+		api: model.api,
+		provider: model.provider,
 		model: model.id,
 		usage: {
 			input: 0,
@@ -34,7 +23,7 @@ function assistantWithNativeHistory(items: Array<Record<string, unknown>>): Assi
 		},
 		stopReason: "toolUse",
 		timestamp: 1,
-		providerPayload: { type: "openaiResponsesHistory", provider: "openai", items },
+		providerPayload: { type: "openaiResponsesHistory", provider: model.provider, items },
 	};
 }
 
@@ -56,7 +45,7 @@ it("replays a truncated function call with parseable diagnostic arguments so its
 	]);
 
 	// No follow-up user message: the repaired history is the tail of the request (#15568).
-	const input = buildParams(model, { messages: [previous] }, undefined, undefined).params.input as unknown as Array<
+	const input = convertCodexResponsesMessages(model, { messages: [previous] }) as unknown as Array<
 		Record<string, unknown>
 	>;
 
@@ -81,7 +70,7 @@ it("replays frozen caller-owned function calls without mutating them", () => {
 	];
 	const previous = assistantWithNativeHistory(items);
 
-	const input = buildParams(model, { messages: [previous] }, undefined, undefined).params.input as unknown as Array<
+	const input = convertCodexResponsesMessages(model, { messages: [previous] }) as unknown as Array<
 		Record<string, unknown>
 	>;
 
@@ -115,7 +104,7 @@ it("replays a DSML-cleaned turn without the leaked markup in its text, reasoning
 	];
 
 	expect(removeDsmlToolMarkupLeak(previous)).toBe(true);
-	const input = buildParams(model, { messages: [previous] }, undefined, undefined).params.input as unknown as Array<
+	const input = convertCodexResponsesMessages(model, { messages: [previous] }) as unknown as Array<
 		Record<string, unknown>
 	>;
 

@@ -1857,9 +1857,7 @@ export function createAutoLearnCaptureRunner(
 
 		const captureSessionId = options.createSessionId?.() ?? Bun.randomUUIDv7();
 		const captureProviderSessionState = new Map<string, ProviderSessionState>();
-		const stripInheritedReasoning =
-			captureModel.api === "openai-responses" ||
-			(captureModel.api === "openrouter" && $env.PI_OPENROUTER_RESPONSES !== "0");
+		const stripInheritedReasoning = captureModel.api === "openai-codex-responses";
 		const captureMessages = sourceMessages.map((message): AgentMessage => {
 			if (message.role === "assistant") {
 				let content = message.content;
@@ -1870,8 +1868,7 @@ export function createAutoLearnCaptureRunner(
 					message.model === captureModel.id &&
 					content.some(block => block.type === "thinking" && block.thinkingSignature !== undefined)
 				) {
-					// Fresh capture transport skips inherited native reasoning on its first request.
-					// Keep that history stable when the transport warms; new capture reasoning is untouched.
+					// A detached capture must not replay primary-session reasoning signatures.
 					content = content.map(block =>
 						block.type === "thinking" && block.thinkingSignature !== undefined
 							? { ...block, thinkingSignature: undefined }

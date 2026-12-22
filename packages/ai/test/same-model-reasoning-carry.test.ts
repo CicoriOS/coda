@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { stream } from "@oh-my-pi/pi-ai/stream";
 import type { Api, AssistantMessage, Message, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -81,35 +81,18 @@ function completionsAssistant(model: Model<"openai-completions">, messages: Mess
 	return assistant as unknown as Record<string, unknown>;
 }
 
-/**
- * The assistant-side input items of the Responses request omp sends on a fresh
- * provider session (the state right after a host switch), captured before any
- * network call.
- */
 async function responsesAssistantItems(
 	model: Model<"openrouter">,
 	messages: Message[],
 	options: { filterReasoningHistory?: boolean } = {},
 ): Promise<unknown[]> {
-	const { promise, resolve } = Promise.withResolvers<unknown>();
-	const controller = new AbortController();
-	controller.abort();
-	// OpenRouter's default wire is the Responses transport.
-	const responsesModel = model as unknown as Model<"openai-responses">;
-	streamOpenAIResponses(
-		responsesModel,
-		{ messages },
-		{
-			apiKey: "test-key",
-			signal: controller.signal,
-			providerSessionState: new Map(),
-			...options,
-			onPayload: payload => resolve(payload),
-		},
-	);
-	const payload = await promise;
-	const input = payload && typeof payload === "object" && "input" in payload ? payload.input : undefined;
-	if (!Array.isArray(input)) throw new Error("Responses input missing");
+	const input = buildResponsesInput({
+		model: model as unknown as Model<"openai-responses">,
+		context: { messages },
+		strictResponsesPairing: true,
+		supportsImageDetailOriginal: false,
+		nativeHistory: { replay: true, filterReasoning: options.filterReasoningHistory ?? false },
+	});
 	return input.filter(
 		(item: unknown) =>
 			typeof item === "object" &&
@@ -325,101 +308,6 @@ describe("same-model reasoning carry", () => {
 
 		expect(wire).not.toContain(`"reasoning_text","text":${JSON.stringify(TRACE)}`);
 		expect(wire).toContain(`"text":${JSON.stringify(THINK)}`);
-	});
-});
-
-describe("Responses reasoning provenance is recorded at parse time", () => {
-	async function parseTurn(events: Record<string, unknown>[]): Promise<AssistantMessage> {
-		const all = [
-			{ type: "response.created", response: { id: "resp_1", status: "in_progress" } },
-			{ type: "response.output_item.added", output_index: 0, item: { type: "reasoning", id: "rs_1", summary: [] } },
-			...events,
-			{
-				type: "response.output_item.added",
-				output_index: 1,
-				item: { type: "message", id: "msg_1", role: "assistant", content: [] },
-			},
-			{ type: "response.output_text.delta", output_index: 1, item_id: "msg_1", content_index: 0, delta: "Patched." },
-			{
-				type: "response.output_item.done",
-				output_index: 1,
-				item: {
-					type: "message",
-					id: "msg_1",
-					role: "assistant",
-					status: "completed",
-					content: [{ type: "output_text", text: "Patched.", annotations: [] }],
-				},
-			},
-			{ type: "response.completed", response: { id: "resp_1", status: "completed" } },
-		];
-		const body = all.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
-		const fetchImpl = Object.assign(
-			async () => new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }),
-			{ preconnect: fetch.preconnect },
-		);
-		return streamOpenAIResponses(openRouterK3() as unknown as Model<"openai-responses">, { messages: [] }, { apiKey: "test-key", fetch: fetchImpl }).result();
-	}
-	const parseReasoning = async (events: Record<string, unknown>[]) => (await parseTurn(events)).content[0];
-	const done = (item: Record<string, unknown>) => ({
-		type: "response.output_item.done",
-		output_index: 0,
-		item: { type: "reasoning", id: "rs_1", ...item },
-	});
-	const delta = (type: string, text: string) => ({
-		type,
-		output_index: 0,
-		item_id: "rs_1",
-		content_index: 0,
-		summary_index: 0,
-		delta: text,
-	});
-
-	it("marks summary_text reasoning as a summary", async () => {
-		const block = await parseReasoning([
-			delta("response.reasoning_summary_text.delta", TRACE),
-			done({ summary: [{ type: "summary_text", text: TRACE }] }),
-		]);
-
-		expect(block).toMatchObject({ type: "thinking", thinking: TRACE, summary: true });
-	});
-
-	it("marks reasoning_text content as the confirmed trace", async () => {
-		const block = await parseReasoning([
-			delta("response.reasoning_text.delta", TRACE),
-			done({ summary: [], content: [{ type: "reasoning_text", text: TRACE }] }),
-		]);
-
-		expect(block).toMatchObject({ type: "thinking", thinking: TRACE, summary: false });
-	});
-
-	it("keeps a streamed summary out of the next host's reasoning field", async () => {
-		const prior = await parseTurn([delta("response.reasoning_summary_text.delta", TRACE), done({ summary: [] })]);
-
-		const wire = completionsAssistant(moonshotK3(), history(prior));
-
-		expect(wire.reasoning_content).not.toBe(TRACE);
-		expect(wire.content).toBe(DEMOTED);
-	});
-
-	it("judges a done item without text by the streamed event type", async () => {
-		const trace = await parseReasoning([delta("response.reasoning_text.delta", TRACE), done({ summary: [] })]);
-		const summary = await parseReasoning([
-			delta("response.reasoning_summary_text.delta", TRACE),
-			done({ summary: [] }),
-		]);
-
-		expect(trace).toMatchObject({ type: "thinking", thinking: TRACE, summary: false });
-		expect(summary).toMatchObject({ type: "thinking", thinking: TRACE, summary: true });
-	});
-
-	it("carries a parsed trace whose done item omits the text to another host", async () => {
-		const prior = await parseTurn([delta("response.reasoning_text.delta", TRACE), done({ summary: [] })]);
-
-		const wire = completionsAssistant(moonshotK3(), history(prior));
-
-		expect(wire.reasoning_content).toBe(TRACE);
-		expect(wire.content).toBe("Patched.");
 	});
 });
 

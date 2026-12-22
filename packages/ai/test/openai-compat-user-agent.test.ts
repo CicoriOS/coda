@@ -1,39 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { Context, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { USER_AGENT } from "@oh-my-pi/pi-utils";
 import { resolveOpenAIRequestSetup } from "../src/providers/openai-shared";
 
 const context: Context = {
 	messages: [{ role: "user", content: "ping", timestamp: 0 }],
 };
-
-function createResponsesSse(): Response {
-	return new Response(
-		`data: ${JSON.stringify({
-			type: "response.output_item.added",
-			output_index: 0,
-			item: { type: "message", id: "msg_1", role: "assistant", content: [] },
-		})}\n\n` +
-			`data: ${JSON.stringify({ type: "response.content_part.added", part: { type: "output_text", text: "" } })}\n\n` +
-			`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "ok" })}\n\n` +
-			`data: ${JSON.stringify({
-				type: "response.output_item.done",
-				output_index: 0,
-				item: { type: "message", id: "msg_1", role: "assistant", content: [{ type: "output_text", text: "ok" }] },
-			})}\n\n` +
-			`data: ${JSON.stringify({
-				type: "response.completed",
-				response: {
-					status: "completed",
-					usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-				},
-			})}\n\n`,
-		{ status: 200, headers: { "content-type": "text/event-stream" } },
-	);
-}
 
 function createChatSse(): Response {
 	return new Response(
@@ -42,21 +15,6 @@ function createChatSse(): Response {
 			`data: [DONE]\n\n`,
 		{ status: 200, headers: { "content-type": "text/event-stream" } },
 	);
-}
-
-function xaiResponsesModel(provider: "xai" | "xai-oauth" = "xai"): Model<"openai-responses"> {
-	return buildModel({
-		id: "grok-4.6",
-		name: "Grok 4.6",
-		api: "openai-responses",
-		provider,
-		baseUrl: "https://api.x.ai/v1",
-		reasoning: true,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 500_000,
-		maxTokens: 8192,
-	} as ModelSpec<"openai-responses">);
 }
 
 function openaiCompletionsModel(): Model<"openai-completions"> {
@@ -139,26 +97,7 @@ test("per-call headers replace differently cased model headers", () => {
 	expect(new Headers(setup.headers).get("x-client-identity")).toBe("request-client");
 });
 
-describe("xAI stream User-Agent", () => {
-	test("xAI Responses POST sends omp User-Agent", async () => {
-		const captured = await captureStreamHeaders(
-			fetch => streamOpenAIResponses(xaiResponsesModel(), context, { apiKey: "sk-test", fetch }),
-			createResponsesSse(),
-		);
-		expect(captured.url).toBe("https://api.x.ai/v1/responses");
-		expect(captured.userAgent).toBe(USER_AGENT);
-		expect(captured.userAgent).toMatch(/^omp\/\d+\.\d+\.\d+$/);
-	});
-
-	test("xAI OAuth Responses POST sends omp User-Agent", async () => {
-		const captured = await captureStreamHeaders(
-			fetch => streamOpenAIResponses(xaiResponsesModel("xai-oauth"), context, { apiKey: "sk-test", fetch }),
-			createResponsesSse(),
-		);
-		expect(captured.url).toBe("https://api.x.ai/v1/responses");
-		expect(captured.userAgent).toBe(USER_AGENT);
-	});
-
+describe("Chat Completions User-Agent", () => {
 	test("OpenAI Completions POST does not send omp User-Agent", async () => {
 		const captured = await captureStreamHeaders(
 			fetch => streamOpenAICompletions(openaiCompletionsModel(), context, { apiKey: "sk-test", fetch }),

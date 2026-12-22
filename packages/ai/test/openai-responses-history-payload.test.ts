@@ -4,16 +4,14 @@ import {
 	buildTransformedCodexRequestBody,
 	convertCodexResponsesMessages,
 } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { type OpenAIResponsesOptions, streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { AssistantMessage, Context, Model, ModelSpec, ProviderSessionState, Tool } from "@oh-my-pi/pi-ai/types";
+import type { Context, Model, ModelSpec, Tool } from "@oh-my-pi/pi-ai/types";
 import {
 	createOpenAIResponsesHistoryPayload,
 	sanitizeOpenAIResponsesHistoryItemsForReplay,
 } from "@oh-my-pi/pi-ai/utils";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import * as piUtils from "@oh-my-pi/pi-utils";
 import { createCodexModel } from "./helpers";
 
@@ -26,12 +24,6 @@ beforeEach(() => {
 afterEach(() => {
 	vi.restoreAllMocks();
 });
-
-function createAbortedSignal(): AbortSignal {
-	const controller = new AbortController();
-	controller.abort();
-	return controller.signal;
-}
 
 function getOpenAIReasoningModel(provider: GeneratedProvider, id: string): Model<"openai-responses"> {
 	const model = getBundledModel<"openai-responses">(provider, id);
@@ -69,228 +61,16 @@ const issue5002EditTool: Tool = {
 	customFormat: { syntax: "lark", definition: 'start: "*** Begin Patch" LF\nLF: /\\n/' },
 };
 
-const preservedHistoryItems = [
-	{ type: "message", role: "user", content: [{ type: "input_text", text: "Preserved user" }] },
-	{ type: "compaction", encrypted_content: "enc_123" },
-];
-
-const fallbackHistoryItems = [
-	{ type: "message", role: "user", content: [{ type: "input_text", text: "Recovered user" }] },
-];
-
-const snapshotHistoryItems = [
-	{ type: "message", role: "user", content: [{ type: "input_text", text: "Canonical user" }] },
-	{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Canonical assistant" }] },
-];
-
-const preservedHistoryContext: Context = {
-	messages: [
-		{
-			role: "user",
-			content: "summary that should be ignored",
-			providerPayload: createOpenAIResponsesHistoryPayload("openai", preservedHistoryItems, false),
-			timestamp: Date.now(),
-		},
-	],
-};
-
-const assistantSnapshotContext: Context = {
-	messages: [
-		{ role: "user", content: "generic history that should be replaced", timestamp: Date.now() },
-		makeAssistantMessage(snapshotHistoryItems),
-		{ role: "user", content: "follow-up user", timestamp: Date.now() },
-	],
-};
-
-const codexToCopilotContext: Context = {
-	messages: [
-		{ role: "user", content: "generic user before switch", timestamp: Date.now() },
-		{
-			...makeAssistantMessage([], false, "openai-codex", "gpt-5.5"),
-			content: [{ type: "text", text: "generic assistant that should be rebuilt" }],
-			providerPayload: createOpenAIResponsesHistoryPayload("openai-codex", [
-				{ type: "reasoning", encrypted_content: "enc_123" },
-				...snapshotHistoryItems,
-			]),
-		},
-		{ role: "user", content: "follow-up user", timestamp: Date.now() },
-	],
-};
-
-const resumedSameProviderContext: Context = {
-	messages: [
-		{
-			role: "user",
-			content: "summary that should be preserved",
-			providerPayload: createOpenAIResponsesHistoryPayload("openai", fallbackHistoryItems, false),
-			timestamp: Date.now(),
-		},
-		{
-			...makeAssistantMessage([{ type: "reasoning", encrypted_content: "enc_123" }, ...snapshotHistoryItems]),
-			content: [{ type: "text", text: "generic assistant that should be rebuilt" }],
-		},
-		{ role: "user", content: "follow-up user", timestamp: Date.now() },
-	],
-};
-
-const resumedCopilotSameProviderContext: Context = {
-	messages: [
-		{
-			role: "user",
-			content: "summary that should be preserved",
-			providerPayload: createOpenAIResponsesHistoryPayload("github-copilot", fallbackHistoryItems, false),
-			timestamp: Date.now(),
-		},
-		{
-			...makeAssistantMessage(
-				[{ type: "reasoning", encrypted_content: "enc_123" }, ...snapshotHistoryItems],
-				false,
-				"github-copilot",
-				"gpt-5.4",
-			),
-			content: [{ type: "text", text: "generic assistant that should be rebuilt" }],
-		},
-		{ role: "user", content: "follow-up user", timestamp: Date.now() },
-	],
-};
-
-const resumedSameProviderWithRemoteCompactionPayloadContext: Context = {
-	messages: [
-		{
-			role: "user",
-			content: "summary that should be preserved",
-			providerPayload: createOpenAIResponsesHistoryPayload("openai", preservedHistoryItems, false),
-			timestamp: Date.now(),
-		},
-		{
-			...makeAssistantMessage([], false),
-			content: [{ type: "text", text: "generic assistant that should be preserved" }],
-		},
-		{ role: "user", content: "follow-up user", timestamp: Date.now() },
-	],
-};
-
-const resumedSameProviderWithStaleThinkingContext: Context = {
-	messages: [
-		{
-			role: "user",
-			content: "summary that should be preserved",
-			timestamp: Date.now(),
-		},
-		{
-			...makeAssistantMessage([], false),
-			content: [
-				{
-					type: "thinking",
-					thinking: "",
-					thinkingSignature: JSON.stringify({ type: "reasoning", id: "stale", encrypted_content: "enc_stale" }),
-				},
-				{ type: "text", text: "generic assistant that should be rebuilt" },
-			],
-			providerPayload: createOpenAIResponsesHistoryPayload("openai", [
-				{ type: "reasoning", encrypted_content: "enc_snapshot" },
-			]),
-		},
-		{ role: "user", content: "follow-up user", timestamp: Date.now() },
-	],
-};
-
-// A self-hosted Responses server that returns reasoning as plaintext
-// `reasoning_text` (no opaque `encrypted_content`) and caches the prompt it
-// rendered, prior-turn thinking included.
-const plaintextReasoningModel = buildModel({
-	id: "local-reasoner",
-	name: "Local Reasoner",
-	api: "openai-responses",
-	provider: "self-hosted",
-	baseUrl: "http://127.0.0.1:8000/v1",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 131_072,
-	maxTokens: 4_096,
-} satisfies ModelSpec<"openai-responses">);
-
-function plaintextReasoningItem(id: string, text: string): Record<string, unknown> {
-	return { type: "reasoning", id, summary: [], content: [{ type: "reasoning_text", text }] };
-}
-
-function selfHostedAssistantTurn(
-	content: AssistantMessage["content"],
-	nativeItems: Record<string, unknown>[],
-	stopReason: AssistantMessage["stopReason"],
-): AssistantMessage {
-	return {
-		role: "assistant",
-		content,
-		api: plaintextReasoningModel.api,
-		provider: plaintextReasoningModel.provider,
-		model: plaintextReasoningModel.id,
-		usage: issue5002ZeroUsage,
-		stopReason,
-		providerPayload: createOpenAIResponsesHistoryPayload(plaintextReasoningModel.provider, nativeItems),
-		timestamp: Date.now(),
-	};
-}
-
-function replayedReasoningTexts(input: unknown[] | undefined): string[] {
-	return (input ?? []).flatMap(item => {
-		const candidate = item as { type?: unknown; content?: unknown };
-		if (candidate.type !== "reasoning" || !Array.isArray(candidate.content)) return [];
-		return candidate.content.flatMap(part => (typeof part?.text === "string" ? [part.text] : []));
+function encodeHistory(model: Model<"openai-responses">, context: Context, strictResponsesPairing = model.compat.strictResponsesPairing): unknown[] {
+	return buildResponsesInput({
+		model,
+		context,
+		strictResponsesPairing,
+		supportsImageDetailOriginal: model.compat.supportsImageDetailOriginal,
+		nativeHistory: { replay: true, filterReasoning: false },
+		includeThinkingSignatures: true,
+		repairOrphanOutputs: true,
 	});
-}
-
-function markResponsesProviderSessionStateWarmed(providerSessionState: Map<string, ProviderSessionState>): void {
-	const state = providerSessionState.values().next().value as
-		| (ProviderSessionState & { nativeHistoryReplayWarmed: boolean })
-		| undefined;
-	if (!state) throw new Error("Expected OpenAI Responses provider session state");
-	state.nativeHistoryReplayWarmed = true;
-}
-
-function asConnectionBound(model: Model<"openai-responses">): Model<"openai-responses"> {
-	return { ...model, compat: { ...model.compat, connectionBoundNativeHistory: true } };
-}
-
-function resumedEncryptedReasoningContext(model: Model<"openai-responses">): Context {
-	return {
-		messages: [
-			{ role: "user", content: "first question", timestamp: Date.now() },
-			{
-				role: "assistant",
-				content: [{ type: "text", text: "generic assistant that should be rebuilt" }],
-				api: model.api,
-				provider: model.provider,
-				model: model.id,
-				usage: issue5002ZeroUsage,
-				stopReason: "stop",
-				providerPayload: createOpenAIResponsesHistoryPayload(model.provider, [
-					{ type: "reasoning", id: "rs_1", summary: [], encrypted_content: "enc_turn_1" },
-					...snapshotHistoryItems.slice(1),
-				]),
-				timestamp: Date.now(),
-			},
-			{ role: "user", content: "follow-up user", timestamp: Date.now() },
-		],
-	};
-}
-
-function captureResponsesPayload(
-	model: Model<"openai-responses">,
-	context: Context,
-	providerSessionState?: Map<string, ProviderSessionState>,
-	options?: Omit<OpenAIResponsesOptions, "apiKey" | "signal" | "providerSessionState" | "onPayload">,
-): Promise<unknown> {
-	const { promise, resolve } = Promise.withResolvers<unknown>();
-	streamOpenAIResponses(model, context, {
-		apiKey: "test-key",
-		signal: createAbortedSignal(),
-		providerSessionState,
-		...options,
-		onPayload: payload => resolve(payload),
-	});
-	return promise;
 }
 
 const incrementalItems1 = [
@@ -472,8 +252,6 @@ describe("OpenAI responses history payload", () => {
 	});
 
 	it.each([
-		{ provider: "openai", snapshot: false },
-		{ provider: "openai", snapshot: true },
 		{ provider: "openai-codex", snapshot: false },
 		{ provider: "openai-codex", snapshot: true },
 	] as const)(
@@ -504,12 +282,7 @@ describe("OpenAI responses history payload", () => {
 					{ role: "user", content: "Continue", timestamp: Date.now() },
 				],
 			};
-			const payload =
-				provider === "openai-codex"
-					? await buildTransformedCodexRequestBody(createCodexModel("gpt-5.5"), context, undefined)
-					: ((await captureResponsesPayload(getOpenAIReasoningModel("openai", "gpt-5-mini"), context)) as {
-							input?: unknown[];
-						});
+			const payload = await buildTransformedCodexRequestBody(createCodexModel("gpt-5.5"), context, undefined);
 			const replayed = findResponsesInputItem(payload.input, "message");
 			const { internal_chat_message_metadata_passthrough: _internal, ...expected } = message;
 			expect(replayed).toEqual(expected);
@@ -714,599 +487,6 @@ describe("OpenAI responses history payload", () => {
 		expect(collectResponsesInputImageDetails(openaiInput)).toEqual(["original"]);
 	});
 
-	it("uses canonical instructions field for endpoints without developer-role support", async () => {
-		const baseModel = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const model = buildModel({
-			...baseModel,
-			baseUrl: "https://proxy.example.com/v1",
-			compat: baseModel.compatConfig,
-		} as ModelSpec<"openai-responses">);
-		const payload = (await captureResponsesPayload(model, {
-			systemPrompt: ["stable instructions", "second instructions"],
-			messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
-		})) as { input?: unknown[]; instructions?: string };
-
-		expect(payload.instructions).toBe("stable instructions\n\nsecond instructions");
-		expect(payload.input).toEqual([{ role: "user", content: [{ type: "input_text", text: "hi" }] }]);
-	});
-
-	it("keeps system instruction order ahead of replayed native history", async () => {
-		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, {
-			...assistantSnapshotContext,
-			systemPrompt: ["stable instructions", "second instructions"],
-		})) as { input?: unknown[] };
-
-		expect(payload.input).toEqual([
-			{ role: "developer", content: "stable instructions" },
-			{ role: "developer", content: "second instructions" },
-			...snapshotHistoryItems,
-			{ role: "user", content: [{ type: "input_text", text: "follow-up user" }] },
-		]);
-	});
-
-	it("inlines preserved replacement history for openai-responses", async () => {
-		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, preservedHistoryContext)) as { input?: unknown[] };
-		expect(payload.input).toEqual(preservedHistoryItems);
-	});
-
-	it("falls back to rebuilt history on resumed connection-bound sessions with fresh session state", async () => {
-		const model = asConnectionBound(getOpenAIReasoningModel("openai", "gpt-5-mini"));
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const payload = (await captureResponsesPayload(model, resumedSameProviderContext, providerSessionState)) as {
-			input?: unknown[];
-		};
-		expect(containsEncryptedReasoning(payload.input)).toBe(false);
-		expect(containsUserInputText(payload.input, "summary that should be preserved")).toBe(true);
-		expect(containsAssistantOutputText(payload.input, "generic assistant that should be rebuilt")).toBe(true);
-		expect(containsAssistantOutputText(payload.input, "Canonical assistant")).toBe(false);
-	});
-
-	it("does not replay stale thinking signatures when native replay is cold", async () => {
-		const model = asConnectionBound(getOpenAIReasoningModel("openai", "gpt-5-mini"));
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const payload = (await captureResponsesPayload(
-			model,
-			resumedSameProviderWithStaleThinkingContext,
-			providerSessionState,
-		)) as {
-			input?: unknown[];
-		};
-
-		expect(containsEncryptedReasoning(payload.input)).toBe(false);
-		expect(containsUserInputText(payload.input, "summary that should be preserved")).toBe(true);
-		expect(containsAssistantOutputText(payload.input, "generic assistant that should be rebuilt")).toBe(true);
-	});
-
-	it("preserves remote replacement history on cold openai session state", async () => {
-		const model = asConnectionBound(getOpenAIReasoningModel("openai", "gpt-5-mini"));
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const payload = (await captureResponsesPayload(
-			model,
-			resumedSameProviderWithRemoteCompactionPayloadContext,
-			providerSessionState,
-		)) as {
-			input?: unknown[];
-		};
-
-		expect(payload.input).toEqual([
-			...preservedHistoryItems,
-			{
-				type: "message",
-				role: "assistant",
-				content: [{ type: "output_text", text: "generic assistant that should be preserved", annotations: [] }],
-				status: "completed",
-			},
-			{ role: "user", content: [{ type: "input_text", text: "follow-up user" }] },
-		]);
-	});
-
-	it("replays native history after a connection-bound session state is warmed", async () => {
-		const model = asConnectionBound(getOpenAIReasoningModel("openai", "gpt-5-mini"));
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		await captureResponsesPayload(model, resumedSameProviderContext, providerSessionState);
-		markResponsesProviderSessionStateWarmed(providerSessionState);
-		const payload = (await captureResponsesPayload(model, resumedSameProviderContext, providerSessionState)) as {
-			input?: unknown[];
-		};
-		expect(payload.input).toEqual([
-			{ type: "reasoning", encrypted_content: "enc_123" },
-			...snapshotHistoryItems,
-			{ role: "user", content: [{ type: "input_text", text: "follow-up user" }] },
-		]);
-	});
-
-	it("replays encrypted reasoning on the first resumed request unless the host binds items to a connection", async () => {
-		const replayed: Record<string, boolean> = {};
-		for (const model of [
-			getOpenAIReasoningModel("xai-oauth", "grok-4.7"),
-			getOpenAIReasoningModel("openai", "gpt-5-mini"),
-			getOpenAIReasoningModel("github-copilot", "gpt-5.4"),
-		]) {
-			const payload = (await captureResponsesPayload(model, resumedEncryptedReasoningContext(model), new Map())) as {
-				input?: unknown[];
-			};
-			replayed[model.provider] = containsEncryptedReasoning(payload.input);
-		}
-
-		expect(replayed).toEqual({ "xai-oauth": true, openai: true, "github-copilot": false });
-	});
-
-	it("rebuilds history after the provider session state closes on a host without connection binding", async () => {
-		const model = getOpenAIReasoningModel("xai-oauth", "grok-4.7");
-		const context = resumedEncryptedReasoningContext(model);
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const warm = (await captureResponsesPayload(model, context, providerSessionState)) as { input?: unknown[] };
-		for (const state of providerSessionState.values()) state.close();
-		const closed = (await captureResponsesPayload(model, context, providerSessionState)) as { input?: unknown[] };
-
-		expect(containsEncryptedReasoning(warm.input)).toBe(true);
-		expect(containsEncryptedReasoning(closed.input)).toBe(false);
-		expect(containsAssistantOutputText(closed.input, "generic assistant that should be rebuilt")).toBe(true);
-	});
-
-	it("keeps a closed provider session state cold when a request started before the close succeeds", async () => {
-		const model = getOpenAIReasoningModel("xai-oauth", "grok-4.7");
-		const context = resumedEncryptedReasoningContext(model);
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const requested = Promise.withResolvers<void>();
-		const released = Promise.withResolvers<void>();
-		const completed = [
-			{ type: "response.created", response: { id: "resp_side" } },
-			{
-				type: "response.output_item.done",
-				item: {
-					type: "message",
-					id: "msg_side",
-					role: "assistant",
-					status: "completed",
-					content: [{ type: "output_text", text: "side answer" }],
-				},
-			},
-			{ type: "response.completed", response: { id: "resp_side", status: "completed" } },
-		];
-		const inFlight = streamOpenAIResponses(model, context, {
-			apiKey: "test-key",
-			providerSessionState,
-			fetch: async () => {
-				requested.resolve();
-				await released.promise;
-				return new Response(`${completed.map(event => `data: ${JSON.stringify(event)}`).join("\n\n")}\n\n`, {
-					headers: { "content-type": "text/event-stream" },
-				});
-			},
-		}).result();
-		await requested.promise;
-		for (const state of providerSessionState.values()) state.close();
-		released.resolve();
-		expect((await inFlight).stopReason).toBe("stop");
-
-		const retry = (await captureResponsesPayload(model, context, providerSessionState)) as { input?: unknown[] };
-		expect(containsEncryptedReasoning(retry.input)).toBe(false);
-	});
-
-	it("does not warm GitHub Copilot replay when only OpenAI replay state is warmed", async () => {
-		const openAiModel = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const copilotModel = getBundledModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		await captureResponsesPayload(openAiModel, resumedSameProviderContext, providerSessionState);
-		markResponsesProviderSessionStateWarmed(providerSessionState);
-		const payload = (await captureResponsesPayload(
-			copilotModel,
-			resumedCopilotSameProviderContext,
-			providerSessionState,
-		)) as { input?: unknown[] };
-		expect(containsEncryptedReasoning(payload.input)).toBe(false);
-		expect(containsUserInputText(payload.input, "summary that should be preserved")).toBe(true);
-		expect(containsAssistantOutputText(payload.input, "generic assistant that should be rebuilt")).toBe(true);
-		expect(containsAssistantOutputText(payload.input, "Canonical assistant")).toBe(false);
-	});
-
-	it("replays plaintext reasoning turns on a cold resumed session exactly as a warm session does", async () => {
-		// A new process resumes a session whose server returned plaintext reasoning.
-		// Rebuilding those turns dropped the reasoning and re-serialized tool
-		// arguments, so the first resumed request no longer extended the prefix the
-		// server cached and it prefilled the whole context again.
-		const context: Context = {
-			messages: [
-				{ role: "user", content: "Read note.txt, then reply.", timestamp: Date.now() },
-				selfHostedAssistantTurn(
-					[
-						{ type: "thinking", thinking: "Read the note first." },
-						{ type: "toolCall", id: "call_1|fc_1", name: "read", arguments: { path: "note.txt" } },
-					],
-					[
-						// An explicit `encrypted_content: null` carries no blob; the turn is still plaintext.
-						{ ...plaintextReasoningItem("rs_1", "Read the note first."), encrypted_content: null },
-						{
-							type: "function_call",
-							id: "fc_1",
-							call_id: "call_1",
-							name: "read",
-							arguments: '{"path": "note.txt"}',
-							status: "completed",
-						},
-					],
-					"toolUse",
-				),
-				{
-					role: "toolResult",
-					toolCallId: "call_1|fc_1",
-					toolName: "read",
-					content: [{ type: "text", text: "hello" }],
-					isError: false,
-					timestamp: Date.now(),
-				},
-				selfHostedAssistantTurn(
-					[
-						{ type: "thinking", thinking: "The note says hello." },
-						{ type: "text", text: "It says hello." },
-					],
-					[
-						plaintextReasoningItem("rs_2", "The note says hello."),
-						{
-							type: "message",
-							id: "msg_2",
-							role: "assistant",
-							status: "completed",
-							content: [{ type: "output_text", text: "It says hello.", annotations: [] }],
-						},
-					],
-					"stop",
-				),
-				{ role: "user", content: "Read it again.", timestamp: Date.now() },
-			],
-		};
-
-		const cold = (await captureResponsesPayload(asConnectionBound(plaintextReasoningModel), context, new Map())) as {
-			input?: unknown[];
-		};
-		const warm = (await captureResponsesPayload(plaintextReasoningModel, context)) as { input?: unknown[] };
-
-		expect(replayedReasoningTexts(cold.input)).toEqual(["Read the note first.", "The note says hello."]);
-		expect(findResponsesInputItemByCallId(cold.input ?? [], "function_call", "call_1")?.arguments).toBe(
-			'{"path": "note.txt"}',
-		);
-		expect(cold.input).toEqual(warm.input);
-	});
-
-	it("replays only plaintext reasoning turns without server-issued state on a cold session", async () => {
-		// Reasoning alone does not make a turn safe to replay across processes: an
-		// `encrypted_content` blob or a surviving item id is exactly what #488's
-		// backends bind to one connection, and summary-only reasoning is no evidence
-		// of a plaintext-reasoning server. Those turns stay rebuilt even when an
-		// earlier turn of the same request replays natively.
-		const context: Context = {
-			messages: [
-				{ role: "user", content: "Read a.txt and b.txt, then draw them.", timestamp: Date.now() },
-				selfHostedAssistantTurn(
-					[{ type: "toolCall", id: "call_a|fc_a", name: "read", arguments: { path: "a.txt" } }],
-					[
-						plaintextReasoningItem("rs_a", "Start with a.txt."),
-						{
-							type: "function_call",
-							id: "fc_a",
-							call_id: "call_a",
-							name: "read",
-							arguments: '{"path": "a.txt"}',
-						},
-					],
-					"toolUse",
-				),
-				{
-					role: "toolResult",
-					toolCallId: "call_a|fc_a",
-					toolName: "read",
-					content: [{ type: "text", text: "alpha" }],
-					isError: false,
-					timestamp: Date.now(),
-				},
-				selfHostedAssistantTurn(
-					[{ type: "toolCall", id: "call_b|fc_b", name: "read", arguments: { path: "b.txt" } }],
-					[
-						{ ...plaintextReasoningItem("rs_b", "Now b.txt."), encrypted_content: "enc_b" },
-						{
-							type: "function_call",
-							id: "fc_b",
-							call_id: "call_b",
-							name: "read",
-							arguments: '{"path": "b.txt"}',
-						},
-					],
-					"toolUse",
-				),
-				{
-					role: "toolResult",
-					toolCallId: "call_b|fc_b",
-					toolName: "read",
-					content: [{ type: "text", text: "beta" }],
-					isError: false,
-					timestamp: Date.now(),
-				},
-				selfHostedAssistantTurn(
-					[{ type: "text", text: "Drawn." }],
-					[
-						plaintextReasoningItem("rs_c", "Draw both."),
-						{ type: "image_generation_call", id: "ig_c", status: "completed", result: "aW1hZ2U=" },
-						{
-							type: "message",
-							role: "assistant",
-							status: "completed",
-							content: [{ type: "output_text", text: "Drawn.", annotations: [] }],
-						},
-					],
-					"stop",
-				),
-				{ role: "user", content: "Summarize.", timestamp: Date.now() },
-				selfHostedAssistantTurn(
-					[{ type: "text", text: "Summary." }],
-					[
-						{ type: "reasoning", id: "rs_d", summary: [{ type: "summary_text", text: "Summarize both." }] },
-						{
-							type: "message",
-							role: "assistant",
-							status: "completed",
-							content: [{ type: "output_text", text: "Summary.", annotations: [] }],
-						},
-					],
-					"stop",
-				),
-				{ role: "user", content: "Thanks.", timestamp: Date.now() },
-			],
-		};
-
-		const payload = (await captureResponsesPayload(
-			asConnectionBound(plaintextReasoningModel),
-			context,
-			new Map(),
-		)) as {
-			input?: unknown[];
-		};
-		const input = payload.input ?? [];
-
-		expect(
-			input.map(item => {
-				const candidate = item as { type?: unknown; role?: unknown; call_id?: unknown };
-				return candidate.call_id ? `${candidate.type}:${candidate.call_id}` : (candidate.type ?? candidate.role);
-			}),
-		).toEqual([
-			"user",
-			"reasoning",
-			"function_call:call_a",
-			"function_call_output:call_a",
-			"function_call:call_b",
-			"function_call_output:call_b",
-			"message",
-			"user",
-			"message",
-			"user",
-		]);
-		expect(replayedReasoningTexts(input)).toEqual(["Start with a.txt."]);
-		expect(findResponsesInputItemByCallId(input, "function_call", "call_a")?.arguments).toBe('{"path": "a.txt"}');
-		expect(containsEncryptedReasoning(input)).toBe(false);
-		expect(JSON.stringify(input)).not.toContain("ig_c");
-	});
-
-	describe("summary-only reasoning on a warm session (#14288)", () => {
-		// Servers that stream reasoning as summary text return reasoning items
-		// without `reasoning_text`. A warm session replays them natively, so the
-		// targets that require `reasoning_text` on every turn (DeepSeek family)
-		// need it filled in, as the cold rebuild already does.
-		function summaryOnlyReasoningContext(model: Model<"openai-responses">): Context {
-			const turn = {
-				api: model.api,
-				provider: model.provider,
-				model: model.id,
-				usage: issue5002ZeroUsage,
-			} as const;
-			return {
-				messages: [
-					{ role: "user", content: "Read a.txt.", timestamp: Date.now() },
-					{
-						...turn,
-						role: "assistant",
-						content: [
-							{ type: "thinking", thinking: "Open a.txt." },
-							{ type: "toolCall", id: "call_a", name: "read", arguments: { path: "a.txt" } },
-						],
-						stopReason: "toolUse",
-						providerPayload: createOpenAIResponsesHistoryPayload(model.provider, [
-							{ type: "reasoning", id: "rs_a", summary: [{ type: "summary_text", text: "Open a.txt." }] },
-							{ type: "function_call", call_id: "call_a", name: "read", arguments: '{"path":"a.txt"}' },
-						]),
-						timestamp: Date.now(),
-					},
-					{
-						role: "toolResult",
-						toolCallId: "call_a",
-						toolName: "read",
-						content: [{ type: "text", text: "A" }],
-						isError: false,
-						timestamp: Date.now(),
-					},
-					{
-						// No native payload: the warm path replays the thinking signature.
-						...turn,
-						role: "assistant",
-						content: [
-							{
-								type: "thinking",
-								thinking: "It says A.",
-								thinkingSignature: JSON.stringify({
-									type: "reasoning",
-									id: "rs_b",
-									summary: [{ type: "summary_text", text: "It says A." }],
-								}),
-							},
-							{ type: "text", text: "A." },
-						],
-						stopReason: "stop",
-						timestamp: Date.now(),
-					},
-					{ role: "user", content: "Thanks.", timestamp: Date.now() },
-				],
-			};
-		}
-
-		it("carries the cold rebuild's reasoning_text for targets that require it", async () => {
-			const model = getOpenAIReasoningModel("commandcode", "deepseek/deepseek-v4.1-flash");
-			const context = summaryOnlyReasoningContext(model);
-			const options = { reasoning: Effort.Medium };
-			const cold = (await captureResponsesPayload(asConnectionBound(model), context, new Map(), options)) as {
-				input?: unknown[];
-			};
-			const warm = (await captureResponsesPayload(model, context, undefined, options)) as { input?: unknown[] };
-
-			expect(replayedReasoningTexts(cold.input)).toEqual(["Open a.txt.", "It says A."]);
-			expect(replayedReasoningTexts(warm.input)).toEqual(["Open a.txt.", "It says A."]);
-		});
-
-		it("replays summary-only items verbatim for targets that do not require reasoning_text", async () => {
-			const context = summaryOnlyReasoningContext(plaintextReasoningModel);
-			const warm = (await captureResponsesPayload(plaintextReasoningModel, context, undefined, {
-				reasoning: Effort.Medium,
-			})) as { input?: unknown[] };
-
-			expect(replayedReasoningTexts(warm.input)).toEqual([]);
-		});
-
-		it("replays encrypted summary items verbatim on OpenRouter tool-call turns", async () => {
-			// OpenRouter requires reasoning on tool-call turns for every reasoning
-			// model; an OpenAI-family item's opaque `encrypted_content` is its
-			// reasoning, so the summary must not be injected as `reasoning_text`.
-			const model = getOpenAIReasoningModel("openrouter", "openai/gpt-5");
-			const reasoningItem = {
-				type: "reasoning",
-				encrypted_content: "enc_blob",
-				summary: [{ type: "summary_text", text: "Open a.txt." }],
-			};
-			const context: Context = {
-				messages: [
-					{ role: "user", content: "Read a.txt.", timestamp: Date.now() },
-					{
-						api: model.api,
-						provider: model.provider,
-						model: model.id,
-						usage: issue5002ZeroUsage,
-						role: "assistant",
-						content: [
-							{ type: "thinking", thinking: "Open a.txt." },
-							{ type: "toolCall", id: "call_a", name: "read", arguments: { path: "a.txt" } },
-						],
-						stopReason: "toolUse",
-						providerPayload: createOpenAIResponsesHistoryPayload(model.provider, [
-							reasoningItem,
-							{ type: "function_call", call_id: "call_a", name: "read", arguments: '{"path":"a.txt"}' },
-						]),
-						timestamp: Date.now(),
-					},
-					{
-						role: "toolResult",
-						toolCallId: "call_a",
-						toolName: "read",
-						content: [{ type: "text", text: "A" }],
-						isError: false,
-						timestamp: Date.now(),
-					},
-				],
-			};
-			const warm = (await captureResponsesPayload(model, context, undefined, { reasoning: Effort.Medium })) as {
-				input?: Array<{ type?: string }>;
-			};
-
-			expect(warm.input?.filter(item => item.type === "reasoning")).toEqual([reasoningItem]);
-		});
-	});
-
-	it("ignores incompatible native history snapshots across providers", async () => {
-		const model = getBundledModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
-		const payload = (await captureResponsesPayload(model, codexToCopilotContext)) as { input?: unknown[] };
-		expect(containsEncryptedReasoning(payload.input)).toBe(false);
-		expect(containsAssistantOutputText(payload.input, "generic assistant that should be rebuilt")).toBe(true);
-	});
-
-	it("does not replay GitHub Copilot hidden-empty assistant native or fallback history into the next request", async () => {
-		const hiddenEmptyNativeItems = [
-			{ type: "reasoning", encrypted_content: "enc_hidden_empty" },
-			{
-				type: "message",
-				role: "assistant",
-				status: "completed",
-				content: [{ type: "output_text", text: "", annotations: [] }],
-			},
-		];
-		const followUp = "continue after hidden empty assistant turn";
-		const context: Context = {
-			messages: [
-				{
-					...makeAssistantMessage(hiddenEmptyNativeItems, false, "github-copilot", "gpt-5.4"),
-					content: [
-						{ type: "text", text: "" },
-						{
-							type: "thinking",
-							thinking: "",
-							thinkingSignature: JSON.stringify({
-								type: "reasoning",
-								id: "rs_hidden_empty_fallback",
-								encrypted_content: "enc_hidden_empty_fallback",
-							}),
-						},
-					],
-				},
-				{ role: "user", content: followUp, timestamp: Date.now() },
-			],
-		};
-		const model = getBundledModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
-
-		expect(containsUserInputText(payload.input, followUp)).toBe(true);
-		expect(findResponsesInputItem(payload.input, "reasoning")).toBeUndefined();
-		expect(containsAssistantOutputText(payload.input, "")).toBe(false);
-	});
-
-	it("does not replay GitHub Copilot hidden-empty assistant fallback on cold provider session state", async () => {
-		const hiddenEmptyNativeItems = [
-			{ type: "reasoning", encrypted_content: "enc_hidden_empty_cold" },
-			{
-				type: "message",
-				role: "assistant",
-				status: "completed",
-				content: [{ type: "output_text", text: "", annotations: [] }],
-			},
-		];
-		const followUp = "continue after hidden empty assistant turn (cold)";
-		const context: Context = {
-			messages: [
-				{
-					...makeAssistantMessage(hiddenEmptyNativeItems, false, "github-copilot", "gpt-5.4"),
-					content: [
-						{ type: "text", text: "" },
-						{
-							type: "thinking",
-							thinking: "",
-							thinkingSignature: JSON.stringify({
-								type: "reasoning",
-								id: "rs_hidden_empty_cold_fallback",
-								encrypted_content: "enc_hidden_empty_cold_fallback",
-							}),
-						},
-					],
-				},
-				{ role: "user", content: followUp, timestamp: Date.now() },
-			],
-		};
-		const model = getBundledModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const payload = (await captureResponsesPayload(model, context, providerSessionState)) as {
-			input?: unknown[];
-		};
-
-		expect(containsUserInputText(payload.input, followUp)).toBe(true);
-		expect(findResponsesInputItem(payload.input, "reasoning")).toBeUndefined();
-		expect(containsAssistantOutputText(payload.input, "")).toBe(false);
-	});
-
 	it("preserves native-only assistant response items without visible assistant text", async () => {
 		const followUp = "continue after native-only assistant turn";
 		const context: Context = {
@@ -1327,11 +507,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getBundledModel("github-copilot", "gpt-5.4") as Model<"openai-responses">;
-		const payload = await captureResponsesPayload(model, context);
-		const input =
-			payload && typeof payload === "object" && "input" in payload && Array.isArray(payload.input)
-				? payload.input
-				: undefined;
+		const input = encodeHistory(model, context);
 		const webSearchItem = findResponsesInputItem(input, "web_search_call");
 
 		expect(webSearchItem).toMatchObject({ type: "web_search_call", status: "completed" });
@@ -1342,7 +518,7 @@ describe("OpenAI responses history payload", () => {
 
 	it("builds up history incrementally from multiple assistant messages", async () => {
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, incrementalContext)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, incrementalContext) };
 		expect(payload.input).toEqual([
 			{ role: "user", content: [{ type: "input_text", text: "first question" }] },
 			...incrementalItems1.map(({ id: _id, status: _status, ...item }) => item),
@@ -1383,7 +559,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(payload.input).toEqual([
 			{ role: "user", content: [{ type: "input_text", text: "first user" }] },
 			{
@@ -1422,7 +598,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(payload.input).toEqual([
 			{ role: "user", content: [{ type: "input_text", text: "first user" }] },
 			{
@@ -1461,7 +637,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(payload.input).toEqual([
 			{ role: "user", content: [{ type: "input_text", text: "first user" }] },
 			{
@@ -1511,7 +687,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(payload.input).toEqual([
 			{ role: "user", content: [{ type: "input_text", text: "first user" }] },
 			{ type: "reasoning", id: "rs_keep", encrypted_content: "enc_keep" },
@@ -1629,7 +805,7 @@ describe("OpenAI responses history payload", () => {
 		};
 
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		const reasoningItem = findResponsesInputItem(payload.input, "reasoning");
 		const messageItem = findResponsesInputItem(payload.input, "message");
 		const functionCallItem = findResponsesInputItem(payload.input, "function_call");
@@ -1713,7 +889,7 @@ describe("OpenAI responses history payload", () => {
 		};
 
 		const model = getOpenAIReasoningModel("openai", "gpt-5.4");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 
 		expect(payload.input).toEqual([
 			{
@@ -1798,7 +974,7 @@ describe("OpenAI responses history payload", () => {
 		};
 
 		const model = getOpenAIReasoningModel("openai", "gpt-5.4");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 
 		expect(findResponsesInputItem(payload.input, "reasoning")?.id).toBe("rs_split_computer_turn");
 		expect(findResponsesInputItem(payload.input, "computer_call")).toMatchObject({
@@ -1826,7 +1002,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(payload.input).toEqual([
 			...fullSnapshotItems,
 			{ role: "user", content: [{ type: "input_text", text: "follow-up" }] },
@@ -1867,7 +1043,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		const functionCallItem = findResponsesInputItem(payload.input, "function_call");
 		const functionCallOutputItem = findResponsesInputItem(payload.input, "function_call_output");
 
@@ -1934,7 +1110,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(listResponsesToolItems(payload.input)).toEqual([
 			["function_call", "chatcmpl-tool-read", "read"],
 			["function_call_output", "chatcmpl-tool-read", undefined],
@@ -2181,10 +1357,7 @@ describe("OpenAI responses history payload", () => {
 			],
 		};
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		await captureResponsesPayload(model, context, providerSessionState);
-		markResponsesProviderSessionStateWarmed(providerSessionState);
-		const payload = (await captureResponsesPayload(model, context, providerSessionState)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 		expect(containsEncryptedReasoning(payload.input)).toBe(true);
 		expect(listResponsesToolItems(payload.input)).toEqual([
 			["function_call", "call_read", "read"],
@@ -2280,7 +1453,7 @@ describe("OpenAI responses history payload", () => {
 		};
 
 		const model = getOpenAIReasoningModel("openai", "gpt-5-mini");
-		const payload = (await captureResponsesPayload(model, context)) as { input?: unknown[] };
+		const payload = { input: encodeHistory(model, context) };
 
 		const orphanSurvivors = (payload.input ?? []).filter(item => {
 			if (!item || typeof item !== "object") return false;
@@ -2348,12 +1521,8 @@ describe("OpenAI responses history payload", () => {
 			...catalogNonStrictModel,
 			compat: { ...catalogNonStrictModel.compat, strictResponsesPairing: true },
 		};
-		const strictOverridePayload = (await captureResponsesPayload(catalogNonStrictModel, context, undefined, {
-			strictResponsesPairing: true,
-		})) as { input?: unknown[] };
-		const nonStrictOverridePayload = (await captureResponsesPayload(catalogStrictModel, context, undefined, {
-			strictResponsesPairing: false,
-		})) as { input?: unknown[] };
+		const strictOverridePayload = { input: encodeHistory(catalogNonStrictModel, context, true) };
+		const nonStrictOverridePayload = { input: encodeHistory(catalogStrictModel, context, false) };
 		const orphanNote = (input: unknown[] | undefined): { content?: string } | undefined =>
 			input?.find(item => {
 				if (!item || typeof item !== "object") return false;

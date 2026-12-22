@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the standard OpenAI Responses client, including its WebSocket sessions, resume polling and server-side response chains. Codex retains its own transport.
 - Removed the Azure Responses client and Azure-specific remote compaction.
 - Removed direct Gemini and Vertex AI connections, including local Google credentials and caller-managed context caches.
 - Removed the standalone Factory Droid and Ollama chat clients.

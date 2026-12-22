@@ -1,29 +1,18 @@
 import { expect, it } from "bun:test";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { ResponseStreamEvent } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import { processResponsesStream } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { AssistantMessage, Model, ModelSpec, ToolResultMessage } from "@oh-my-pi/pi-ai/types";
+import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai/types";
 import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { createCodexModel } from "./helpers";
 
-const model: Model<"openai-responses"> = buildModel({
-	id: "anthropic/claude-sonnet-5.5",
-	name: "Claude Sonnet 5.5",
-	api: "openai-responses",
-	provider: "openrouter",
-	baseUrl: "https://openrouter.ai/api/v1",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 200_000,
-	maxTokens: 32_000,
-} as ModelSpec<"openai-responses">);
+const model = createCodexModel("gpt-5");
 
 function emptyAssistant(): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [],
-		api: "openai-responses",
+		api: model.api,
 		provider: model.provider,
 		model: model.id,
 		usage: {
@@ -87,8 +76,7 @@ it("replays a lenient-repaired function call with the arguments that were execut
 			: [],
 	);
 
-	const input = buildParams(model, { messages: [output, ...results] }, { reasoning: "high" }, undefined).params
-		.input as unknown as Array<Record<string, unknown>>;
+	const input = convertCodexResponsesMessages(model, { messages: [output, ...results] }) as unknown as Array<Record<string, unknown>>;
 
 	const bashCall = input.find(item => item.type === "function_call" && item.call_id === "call_bash");
 	expect(bashCall).toBeDefined();
@@ -129,8 +117,7 @@ it("replays an unrepairable function call with its parse diagnostic so the tool 
 			: [],
 	);
 
-	const input = buildParams(model, { messages: [output, ...results] }, { reasoning: "high" }, undefined).params
-		.input as unknown as Array<Record<string, unknown>>;
+	const input = convertCodexResponsesMessages(model, { messages: [output, ...results] }) as unknown as Array<Record<string, unknown>>;
 
 	const taskCall = input.find(item => item.type === "function_call" && item.call_id === "call_task");
 	expect(JSON.parse(String(taskCall?.arguments))).toEqual({ __parseError: expect.any(String), __rawJson: brokenArgs });

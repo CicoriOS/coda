@@ -2066,6 +2066,13 @@ async function handleCodexStreamFailure(context: CodexStreamFailureContext, erro
 	output.stopReason = result.stopReason;
 	output.errorStatus = result.status;
 	output.errorId = result.id;
+	if (
+		error instanceof CodexApiError &&
+		AIError.isRequestBodyReadTimeout(result.status, error.message) &&
+		!(context.requestContext.rawRequestDump.body as RequestBody).previous_response_id
+	) {
+		output.requestBodyReadTimeoutFullReplay = true;
+	}
 	output.errorMessage = result.message;
 	output.duration = performance.now() - context.startTime;
 	if (context.firstTokenTime) {
@@ -4180,6 +4187,8 @@ async function openCodexSseEventStream(
 				clearPreResponseTimeout = watchdog.clear;
 				return { signal: watchdog.signal };
 			},
+			// A body-read timeout needs a smaller replay from the session, not another identical POST.
+			shouldRetryResponse: (response, text) => !AIError.isRequestBodyReadTimeout(response.status, text),
 			maxAttempts: resolveCodexSseMaxAttempts(codexSseMaxAttempts),
 			defaultDelayMs: attempt => CODEX_RETRY_DELAY_MS * (attempt + 1),
 			maxDelayMs: CODEX_RATE_LIMIT_BUDGET_MS,

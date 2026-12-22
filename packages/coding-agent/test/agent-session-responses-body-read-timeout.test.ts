@@ -5,7 +5,7 @@ import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import { DEFAULT_SHAKE_CONFIG } from "@oh-my-pi/pi-agent-core/compaction";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
 import type { Context, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -79,19 +79,20 @@ function toolCallResponse(responseId: string, callId: string, leadingText?: stri
 	});
 }
 
-function model(baseUrl: string): Model<"openai-responses"> {
+function model(baseUrl: string): Model<"openai-codex-responses"> {
 	return buildModel({
-		api: "openai-responses",
+		api: "openai-codex-responses",
 		name: "Local Responses Test",
 		id: "local-responses-test",
-		provider: "openai",
+		provider: "cgs-codex",
 		baseUrl,
+		preferWebsockets: false,
 		contextWindow: 200_000,
 		maxTokens: 8192,
 		input: ["text"],
 		reasoning: false,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	} satisfies ModelSpec<"openai-responses">);
+	} satisfies ModelSpec<"openai-codex-responses">);
 }
 
 type ResponseFactory = (body: string, requestNumber: number) => Response | Promise<Response>;
@@ -149,8 +150,8 @@ function defaultMessages(): AgentMessage[] {
 		{
 			role: "assistant",
 			content: [{ type: "toolCall", id: "call_historical", name: "read", arguments: { path: "large.log" } }],
-			api: "openai-responses",
-			provider: "openai",
+			api: "openai-codex-responses",
+			provider: "cgs-codex",
 			model: "local-responses-test",
 			usage,
 			stopReason: "toolUse",
@@ -182,7 +183,7 @@ async function createSessionHarness(options: SessionHarnessOptions = {}): Promis
 	});
 	const tempDir = TempDir.createSync("@pi-responses-body-read-");
 	const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
-	authStorage.keys.setRuntime("openai", "local-test-key");
+	authStorage.keys.setRuntime("cgs-codex", "local-test-key");
 	const sessionManager = SessionManager.create(tempDir.path(), tempDir.path());
 	const activeModel = model(server.url.toString().replace(/\/$/, ""));
 	const messages = options.messages ?? defaultMessages();
@@ -287,8 +288,8 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 		messages.splice(2, 0, {
 			role: "assistant",
 			content: [{ type: "text", text: "native assistant visible" }],
-			api: "openai-responses",
-			provider: "openai",
+			api: "openai-codex-responses",
+			provider: "cgs-codex",
 			model: "local-responses-test",
 			usage: {
 				input: 0,
@@ -299,7 +300,7 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 			},
 			stopReason: "stop",
-			providerPayload: createOpenAIResponsesHistoryPayload("openai", [
+			providerPayload: createOpenAIResponsesHistoryPayload("cgs-codex", [
 				{ type: "message", role: "assistant", content: [{ type: "output_text", text: NATIVE_REPLAY_BULK }] },
 			]),
 			timestamp: Date.now() - 3,
@@ -309,8 +310,8 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 			respond: async (_body, requestNumber) => (requestNumber === 2 ? timeoutResponse() : completeResponse()),
 		});
 		try {
-			const activeModel = harness.session.agent.state.model as Model<"openai-responses">;
-			await streamOpenAIResponses(
+			const activeModel = harness.session.agent.state.model as Model<"openai-codex-responses">;
+			await streamOpenAICodexResponses(
 				activeModel,
 				{ messages: messages as Context["messages"] },
 				{
@@ -459,8 +460,8 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 						arguments: { command: "printf near-threshold" },
 					},
 				],
-				api: "openai-responses",
-				provider: "openai",
+				api: "openai-codex-responses",
+				provider: "cgs-codex",
 				model: "local-responses-test",
 				usage: {
 					input: 0,

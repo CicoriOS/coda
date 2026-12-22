@@ -1,9 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { convertTools } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { Tool } from "@oh-my-pi/pi-ai/types";
 import { adaptSchemaForStrict, sanitizeSchemaForOpenAIResponses } from "@oh-my-pi/pi-ai/utils/schema";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { createCodexModel } from "./helpers";
 
 describe("Codex itemless array schemas", () => {
@@ -124,37 +122,6 @@ describe("Codex itemless array schemas", () => {
 		const literal = { type: "array" };
 		const schema = { type: "string", enum: [literal], const: literal, default: literal, examples: [literal] };
 		expect(sanitizeSchemaForOpenAIResponses(schema, { repairArrayItems: true })).toBe(schema);
-	});
-
-	it("keeps the Responses converter's itemless arrays unchanged for grammar backends", () => {
-		// llama.cpp compiles tool schemas into grammars and rejects boolean subschemas.
-		const model = buildModel<"openai-responses">({
-			id: "local-model",
-			name: "local-model",
-			api: "openai-responses",
-			provider: "llama.cpp",
-			baseUrl: "http://127.0.0.1:8080/v1",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 8192,
-			maxTokens: 1024,
-		});
-		const parameters = {
-			type: "object",
-			properties: {
-				listeners: { type: "array" },
-				row: { type: "array", prefixItems: [{ type: "string" }] },
-				inferred: { prefixItems: [{ type: "string" }] },
-			},
-			required: ["listeners", "row", "inferred"],
-			additionalProperties: false,
-		};
-		const tool: Tool = { name: "list", description: "List results", strict: true, parameters };
-		const [wire] = convertTools([tool], model.compat.supportsStrictMode, model);
-		if (wire?.type !== "function") throw new Error("expected a function tool payload");
-		expect(wire.parameters).toEqual(parameters);
-		expect(wire.strict).toBeFalsy();
 	});
 
 	describe("Codex converter", () => {
