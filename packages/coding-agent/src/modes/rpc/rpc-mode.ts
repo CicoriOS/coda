@@ -72,7 +72,7 @@ import { probeSessionLeases } from "../../session/session-storage";
 import { SKILL_PROMPT_MESSAGE_TYPE, USER_INTERRUPT_LABEL } from "../../session/messages";
 import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins";
 import { buildAvailableSlashCommands } from "../../slash-commands/available-commands";
-import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
+import { logoutCredential } from "../../slash-commands/helpers/logout";
 import { cfgSttEnabled } from "../../stt/settings";
 import { defaultLoadModeForToolName } from "../../tools/essential-tools";
 import type { EventBus } from "../../utils/event-bus";
@@ -3270,30 +3270,13 @@ function createRpcDispatcher(
 				}
 			}
 
-			case "get_logout_accounts": {
-				// An absent provider would list every provider's credentials.
-				if (typeof command.providerId !== "string") {
-					return error(id, "get_logout_accounts", "providerId must be a string");
-				}
-				const accounts = await listLogoutAccounts(
-					session.modelRegistry.authStorage,
-					command.providerId,
-					session.sessionId,
-				);
-				return success(id, "get_logout_accounts", { accounts });
-			}
-
 			case "logout": {
-				if (typeof command.providerId !== "string" || !Number.isInteger(command.credentialId)) {
-					return error(id, "logout", "providerId must be a string and credentialId an integer");
+				if (typeof command.providerId !== "string" || "credentialId" in command) {
+					return error(id, "logout", "Expected only a providerId for logout");
 				}
-				const { removed, remainingSource } = await logoutCredential(
-					session,
-					command.providerId,
-					command.credentialId,
-				);
+				const { removed, remainingSource } = await logoutCredential(session, command.providerId);
 				if (!removed) {
-					return error(id, "logout", `Credential ${command.credentialId} is not stored for ${command.providerId}`);
+					return error(id, "logout", `A login is not stored for ${command.providerId}`);
 				}
 				return success(id, "logout", { remainingSource });
 			}

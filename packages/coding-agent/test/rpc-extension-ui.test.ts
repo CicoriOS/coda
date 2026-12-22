@@ -560,11 +560,9 @@ export default function(pi) {
 		let ordinaryResponse: unknown;
 		let loggedInProvidersResponse: unknown;
 		let noProviderResponse: unknown;
-		let accountsResponse: unknown;
 		let logoutResponse: unknown;
 		let staleLogoutResponse: unknown;
 		let providersResponse: unknown;
-		let loggedOutCredentialId: unknown;
 		const send = async (frame: object) => {
 			child.stdin.write(`${JSON.stringify(frame)}\n`);
 			await child.stdin.flush();
@@ -588,29 +586,17 @@ export default function(pi) {
 					await send({ type: "get_login_providers", id: "loggedIn" });
 				} else if (frame.type === "response" && frame.id === "loggedIn") {
 					loggedInProvidersResponse = frame;
-					await send({ type: "get_logout_accounts", providerId: "rpc-alias", id: "accounts" });
-				} else if (frame.type === "response" && frame.id === "accounts") {
-					accountsResponse = frame;
-					const accounts = isRecord(frame.data) && Array.isArray(frame.data.accounts) ? frame.data.accounts : [];
-					loggedOutCredentialId = isRecord(accounts[0]) ? accounts[0].credentialId : undefined;
-					await send({
-						type: "logout",
-						providerId: "rpc-alias",
-						credentialId: loggedOutCredentialId,
-						id: "logout",
-					});
+					await send({ type: "logout", providerId: "rpc-alias", id: "logout" });
 				} else if (frame.type === "response" && frame.id === "logout") {
 					logoutResponse = frame;
 					await send({
 						type: "logout",
 						providerId: "rpc-ordinary",
-						credentialId: loggedOutCredentialId,
 						id: "stale",
 					});
 				} else if (frame.type === "response" && frame.id === "stale") {
 					staleLogoutResponse = frame;
-					// Without a provider the credential store would list every provider's accounts.
-					await send({ type: "get_logout_accounts", id: "noProvider" });
+					await send({ type: "logout", id: "noProvider" });
 				} else if (frame.type === "response" && frame.id === "noProvider") {
 					noProviderResponse = frame;
 					await send({ type: "get_login_providers", id: "providers" });
@@ -644,17 +630,13 @@ export default function(pi) {
 				]),
 			},
 		});
-		expect(accountsResponse).toMatchObject({
-			success: true,
-			data: { accounts: [expect.objectContaining({ provider: "rpc-ordinary", active: true })] },
-		});
 		expect(logoutResponse).toEqual({ id: "logout", type: "response", command: "logout", success: true, data: {} });
 		expect(staleLogoutResponse).toMatchObject({
 			command: "logout",
 			success: false,
 			error: expect.stringContaining("is not stored for rpc-ordinary"),
 		});
-		expect(noProviderResponse).toMatchObject({ command: "get_logout_accounts", success: false });
+		expect(noProviderResponse).toMatchObject({ command: "logout", success: false });
 		expect(providersResponse).toMatchObject({
 			success: true,
 			data: {

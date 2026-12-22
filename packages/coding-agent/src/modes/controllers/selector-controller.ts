@@ -64,8 +64,7 @@ import { findSessionContinuation, readSessionInfo, type SessionInfo } from "../.
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { FileSessionStorage } from "../../session/session-storage";
-import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
-import type { LogoutAccount } from "../view-model/overlays/logout-account-selector";
+import { logoutCredential } from "../../slash-commands/helpers/logout";
 import {
 	accountIdentityLabel,
 	collectStoredAccounts,
@@ -119,7 +118,6 @@ import { AgentHub, type AgentHubHandle, type AgentHubProps } from "../../ui/over
 import { AgentsHub } from "../../ui/overlays/pickers/agents-hub";
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
 import { HistorySearch } from "../../ui/overlays/pickers/history-search";
-import { LogoutAccountSelector } from "../../ui/overlays/pickers/logout-account-selector";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
 import type { ModelHubState } from "../../ui/overlays/pickers/model-hub-state";
 import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui/overlays/pickers/model-picker";
@@ -268,17 +266,6 @@ export class SelectorController {
 	 */
 	async #acquireDefaultRoleMutation(): Promise<() => void> {
 		return acquireModelRoleMutation();
-	}
-
-	async #refreshOAuthProviderAuthState(): Promise<void> {
-		const oauthProviders = getOAuthProviders();
-		await Promise.all(
-			oauthProviders.map(provider =>
-				this.ctx.session.modelRegistry
-					.getApiKeyForProvider(provider.id, this.ctx.session.sessionId)
-					.catch(() => undefined),
-			),
-		);
 	}
 
 	/**
@@ -2301,21 +2288,17 @@ export class SelectorController {
 		}
 	}
 
-	async #handleCredentialLogout(providerId: string, account: LogoutAccount): Promise<void> {
+	async #handleCredentialLogout(providerId: string): Promise<void> {
 		try {
 			const source = shortenPath(getAgentDbPath());
-			const { removed, remainingSource } = await logoutCredential(
-				this.ctx.session,
-				providerId,
-				account.credentialId,
-			);
+			const { removed, remainingSource } = await logoutCredential(this.ctx.session, providerId);
 			if (!removed) {
-				this.ctx.showError(`Logout skipped: ${account.label} is no longer stored for ${providerId}.`);
+				this.ctx.showError(`Logout skipped: no stored credentials for ${providerId}.`);
 				return;
 			}
 
 			const lines: [string, string][] = [
-				["success", successText(`Successfully logged out ${account.label} from ${providerId}`)],
+				["success", successText(`Successfully logged out from ${providerId}`)],
 				["dim", `Credential removed from ${source}`],
 			];
 			if (remainingSource) lines.push(["warning", `${providerId} is still authenticated via ${remainingSource}`]);
@@ -2325,56 +2308,21 @@ export class SelectorController {
 		}
 	}
 
-	async #showOAuthLogoutAccountSelector(providerId: string): Promise<void> {
-		const authStorage = this.ctx.session.modelRegistry.authStorage;
-		let accounts: LogoutAccount[];
-		try {
-			accounts = await listLogoutAccounts(authStorage, providerId, this.ctx.session.sessionId);
-		} catch (error: unknown) {
-			this.ctx.showError(
-				`Could not load stored credentials: ${error instanceof Error ? error.message : String(error)}`,
-			);
-			return;
-		}
-		const provider = getOAuthProviders().find(candidate => candidate.id === providerId);
-		if (accounts.length === 0) {
-			const source = authStorage.keys.describe(
-				provider?.storeCredentialsAs ?? providerId,
-				this.ctx.session.sessionId,
-			);
-			const suffix = source ? ` Current auth comes from ${source}; remove that source to log out.` : "";
-			this.ctx.showError(`Logout skipped: no stored credentials for ${providerId}.${suffix}`);
-			return;
-		}
-
-		this.#showInEditorArea(done =>
-			LogoutAccountSelector({
-				provider: provider?.name ?? providerId,
-				accounts,
-				onSelect: account => {
-					done();
-					void this.#handleCredentialLogout(providerId, account);
-				},
-				onCancel: done,
-			}),
-		);
-	}
-
 	async showOAuthSelector(mode: "login" | "logout", providerId?: string): Promise<void> {
 		if (providerId) {
 			if (mode === "login") {
 				await this.#handleOAuthLogin(providerId);
 			} else {
-				await this.#showOAuthLogoutAccountSelector(providerId);
+				await this.#handleCredentialLogout(providerId);
 			}
 			return;
 		}
 
 		if (mode === "logout") {
-			await this.#refreshOAuthProviderAuthState();
+			await this.ctx.session.modelRegistry.authStorage.credentials.reload();
 			const oauthProviders = getOAuthProviders();
 			const loggedInProviders = oauthProviders.filter(provider =>
-				this.ctx.session.modelRegistry.authStorage.credentials.has(provider.id),
+				this.ctx.session.modelRegistry.authStorage.credentials.has(provider.storeCredentialsAs ?? provider.id),
 			);
 			if (loggedInProviders.length === 0) {
 				this.ctx.showStatus("No stored provider credentials to log out. Remove env or config auth at its source.");
@@ -2387,12 +2335,8 @@ export class SelectorController {
 		let open = true;
 		const authSession = this.ctx.session;
 		const authStorage = authSession.modelRegistry.authStorage;
-		for (const provider of getOAuthProviders()) {
-			const stored =
-				mode === "logout"
-					? authStorage.credentials.has(provider.id)
-					: authStorage.keys.source(provider.id) !== undefined;
-			if (!stored) continue;
+		for (const provider of mode === "login" ? getOAuthProviders() : []) {
+			if (!authStorage.keys.source(provider.id)) continue;
 			authState.set(new Map([...authState.peek(), [provider.id, "checking"]]));
 			void authSession.modelRegistry
 				.getApiKeyForProvider(provider.id, authSession.sessionId)
@@ -2417,7 +2361,7 @@ export class SelectorController {
 				onSelect: selectedProviderId => {
 					close();
 					if (mode === "login") void this.#handleOAuthLogin(selectedProviderId);
-					else void this.#showOAuthLogoutAccountSelector(selectedProviderId);
+					else void this.#handleCredentialLogout(selectedProviderId);
 				},
 				onCancel: close,
 			});

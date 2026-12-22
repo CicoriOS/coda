@@ -9,7 +9,6 @@ import type { AgentEvent, AgentMessage, AgentToolResult, ThinkingLevel } from "@
 import type { CompactionResult } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
 import { isRecord, ptree, readJsonl, toError } from "@oh-my-pi/pi-utils";
-import type { LogoutAccount } from "../view-model/overlays/logout-account-selector";
 import type { ConfiguredThinkingLevel } from "../../utils/render-utils";
 import type { TodoPhase } from "../../tools/details/todo";
 import type { FileSink } from "bun";
@@ -1436,18 +1435,9 @@ export class RpcClient {
 		}
 	}
 
-	/** List the stored credentials `logout()` can remove for a provider, active first. */
-	async getLogoutAccounts(providerId: string): Promise<LogoutAccount[]> {
-		const response = await this.#send({ type: "get_logout_accounts", providerId });
-		return this.#getData<{ accounts: LogoutAccount[] }>(response).accounts;
-	}
-
-	/**
-	 * Remove one stored credential. Rejects when it is no longer stored.
-	 * `remainingSource` names what still authenticates the provider (another stored credential, env var, config).
-	 */
-	async logout(providerId: string, credentialId: number): Promise<{ remainingSource?: string }> {
-		const response = await this.#send({ type: "logout", providerId, credentialId });
+	/** Remove the provider's stored login, reporting any remaining auth source. */
+	async logout(providerId: string): Promise<{ remainingSource?: string }> {
+		const response = await this.#send({ type: "logout", providerId });
 		return this.#getData<{ remainingSource?: string }>(response);
 	}
 

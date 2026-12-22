@@ -188,7 +188,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"credentials.getOAuth": (storage, provider) => storage.credentials.getOAuth(provider),
 		"credentials.set": (storage, provider, credential) => storage.credentials.set(provider, credential),
 		"credentials.remove": (storage, provider) => storage.credentials.remove(provider),
-		"credentials.removeById": (storage, provider, id) => storage.credentials.removeById(provider, id),
 		"credentials.disable": (storage, id, cause) => storage.credentials.disable(id, cause),
 		"credentials.listDisabled": (storage, provider, signal) => storage.credentials.listDisabled(provider, signal),
 

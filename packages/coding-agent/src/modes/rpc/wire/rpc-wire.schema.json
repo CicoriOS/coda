@@ -859,19 +859,8 @@
 				"clientOmit": []
 			},
 			{
-				"name": "get_logout_accounts",
-				"doc": "List the stored credentials `logout` can remove for a provider, active first.",
-				"params": "GetLogoutAccountsParams",
-				"result": "GetLogoutAccountsResult",
-				"nullable": false,
-				"unwrap": "accounts",
-				"timeoutMs": null,
-				"completion": null,
-				"clientOmit": []
-			},
-			{
 				"name": "logout",
-				"doc": "Remove one stored credential; fails when it is no longer stored. `remainingSource` names auth that still applies.",
+				"doc": "Remove the provider’s stored login. `remainingSource` names auth that still applies.",
 				"params": "LogoutParams",
 				"result": "LogoutResult",
 				"nullable": false,
@@ -3927,42 +3916,6 @@
 				"available",
 				"authenticated"
 			]
-		},
-		"LogoutAccount": {
-			"type": "object",
-			"properties": {
-				"credentialId": {
-					"type": "integer"
-				},
-				"provider": {
-					"type": "string"
-				},
-				"label": {
-					"type": "string"
-				},
-				"detail": {
-					"type": "string"
-				},
-				"type": {
-					"enum": [
-						"api_key",
-						"oauth"
-					],
-					"type": "string"
-				},
-				"active": {
-					"type": "boolean"
-				}
-			},
-			"required": [
-				"credentialId",
-				"provider",
-				"label",
-				"detail",
-				"type",
-				"active"
-			],
-			"description": "A stored credential `logout` can remove; `active` marks credentials the session may be using."
 		},
 		"HandoffResult": {
 			"type": "object",
@@ -7679,7 +7632,7 @@
 				"providerId"
 			]
 		},
-		"GetLogoutAccountsParams": {
+		"LogoutParams": {
 			"type": "object",
 			"properties": {
 				"providerId": {
@@ -7688,35 +7641,6 @@
 			},
 			"required": [
 				"providerId"
-			]
-		},
-		"GetLogoutAccountsResult": {
-			"type": "object",
-			"properties": {
-				"accounts": {
-					"type": "array",
-					"items": {
-						"$ref": "#/$defs/LogoutAccount"
-					}
-				}
-			},
-			"required": [
-				"accounts"
-			]
-		},
-		"LogoutParams": {
-			"type": "object",
-			"properties": {
-				"providerId": {
-					"type": "string"
-				},
-				"credentialId": {
-					"type": "integer"
-				}
-			},
-			"required": [
-				"providerId",
-				"credentialId"
 			]
 		},
 		"LogoutResult": {

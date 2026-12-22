@@ -524,21 +524,6 @@ export class CredentialPool implements CredentialsApi {
 	}
 
 	/**
-	 * Remove one stored credential for a provider.
-	 */
-	async removeById(provider: string, credentialId: number): Promise<boolean> {
-		const entries = this.entries(provider);
-		const index = entries.findIndex(entry => entry.id === credentialId);
-		if (index === -1) return false;
-		const remainingEntries = entries.filter((_entry, entryIndex) => entryIndex !== index);
-		const deleted = await this.#store.deleteAuthCredential(credentialId, "deleted by user");
-		if (!deleted) return false;
-		this.replace(provider, remainingEntries);
-		this.reset(provider);
-		return true;
-	}
-
-	/**
 	 * Check if credentials exist for a provider in storage.
 	 */
 	has(provider: string): boolean {

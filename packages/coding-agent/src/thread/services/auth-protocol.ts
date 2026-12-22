@@ -132,7 +132,6 @@ export type AuthStorageProtocol = {
 	"credentials.getOAuth": RpcMethod<[provider: string], OAuthCredential | undefined>;
 	"credentials.set": RpcMethod<[provider: string, credential: AuthCredential], void>;
 	"credentials.remove": RpcMethod<[provider: string], void>;
-	"credentials.removeById": RpcMethod<[provider: string, credentialId: number], boolean>;
 	"credentials.disable": RpcMethod<[id: number, disabledCause: string], boolean>;
 	"credentials.listDisabled": RpcMethod<[provider?: string, signal?: AbortSignal], DisabledCredentialSummary[]>;
 

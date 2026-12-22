@@ -1056,17 +1056,6 @@ class LoginProvider:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
-class LogoutAccount:
-    """A stored credential `logout` can remove; `active` marks credentials the session may be using."""
-    credential_id: int
-    provider: str
-    label: str
-    detail: str
-    type: Literal["api_key", "oauth"]
-    active: bool
-
-
-@dataclass(slots=True, frozen=True, kw_only=True)
 class HandoffResult:
     saved_path: str | None = None
 
@@ -2596,18 +2585,6 @@ def parse_login_provider(value: object, path: str = "LoginProvider") -> LoginPro
     )
 
 
-def parse_logout_account(value: object, path: str = "LogoutAccount") -> LogoutAccount:
-    payload = expect_object(value, path)
-    return LogoutAccount(
-        credential_id=required(payload, "credentialId", decode_int, path),
-        provider=required(payload, "provider", decode_str, path),
-        label=required(payload, "label", decode_str, path),
-        detail=required(payload, "detail", decode_str, path),
-        type=required(payload, "type", cast('Decoder[Literal["api_key", "oauth"]]', literal(frozenset({"api_key", "oauth"}))), path),
-        active=required(payload, "active", decode_bool, path),
-    )
-
-
 def parse_handoff_result(value: object, path: str = "HandoffResult") -> HandoffResult:
     payload = expect_object(value, path)
     return HandoffResult(
@@ -4071,17 +4048,10 @@ class WireClient:
         params["providerId"] = provider_id
         return required(expect_object(self._command("login", params, timeout=600), "login"), "providerId", decode_str, "login")
 
-    def get_logout_accounts(self, provider_id: str) -> tuple[LogoutAccount, ...]:
-        """List the stored credentials `logout` can remove for a provider, active first."""
+    def logout(self, provider_id: str) -> LogoutResult:
+        """Remove the provider’s stored login. `remainingSource` names auth that still applies."""
         params: dict[str, object] = {}
         params["providerId"] = provider_id
-        return required(expect_object(self._command("get_logout_accounts", params), "get_logout_accounts"), "accounts", array(parse_logout_account), "get_logout_accounts")
-
-    def logout(self, provider_id: str, credential_id: int) -> LogoutResult:
-        """Remove one stored credential; fails when it is no longer stored. `remainingSource` names auth that still applies."""
-        params: dict[str, object] = {}
-        params["providerId"] = provider_id
-        params["credentialId"] = credential_id
         return parse_logout_result(self._command("logout", params), "logout")
 
     def predict_word(self, text: str, cursor: int) -> str | None:
@@ -4455,7 +4425,6 @@ __all__ = [
     "LiveRole",
     "LiveTranscriptEvent",
     "LoginProvider",
-    "LogoutAccount",
     "LogoutResult",
     "ManualCompactionEndEvent",
     "ManualCompactionStartEvent",
@@ -4654,7 +4623,6 @@ __all__ = [
     "parse_live_phase_event",
     "parse_live_transcript_event",
     "parse_login_provider",
-    "parse_logout_account",
     "parse_logout_result",
     "parse_manual_compaction_end_event",
     "parse_manual_compaction_start_event",

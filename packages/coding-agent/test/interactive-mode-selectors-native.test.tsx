@@ -165,7 +165,7 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(has(ui, "editor")).toBe(true);
 	});
 
-	it("/logout offers the signed-in provider and its stored credential", async () => {
+	it("/logout removes the selected login without opening an account picker", async () => {
 		registerTestLogin();
 		await authStorage.credentials.set("native-login", {
 			type: "oauth",
@@ -180,10 +180,17 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(providers.title).toBe("Sign out");
 		expect(providers.items!.map(item => item.id)).toEqual(["native-login"]);
 
-		await mode.showOAuthSelector("logout", "native-login");
-		const accounts = sheet(ui);
-		expect(accounts.items).toHaveLength(1);
-		ui.type(ESCAPE);
+		const removed = Promise.withResolvers<void>();
+		const unsubscribe = authStorage.credentials.onGeneration(() => {
+			if (!authStorage.credentials.has("native-login")) removed.resolve();
+		});
+		try {
+			ui.send({ ev: "action", sf: ui.sf, id: ui.node("picker").id, act: "confirm" });
+			await removed.promise;
+		} finally {
+			unsubscribe();
+		}
+		expect(authStorage.credentials.has("native-login")).toBe(false);
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(true);
 	});

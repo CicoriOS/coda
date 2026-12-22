@@ -568,10 +568,6 @@ export interface CredentialsApi {
 	 */
 	remove(provider: string): Promise<void>;
 	/**
-	 * Remove one stored credential for a provider.
-	 */
-	removeById(provider: string, credentialId: number): Promise<boolean>;
-	/**
 	 * Disable the credential with the given id and emit a
 	 * {@link CredentialDisabledEvent}. Used by the auth-broker server to honour
 	 * `POST /v1/credential/:id/disable`. Resolves after persistence; returns

@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed per-account logout. Use `credentials.remove(provider)` to sign out.
 - Credential storage accepts one login per provider. Existing databases keep the first active login and mark additional rows inactive.
 - Quota polling now checks only the current login per provider. Removed broker usage aggregation and credential snapshots.
 - Signing in replaces the previous login for that provider. Removed OAuth account listing and bulk access.

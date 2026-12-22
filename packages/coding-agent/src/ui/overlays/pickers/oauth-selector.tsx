@@ -114,7 +114,7 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 	const catalogue = props.providers ?? getOAuthProviders();
 	const providers = computed(() => {
 		revision();
-		if (!login) return catalogue.filter(provider => hasAuth(provider.id));
+		if (!login) return catalogue.filter(provider => hasAuth(provider.storeCredentialsAs ?? provider.id));
 		const disabled = new Set(props.disabledProviders ?? []);
 		// An alias login (`openai-codex-device` ⇒ `openai-codex`) hides with the provider it authenticates.
 		return catalogue.filter(
@@ -124,7 +124,7 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 	});
 	const searchText = (provider: OAuthProviderInfo): string => {
 		let text = `${provider.name} ${provider.id}`;
-		const origin = auth.keys.source(provider.id);
+		const origin = auth.keys.source(provider.storeCredentialsAs ?? provider.id);
 		if (origin) {
 			text += ` logged in authenticated ${ORIGIN_LABELS[origin.kind]}`;
 			if (origin.envVar) text += ` ${origin.envVar}`;
@@ -187,17 +187,17 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 	};
 
 	const item = (provider: OAuthProviderInfo): TspPickerItem => {
-		const origin = auth.keys.source(provider.id);
+		const origin = auth.keys.source(provider.storeCredentialsAs ?? provider.id);
 		const check = state(provider.id);
 		const dot: TspTone =
 			check === "checking"
 				? "pending"
 				: check === "invalid"
 					? "error"
-					: check === "valid" || hasAuth(provider.id)
+					: check === "valid" || hasAuth(provider.storeCredentialsAs ?? provider.id)
 						? "success"
 						: "muted";
-		const source = sourceLabel(provider.id);
+		const source = sourceLabel(provider.storeCredentialsAs ?? provider.id);
 		const detail = !source
 			? "Not configured"
 			: origin?.kind === "oauth"
@@ -237,14 +237,14 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 					? "checking"
 					: check === "invalid"
 						? "invalid"
-						: check === "valid" || hasAuth(provider.id)
+						: check === "valid" || hasAuth(provider.storeCredentialsAs ?? provider.id)
 							? "valid"
 							: "none";
 			statuses[provider.id] = status;
 		}
 		const sources: Record<string, string> = {};
 		for (const provider of visible()) {
-			const source = sourceLabel(provider.id);
+			const source = sourceLabel(provider.storeCredentialsAs ?? provider.id);
 			if (source) sources[provider.id] = source;
 		}
 		const query = search();

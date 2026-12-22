@@ -229,9 +229,6 @@ class RemoteCredentials implements CredentialsApi {
 	remove(provider: string): Promise<void> {
 		return this.#remote.call("credentials.remove", provider);
 	}
-	removeById(provider: string, credentialId: number): Promise<boolean> {
-		return this.#remote.call("credentials.removeById", provider, credentialId);
-	}
 	disable(id: number, disabledCause: string): Promise<boolean> {
 		return this.#remote.call("credentials.disable", id, disabledCause);
 	}
