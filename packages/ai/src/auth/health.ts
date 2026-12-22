@@ -7,13 +7,11 @@ import { credentialBlockScopesForRequest, providerTypeKey } from "./blocks";
 import type { CredentialBlocks } from "./blocks";
 import type { KeyCascade } from "./cascade";
 import type { CredentialPool } from "./pool";
-import type { AuthCredentialStore } from "./store";
 import { DEFAULT_USAGE_RESERVE_PCT, type HealthApi, type ModelUsageHealth, type ModelUsageHealthOptions } from "./types";
 import type { UsageService } from "./usage";
 import { isUsageLimitExhausted, reserveUsageLimits, windowResetAt } from "./usage-report";
 
 export interface CredentialHealthDeps {
-	store: AuthCredentialStore;
 	pool: CredentialPool;
 	keys: KeyCascade;
 	blocks: CredentialBlocks;
@@ -33,12 +31,10 @@ export class CredentialHealth implements HealthApi {
 		options.signal?.throwIfAborted();
 		const origin = this.#deps.keys.source(provider);
 		const strategy = this.#deps.strategies?.(provider);
-		const usageProvider = this.#deps.usage.providerFor(provider);
-		const canFetchOAuthUsage = usageProvider !== undefined || this.#deps.store.getUsageReport !== undefined;
 		if (
 			!origin ||
 			(origin.kind !== "oauth" && origin.kind !== "api_key") ||
-			(strategy === undefined && (origin.kind !== "oauth" || !canFetchOAuthUsage))
+			(strategy === undefined && (origin.kind !== "oauth" || !this.#deps.usage.providerFor(provider)))
 		) {
 			return { state: "unknown" };
 		}

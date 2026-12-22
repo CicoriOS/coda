@@ -41,9 +41,6 @@ export type AuthCredential = ApiKeyCredential | OAuthCredential;
 /** One or more credentials configured for a provider. */
 export type AuthCredentialEntry = AuthCredential | AuthCredential[];
 
-/** Provider-to-credential snapshot returned by the storage facade. */
-export type AuthStorageData = Record<string, AuthCredentialEntry>;
-
 /**
  * Cascade leg that supplies a provider's active credential, highest precedence
  * first — mirrors {@link AuthStorage.keys.get}'s resolution order.
@@ -136,16 +133,6 @@ export interface AuthCredentialSnapshotEntry {
 	provider: string;
 	credential: SnapshotCredential;
 	identityKey: string | null;
-}
-
-/**
- * Wire-shaped snapshot exported by {@link AuthStorage.credentials.snapshot} and
- * served by the auth-broker server on `GET /v1/snapshot`.
- */
-export interface AuthCredentialSnapshot {
-	generation: number;
-	generatedAt: number;
-	credentials: AuthCredentialSnapshotEntry[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -558,10 +545,6 @@ export interface CredentialsApi {
 	 */
 	get(provider: string): AuthCredential | undefined;
 	/**
-	 * Get all credentials.
-	 */
-	all(): AuthStorageData;
-	/**
 	 * List stored credential rows, optionally filtered by provider.
 	 */
 	list(provider?: string): StoredAuthCredential[];
@@ -584,17 +567,6 @@ export interface CredentialsApi {
 	 */
 	set(provider: string, credential: AuthCredentialEntry): Promise<void>;
 	/**
-	 * Upsert a credential into the underlying store, refresh the in-memory
-	 * snapshot, and return the redacted snapshot entries for the provider.
-	 *
-	 * Used by the auth-broker server to honour `POST /v1/credential`. The
-	 * persistence layer (`SqliteAuthCredentialStore.upsertAuthCredential`)
-	 * does identity-key matching, so re-uploading the same email/account replaces
-	 * the existing row instead of inserting a duplicate. Resolves after
-	 * persistence and the in-memory snapshot update.
-	 */
-	upsert(provider: string, credential: AuthCredential): Promise<AuthCredentialSnapshotEntry[]>;
-	/**
 	 * Remove credential for a provider.
 	 */
 	remove(provider: string): Promise<void>;
@@ -615,15 +587,6 @@ export interface CredentialsApi {
 	 * keeps no tombstones or the remote broker predates the endpoint.
 	 */
 	listDisabled(provider?: string, signal?: AbortSignal): Promise<DisabledCredentialSummary[]>;
-	/**
-	 * Build a redacted snapshot of all loaded credentials for the auth-broker
-	 * wire. OAuth refresh tokens are replaced with {@link REMOTE_REFRESH_SENTINEL}
-	 * so clients never see the actual refresh token.
-	 *
-	 * Callers must {@link AuthStorage.credentials.reload} first when serving a stale snapshot
-	 * (the broker server's HTTP handler does this).
-	 */
-	snapshot(): AuthCredentialSnapshot;
 }
 
 /** Provider API-key resolution and runtime/configuration overrides. */
@@ -818,8 +781,7 @@ export interface UsageApi {
 	): boolean;
 	/**
 	 * Discard cached usage reports before a user-requested refresh. The next
-	 * read probes upstream serially per provider; a failure reports no fresh
-	 * usage instead of replaying an invalidated last-good snapshot.
+	 * read cannot replay an invalidated last-good snapshot.
 	 */
 	invalidate(provider?: string, signal?: AbortSignal): Promise<void>;
 	/**

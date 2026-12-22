@@ -7,9 +7,6 @@ import { REMOTE_REFRESH_SENTINEL } from "./types";
 import type {
 	AuthCredential,
 	AuthCredentialEntry,
-	AuthCredentialSnapshot,
-	AuthCredentialSnapshotEntry,
-	AuthStorageData,
 	CredentialDisabledEvent,
 	CredentialsApi,
 	DisabledCredentialSummary,
@@ -29,7 +26,7 @@ function fingerprintOAuthBearer(bearer: string): string {
 /**
  * Strip broker-invisible secrets before a credential crosses the wire: the
  * refresh token becomes the sentinel and the Kiro OIDC client secret is
- * dropped. Every broker-bound path (snapshot, upsert, refresh reply) uses this.
+ * dropped. Used for refresh replies.
  */
 export function redactCredentialForWire(credential: AuthCredential): SnapshotCredential {
 	if (credential.type === "api_key") return credential;
@@ -651,51 +648,6 @@ export class CredentialPool implements CredentialsApi {
 	}
 
 	/**
-	 * Get all credentials.
-	 */
-	all(): AuthStorageData {
-		const result: AuthStorageData = {};
-		for (const [provider, entries] of this.#data.entries()) {
-			const credentials = entries.map(entry => entry.credential);
-			if (credentials.length === 1) {
-				result[provider] = credentials[0];
-			} else if (credentials.length > 1) {
-				result[provider] = credentials;
-			}
-		}
-		return result;
-	}
-
-	/**
-	 * Build a redacted snapshot of all loaded credentials for the auth-broker
-	 * wire. OAuth refresh tokens are replaced with {@link REMOTE_REFRESH_SENTINEL}
-	 * so clients never see the actual refresh token.
-	 *
-	 * Callers must {@link CredentialPool.reload} first when serving a stale snapshot
-	 * (the broker server's HTTP handler does this).
-	 */
-	snapshot(): AuthCredentialSnapshot {
-		const entries: AuthCredentialSnapshotEntry[] = [];
-		for (const [provider, stored] of this.#data) {
-			for (const entry of stored) {
-				const credential = entry.credential;
-				const redacted = redactCredentialForWire(credential);
-				entries.push({
-					id: entry.id,
-					provider,
-					credential: redacted,
-					identityKey: resolveCredentialIdentityKey(credential),
-				});
-			}
-		}
-		return {
-			generation: this.#generation,
-			generatedAt: Date.now(),
-			credentials: entries,
-		};
-	}
-
-	/**
 	 * Disabled credential tombstones for display surfaces (`omp usage`,
 	 * broker `GET /v1/credentials/disabled`). Empty when the backing store
 	 * keeps no tombstones or the remote broker predates the endpoint.
@@ -734,34 +686,6 @@ export class CredentialPool implements CredentialsApi {
 			return true;
 		}
 		return false;
-	}
-
-	/**
-	 * Upsert a credential into the underlying store, refresh the in-memory
-	 * snapshot, and return the redacted snapshot entries for the provider.
-	 *
-	 * Used by the auth-broker server to honour `POST /v1/credential`. The
-	 * persistence layer (`SqliteAuthCredentialStore.upsertAuthCredential`)
-	 * does identity-key matching, so re-uploading the same email/account replaces
-	 * the existing row instead of inserting a duplicate.
-	 */
-	async upsert(provider: string, credential: AuthCredential): Promise<AuthCredentialSnapshotEntry[]> {
-		const stored = await this.#store.upsertAuthCredential(provider, credential);
-		this.replace(
-			provider,
-			stored.map(entry => ({ id: entry.id, credential: entry.credential })),
-		);
-		this.reset(provider);
-		return stored.map(entry => {
-			const persisted = entry.credential;
-			const redacted = redactCredentialForWire(persisted);
-			return {
-				id: entry.id,
-				provider: entry.provider,
-				credential: redacted,
-				identityKey: resolveCredentialIdentityKey(persisted),
-			};
-		});
 	}
 
 	/**

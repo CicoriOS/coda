@@ -160,7 +160,7 @@ function providerAvailability(storage: AuthStorage, provider: string): ProviderA
 /** Answer `keys.availability`: see {@link AuthStorageProtocol}. */
 function authAvailability(storage: AuthStorage, providers: readonly string[]): AuthAvailabilityTable {
 	const domain = new Set<string>(getBundledProviders());
-	for (const provider in storage.credentials.all()) domain.add(provider);
+	for (const { provider } of storage.credentials.list()) domain.add(provider);
 	for (const provider of providers) domain.add(provider);
 	const table: AuthAvailabilityTable = {};
 	for (const provider of domain) table[provider] = providerAvailability(storage, provider);
@@ -181,19 +181,16 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"credentials.poll": storage => storage.credentials.poll(),
 		"credentials.revalidate": storage => storage.credentials.revalidate(),
 		"credentials.get": (storage, provider) => storage.credentials.get(provider),
-		"credentials.all": storage => storage.credentials.all(),
 		"credentials.list": (storage, provider) => storage.credentials.list(provider),
 		"credentials.has": (storage, provider) => storage.credentials.has(provider),
 		"credentials.hasOAuth": (storage, provider) => storage.credentials.hasOAuth(provider),
 		"credentials.hasSubscription": (storage, provider) => storage.credentials.hasSubscription(provider),
 		"credentials.getOAuth": (storage, provider) => storage.credentials.getOAuth(provider),
 		"credentials.set": (storage, provider, credential) => storage.credentials.set(provider, credential),
-		"credentials.upsert": (storage, provider, credential) => storage.credentials.upsert(provider, credential),
 		"credentials.remove": (storage, provider) => storage.credentials.remove(provider),
 		"credentials.removeById": (storage, provider, id) => storage.credentials.removeById(provider, id),
 		"credentials.disable": (storage, id, cause) => storage.credentials.disable(id, cause),
 		"credentials.listDisabled": (storage, provider, signal) => storage.credentials.listDisabled(provider, signal),
-		"credentials.snapshot": storage => storage.credentials.snapshot(),
 
 		"keys.get": (storage, provider, sessionId, options) => storage.keys.get(provider, sessionId, options),
 		"keys.getWithCredential": (storage, provider, sessionId, options) =>

@@ -7,7 +7,6 @@ import type {
 	ObservedUsageEntry,
 	UsageHistoryEntry,
 	UsageHistoryQuery,
-	UsageReport,
 } from "../usage";
 import type {
 	AuthCredential,
@@ -164,10 +163,8 @@ export interface UsageLedgerStore {
 	getClientUsageSummary(sinceMs: number): ClientUsageSummary;
 }
 
-/** Broker-delegated OAuth refresh and usage-report operations. */
+/** Delegated OAuth refresh. */
 export interface CredentialUpstream {
-	/** Optional hook to notify the underlying store that usage reports (one provider's, when given) are stale. */
-	invalidateUsageCache(provider?: string, signal?: AbortSignal): Promise<void>;
 	/**
 	 * Optional store-supplied OAuth refresh. When present, `AuthStorage` uses
 	 * it before the per-provider local refresh path. `RemoteAuthCredentialStore`
@@ -195,40 +192,6 @@ export interface CredentialUpstream {
 	 * their local snapshot before the caller sees a stale access token.
 	 */
 	prepareForRequest(credentialId: number, opts?: { signal?: AbortSignal }): Promise<boolean | undefined>;
-	/**
-	 * Optional store-supplied aggregate usage fetch. When present, `AuthStorage`
-	 * routes `fetchUsageReports()` here instead of fanning out per-credential.
-	 * `RemoteAuthCredentialStore` proxies to the broker (whose datacenter IP
-	 * isn't rate-limited like a heavy residential client).
-	 *
-	 * Precedence: `AuthStorageOptions.fetchUsageReports` > this hook > local fan-out.
-	 *
-	 * `signal` propagates the agent's cancel down to the broker fetch.
-	 */
-	fetchUsageReports(signal?: AbortSignal, provider?: Provider): Promise<UsageReport[] | null>;
-	/**
-	 * Optional store-supplied per-credential usage report lookup. When present,
-	 * `AuthStorage` consults this before its own per-credential upstream fetch
-	 * (`UsageService.report`). `RemoteAuthCredentialStore` implements this against
-	 * the broker's aggregate `/v1/usage` (one coalesced round-trip shared across
-	 * all callers) so multi-credential ranking on the client never hits the
-	 * upstream provider's rate-limited usage endpoint from the laptop IP.
-	 *
-	 * Returning `null` is authoritative — `AuthStorage` does NOT fall back to
-	 * the local fetch path. The store hook owns the decision, since falling
-	 * back would re-introduce the per-IP rate-limit problem the broker exists
-	 * to avoid.
-	 *
-	 * `signal` propagates the agent's cancel down to the broker fetch.
-	 */
-	getUsageReport(provider: Provider, credential: OAuthCredential, signal?: AbortSignal): Promise<UsageReport | null>;
-	/**
-	 * Optional store hook to ingest a parsed provider usage report for one OAuth
-	 * credential. Remote broker stores use this to overlay header-derived limits
-	 * onto their cached aggregate `/v1/usage` response without mutating broker
-	 * state.
-	 */
-	ingestUsageReport(provider: Provider, credential: OAuthCredential, report: UsageReport): boolean;
 	/**
 	 * Optional store hook to invalidate a specific credential after the upstream
 	 * provider returned 401 on a supposedly-fresh key. Remote stores force the

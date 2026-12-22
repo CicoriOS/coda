@@ -19,31 +19,26 @@ export interface UsageAccountIdentity {
 	expires?: number;
 }
 
-/** Flatten every stored credential (OAuth and API key) into identity rows for unreported-account detection. */
+/** Identities for providers that did not return a usage report. */
 export function collectStoredAccounts(authStorage: AuthStorage): UsageAccountIdentity[] {
 	const accounts: UsageAccountIdentity[] = [];
-	const all = authStorage.credentials.all();
-	for (const provider in all) {
-		const entry = all[provider];
-		const credentials = Array.isArray(entry) ? entry : [entry];
-		for (const credential of credentials) {
-			if (credential.type === "oauth") {
-				accounts.push({
-					provider,
-					type: "oauth",
-					email: credential.email,
-					accountId: credential.accountId,
-					projectId: credential.projectId,
-					enterpriseUrl: credential.enterpriseUrl,
-					orgId: credential.orgId,
-					orgName: credential.orgName,
-					authorizedAt: credential.authorizedAt,
-					refreshExpires: credential.refreshExpires,
-					expires: credential.expires,
-				});
-			} else {
-				accounts.push({ provider, type: "api_key" });
-			}
+	for (const { provider, credential } of authStorage.credentials.list()) {
+		if (credential.type === "oauth") {
+			accounts.push({
+				provider,
+				type: "oauth",
+				email: credential.email,
+				accountId: credential.accountId,
+				projectId: credential.projectId,
+				enterpriseUrl: credential.enterpriseUrl,
+				orgId: credential.orgId,
+				orgName: credential.orgName,
+				authorizedAt: credential.authorizedAt,
+				refreshExpires: credential.refreshExpires,
+				expires: credential.expires,
+			});
+		} else {
+			accounts.push({ provider, type: "api_key" });
 		}
 	}
 	return accounts;

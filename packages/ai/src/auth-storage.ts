@@ -3,7 +3,7 @@
  *
  * {@link AuthStorage} composes the credential modules under `./auth/` over one
  * {@link AuthCredentialStore} and exposes them as namespaces:
- * - `credentials` — stored rows, reload/poll, change and disable events, broker snapshot
+ * - `credentials` — stored rows, reload/poll, change and disable events
  * - `keys` — the provider auth cascade (runtime → config → OAuth → login key → env → stored key)
  * - `oauth` — login, per-account access resolution, account listings, refresh
  * - `sessions` — session → account pins
@@ -87,7 +87,7 @@ interface AuthStorageModules {
  * {@link AuthStorageBackend.replaceStore}; callers re-read them per use.
  */
 export interface AuthStorageBackend {
-	/** Stored credential rows, change/disable events, broker snapshot. */
+	/** Stored credential rows, change/disable events. */
 	readonly credentials: CredentialsApi;
 	/** Provider auth cascade and key overrides. */
 	readonly keys: KeysApi;
@@ -133,7 +133,7 @@ export class AuthStorage {
 		this.#backend = isAuthStorageBackend(source) ? source : new LocalAuthStorageBackend(source, options);
 	}
 
-	/** Stored credential rows, change/disable events, broker snapshot. */
+	/** Stored credential rows, change/disable events. */
 	get credentials(): CredentialsApi {
 		return this.#backend.credentials;
 	}
@@ -331,7 +331,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			sessions: affinity,
 			usage,
 			health: new CredentialHealth({
-				store,
 				pool,
 				keys,
 				blocks,

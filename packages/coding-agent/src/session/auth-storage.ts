@@ -7,7 +7,6 @@ export type {
 	AuthCredential,
 	AuthCredentialEntry,
 	AuthCredentialStore,
-	AuthStorageData,
 	AuthStorageOptions,
 	CredentialOrigin,
 	CredentialOriginKind,

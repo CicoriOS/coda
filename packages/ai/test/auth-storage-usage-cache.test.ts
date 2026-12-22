@@ -639,152 +639,16 @@ describe("AuthStorage usage cache: explicit invalidation", () => {
 			storage.close();
 		}
 	});
-
-	it("serializes a persisted Codex refresh and returns an upgraded plan", async () => {
-		const store = makeStore([
-			{
-				id: 1,
-				provider: "openai-codex",
-				credential: {
-					type: "oauth",
-					access: "access-free",
-					refresh: "refresh-free",
-					expires: Date.now() + 3_600_000,
-					accountId: "account-free",
-					email: "free@example.com",
-				},
-				disabledCause: null,
-			},
-			{
-				id: 2,
-				provider: "openai-codex",
-				credential: {
-					type: "oauth",
-					access: "access-upgraded",
-					refresh: "refresh-upgraded",
-					expires: Date.now() + 3_600_000,
-					accountId: "account-upgraded",
-					email: "upgraded@example.com",
-				},
-				disabledCause: null,
-			},
-			{
-				id: 3,
-				provider: "openai-codex",
-				credential: {
-					type: "oauth",
-					access: "access-other",
-					refresh: "refresh-other",
-					expires: Date.now() + 3_600_000,
-					accountId: "account-other",
-					email: "other@example.com",
-				},
-				disabledCause: null,
-			},
-		]);
-		let upgraded = false;
-		const refreshStarted = new Map<string, PromiseWithResolvers<void>>();
-		const refreshReleases = new Map<string, PromiseWithResolvers<void>>();
-		for (const accountId of ["account-free", "account-upgraded", "account-other"]) {
-			refreshStarted.set(accountId, Promise.withResolvers<void>());
-			refreshReleases.set(accountId, Promise.withResolvers<void>());
-		}
-		const startedAccounts: string[] = [];
-		const usageProvider: UsageProvider = {
-			id: "openai-codex",
-			supports: params => params.provider === "openai-codex" && params.credential.type === "oauth",
-			async fetchUsage(params) {
-				const accountId = params.credential.accountId;
-				if (!accountId) return null;
-				if (upgraded) {
-					const started = refreshStarted.get(accountId);
-					const release = refreshReleases.get(accountId);
-					if (!started || !release) throw new Error(`unexpected account ${accountId}`);
-					startedAccounts.push(accountId);
-					started.resolve();
-					await release.promise;
-				}
-				return {
-					provider: "openai-codex",
-					fetchedAt: Date.now(),
-					limits: [
-						{
-							id: "openai-codex:7d",
-							label: "7 days",
-							scope: { provider: "openai-codex", windowId: "7d" },
-							amount: { used: 0, limit: 100, unit: "percent" },
-							status: "ok",
-						},
-					],
-					metadata: {
-						accountId,
-						email: params.credential.email,
-						planType: upgraded && accountId === "account-upgraded" ? "pro" : "free",
-					},
-				};
-			},
-		};
-		const initialStorage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "openai-codex" ? usageProvider : undefined),
-		});
-		await initialStorage.credentials.reload();
-		try {
-			expect(await initialStorage.usage.reports()).toHaveLength(3);
-			await initialStorage.usage.invalidate();
-		} finally {
-			initialStorage.close();
-		}
-
-		upgraded = true;
-		const refreshedStorage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "openai-codex" ? usageProvider : undefined),
-		});
-		await refreshedStorage.credentials.reload();
-		try {
-			const refresh = refreshedStorage.usage.reports();
-			const freeStarted = refreshStarted.get("account-free");
-			const freeRelease = refreshReleases.get("account-free");
-			if (!freeStarted || !freeRelease) throw new Error("missing free-account refresh gates");
-			await freeStarted.promise;
-			expect(startedAccounts).toEqual(["account-free"]);
-			freeRelease.resolve();
-
-			const upgradedStarted = refreshStarted.get("account-upgraded");
-			const upgradedRelease = refreshReleases.get("account-upgraded");
-			if (!upgradedStarted || !upgradedRelease) throw new Error("missing upgraded-account refresh gates");
-			await upgradedStarted.promise;
-			expect(startedAccounts).toEqual(["account-free", "account-upgraded"]);
-			upgradedRelease.resolve();
-
-			const otherStarted = refreshStarted.get("account-other");
-			const otherRelease = refreshReleases.get("account-other");
-			if (!otherStarted || !otherRelease) throw new Error("missing other-account refresh gates");
-			await otherStarted.promise;
-			expect(startedAccounts).toEqual(["account-free", "account-upgraded", "account-other"]);
-			otherRelease.resolve();
-
-			const reports = await refresh;
-			expect(reports?.find(report => report.metadata?.accountId === "account-upgraded")?.metadata?.planType).toBe(
-				"pro",
-			);
-		} finally {
-			refreshedStorage.close();
-		}
-	});
 });
 describe("AuthStorage usage cache: jitter", () => {
 	it("writes per-credential cache TTLs with ±25% jitter so refreshes decorrelate", async () => {
-		const store = makeStore([oauthRow(1, "a@example.com"), oauthRow(2, "b@example.com")]);
+		const store = makeStore([oauthRow(1, "a@example.com")]);
 		const storage = new AuthStorage(store, {
 			usageProviderResolver: provider => (provider === "anthropic" ? testProvider : undefined),
 		});
 		await storage.credentials.reload();
 		try {
-			const goldA = makeReport("a@example.com");
-			const goldB = makeReport("b@example.com");
-			vi.spyOn(testProvider, "fetchUsage").mockImplementation(async params => {
-				return params.credential.email === "a@example.com" ? goldA : goldB;
-			});
+			vi.spyOn(testProvider, "fetchUsage").mockResolvedValue(makeReport("a@example.com"));
 
 			await storage.usage.reports();
 
@@ -797,7 +661,7 @@ describe("AuthStorage usage cache: jitter", () => {
 				const parsed = JSON.parse(entry.value);
 				if (typeof parsed?.expiresAt === "number") freshExpiries.push(parsed.expiresAt);
 			}
-			expect(freshExpiries.length).toBeGreaterThanOrEqual(2);
+			expect(freshExpiries).toHaveLength(1);
 			const now = Date.now();
 			for (const expiry of freshExpiries) {
 				const delta = expiry - now;

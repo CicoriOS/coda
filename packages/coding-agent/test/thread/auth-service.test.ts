@@ -143,7 +143,7 @@ describe("auth thread service", () => {
 
 	it("answers worker auth availability from one cached batch until main's credentials change", async () => {
 		// Main lists stored providers once per batch.
-		const batches = vi.spyOn(storage.credentials, "all");
+		const batches = vi.spyOn(storage.credentials, "list");
 		const keyless = vi.spyOn(storage.keys, "keyless");
 		// The first lookup brings every bundled provider along with the asked one.
 		expect(await probe.sourceKinds([PROVIDER, "anthropic", "openai"])).toHaveLength(3);

@@ -114,52 +114,12 @@ describe("usage reports carry the probing credential's row id", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("tags each stored-row report with metadata.credentialId", async () => {
+	it("probes only the active login and tags its report with the durable id", async () => {
 		const reports = (await storage.usage.reports()) ?? [];
 		const anthropic = reports.filter(report => report.provider === "anthropic");
-		expect(anthropic).toHaveLength(2);
-
-		const byAccount = new Map(anthropic.map(report => [report.metadata?.accountId, report.metadata?.credentialId]));
-		// The report probed with row 2's key is row 2's report, and likewise
-		// for row 4 — the row id is what ties an API-key report to the account
-		// the session router serves from.
-		expect(byAccount.get("account-two")).toBe(2);
-		expect(byAccount.get("account-four")).toBe(4);
-	});
-});
-
-describe("usage reports carry every row id across same-account deduplication", () => {
-	let storage: AuthStorage;
-
-	beforeEach(async () => {
-		// Same-account duplicates are a supported pool shape (API-key rows are
-		// not pruned): two stored keys for one account merge into one report,
-		// which must still match a pin on either row.
-		const store = makeStore([apiKeyRow(2, "sk-shared"), apiKeyRow(4, "sk-also-shared")]);
-		const provider: UsageProvider = {
-			id: "anthropic",
-			supports: () => true,
-			async fetchUsage(request) {
-				const apiKey = request.credential.type === "api_key" ? request.credential.apiKey : undefined;
-				return apiReport(apiKey === "sk-shared" || apiKey === "sk-also-shared" ? "shared" : "unknown");
-			},
-		};
-		storage = new AuthStorage(store, {
-			usageProviderResolver: candidate => (candidate === "anthropic" ? provider : undefined),
-		});
-		await storage.credentials.reload();
-	});
-
-	afterEach(() => {
-		storage.close();
-		vi.restoreAllMocks();
-	});
-
-	it("merges same-account rows while keeping every contributing credentialId", async () => {
-		const reports = (await storage.usage.reports()) ?? [];
-		const anthropic = reports.filter(report => report.provider === "anthropic");
-		expect(anthropic).toHaveLength(1);
-		expect(anthropic[0]?.metadata?.credentialIds).toEqual([2, 4]);
+		expect(anthropic.map(report => [report.metadata?.accountId, report.metadata?.credentialId])).toEqual([
+			["account-two", 2],
+		]);
 	});
 });
 
@@ -186,13 +146,9 @@ describe("usage reports carry the stored OAuth row id", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("tags stored OAuth probes with their credential ids", async () => {
+	it("does not probe a second legacy OAuth row", async () => {
 		const reports = (await storage.usage.reports()) ?? [];
-		const tagged = reports
-			.filter(report => report.provider === "xai-oauth")
-			.map(report => report.metadata?.credentialId)
-			.sort((a, b) => ((a as number) ?? 0) - ((b as number) ?? 0));
-		expect(tagged).toEqual([2, 4]);
+		expect(reports.map(report => report.metadata?.credentialId)).toEqual([2]);
 	});
 });
 

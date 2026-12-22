@@ -2,7 +2,6 @@ import type {
 	CredentialRankingContext,
 	CredentialRankingStrategy,
 	UsageLimit,
-	UsageLogger,
 	UsageReport,
 } from "../usage";
 
@@ -23,131 +22,6 @@ export function usageReportScopeAccountId(report: UsageReport): string | undefin
 	}
 	if (ids.size === 1) return [...ids][0];
 	return undefined;
-}
-
-function usageReportScopeProjectId(report: UsageReport): string | undefined {
-	const ids = new Set<string>();
-	for (const limit of report.limits) {
-		const projectId = limit.scope.projectId?.trim();
-		if (projectId) ids.add(projectId);
-	}
-	if (ids.size === 1) return [...ids][0];
-	return undefined;
-}
-
-function usageReportIdentifiers(report: UsageReport): string[] {
-	const identifiers: string[] = [];
-	const email = usageReportMetadataValue(report, "email");
-	if (email) identifiers.push(`email:${email.toLowerCase()}`);
-	const orgId = usageReportMetadataValue(report, "orgId");
-	if (orgId) {
-		const scope = `${report.provider}:org:${orgId.toLowerCase()}`;
-		if (email) return [`${scope}|email:${email.toLowerCase()}`];
-		const account = usageReportMetadataValue(report, "accountId") ?? usageReportScopeAccountId(report);
-		return [account ? `${scope}|account:${account.toLowerCase()}` : scope];
-	}
-	const projectId = usageReportMetadataValue(report, "projectId") ?? usageReportScopeProjectId(report);
-	// Only add project as a fallback when no email is available — two users
-	// with different emails on the same GCP project must not merge.
-	if (projectId && !email) identifiers.push(`project:${projectId}`);
-	const accountId = usageReportMetadataValue(report, "accountId");
-	if (accountId) identifiers.push(`account:${accountId}`);
-	const account = usageReportMetadataValue(report, "account");
-	if (account) identifiers.push(`account:${account}`);
-	const user = usageReportMetadataValue(report, "user");
-	if (user) identifiers.push(`account:${user}`);
-	const username = usageReportMetadataValue(report, "username");
-	if (username) identifiers.push(`account:${username}`);
-	const scopeAccountId = usageReportScopeAccountId(report);
-	if (scopeAccountId) identifiers.push(`account:${scopeAccountId}`);
-	return identifiers.map(identifier => `${report.provider}:${identifier.toLowerCase()}`);
-}
-
-function mergeUsageReportGroup(reports: UsageReport[]): UsageReport {
-	if (reports.length === 1) return reports[0];
-	const sorted = [...reports].sort((a, b) => {
-		const limitDiff = b.limits.length - a.limits.length;
-		if (limitDiff !== 0) return limitDiff;
-		return (b.fetchedAt ?? 0) - (a.fetchedAt ?? 0);
-	});
-	const base = sorted[0];
-	const mergedLimits = [...base.limits];
-	const limitIds = new Set(mergedLimits.map(limit => limit.id));
-	const mergedMetadata: Record<string, unknown> = { ...base.metadata };
-	let fetchedAt = base.fetchedAt;
-
-	for (const report of sorted.slice(1)) {
-		fetchedAt = Math.max(fetchedAt, report.fetchedAt);
-		for (const limit of report.limits) {
-			if (!limitIds.has(limit.id)) {
-				limitIds.add(limit.id);
-				mergedLimits.push(limit);
-			}
-		}
-		if (report.metadata) {
-			for (const [key, value] of Object.entries(report.metadata)) {
-				if (mergedMetadata[key] === undefined) {
-					mergedMetadata[key] = value;
-				} else if (key === "credentialId" && value !== mergedMetadata.credentialId) {
-					// Two stored rows for the same account merged into one
-					// report: keep every contributing row id so
-					// credential-scoped attribution (the status-line usage
-					// segment) still matches each pinned row.
-					const ids = new Set<number>(
-						Array.isArray(mergedMetadata.credentialIds)
-							? [...(mergedMetadata.credentialIds as number[])]
-							: typeof mergedMetadata.credentialId === "number"
-								? [mergedMetadata.credentialId]
-								: [],
-					);
-					if (typeof value === "number") ids.add(value);
-					mergedMetadata.credentialIds = [...ids].sort((a, b) => a - b);
-				}
-			}
-		}
-	}
-
-	return {
-		...base,
-		fetchedAt,
-		limits: mergedLimits,
-		metadata: Object.keys(mergedMetadata).length > 0 ? mergedMetadata : undefined,
-	};
-}
-
-/** Merge reports for the same account, logging a reduction when configured. */
-export function dedupeUsageReports(reports: UsageReport[], logger?: UsageLogger): UsageReport[] {
-	const groups: UsageReport[][] = [];
-	const idToGroup = new Map<string, number>();
-
-	for (const report of reports) {
-		const identifiers = usageReportIdentifiers(report);
-		let groupIndex: number | undefined;
-		for (const identifier of identifiers) {
-			const existing = idToGroup.get(identifier);
-			if (existing !== undefined) {
-				groupIndex = existing;
-				break;
-			}
-		}
-		if (groupIndex === undefined) {
-			groupIndex = groups.length;
-			groups.push([]);
-		}
-		groups[groupIndex].push(report);
-		for (const identifier of identifiers) {
-			idToGroup.set(identifier, groupIndex);
-		}
-	}
-
-	const deduped = groups.map(group => mergeUsageReportGroup(group));
-	if (deduped.length !== reports.length) {
-		logger?.debug("Usage reports deduped", {
-			before: reports.length,
-			after: deduped.length,
-		});
-	}
-	return deduped;
 }
 
 /** Determine whether a usage limit has exhausted its quota. */

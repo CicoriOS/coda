@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Quota polling now checks only the current login per provider. Removed broker usage aggregation and credential snapshots.
 - Signing in replaces the previous login for that provider. Removed OAuth account listing and bulk access.
 - Removed gateway credential probes and account aggregation. Model health now reports the current login’s quota and reset time directly.
 - Removed credential pinning, persistent session routing, usage prefetch and ranking. A request refreshes only its own login.

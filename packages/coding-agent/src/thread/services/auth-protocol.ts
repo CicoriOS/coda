@@ -20,12 +20,10 @@ import type {
 	AuthApiKeyOptions,
 	AuthCredential,
 	AuthCredentialEntry,
-	AuthCredentialSnapshot,
 	AuthCredentialSnapshotEntry,
 	AuthPeekOptions,
 	AuthSource,
 	AuthStorage,
-	AuthStorageData,
 	Context,
 	ClientUsageReport,
 	ClientUsageSummary,
@@ -128,19 +126,16 @@ export type AuthStorageProtocol = {
 	"credentials.poll": RpcMethod<[], boolean>;
 	"credentials.revalidate": RpcMethod<[], void>;
 	"credentials.get": RpcMethod<[provider: string], AuthCredential | undefined>;
-	"credentials.all": RpcMethod<[], AuthStorageData>;
 	"credentials.list": RpcMethod<[provider?: string], StoredAuthCredential[]>;
 	"credentials.has": RpcMethod<[provider: string], boolean>;
 	"credentials.hasOAuth": RpcMethod<[provider: string], boolean>;
 	"credentials.hasSubscription": RpcMethod<[provider: string], boolean>;
 	"credentials.getOAuth": RpcMethod<[provider: string], OAuthCredential | undefined>;
 	"credentials.set": RpcMethod<[provider: string, credential: AuthCredentialEntry], void>;
-	"credentials.upsert": RpcMethod<[provider: string, credential: AuthCredential], AuthCredentialSnapshotEntry[]>;
 	"credentials.remove": RpcMethod<[provider: string], void>;
 	"credentials.removeById": RpcMethod<[provider: string, credentialId: number], boolean>;
 	"credentials.disable": RpcMethod<[id: number, disabledCause: string], boolean>;
 	"credentials.listDisabled": RpcMethod<[provider?: string, signal?: AbortSignal], DisabledCredentialSummary[]>;
-	"credentials.snapshot": RpcMethod<[], AuthCredentialSnapshot>;
 
 	"keys.get": RpcMethod<[provider: string, sessionId?: string, options?: AuthApiKeyOptions], string | undefined>;
 	"keys.getWithCredential": RpcMethod<

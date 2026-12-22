@@ -6,7 +6,6 @@ import type { UsageCredential, UsageProvider, UsageReport } from "../usage";
 import { isRecord } from "../utils";
 
 const USAGE_CACHE_PREFIX = "usage_cache:";
-const USAGE_FORCE_REFRESH_CACHE_PREFIX = "force-refresh:";
 const USAGE_REPORT_KEY_PREFIX = "report:";
 /** Minimum interval between non-exhausted header snapshots; used by UsageService. */
 export const USAGE_HEADER_INGEST_INTERVAL_MS = 60_000;
@@ -18,12 +17,6 @@ const USAGE_LAST_GOOD_RETENTION_MS = 24 * 60 * 60_000;
  * cooldown expires. Report invalidation does not bypass this cooldown.
  */
 export const USAGE_FAILURE_BACKOFF_MS = 10_000;
-/**
- * A manual invalidation persists across the next CLI process and serializes
- * same-provider probes, avoiding a cold-account burst against IP-limited
- * upstream usage endpoints.
- */
-const USAGE_FORCE_REFRESH_TTL_MS = 5 * 60_000;
 // Bumped from 3s — Claude usage retries up to 3 times with exponential backoff
 // (~3.5s total worst case); a tight per-request budget aborts retries mid-cycle.
 /** Default usage fetch timeout; used by the AuthStorage facade. */
@@ -43,8 +36,6 @@ export type UsageRequestDescriptor = {
 	 */
 	credentialId?: number;
 };
-/** Forced-refresh markers active for one reports pass; used by UsageService. */
-export type ForcedUsageRefresh = { all: boolean; providers: Set<Provider> };
 /** Cached value and its logical expiry; used by UsageService. */
 export type UsageCacheEntry<T> = { value: T; expiresAt: number };
 
@@ -154,7 +145,7 @@ export function oauthUsageRequest(
 	return usageRequest(provider, buildUsageCredential(credential), baseUrl);
 }
 
-/** Store-backed usage report cache: keys, epoch, force-refresh markers, invalidation; used by AuthStorage. */
+/** Store-backed usage report cache: keys, epoch, invalidation; used by AuthStorage. */
 export class UsageCache {
 	#epoch = 0;
 	#refreshEpochs: Map<Provider, number> = new Map();
@@ -252,54 +243,6 @@ export class UsageCache {
 		return cacheVersion === undefined ? provider : `${cacheVersion}:${provider}`;
 	}
 
-	#usageForceRefreshCacheKey(provider?: Provider): string {
-		return provider
-			? `${USAGE_FORCE_REFRESH_CACHE_PREFIX}provider:${provider}`
-			: `${USAGE_FORCE_REFRESH_CACHE_PREFIX}all`;
-	}
-
-	markForceRefresh(provider?: Provider): void {
-		this.set(this.#usageForceRefreshCacheKey(provider), {
-			value: true,
-			expiresAt: Date.now() + USAGE_FORCE_REFRESH_TTL_MS,
-		});
-	}
-
-	#hasUsageForceRefresh(provider?: Provider): boolean {
-		const key = this.#usageForceRefreshCacheKey(provider);
-		const entry = this.get<boolean>(key);
-		if (entry?.value !== true) return false;
-		if (entry.expiresAt > Date.now()) return true;
-		this.set(key, { value: null, expiresAt: 0 });
-		return false;
-	}
-
-	forcedRefresh(requests: readonly UsageRequestDescriptor[]): ForcedUsageRefresh {
-		const all = this.#hasUsageForceRefresh();
-		const providers = new Set<Provider>();
-		for (const request of requests) providers.add(request.provider);
-		if (!all) {
-			for (const provider of providers) {
-				if (!this.#hasUsageForceRefresh(provider)) providers.delete(provider);
-			}
-		}
-		return { all, providers };
-	}
-
-	clearForceRefresh(refresh: ForcedUsageRefresh): void {
-		if (refresh.all)
-			this.set(this.#usageForceRefreshCacheKey(), {
-				value: null,
-				expiresAt: 0,
-			});
-		for (const provider of refresh.providers) {
-			this.set(this.#usageForceRefreshCacheKey(provider), {
-				value: null,
-				expiresAt: 0,
-			});
-		}
-	}
-
 	reportKey(request: UsageRequestDescriptor): string {
 		const baseUrl = this.#normalizeUsageBaseUrl(request.baseUrl) || "default";
 		const identity = usageCacheIdentity(request.credential);
@@ -360,8 +303,7 @@ export class UsageCache {
 
 	/**
 	 * Drop report snapshots for a user-requested refresh so a failed probe
-	 * cannot replay the pre-invalidation last-good value. The persisted marker
-	 * makes the next same-provider refresh serial rather than a cold fan-out.
+	 * cannot replay the pre-invalidation last-good value.
 	 */
 	async clearReports(
 		provider: string | undefined,
@@ -384,7 +326,6 @@ export class UsageCache {
 				});
 			}
 		}
-		if (!this.#store.fetchUsageReports) this.markForceRefresh(provider);
 	}
 
 	invalidateProviderKey(providerKey: string): void {

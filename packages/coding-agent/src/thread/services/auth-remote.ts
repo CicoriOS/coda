@@ -16,14 +16,12 @@ import type {
 	AuthApiKeyOptions,
 	AuthCredential,
 	AuthCredentialEntry,
-	AuthCredentialSnapshot,
 	AuthCredentialSnapshotEntry,
 	AuthCredentialStore,
 	AuthPeekOptions,
 	AuthSource,
 	AuthStorage,
 	AuthStorageBackend,
-	AuthStorageData,
 	BlocksApi,
 	ClientUsageReport,
 	ClientUsageSummary,
@@ -211,9 +209,6 @@ class RemoteCredentials implements CredentialsApi {
 	get(provider: string): AuthCredential | undefined {
 		return this.#remote.callSync("credentials.get", provider);
 	}
-	all(): AuthStorageData {
-		return this.#remote.callSync("credentials.all");
-	}
 	list(provider?: string): StoredAuthCredential[] {
 		return this.#remote.callSync("credentials.list", provider);
 	}
@@ -232,9 +227,6 @@ class RemoteCredentials implements CredentialsApi {
 	set(provider: string, credential: AuthCredentialEntry): Promise<void> {
 		return this.#remote.call("credentials.set", provider, credential);
 	}
-	upsert(provider: string, credential: AuthCredential): Promise<AuthCredentialSnapshotEntry[]> {
-		return this.#remote.call("credentials.upsert", provider, credential);
-	}
 	remove(provider: string): Promise<void> {
 		return this.#remote.call("credentials.remove", provider);
 	}
@@ -246,9 +238,6 @@ class RemoteCredentials implements CredentialsApi {
 	}
 	listDisabled(provider?: string, signal?: AbortSignal): Promise<DisabledCredentialSummary[]> {
 		return this.#remote.call("credentials.listDisabled", provider, signal);
-	}
-	snapshot(): AuthCredentialSnapshot {
-		return this.#remote.callSync("credentials.snapshot");
 	}
 }
 
