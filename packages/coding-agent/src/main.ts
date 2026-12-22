@@ -64,7 +64,6 @@ import {
 	type ScopedModel,
 	scopeAllowList,
 } from "./config/model-resolver";
-import { ModelsConfigFile } from "./config/models-config";
 import { serviceTierSettingToTier } from "./config/service-tier";
 import { all, combine, type ProtocolHost } from "./config/registry";
 import { Settings, settings } from "./config/settings";
@@ -2781,19 +2780,7 @@ export async function runRootCommand(
 				}
 			}
 
-			const modelRegistryError = modelRegistry.getError();
-			for (const warning of modelRegistry.drainConfigWarnings()) {
-				if (isInteractive) notifs.push({ kind: "warn", message: warning });
-				else process.stderr.write(`${chalk.yellow(`Warning: ${warning}`)}\n`);
-			}
-			if (modelRegistryError) {
-				notifs.push({ kind: "error", message: modelRegistryError.message });
-			}
-
 			if (!isInteractive && !session.model) {
-				if (modelRegistryError) {
-					process.stderr.write(`${chalk.red(modelRegistryError.message)}\n\n`);
-				}
 				if (modelFallbackMessage) {
 					process.stderr.write(`${chalk.red(modelFallbackMessage)}\n`);
 				} else {
@@ -2828,9 +2815,6 @@ export async function runRootCommand(
 					);
 					process.exit(1);
 				}
-				process.stderr.write(`${chalk.yellow("\nSet an API key environment variable:")}\n`);
-				process.stderr.write("  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, etc.\n");
-				process.stderr.write(`${chalk.yellow(`\nOr create ${ModelsConfigFile.path()}`)}\n`);
 				process.exit(1);
 			}
 

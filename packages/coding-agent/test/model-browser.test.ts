@@ -169,10 +169,8 @@ describe("createModelMentionSource", () => {
 		const candidates = createModelMentionSource({
 			source: createModelBrowserSource(settings),
 			registry: {
-				getError: () => undefined,
 				getAvailable: () => [...available],
 				getAll: () => [...available],
-				retryUnavailableDiscovery: () => undefined,
 			},
 			scopedModels: () => [],
 		});
@@ -208,10 +206,8 @@ describe("createModelMentionSource", () => {
 		const candidates = createModelMentionSource({
 			source: createModelBrowserSource(Settings.isolated()),
 			registry: {
-				getError: () => undefined,
 				getAvailable: () => [glm, glmMax],
 				getAll: () => [glm, glmMax],
-				retryUnavailableDiscovery: () => undefined,
 			},
 			scopedModels: () => [glm],
 		});

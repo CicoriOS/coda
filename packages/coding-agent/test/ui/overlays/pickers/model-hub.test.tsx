@@ -54,7 +54,6 @@ const source: ModelHubSource = {
 };
 
 const registry: ModelHubRegistry = {
-	getError: () => undefined,
 	getAvailable: () => models,
 	getAll: () => models,
 	find: (provider, id) => models.find(model => model.provider === provider && model.id === id),

@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed provider retries from model mentions and slash completions, and local API key and models.yml setup hints from the CLI.
 - Removed model discovery from RPC, subagents and standalone commands. Model lookup uses the registered catalog.
 - Removed model discovery on opening the model picker, hovering a provider and pressing F5. The picker lists registered models without probing endpoints.
 - Removed startup and resume discovery, credential-scoped model cache hydration and background selector rebinding. Session selection uses models available after extension registration.

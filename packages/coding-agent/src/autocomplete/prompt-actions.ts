@@ -1,4 +1,3 @@
-import { untilAborted } from "@oh-my-pi/pi-utils/abortable";
 import type { Keybinding } from "../config/keybindings/app-keybindings";
 import type { KeybindingsManager } from "../config/keybindings/keybindings";
 import {
@@ -138,7 +137,7 @@ export class PromptActionAutocompleteProvider implements AutocompleteProvider {
 		if (signal?.aborted) return null;
 		const textBeforeCursor = (lines[cursorLine] || "").slice(0, cursorCol);
 		if (!this.#outranksModelMention(lines, cursorLine, textBeforeCursor)) {
-			const modelMention = await this.#modelMentionSuggestions(textBeforeCursor, signal, onPartial);
+			const modelMention = this.#modelMentionSuggestions(textBeforeCursor);
 			if (modelMention) return modelMention;
 		}
 		if (this.#isInSlashCommandArguments(lines, cursorLine, textBeforeCursor)) {
@@ -150,7 +149,7 @@ export class PromptActionAutocompleteProvider implements AutocompleteProvider {
 				onPartial,
 			);
 			if (argumentSuggestions) return argumentSuggestions;
-			const modelMention = await this.#modelMentionSuggestions(textBeforeCursor, signal, onPartial);
+			const modelMention = this.#modelMentionSuggestions(textBeforeCursor);
 			if (modelMention) return modelMention;
 			// No slash-argument completion for this input: preserve numeric
 			// GitHub references and internal URLs while keeping prompt-action
@@ -277,25 +276,9 @@ export class PromptActionAutocompleteProvider implements AutocompleteProvider {
 	trySyncSlashCompletion(textBeforeCursor: string): { items: AutocompleteItem[]; prefix: string } | null {
 		return this.#baseProvider.trySyncSlashCompletion?.(textBeforeCursor) ?? null;
 	}
-	/**
-	 * `^` mention rows for the token at the cursor. While a discovery retry runs, the current
-	 * rows go out as a partial and the result is recomputed once it settles; aborts when the
-	 * editor queues a newer request.
-	 */
-	async #modelMentionSuggestions(
-		textBeforeCursor: string,
-		signal: AbortSignal | undefined,
-		onPartial: ((suggestions: { items: AutocompleteItem[]; prefix: string }) => void) | undefined,
-	): Promise<{ items: AutocompleteItem[]; prefix: string } | null> {
+	#modelMentionSuggestions(textBeforeCursor: string): { items: AutocompleteItem[]; prefix: string } | null {
 		const mention = getModelMentionSuggestions(textBeforeCursor, this.#modelMentions);
-		if (mention.kind === "unhandled") return null;
-		const suggestions = mention.kind === "matched" ? mention.suggestions : null;
-		if (!mention.pending) return suggestions;
-		if (suggestions) onPartial?.(suggestions);
-		await untilAborted(signal, mention.pending);
-		if (signal?.aborted) return null;
-		const settled = getModelMentionSuggestions(textBeforeCursor, this.#modelMentions);
-		return settled.kind === "matched" ? settled.suggestions : null;
+		return mention.kind === "matched" ? mention.suggestions : null;
 	}
 
 	trySyncModelMentionCompletion(lines: string[], cursorLine: number, cursorCol: number): ModelMentionCompletion {

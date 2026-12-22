@@ -77,7 +77,6 @@ import {
 	type PixelSize,
 	withMarkerPixelSize,
 } from "./attachments";
-import { untilAborted } from "@oh-my-pi/pi-utils/abortable";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import {
 	type AutocompleteProvider,
@@ -1232,12 +1231,6 @@ export class Composer {
 				const mention = provider.trySyncModelMentionCompletion(lines, line, col);
 				if (mention.kind !== "unhandled") {
 					show(mention.kind === "matched" ? mention.suggestions : null);
-					if (mention.pending) {
-						await untilAborted(signal, mention.pending);
-						if (!current()) return;
-						const settled = provider.trySyncModelMentionCompletion(lines, line, col);
-						show(settled.kind === "matched" ? settled.suggestions : null);
-					}
 					return;
 				}
 			}

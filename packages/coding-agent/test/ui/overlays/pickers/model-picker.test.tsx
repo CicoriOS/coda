@@ -10,7 +10,6 @@ import { MODELS, source } from "./model-fixtures";
 
 function registry(models: Model[]): ModelBrowserRegistry {
 	return {
-		getError: () => undefined,
 		getAvailable: () => models,
 		getAll: () => models,
 	};

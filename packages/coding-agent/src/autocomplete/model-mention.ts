@@ -24,19 +24,11 @@ const MAX_EFFORT_CANDIDATE_MODELS = 3;
 
 /**
  * Supplies picker-ranked model candidates for the query after `^`. `availableModelIds`
- * lists every available model's selector, in or out of the picker scope. `retryDiscovery`
- * retries failed provider discovery and returns the pass that may add candidates, if any.
+ * lists every available model's selector, in or out of the picker scope.
  */
 export type ModelMentionCandidateSource = ((query: string) => ReadonlyArray<ModelBrowserItem>) & {
 	availableModelIds?: () => ReadonlySet<string>;
-	retryDiscovery?: () => Promise<void> | undefined;
 };
-
-/** Model catalog that can retry provider discovery which failed earlier in the session. */
-export interface DiscoveryRetryRegistry extends ModelBrowserRegistry {
-	/** Start a due discovery retry; returns the pass to wait for, or `undefined` when none is due. */
-	retryUnavailableDiscovery(): Promise<void> | undefined;
-}
 
 /** Whether an autocomplete prefix belongs to a model mention. */
 export function isModelMentionPrefix(prefix: string): boolean {
@@ -94,12 +86,8 @@ export function getModelMentionSuggestions(
 	if (!candidates) return { kind: "unhandled" };
 	const prefix = textBeforeCursor.match(MODEL_MENTION_CONTEXT_RE)?.[1];
 	if (!prefix) return { kind: "unhandled" };
-	// Discovery can produce the first match as well as extend an existing list.
-	const pending = candidates.retryDiscovery?.();
 	const items = mentionRows(prefix.slice(1), candidates).slice(0, MAX_MODEL_MENTION_SUGGESTIONS);
-	return items.length > 0
-		? { kind: "matched", suggestions: { items, prefix }, pending }
-		: { kind: "no-match", pending };
+	return items.length > 0 ? { kind: "matched", suggestions: { items, prefix } } : { kind: "no-match" };
 }
 
 /** Replace the live mention token with the selected canonical selector and a trailing space. */
@@ -127,7 +115,7 @@ export function applyModelMentionCompletion(
  */
 export function createModelMentionSource(host: {
 	source: ModelBrowserSource;
-	registry: DiscoveryRetryRegistry;
+	registry: ModelBrowserRegistry;
 	scopedModels: () => ReadonlyArray<Model>;
 }): ModelMentionCandidateSource {
 	let ranker: ModelItemRanker | undefined;
@@ -156,7 +144,7 @@ export function createModelMentionSource(host: {
 		}
 		return availableIds;
 	};
-	return Object.assign(rank, { availableModelIds, retryDiscovery: () => host.registry.retryUnavailableDiscovery() });
+	return Object.assign(rank, { availableModelIds });
 }
 
 function sameModels(previous: readonly Model[] | undefined, next: readonly Model[]): boolean {

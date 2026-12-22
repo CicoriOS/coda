@@ -154,7 +154,6 @@ export interface ModelCompactionPoint {
 export interface ModelBrowserRegistry {
 	/** Identity of the full catalog snapshot; without one, compare its rows. Availability can change independently. */
 	readonly catalogRevision?: object;
-	getError(): unknown;
 	getAvailable(kind?: ModelKind | "all"): Model[];
 	getAll(kind?: ModelKind | "all"): Model[];
 }
@@ -571,10 +570,7 @@ function readScopeInputs(registry: ModelBrowserRegistry, scopedModels: ReadonlyA
 			return { scoped: scopedModels, allModels: scopedModels, roleModels: scopedModels, error: errorMessage(cause) };
 		}
 	}
-	const loadError = registry.getError();
-	let error = loadError ? String(loadError) : undefined;
-	// The whole catalog first: composing it once lets the available models filter it
-	// rather than compose their own providers' slice of it first.
+	let error: string | undefined;
 	const allModels = registry.getAll("all");
 	let roleModels: ReadonlyArray<Model>;
 	try {

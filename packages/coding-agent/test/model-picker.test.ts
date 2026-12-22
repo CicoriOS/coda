@@ -50,7 +50,6 @@ function createPicker(options: {
 	const modelsFn = () => options.models;
 	const settings = options.settings ?? Settings.isolated({});
 	const registry = {
-		getError: () => undefined,
 		getAvailable: modelsFn,
 		getAll: modelsFn,
 	} as unknown as ModelRegistry;

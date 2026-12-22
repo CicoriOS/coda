@@ -6,7 +6,6 @@ import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { type ModelKind, type ModelPricingStatus, modelKind } from "@oh-my-pi/pi-catalog/types";
 import { formatNumber, getProjectDir } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
-import type { ConfigError } from "../config/config-file";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { discoverAndLoadExtensions, ExtensionRunner, emitSessionShutdownEvent } from "../extensibility/extensions";
@@ -80,14 +79,6 @@ interface ModelsJson {
 
 function writeLine(line = ""): void {
 	process.stdout.write(`${line}\n`);
-}
-
-function writeModelsConfigError(error: Error): void {
-	writeLine(chalk.yellow("Warning: models.yml validation failed — custom providers disabled"));
-	for (const line of error.message.split("\n")) {
-		writeLine(`  ${line}`);
-	}
-	writeLine();
 }
 
 function formatLimit(n: number | null): string {
@@ -167,13 +158,12 @@ function boxTable(columns: BoxColumn[], rows: string[][]): string[] {
 }
 
 /**
- * The two registry reads the listing performs. Structural so the renderer can be
+ * The registry read the listing performs. Structural so the renderer can be
  * exercised without booting a full {@link ModelRegistry}.
  */
 export interface ModelsListingSource {
 	/** Return models available for the selected catalog kind, or every kind for `all`. */
 	getAvailable(kind?: ModelKind | "all"): Model<Api>[];
-	getError(): ConfigError | undefined;
 }
 
 /**
@@ -211,21 +201,10 @@ export function renderProviderModels(
 		}
 	}
 
-	const configError = source.getError();
-
 	if (json) {
-		if (configError) {
-			process.stderr.write(
-				`Warning: models.yml validation failed — custom providers disabled\n${configError.message}\n`,
-			);
-		}
 		const output: ModelsJson = { models: filtered.slice().sort(byProviderThenId).map(toModelJson) };
 		writeLine(JSON.stringify(output));
 		return;
-	}
-
-	if (configError) {
-		writeModelsConfigError(configError);
 	}
 
 	if (available.length === 0) {
@@ -350,9 +329,6 @@ export async function runModelsListing(options: RunModelsListingOptions): Promis
 		}
 		extensionsResult.runtime.pendingProviderRegistrations = [];
 
-		for (const warning of modelRegistry.drainConfigWarnings()) {
-			process.stderr.write(`${chalk.yellow(`Warning: ${warning}`)}\n`);
-		}
 		renderProviderModels(modelRegistry, action, pattern, json, kind);
 	} finally {
 		await emitSessionShutdownEvent(extensionRunner);

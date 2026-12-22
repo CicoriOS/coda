@@ -107,10 +107,7 @@ function pickerBrowser(
 /** What {@link prewarmModelPicker} builds from: the inputs the picker will be opened with. */
 export interface ModelPickerPrewarm {
 	readonly source: ModelBrowserSource;
-	readonly registry: ModelBrowserRegistry & {
-		/** Compose the catalog ahead of its first reader, in slices (`ModelRegistry.prewarmCatalog`). */
-		prewarmCatalog(): Promise<void> | undefined;
-	};
+	readonly registry: ModelBrowserRegistry;
 	/** The `--models` scope (empty: every available chat model). */
 	readonly scopedModels: ReadonlyArray<Model>;
 	readonly currentContextTokens?: number;
@@ -119,14 +116,12 @@ export interface ModelPickerPrewarm {
 }
 
 /**
- * Builds what the first picker reads (the composed catalog, the session's
- * model scope and its rows) in slices that yield the event loop between
+ * Builds the session model scope and its rows in slices that yield the event loop between
  * them, so the first open costs what a reopen does. Every result lands in
  * the caches a picker reads; one opened meanwhile builds what is missing.
  */
 export async function prewarmModelPicker(prewarm: ModelPickerPrewarm): Promise<void> {
 	const { source, registry, signal } = prewarm;
-	await registry.prewarmCatalog();
 	let scope: SessionModelScope | undefined;
 	await runSlicedWork(
 		untilAborted(

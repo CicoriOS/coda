@@ -244,27 +244,20 @@ describe("composer completion sources", () => {
 		await offered(composer, "beta.txt");
 	});
 
-	test("refreshes model mentions when discovery supplies the first match and narrows effort rows synchronously", async () => {
+	test("offers registered model mentions and narrows effort rows synchronously", async () => {
 		const model = getTestModel("anthropic", candidate => getSupportedEfforts(candidate).length > 0);
 		const selector = `${model.provider}/${model.id}`;
-		const discovery = Promise.withResolvers<void>();
-		let discovered = false;
 		const candidates = createModelMentionSource({
 			source: createModelBrowserSource(Settings.isolated()),
 			registry: {
 				getAll: () => [model],
-				getAvailable: () => (discovered ? [model] : []),
-				getError: () => undefined,
-				retryUnavailableDiscovery: () => (discovered ? undefined : discovery.promise),
+				getAvailable: () => [model],
 			},
 			scopedModels: () => [],
 		});
 		const provider = new PromptActionAutocompleteProvider([], process.cwd(), [], undefined, undefined, candidates);
 		const composer = new Composer({ autocomplete: provider });
 		type(composer, "compare ^");
-		expect(composer.completing()).toBe(false);
-		discovered = true;
-		discovery.resolve();
 		await offered(composer, selector);
 		const effort = getSupportedEfforts(model)[0]!;
 		type(composer, `${selector}:${effort}`);

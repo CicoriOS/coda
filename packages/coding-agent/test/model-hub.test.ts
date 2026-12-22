@@ -75,7 +75,6 @@ interface RegistryOverrides {
 function makeRegistry(models: () => Model[], overrides: RegistryOverrides = {}): ModelRegistry {
 	const getAll = overrides.getAll ?? models;
 	return {
-		getError: () => undefined,
 		getAvailable: overrides.getAvailable ?? models,
 		getAll,
 		// Mirrors the production lookup's case-insensitivity (alias/variant
@@ -279,10 +278,7 @@ describe("ModelHub", () => {
 			const chat = makeModel("test", "chat");
 			const image = makeModel("test", "image", 128_000, undefined, "image");
 			const settings = Settings.isolated({ modelRoles: { image: "test/image" } });
-			const registry = Object.assign(
-				makeRegistry(() => [chat, image]),
-				{ prewarmCatalog: () => undefined },
-			);
+			const registry = makeRegistry(() => [chat, image]);
 			await prewarmModelPicker({ source: createModelBrowserSource(settings), registry, scopedModels: [chat] });
 
 			const source = createModelBrowserSource(settings);
