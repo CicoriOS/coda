@@ -1458,128 +1458,6 @@ describe("AgentSession retry fallback", () => {
 		expect(confirmFallback).toHaveBeenCalledTimes(1);
 		expect(usageHealth).toHaveBeenCalledTimes(3);
 	});
-	it("reselects a healthy same-provider account before considering a model fallback", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
-		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled pooled fallback models");
-		const requestedModels: string[] = [];
-		const mock = createMockModel({ responses: [{ content: ["same provider continued"] }] });
-		const agent = new Agent({
-			getApiKey: model => `${model.provider}-test-key`,
-			initialState: { model: primaryModel, systemPrompt: ["Test"], tools: [], messages: [] },
-			streamFn: (model, context, options) => {
-				requestedModels.push(`${model.provider}/${model.id}`);
-				return mock.stream(model, context, options);
-			},
-		});
-		const settings = Settings.isolated({
-			"compaction.enabled": false,
-			"retry.usageAwareFallback": true,
-			"retry.fallbackChains": {
-				default: [`${fallbackModel.provider}/${fallbackModel.id}`],
-			},
-		});
-		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
-		vi.spyOn(modelRegistry.authStorage.health, "model").mockResolvedValue({
-			state: "healthy",
-			accounts: [
-				{
-					credentialId: 1,
-					credentialType: "oauth",
-					selected: true,
-					state: "reserve",
-					remainingFraction: 0.05,
-				},
-				{ credentialId: 2, credentialType: "oauth", state: "healthy", remainingFraction: 0.8 },
-			],
-		});
-		const release = vi.spyOn(modelRegistry.authStorage.sessions, "release").mockReturnValue(true);
-		const confirmFallback = vi.fn(async () => true);
-		session = new AgentSession({
-			agent,
-			sessionManager: SessionManager.inMemory(),
-			settings,
-			modelRegistry,
-		});
-		session.setUsageFallbackConfirmer(confirmFallback);
-		await session.prompt("Stay on this provider");
-		await session.waitForIdle();
-		expect(release).toHaveBeenCalledWith(primaryModel.provider, session.sessionId);
-		expect(confirmFallback).not.toHaveBeenCalled();
-		expect(requestedModels).toEqual([`${primaryModel.provider}/${primaryModel.id}`]);
-	});
-
-	it("reselects a healthy sibling before applying a same-provider model fallback", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("anthropic", "claude-haiku-4-5");
-		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled same-provider fallback models");
-		const requestedModels: string[] = [];
-		const mock = createMockModel({ responses: [{ content: ["same-provider fallback continued"] }] });
-		const agent = new Agent({
-			getApiKey: model => `${model.provider}-test-key`,
-			initialState: { model: primaryModel, systemPrompt: ["Test"], tools: [], messages: [] },
-			streamFn: (model, context, options) => {
-				requestedModels.push(`${model.provider}/${model.id}`);
-				return mock.stream(model, context, options);
-			},
-		});
-		const settings = Settings.isolated({
-			"compaction.enabled": false,
-			"retry.usageAwareFallback": true,
-			"retry.usageReservePolicy": "auto",
-			"retry.fallbackChains": {
-				default: [`${fallbackModel.provider}/${fallbackModel.id}`],
-			},
-		});
-		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
-		vi.spyOn(modelRegistry.authStorage.health, "model").mockImplementation(async (_provider, options) =>
-			options.modelId === primaryModel.id
-				? {
-						state: "reserve",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								selected: true,
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-						],
-					}
-				: {
-						state: "healthy",
-						accounts: [
-							{
-								credentialId: 1,
-								credentialType: "oauth",
-								selected: true,
-								state: "reserve",
-								remainingFraction: 0.05,
-							},
-							{
-								credentialId: 2,
-								credentialType: "oauth",
-								state: "healthy",
-								remainingFraction: 0.8,
-							},
-						],
-					},
-		);
-		const release = vi.spyOn(modelRegistry.authStorage.sessions, "release").mockReturnValue(true);
-		session = new AgentSession({
-			agent,
-			sessionManager: SessionManager.inMemory(),
-			settings,
-			modelRegistry,
-		});
-
-		await session.prompt("Use the healthy sibling for the fallback model");
-		await session.waitForIdle();
-
-		expect(release).toHaveBeenCalledWith(primaryModel.provider, session.sessionId);
-		expect(requestedModels).toEqual([`${fallbackModel.provider}/${fallbackModel.id}`]);
-	});
-
 	it("does not dispatch a prompt after its usage preflight is cancelled", async () => {
 		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!primaryModel) throw new Error("Expected bundled preflight model");
@@ -2474,7 +2352,7 @@ describe("AgentSession retry fallback", () => {
 		});
 		settings.setModelRole("commit", `${advisorPrimarySelector}:medium`);
 		settings.setModelRole("advisor", advisorRoleSelector);
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 
 		session = new AgentSession({
 			agent,
@@ -2599,7 +2477,7 @@ describe("AgentSession retry fallback", () => {
 				wrongAnthropicApi,
 				compatible,
 			]);
-			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 			session = new AgentSession({
 				agent: new Agent({
 					getApiKey: () => "test-key",
@@ -2673,7 +2551,7 @@ describe("AgentSession retry fallback", () => {
 			});
 			settings.setModelRole("advisor", primarySelector);
 			vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([primary, fallback]);
-			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 			session = new AgentSession({
 				agent: new Agent({
 					getApiKey: () => "test-key",
@@ -2952,7 +2830,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("pauses an advisor on a usage limit instead of switching under retry.fallbackOn except-usage-limit", async () => {
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 		const mainModel = getBundledModel("openai", "gpt-4o-mini");
 		const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
 		const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
@@ -3022,20 +2900,10 @@ describe("AgentSession retry fallback", () => {
 		});
 	});
 
-	it("pauses an advisor whose credential switches keep landing on the capped account", async () => {
-		// A three-account pool whose sibling check claims a free account on every
-		// mark, yet each retry fails on the same capped credential (issue #17472).
-		vi.spyOn(modelRegistry.authStorage.credentials, "list").mockReturnValue(
-			[1, 2, 3].map(id => ({
-				id,
-				provider: "anthropic",
-				credential: { type: "api_key", key: `anthropic-key-${id}` },
-				disabledCause: null,
-			})),
-		);
+	it("pauses a capped advisor without retrying on another account", async () => {
 		const markReached = vi
 			.spyOn(modelRegistry.authStorage.limits, "markReached")
-			.mockResolvedValue({ switched: true, blockedUntilMs: Date.now() + 9_516 * 60_000 });
+			.mockResolvedValue({ blockedUntilMs: Date.now() + 9_516 * 60_000 });
 		const mainModel = getBundledModel("openai", "gpt-4o-mini");
 		const advisorModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!mainModel || !advisorModel) throw new Error("Expected bundled models to exist");
@@ -3078,9 +2946,8 @@ describe("AgentSession retry fallback", () => {
 		await session.waitForIdle();
 		await advisorSettled.promise;
 
-		// One request plus one switch per sibling account, then the quota pause.
-		expect(advisorRequests).toBe(3);
-		expect(markReached).toHaveBeenCalledTimes(3);
+		expect(advisorRequests).toBe(1);
+		expect(markReached).toHaveBeenCalledTimes(1);
 		expect(session.getAdvisorStatusOverview().advisors[0]).toMatchObject({
 			status: "quota_exhausted",
 			yielded: true,
@@ -3204,7 +3071,7 @@ describe("AgentSession retry fallback", () => {
 			"advisor.syncBacklog": "1",
 		});
 		settings.setModelRole("advisor", advisorRoleSelector);
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 
 		session = new AgentSession({
 			agent,
@@ -3433,158 +3300,7 @@ describe("AgentSession retry fallback", () => {
 		]);
 	});
 
-	it("falls back to the chain when credential rotation exhausts the retry budget", async () => {
-		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
-		if (!primaryModel || !fallbackModel) {
-			throw new Error("Expected bundled test models to exist");
-		}
-
-		const requestedModels: string[] = [];
-		const mock = createMockModel();
-		const agent = new Agent({
-			getApiKey: model => `${model.provider}-test-key`,
-			initialState: {
-				model: primaryModel,
-				systemPrompt: ["Test"],
-				tools: [],
-				messages: [],
-			},
-			streamFn: (model, context, options) => {
-				requestedModels.push(`${model.provider}/${model.id}`);
-				if (model.provider === primaryModel.provider && model.id === primaryModel.id) {
-					mock.push({ throw: "429 usage_limit_reached" });
-				} else {
-					mock.push({ content: [`ok:${model.provider}/${model.id}`] });
-				}
-				return mock.stream(model, context, options);
-			},
-		});
-
-		// Rotation always claims a sibling credential is available — the shape
-		// of a multi-account pool where the sibling check passes but every
-		// subsequent request keeps failing on the same capped account.
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: true });
-
-		const settings = Settings.isolated({
-			"compaction.enabled": false,
-			"retry.baseDelayMs": 5,
-			"retry.maxRetries": 2,
-			"retry.fallbackChains": {
-				[`${primaryModel.provider}/${primaryModel.id}`]: [`${fallbackModel.provider}/${fallbackModel.id}`],
-			},
-		});
-
-		session = new AgentSession({
-			agent,
-			sessionManager: SessionManager.inMemory(),
-			settings,
-			modelRegistry,
-		});
-		const { retryStartEvents, retryEndEvents } = trackRetryEvents(session);
-
-		await session.prompt("Exhaust rotation, then fail over");
-		await session.waitForIdle();
-
-		// Two rotation retries burn the budget on the primary; the exhausted
-		// attempt consults the chain instead of giving up.
-		expect(requestedModels).toEqual([
-			`${primaryModel.provider}/${primaryModel.id}`,
-			`${primaryModel.provider}/${primaryModel.id}`,
-			`${primaryModel.provider}/${primaryModel.id}`,
-			`${fallbackModel.provider}/${fallbackModel.id}`,
-		]);
-		expect(session.model?.provider).toBe(fallbackModel.provider);
-		expect(session.model?.id).toBe(fallbackModel.id);
-		// The fallback model gets a fresh retry budget (attempt resets to 1).
-		expect(retryStartEvents.map(event => event.attempt)).toEqual([1, 2, 1]);
-		expect(retryEndEvents).toHaveLength(1);
-		expect(retryEndEvents[0]).toMatchObject({ success: true });
-	});
-	it("rotates sibling credentials on 402 Payment is required and status-only 402 without invoking model fallback", async () => {
-		const primaryModel = getBundledModel("openai", "gpt-4o") ?? getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallbackModel = getBundledModel("google", "gemini-1.5-pro") ?? getBundledModel("openai", "gpt-4o-mini");
-		if (!primaryModel || !fallbackModel) {
-			throw new Error("Expected bundled test models to exist");
-		}
-
-		// The mock model reduces a thrown error to its message text (a `status`
-		// property never reaches the AssistantMessage), so carry the 402 inside
-		// the message: the first iteration exercises the quota-worded body, the
-		// second an opaque status-only body.
-		for (const errorToThrow of [new Error("HTTP 402 Payment is required"), new Error("HTTP 402")]) {
-			const requestedCalls: Array<{ model: string; apiKey: string | undefined }> = [];
-			let currentKey = "key-A";
-			const mock = createMockModel();
-			const agent = new Agent({
-				getApiKey: () => currentKey,
-				initialState: {
-					model: primaryModel,
-					systemPrompt: ["Test"],
-					tools: [],
-					messages: [],
-				},
-				streamFn: (model, context, options) => {
-					const apiKey = typeof options?.apiKey === "string" ? options.apiKey : undefined;
-					requestedCalls.push({ model: `${model.provider}/${model.id}`, apiKey });
-					if (requestedCalls.length === 1) {
-						mock.push({ throw: errorToThrow });
-					} else {
-						mock.push({ content: ["ok:sibling-credential-success"] });
-					}
-					return mock.stream(model, context, options);
-				},
-			});
-
-			// `vi.spyOn` on an already-spied method returns the existing spy with
-			// its accumulated call history, so clear it between the parameterized
-			// iterations — each must observe exactly one credential rotation.
-			const markUsageLimitSpy = vi
-				.spyOn(modelRegistry.authStorage.limits, "markReached")
-				.mockClear()
-				.mockImplementation(async () => {
-					currentKey = "key-B";
-					return { switched: true };
-				});
-
-			const settings = Settings.isolated({
-				"compaction.enabled": false,
-				"retry.baseDelayMs": 1,
-				"retry.maxRetries": 2,
-				"retry.modelFallback": true,
-				"retry.fallbackChains": {
-					[`${primaryModel.provider}/${primaryModel.id}`]: [`${fallbackModel.provider}/${fallbackModel.id}`],
-				},
-			});
-
-			session = new AgentSession({
-				agent,
-				sessionManager: SessionManager.inMemory(),
-				settings,
-				modelRegistry,
-			});
-
-			await session.prompt("Prompt requiring credential rotation");
-			await session.waitForIdle();
-
-			expect(markUsageLimitSpy).toHaveBeenCalledTimes(1);
-			expect(requestedCalls).toHaveLength(2);
-			expect(requestedCalls[0]).toEqual({
-				model: `${primaryModel.provider}/${primaryModel.id}`,
-				apiKey: "key-A",
-			});
-			expect(requestedCalls[1]).toEqual({
-				model: `${primaryModel.provider}/${primaryModel.id}`,
-				apiKey: "key-B",
-			});
-			expect(session.model?.provider).toBe(primaryModel.provider);
-			expect(session.model?.id).toBe(primaryModel.id);
-			await session.dispose();
-			session = undefined;
-		}
-	});
-
-	it("allows model fallback on 402 Payment Required when all sibling credentials are exhausted", async () => {
+	it("allows model fallback on 402 Payment Required", async () => {
 		const primaryModel = getBundledModel("openai", "gpt-4o") ?? getBundledModel("anthropic", "claude-sonnet-4-5");
 		const fallbackModel = getBundledModel("google", "gemini-1.5-pro") ?? getBundledModel("openai", "gpt-4o-mini");
 		if (!primaryModel || !fallbackModel) {
@@ -3612,7 +3328,7 @@ describe("AgentSession retry fallback", () => {
 			},
 		});
 
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 
 		const settings = Settings.isolated({
 			"compaction.enabled": false,
@@ -3686,7 +3402,7 @@ describe("AgentSession retry fallback", () => {
 			},
 		});
 
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 
 		session = new AgentSession({
 			agent,
@@ -3895,7 +3611,7 @@ describe("AgentSession retry fallback", () => {
 		"retry.fallbackOn $fallbackOn: $error failing $failures time(s) requests $requests",
 		async ({ fallbackOn, error, failures, requests, stop }) => {
 			mockSchedulerWaitWithClock();
-			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 			const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 			const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
 			if (!primaryModel || !fallbackModel) {
@@ -4446,7 +4162,7 @@ describe("AgentSession retry fallback", () => {
 			settings: {},
 		},
 		{
-			name: "an account-policy denial and no sibling credential to rotate to",
+			name: "an account-policy denial",
 			failure: {
 				stopReason: "error",
 				errorMessage:

@@ -442,7 +442,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			);
 		};
 		const recovery = new TurnRecovery(host);
-		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({});
 		const cooldown = vi.spyOn(recovery, "noteRetryFallbackCooldown").mockImplementation(() => {});
 		try {
 			const failed: AssistantMessage = {
@@ -495,7 +495,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 
 	it("still attributes a same-provider quota error to the current provider", async () => {
 		const recovery = new TurnRecovery(createHost(model, modelRegistry));
-		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: true });
+		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({});
 		try {
 			const failed: AssistantMessage = {
 				...makeMessage([], model),
@@ -523,7 +523,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		let active = codex;
 		const current = vi.spyOn(host, "model").mockImplementation(() => active);
 		const entered = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<{ switched: boolean }>();
+		const release = Promise.withResolvers<{ blockedUntilMs?: number }>();
 		const mark = vi.spyOn(authStorage.limits, "markReached").mockImplementation(async () => {
 			entered.resolve();
 			return release.promise;
@@ -545,7 +545,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			const recording = recovery.recordUsageLimitOutcome(failed);
 			await entered.promise;
 			active = model;
-			release.resolve({ switched: false });
+			release.resolve({});
 			await recording;
 			expect(mark).toHaveBeenCalledWith("openai-codex", "test-session", expect.any(Object));
 			expect(await recovery.handleRetryableError(failed)).toBe(true);
@@ -562,7 +562,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
 		if (!codex) throw new Error("Expected bundled openai-codex model");
 		const recovery = new TurnRecovery(createHost(model, modelRegistry));
-		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		const mark = vi.spyOn(authStorage.limits, "markReached").mockResolvedValue({});
 		try {
 			const failed: AssistantMessage = {
 				...makeMessage([{ type: "text", text: "Already shown to the user" }], codex),

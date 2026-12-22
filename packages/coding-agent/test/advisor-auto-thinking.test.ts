@@ -184,7 +184,7 @@ describe("advisor auto thinking level", () => {
 				return advisorMock.stream(m, context, options);
 			},
 		);
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 		s.setThinkingLevel(Effort.Low);
 		expect(s.setAdvisorEnabled(true)).toBe(true);
 		const advisor = s.getAdvisorAgent();
@@ -262,7 +262,7 @@ describe("advisor auto thinking level", () => {
 					return advisorMock.stream(m, context, options);
 				},
 			);
-			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 			s.settings.setModelRole("advisor", `${model.provider}/${model.id}:low`);
 			s.setThinkingLevel(Effort.High);
 			expect(s.setAdvisorEnabled(true)).toBe(true);

@@ -376,21 +376,9 @@ export type AuthStorageOptions = {
 /**
  * Outcome of {@link AuthStorage.limits.markReached}.
  *
- * `switched` is `true` when an unblocked same-type sibling credential is
- * available right now, so the caller can retry immediately and the next
- * `getApiKey` will hand it out. When `false`, `retryAtMs` (epoch ms) carries
- * the earliest moment any same-type sibling's temporary block expires —
- * callers should prefer waiting until then over the provider's (often
- * multi-hour) retry-after when it is sooner. Siblings with a live model-policy
- * block for the requested model are skipped: they were refused that model, so
- * their expiry is no recovery. `retryAtMs` is `undefined` when no sibling
- * credentials exist at all, when every blocked sibling was refused the model,
- * or when the session has no tracked credential to rotate away from.
- *
  * `blockedUntilMs` (epoch ms) is the just-blocked credential's own unblock
  * deadline — the later of the caller's retry-after and any exhausted window
- * the usage report reveals. Callers that wait the account out (instead of
- * rotating) must sleep until this, not the error-text hint alone.
+ * the usage report reveals. Wait until this deadline rather than the error-text hint alone.
  *
  * `requestedBlockedUntilMs` (epoch ms) is this mark call's initial deadline,
  * before usage-report correction and longest-wins merging. Callers use it to
@@ -419,8 +407,6 @@ export type AuthStorageOptions = {
  * unset, and the heuristic fallback alone must never authorize a wait.
  */
 export interface UsageLimitMarkResult {
-	switched: boolean;
-	retryAtMs?: number;
 	blockedUntilMs?: number;
 	/** This mark call's initial deadline, before report correction and merging. */
 	requestedBlockedUntilMs?: number;
@@ -737,34 +723,6 @@ export type MarkServiceTierUnavailableOptions = {
  * Code applies after a refused fast-mode request before probing again.
  */
 export const SERVICE_TIER_BLOCK_MS = 30 * 60_000;
-
-/** Resolve a failed request to its credential and rotate if possible. */
-export type RotateCredentialOptions = {
-	error?: unknown;
-	modelId?: string;
-	/** Provider base URL for usage-report probes during a usage-limit block. */
-	baseUrl?: string;
-	apiKey?: string;
-	credentialId?: number;
-	signal?: AbortSignal;
-	/** Whether to wait for a briefly blocked sibling; defaults to true. The failed credential is blocked either way. */
-	waitForSibling?: boolean;
-};
-
-/**
- * Outcome of {@link LimitsApi.rotate}.
- *
- * `switched` is `true` when a usable same-type sibling credential is available,
- * so the caller's next resolve hands it out. `afterSiblingWait` is `true` when
- * no sibling was free at the failure but rotation slept out a sibling's short
- * block (e.g. a Cloud Code Assist capacity 429 that resets in under a second);
- * the freed credential may be one the caller already sent in this request, so
- * attempted-bearer dedupe must let it through once.
- */
-export interface CredentialRotation {
-	switched: boolean;
-	afterSiblingWait?: boolean;
-}
 
 /** Controller accepted by {@link OAuthApi.login}; onAuth/onPrompt are required. */
 export type OAuthLoginController = OAuthController & {
@@ -1101,13 +1059,6 @@ export interface SessionsApi {
 	 */
 	pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean;
 	/**
-	 * Release a session's sticky credential so its next {@link getApiKey} call
-	 * re-runs native pool ranking. This never blocks or penalizes the released
-	 * account; usage-aware routing uses it when another sibling has more
-	 * headroom, before considering a model/provider fallback.
-	 */
-	release(provider: string, sessionId: string): boolean;
-	/**
 	 * Read-only display and usage-attribution surface: the credential row that
 	 * most recently served `sessionId` for `provider`, including API-key rows
 	 * (which carry no OAuth identity). Selection, ranking, and rotation never
@@ -1225,51 +1176,17 @@ export interface HealthApi {
 	check(options?: CheckCredentialsOptions): Promise<CredentialHealthResult[]>;
 }
 
-/** Usage-limit blocking and credential rotation operations. */
+/** Usage limits, tier refusals and credential invalidation. */
 export interface LimitsApi {
 	/**
 	 * Marks the current session's credential as temporarily blocked due to usage limits.
 	 * Uses usage reports to determine accurate reset time when available.
-	 * Returns whether a sibling credential is available now; when none is, also
-	 * reports the earliest time a blocked sibling becomes available again so
-	 * callers can wait for the sibling instead of the provider's full window.
 	 */
 	markReached(
 		provider: string,
 		sessionId: string | undefined,
 		options?: MarkUsageLimitOptions,
 	): Promise<UsageLimitMarkResult>;
-	/**
-	 * Rotate away from the credential that failed after a retryable auth error —
-	 * step (c) of the auth-retry policy. Prefer the failed stored row id supplied
-	 * in `options.credentialId`, then the failed bearer supplied in
-	 * `options.apiKey`, so overlapping requests cannot redirect rotation through
-	 * stale session stickiness. Fall back to the session-sticky credential only
-	 * when neither explicit target is available. For hard-auth errors, an explicit
-	 * target that no longer matches storage returns `false` without mutation.
-	 * Delayed usage-limit and account-policy errors may instead recover the durable
-	 * OAuth row from the bearer fingerprint recorded when the request resolved.
-	 *
-	 * - usage-limit / account-rate-limit error → {@link AuthStorage.limits.markReached}
-	 *   (temporary block via its own backoff — default plus server usage-report
-	 *   reset; sticky left intact so the next resolve re-ranks around the block).
-	 * - exact model-entitlement denial (Codex ChatGPT account or Cursor plan) →
-	 *   temporarily block only that requested model, then rotate.
-	 * - other account-scoped policy denial → temporarily block that account
-	 *   without marking its credential suspect, then rotate through siblings.
-	 * - otherwise (hard 401 / auth failure) → mark the credential suspect (or
-	 *   reload when no broker hook is wired) and block it, then drop matching
-	 *   sticky state.
-	 *
-	 * For usage-limit and account-policy failures with no free sibling, waits
-	 * (abortable via `options.signal`) when a sibling's block expires within a
-	 * few seconds, then reports `afterSiblingWait`, unless `options.waitForSibling` is false.
-	 */
-	rotate(
-		provider: string,
-		sessionId: string | undefined,
-		options?: RotateCredentialOptions,
-	): Promise<CredentialRotation>;
 	/**
 	 * Record that the provider refused `serviceTier` on `modelId` for one
 	 * credential (fast mode not enabled, out of usage credits, fast-mode rate

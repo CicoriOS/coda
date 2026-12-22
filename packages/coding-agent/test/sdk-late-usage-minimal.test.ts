@@ -76,7 +76,7 @@ describe("SDK delayed quota error after a provider switch", () => {
 			session.subscribe(event => {
 				if (event.type === "message_end" && event.message.role === "assistant") messages.push(event.message);
 			});
-			const mark = vi.spyOn(auth.limits, "markReached").mockResolvedValue({ switched: false });
+			const mark = vi.spyOn(auth.limits, "markReached").mockResolvedValue({});
 			const prompting = session.prompt("hello");
 			await started.promise;
 			session.agent.setModel(anthropic);
@@ -154,7 +154,7 @@ describe("SDK delayed quota error after a provider switch", () => {
 			cacheWarming: "off",
 		});
 		cleanups.push(() => session.dispose());
-		const mark = vi.spyOn(auth.limits, "markReached").mockResolvedValue({ switched: false });
+		const mark = vi.spyOn(auth.limits, "markReached").mockResolvedValue({});
 		session.subscribe(event => {
 			if (event.type === "auto_retry_start") retryDelays.push(event.delayMs);
 			if (event.type === "auto_retry_start" || event.type === "auto_retry_end") retryEvents.push(event.type);

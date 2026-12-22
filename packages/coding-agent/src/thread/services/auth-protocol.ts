@@ -32,7 +32,6 @@ import type {
 	ClientUsageSummary,
 	CredentialDisabledEvent,
 	CredentialHealthResult,
-	CredentialRotation,
 	DisabledCredentialSummary,
 	InvalidateCredentialMatchingOptions,
 	MarkServiceTierUnavailableOptions,
@@ -52,7 +51,6 @@ import type {
 	ObservedUsageInput,
 	Provider,
 	ResolvedApiKey,
-	RotateCredentialOptions,
 	ServiceTier,
 	StoredAuthCredential,
 	StoredCredentialBlock,
@@ -196,7 +194,6 @@ export type AuthStorageProtocol = {
 		[provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }],
 		boolean
 	>;
-	"sessions.release": RpcMethod<[provider: string, sessionId: string], boolean>;
 
 	"usage.reports": RpcMethod<[options?: WireUsageReportsOptions], UsageReport[] | null>;
 	"usage.ingestHeaders": RpcMethod<
@@ -228,10 +225,6 @@ export type AuthStorageProtocol = {
 	"limits.markReached": RpcMethod<
 		[provider: string, sessionId: string | undefined, options?: MarkUsageLimitOptions],
 		UsageLimitMarkResult
-	>;
-	"limits.rotate": RpcMethod<
-		[provider: string, sessionId: string | undefined, options?: RotateCredentialOptions],
-		CredentialRotation
 	>;
 	"limits.markServiceTierUnavailable": RpcMethod<
 		[provider: string, options: MarkServiceTierUnavailableOptions],

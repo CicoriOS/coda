@@ -30,7 +30,6 @@ import type {
 	ClientUsageSummary,
 	CredentialDisabledEvent,
 	CredentialHealthResult,
-	CredentialRotation,
 	CredentialsApi,
 	DisabledCredentialSummary,
 	HealthApi,
@@ -54,7 +53,6 @@ import type {
 	ObservedUsageInput,
 	Provider,
 	ResolvedApiKey,
-	RotateCredentialOptions,
 	ServiceTier,
 	SessionsApi,
 	StoredAuthCredential,
@@ -383,9 +381,6 @@ class RemoteSessions implements SessionsApi {
 	pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean {
 		return this.#remote.callSync("sessions.pin", provider, sessionId, credentialId, options);
 	}
-	release(provider: string, sessionId: string): boolean {
-		return this.#remote.callSync("sessions.release", provider, sessionId);
-	}
 }
 
 class RemoteUsage implements UsageApi {
@@ -495,13 +490,6 @@ class RemoteLimits implements LimitsApi {
 		options?: MarkUsageLimitOptions,
 	): Promise<UsageLimitMarkResult> {
 		return this.#remote.call("limits.markReached", provider, sessionId, options);
-	}
-	rotate(
-		provider: string,
-		sessionId: string | undefined,
-		options?: RotateCredentialOptions,
-	): Promise<CredentialRotation> {
-		return this.#remote.call("limits.rotate", provider, sessionId, options);
 	}
 	markServiceTierUnavailable(provider: string, options: MarkServiceTierUnavailableOptions): Promise<boolean> {
 		return this.#remote.call("limits.markServiceTierUnavailable", provider, options);

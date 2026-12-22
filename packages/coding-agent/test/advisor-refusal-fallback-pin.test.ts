@@ -128,7 +128,7 @@ describe("advisor classifier-refusal fallback", () => {
 				return advisorMock.stream(model, context, options);
 			},
 		});
-		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({});
 		const s = session;
 		const fellBack = Promise.withResolvers<void>();
 		s.subscribe(event => {

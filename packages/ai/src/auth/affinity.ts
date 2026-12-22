@@ -281,16 +281,4 @@ export class SessionAffinity implements SessionsApi {
 		this.record(provider, sessionId, "oauth", index, restoredAtMs, restoredAtMs === undefined);
 		return true;
 	}
-
-	/**
-	 * Release a session's sticky credential so its next `KeyCascade.get` call
-	 * re-runs native pool ranking. This never blocks or penalizes the released
-	 * account; usage-aware routing uses it when another sibling has more
-	 * headroom, before considering a model/provider fallback.
-	 */
-	release(provider: string, sessionId: string): boolean {
-		if (!this.get(provider, sessionId)) return false;
-		this.clear(provider, sessionId);
-		return true;
-	}
 }

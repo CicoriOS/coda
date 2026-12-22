@@ -5,6 +5,7 @@
 ### Removed
 
 - Credential resolvers no longer switch accounts on rejection. Only bearer failures trigger a refresh.
+- Removed account rotation, sibling waits and the `sessions.release` and `limits.rotate` APIs.
 - Removed the auth broker, gateway and server-side protocol adapters.
 - Removed built-in provider logins, environment key lookup and quota adapters. Extensions can still register OAuth and usage providers.
 - Removed per-session OAuth allowlists and inherited account selection.

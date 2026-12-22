@@ -438,40 +438,6 @@ describe("AuthStorage model usage health", () => {
 		expect(health).toEqual({ state: "unknown", accounts: [] });
 	});
 
-	it("releases a reserve account so native ranking selects a healthy sibling", async () => {
-		const store = makeStore([apiKeyRow(1, "login"), apiKeyRow(2, "login")]);
-		store.setCache(
-			"session:sticky:anthropic:session-1",
-			JSON.stringify({ type: "api_key", index: 0, credentialId: 1, lastUsedAtMs: Date.now() }),
-			Math.floor(Date.now() / 1000) + 3600,
-		);
-		const storage = new AuthStorage(store, {
-			usageProviderResolver: provider =>
-				provider === "anthropic"
-					? makeUsageProvider({
-							"key-1": report("key-1", [limit("short", 0.95)]),
-							"key-2": report("key-2", [limit("short", 0.2)]),
-						})
-					: undefined,
-			rankingStrategyResolver: provider => (provider === "anthropic" ? strategy : undefined),
-			configValueResolver: async value => value,
-		});
-		await storage.credentials.reload();
-		storages.push(storage);
-		const health = await storage.health.model("anthropic", {
-			modelId: "claude",
-			sessionId: "session-1",
-			reserveFraction: 0.1,
-		});
-		expect(health.state).toBe("healthy");
-		expect(health.accounts.find(account => account.selected)).toMatchObject({
-			credentialId: 1,
-			state: "reserve",
-		});
-		expect(storage.sessions.release("anthropic", "session-1")).toBe(true);
-		expect(await storage.keys.get("anthropic", "session-1", { modelId: "claude" })).toBe("key-2");
-	});
-
 	it("returns unknown for static overrides that bypass the native pool", async () => {
 		const storage = await createStorage([oauthRow(1)], {
 			"account-1": report("account-1", [limit("short", 1)]),

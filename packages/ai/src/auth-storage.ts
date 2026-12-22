@@ -9,7 +9,7 @@
  * - `sessions` — session → account pins
  * - `usage` — usage reports, header ingestion, history
  * - `health` — model pool health and per-credential auth probes
- * - `limits` — usage-limit marking and credential rotation
+ * - `limits` — usage-limit marking and credential invalidation
  * - `blocks` — persisted rate-limit blocks (auth-broker server seam)
  *
  * The namespaces come from an {@link AuthStorageBackend}. The default backend

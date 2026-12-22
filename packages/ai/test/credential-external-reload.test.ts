@@ -93,30 +93,6 @@ describe("credential pool visibility across processes", () => {
 		storages.length = 0;
 	});
 
-	it("rotates onto an account another process added mid-session", async () => {
-		const rows = [oauthRow(1)];
-		const { store, commitExternally } = makeExternallyMutableStore(rows);
-		const storage = new AuthStorage(store, { configValueResolver: async value => value });
-		storages.push(storage);
-		await storage.credentials.reload();
-
-		// Rotation attributes the failure to the session's pinned credential, so
-		// establish the pin the way a real turn does.
-		expect(await storage.keys.get("anthropic", "session-1")).toBe("access-1");
-
-		const usageLimitError = Object.assign(new Error("429 usage limit reached"), { status: 429 });
-
-		// Sole account is spent: nothing to rotate onto.
-		expect((await storage.limits.rotate("anthropic", "session-1", { error: usageLimitError })).switched).toBe(false);
-
-		commitExternally(oauthRow(2));
-
-		// The new account is usable, so the same session must switch to it rather
-		// than report the provider exhausted.
-		expect((await storage.limits.rotate("anthropic", "session-1", { error: usageLimitError })).switched).toBe(true);
-		expect(await storage.keys.get("anthropic", "session-1")).toBe("access-2");
-	});
-
 	it("selects an account another process added, with no rotation in between", async () => {
 		const rows: StoredAuthCredential[] = [];
 		const { store, commitExternally } = makeExternallyMutableStore(rows);
@@ -175,34 +151,10 @@ describe("credential pool visibility across processes", () => {
 		await storage.credentials.reload();
 		const afterInitialLoad = listCalls;
 
-		const usageLimitError = Object.assign(new Error("429 usage limit reached"), { status: 429 });
-		await storage.limits.rotate("anthropic", "session-1", { error: usageLimitError });
+		await storage.limits.markReached("anthropic", "session-1");
 
 		// An unchanged store is a `PRAGMA data_version` read, never a re-list.
 		expect(listCalls).toBe(afterInitialLoad);
-	});
-
-	it("does not blame a sibling when another process deletes the pinned account", async () => {
-		const rows = [oauthRow(1), oauthRow(2)];
-		const { store, removeExternally, blocks } = makeExternallyMutableStore(rows);
-		const storage = new AuthStorage(store, { configValueResolver: async value => value });
-		storages.push(storage);
-		await storage.credentials.reload();
-
-		expect(storage.sessions.pin("anthropic", "session-1", 1)).toBe(true);
-		expect(await storage.keys.get("anthropic", "session-1")).toBe("access-1");
-
-		// The pool is an index-ordered snapshot, so deleting the pinned row moves
-		// the sibling into its slot.
-		removeExternally(1);
-
-		const usageLimitError = Object.assign(new Error("429 usage limit reached"), { status: 429 });
-		const switched = await storage.limits.rotate("anthropic", "session-1", { error: usageLimitError });
-
-		// The failure belongs to an account that is gone; the sibling that took
-		// index 0 must not be blocked for it.
-		expect(switched.switched).toBe(false);
-		expect([...blocks.keys()].filter(key => key.startsWith("2:"))).toEqual([]);
 	});
 
 	it("keeps a block on its own account after another process removes an earlier row", async () => {
@@ -217,13 +169,13 @@ describe("credential pool visibility across processes", () => {
 		await storage.credentials.reload();
 
 		const limited = { retryAfterMs: 60 * 60_000, credentialId: 2 };
-		expect((await storage.limits.markReached("anthropic", undefined, limited)).switched).toBe(true);
+		await storage.limits.markReached("anthropic", undefined, limited);
 
 		// Removing row 1 shifts rows 2 and 3 down one slot in the snapshot.
 		removeExternally(1);
 
 		// Row 3 was never limited: row 2's block must not follow its old slot onto it.
-		expect((await storage.limits.markReached("anthropic", undefined, limited)).switched).toBe(true);
+		await storage.limits.markReached("anthropic", undefined, limited);
 		expect(await storage.keys.get("anthropic")).toBe("access-3");
 	});
 });

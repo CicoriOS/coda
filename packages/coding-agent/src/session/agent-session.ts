@@ -5516,7 +5516,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 			// Record quota exhaustion before deciding whether this failed turn may be
 			// replayed. Visible/side-effecting output then remains terminal while its
-			// credential is still blocked or rotated exactly once.
+			// quota deadline is still recorded exactly once.
 			await this.#recovery.recordUsageLimitOutcome(msg);
 
 			let compactionResult = COMPACTION_CHECK_NONE;

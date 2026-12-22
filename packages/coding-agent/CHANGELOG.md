@@ -9,6 +9,7 @@
 - Removed `/session pin`, credential pin history and `task.agentAccountPools` restrictions.
 - Removed `token --list`, `token --account` and `bench --account`. Title requests no longer copy account pins.
 - Removed `dry-balance` and `auth.accountPolicies`; retry reserve settings still apply to model fallback.
+- Rate limits and account denials now use model fallback or the current login’s retry deadline instead of trying other accounts.
 
 ## [19.2.1] - 2026-11-25
 

@@ -117,8 +117,7 @@ const EMPTY_STOP_MAX_RETRIES = 3;
 const MALFORMED_FUNCTION_CALL_MAX_RETRIES = 3;
 const STREAM_STALL_CONTINUE_MAX_RETRIES = 3;
 const GENERIC_ABORT_MAX_RETRIES = 2;
-const SIBLING_UNBLOCK_BUFFER_MS = 1_000;
-/** Bounds best-effort usage-limit bookkeeping so a stalled report or sibling probe cannot hold the terminal agent_end event. */
+/** Bound quota bookkeeping so a stalled report cannot hold the terminal agent_end event. */
 const USAGE_LIMIT_BOOKKEEPING_TIMEOUT_MS = 3_000;
 const NON_WHITESPACE_RE = /\S/;
 const USAGE_PREFLIGHT_BLOCKED_PREFIX = "Usage preflight blocked:";
@@ -394,9 +393,7 @@ type RetryPolicyOptions = {
 };
 
 type UsageLimitOutcome = {
-	switchedCredential: boolean;
 	retryAfterMs: number;
-	retryAtMs: number | undefined;
 	blockedUntilMs: number | undefined;
 	priorBlockedUntilMs: number | undefined;
 	priorBlockedUntilTimed: boolean | undefined;
@@ -436,8 +433,6 @@ export class TurnRecovery {
 	 * the exhausted budget, a cancelled wait, an abort), so no turn inherits another turn's walk.
 	 */
 	readonly #refusalWalkTried = new Set<string>();
-	/** Per-model account walk allowance, snapshotted once and cleared when the retry saga ends. */
-	readonly #accountPolicyRotationsRemaining = new Map<string, number>();
 	#requestBodyReadTimeoutRecoveryPromptSequence: number | undefined;
 	#retryPromise: Promise<void> | undefined;
 	#retryResolve: (() => void) | undefined;
@@ -879,16 +874,12 @@ export class TurnRecovery {
 		return this.#maybeApplyUsageAwareFallback(signal, confirmer);
 	}
 
-	/** Applies automatic retry, credential rotation, and model fallback policy. */
+	/** Apply automatic retry and model fallback policy. */
 	handleRetryableError(message: AssistantMessage, options?: RetryPolicyOptions): Promise<boolean> {
 		return this.#handleRetryableError(message, options);
 	}
 
-	/**
-	 * Records a usage-limit failure before replay eligibility decides whether the
-	 * failed turn may be discarded. Returns whether credential recovery switched
-	 * the active account.
-	 */
+	/** Record quota timing before replay eligibility is decided. Returns whether the failure was applicable. */
 	async recordUsageLimitOutcome(message: AssistantMessage): Promise<boolean> {
 		if (this.inference?.stop || message.errorCode === "retry_limit_exceeded") return false;
 		if (message.stopReason !== "error") return false;
@@ -905,10 +896,7 @@ export class TurnRecovery {
 			const parsedRetryAfterMs = this.#parseRetryAfterMsFromError(errorMessage);
 			const retryAfterMs = parsedRetryAfterMs ?? calculateRateLimitBackoffMs(parseRateLimitReason(errorMessage));
 			recorded = (async (): Promise<UsageLimitOutcome> => {
-				// This runs on the agent_end path: a stalled usage report or
-				// sibling probe must never hold the run's terminal event. Bound the
-				// bookkeeping and treat a timeout as "no usage report", so the
-				// retry policy falls back to the retry-after hint.
+				// A stalled usage report must not hold the agent_end event.
 				const bookkeepingTimeout = AbortSignal.timeout(USAGE_LIMIT_BOOKKEEPING_TIMEOUT_MS);
 				try {
 					const outcome = await this.#host.modelRegistry.authStorage.limits.markReached(
@@ -925,9 +913,7 @@ export class TurnRecovery {
 						},
 					);
 					return {
-						switchedCredential: outcome.switched,
 						retryAfterMs,
-						retryAtMs: outcome.retryAtMs,
 						blockedUntilMs: outcome.blockedUntilMs,
 						priorBlockedUntilMs: outcome.priorBlockedUntilMs,
 						priorBlockedUntilTimed: outcome.priorBlockedUntilTimed,
@@ -936,9 +922,7 @@ export class TurnRecovery {
 				} catch (error) {
 					if (!bookkeepingTimeout.aborted) throw error;
 					return {
-						switchedCredential: false,
 						retryAfterMs,
-						retryAtMs: undefined,
 						blockedUntilMs: undefined,
 						priorBlockedUntilMs: undefined,
 						priorBlockedUntilTimed: undefined,
@@ -948,7 +932,8 @@ export class TurnRecovery {
 			})();
 			this.#usageLimitOutcomes.set(message, recorded);
 		}
-		return (await recorded).switchedCredential;
+		await recorded;
+		return true;
 	}
 
 	/** Prompts after transient overlap with a prior agent run. `onClaimed` fires synchronously
@@ -980,7 +965,6 @@ export class TurnRecovery {
 	resolveRetry(): void {
 		this.#refusalWalkTried.clear();
 		this.#midStreamRefusalResampled = false;
-		this.#accountPolicyRotationsRemaining.clear();
 		if (this.#retryResolve) {
 			this.#retryResolve();
 			this.#retryResolve = undefined;
@@ -1044,11 +1028,9 @@ export class TurnRecovery {
 
 	#retryRecoveryKind(
 		id: number,
-		switchedCredential: boolean,
 		switchedModel: boolean,
 		delayMs: number,
 	): AssistantRetryRecoveryKind {
-		if (switchedCredential) return "credential";
 		if (switchedModel) return "model";
 		if (AIError.is(id, AIError.Flag.UsageLimit) && delayMs > 0) return "wait";
 		return "plain";
@@ -1061,9 +1043,7 @@ export class TurnRecovery {
 		} else if (recovery === "plain") {
 			parts.push("error");
 		}
-		if (recovery === "credential") {
-			parts.push("switched account");
-		} else if (recovery === "model") {
+		if (recovery === "model") {
 			parts.push("switched model");
 		} else if (recovery === "wait") {
 			parts.push("waited");
@@ -1075,7 +1055,7 @@ export class TurnRecovery {
 	async #recordPendingRetryError(
 		message: AssistantMessage,
 		id: number,
-		options: { switchedCredential: boolean; switchedModel: boolean; delayMs: number },
+		options: { switchedModel: boolean; delayMs: number },
 	): Promise<void> {
 		await this.persistTerminalEmptyErrorTurn(message);
 		const persistenceKey = sessionMessagePersistenceKey(message);
@@ -1091,7 +1071,7 @@ export class TurnRecovery {
 		if (!branchEntry) return;
 		if (this.#pendingRetryErrors.some(error => error.entryId === branchEntry.id)) return;
 		const rateLimited = AIError.is(id, AIError.Flag.UsageLimit);
-		const recovery = this.#retryRecoveryKind(id, options.switchedCredential, options.switchedModel, options.delayMs);
+		const recovery = this.#retryRecoveryKind(id, options.switchedModel, options.delayMs);
 		const note = this.#retryRecoveryNote(recovery, rateLimited);
 		this.#pendingRetryErrors.push({
 			entryId: branchEntry.id,
@@ -1683,7 +1663,7 @@ export class TurnRecovery {
 
 	/**
 	 * Check if an error is retryable (transient errors, usage limits, or
-	 * account-scoped policy denials that can rotate credentials).
+	 * account-scoped denials eligible for model fallback).
 	 * Context overflow is NOT retryable (handled by compaction instead).
 	 */
 	isRetryableError(message: AssistantMessage): boolean {
@@ -1707,7 +1687,7 @@ export class TurnRecovery {
 		const contextWindow = this.#host.model()?.contextWindow ?? 0;
 		if (AIError.isContextOverflow(message, contextWindow)) return false;
 
-		// Credential rotation and classifier fallbacks are safe only before
+		// Automatic provider and classifier fallbacks are safe only before
 		// committed text, images, tool calls, or server tools. Thinking-only
 		// output remains replay-safe. A classifier refusal, malformed-function
 		// response, or retriable transport error (the provider stream died
@@ -2137,15 +2117,7 @@ export class TurnRecovery {
 		if (signal.aborted || !routedModelsAreEqual(this.#host.model(), currentModel)) return false;
 		const selectedAccount = health.accounts.find(account => account.selected);
 		if (health.state === "healthy") {
-			// A healthy sibling does not end the selected account's reserve episode.
-			if (selectedAccount?.state === "healthy") this.#usageReserveApproval = undefined;
-			if (
-				selectedAccount &&
-				selectedAccount.state !== "healthy" &&
-				health.accounts.some(account => account.state === "healthy")
-			) {
-				this.#host.modelRegistry.authStorage.sessions.release(currentModel.provider, this.#host.sessionId());
-			}
+			this.#usageReserveApproval = undefined;
 			return false;
 		}
 		// Missing quota data is not evidence that the reserve episode ended.
@@ -2264,19 +2236,6 @@ export class TurnRecovery {
 					);
 					if (stale()) return undefined;
 					if (candidateHealth.state === "depleted" || candidateHealth.state === "reserve") continue;
-					if (candidateHealth.state === "healthy") {
-						const selected = candidateHealth.accounts.find(account => account.selected);
-						if (
-							selected &&
-							selected.state !== "healthy" &&
-							candidateHealth.accounts.some(account => account.state === "healthy")
-						) {
-							this.#host.modelRegistry.authStorage.sessions.release(
-								candidateModel.provider,
-								this.#host.sessionId(),
-							);
-						}
-					}
 				} catch {
 					if (stale()) return undefined;
 					// Unknown usage fails open for an otherwise valid fallback.
@@ -2807,7 +2766,7 @@ export class TurnRecovery {
 	}
 
 	/**
-	 * Handle retryable errors with exponential backoff, credential rotation, and
+	 * Handle retryable errors with exponential backoff and
 	 * model-fallback chains. Also entered for NON-retryable errors when a switch
 	 * is the recovery (`fireworksFastFallback`, `hardErrorFallback`): then a
 	 * successful model switch retries immediately, and a failed switch surfaces
@@ -2867,12 +2826,7 @@ export class TurnRecovery {
 			this.#retryResolve = resolve;
 		}
 
-		// All attempts on the current model are spent. Don't fail yet: the
-		// fallback chain below gets one last consult. Credential rotation can
-		// consume the entire budget without the fallback branch ever running
-		// (every rotation sets switchedCredential and skips it), so without
-		// this last resort a provider-wide usage cap never fails over to the
-		// configured chain.
+		// A spent same-model budget still permits a final fallback-chain consult.
 		const maxRetries = this.#isBoundedThinkingStreamClose(message)
 			? Math.min(retrySettings.maxRetries, 1)
 			: retrySettings.maxRetries;
@@ -2881,7 +2835,7 @@ export class TurnRecovery {
 
 		const errorMessage = message.errorMessage || "Unknown error";
 		const id = this.#classifyRetryMessage(message);
-		// Terminal gateway responses never enter account rotation or same-model backoff.
+		// Terminal gateway responses never enter same-model backoff.
 		if (inference?.stop) {
 			const model = this.#host.model();
 			if (!model || model.capabilities?.instant || this.#host.modelFallbackDisabled?.() ||
@@ -2890,7 +2844,7 @@ export class TurnRecovery {
 					formatRetryFallbackSelector(model, this.#host.thinkingLevel()), message,
 				))) return false;
 			inference.stop = undefined;
-			return this.#scheduleRetry(message, generation, maxRetries, false, false, true, 0);
+			return this.#scheduleRetry(message, generation, maxRetries, false, true, 0);
 		}
 		const requestProvider = (message as IssuedProviderAssistantMessage)[kUsageLimitRequestProvider];
 		const oldProviderLimitFor = (model: Model | undefined): boolean =>
@@ -2941,87 +2895,30 @@ export class TurnRecovery {
 			const reasonBackoffMs = calculateRateLimitBackoffMs(rateLimitReason);
 			if (reasonBackoffMs > delayMs) delayMs = reasonBackoffMs;
 		}
-		let switchedCredential = false;
 		let switchedModel = false;
 		// Set when a usage-limit error pinned the wait to credential
 		// availability — suppresses the generic retry-after bump below.
 		let usageLimitWaitMs: number | undefined;
-		let siblingAvailabilityWaitMs =
-			recordedUsageLimitOutcome?.retryAtMs === undefined
-				? undefined
-				: Math.max(0, recordedUsageLimitOutcome.retryAtMs - Date.now()) + SIBLING_UNBLOCK_BUFFER_MS;
-
 		if (staleOpenAIResponsesReplayError) {
 			this.#host.resetCurrentResponsesProviderSession("stale replay error");
 		}
 
 		if (!staleOpenAIResponsesReplayError && recordedUsageLimitOutcome) {
-			if (recordedUsageLimitOutcome.switchedCredential && !retryBudgetExhausted) {
-				switchedCredential = true;
-				delayMs = 0;
-			} else {
-				// No sibling credential is usable right now. Wait for whichever
-				// comes first: the current account's actual unblock deadline, or
-				// the earliest moment a temporarily blocked sibling frees up
-				// (e.g. a 60s post-401 block or a 5-min usage-probe block) — the
-				// next attempt's getApiKey re-ranks and picks it up. Without the
-				// sibling minimum, one short-lived sibling block escalates a
-				// recoverable situation into the provider's multi-hour wait and
-				// trips the fail-fast cap below.
-				// The deadline merges every independent provider signal by
-				// longest-wins (mirroring extractRetryHint): the error-text hint
-				// (or heuristic fallback when hintless), the credential block
-				// the mark call persisted, and — when the usage report is a
-				// complete authority — its own reset, which replaces the
-				// heuristic instead of sleeping a guess.
-				usageLimitWaitMs = recordedUsageLimitOutcome.retryAfterMs;
-				if (recordedUsageLimitOutcome.reportResetAtMs !== undefined && parsedRetryAfterMs === undefined) {
-					// A hintless error can still carry an authoritative
-					// usage-report window: it replaces THIS call's 30-minute
-					// heuristic guess in both directions — sleeping the guess
-					// past a shorter reported reset overshoots, and vice
-					// versa.
-					usageLimitWaitMs = Math.max(0, recordedUsageLimitOutcome.reportResetAtMs - Date.now());
-				}
-				if (
-					recordedUsageLimitOutcome.priorBlockedUntilMs !== undefined &&
-					recordedUsageLimitOutcome.priorBlockedUntilTimed === true
-				) {
-					// The merged deadline below masks a pre-existing block
-					// shorter than this call's heuristic fallback (longest-wins
-					// in the mark). The prior deadline is that block's own
-					// provenance — an earlier response's provider-stated
-					// window — and must survive this call's heuristic guess:
-					// waking before it retries a still-blocked credential. A
-					// prior deadline that was itself only a heuristic guess
-					// carries no such authority and must not extend the wait
-					// past an authoritative report window.
-					const priorRemainingMs = Math.max(0, recordedUsageLimitOutcome.priorBlockedUntilMs - Date.now());
-					if (priorRemainingMs > usageLimitWaitMs) usageLimitWaitMs = priorRemainingMs;
-				}
-				if (recordedUsageLimitOutcome.blockedUntilMs !== undefined) {
-					// The stored deadline merges every mark call for this
-					// credential (longest-wins). Only a deadline past what
-					// THIS call requested — a longer report window, or a
-					// longer block an earlier sibling-session response stored
-					// for the shared credential — may override the wait:
-					// retrying before the credential's actual unblock time
-					// re-hits the cap, but this call's own heuristic
-					// contribution must not re-inflate over the authoritative
-					// report window above.
-					const requestedBlockedUntilMs = Date.now() + (recordedUsageLimitOutcome.retryAfterMs ?? 0);
-					if (recordedUsageLimitOutcome.blockedUntilMs > requestedBlockedUntilMs) {
-						const blockedRemainingMs = Math.max(0, recordedUsageLimitOutcome.blockedUntilMs - Date.now());
-						if (blockedRemainingMs > usageLimitWaitMs) usageLimitWaitMs = blockedRemainingMs;
-					}
-				}
-				if (siblingAvailabilityWaitMs !== undefined && siblingAvailabilityWaitMs < usageLimitWaitMs) {
-					usageLimitWaitMs = siblingAvailabilityWaitMs;
-				}
-				if (usageLimitWaitMs > delayMs) {
-					delayMs = usageLimitWaitMs;
-				}
+			// A complete usage report replaces a heuristic wait, but never overrides
+			// a longer provider-stated deadline already recorded for this credential.
+			const { retryAfterMs, reportResetAtMs, priorBlockedUntilTimed, priorBlockedUntilMs, blockedUntilMs } =
+				recordedUsageLimitOutcome;
+			const now = Date.now();
+			usageLimitWaitMs = reportResetAtMs !== undefined && parsedRetryAfterMs === undefined
+				? Math.max(0, reportResetAtMs - now)
+				: retryAfterMs;
+			if (priorBlockedUntilTimed && priorBlockedUntilMs !== undefined) {
+				usageLimitWaitMs = Math.max(usageLimitWaitMs, priorBlockedUntilMs - now);
 			}
+			if (blockedUntilMs !== undefined && blockedUntilMs > now + retryAfterMs) {
+				usageLimitWaitMs = Math.max(usageLimitWaitMs, blockedUntilMs - now);
+			}
+			delayMs = Math.max(delayMs, usageLimitWaitMs);
 		}
 
 		const currentModel = this.#host.model();
@@ -3031,51 +2928,12 @@ export class TurnRecovery {
 			recordedUsageLimitOutcome = undefined;
 			parsedRetryAfterMs = undefined;
 			usageLimitWaitMs = undefined;
-			siblingAvailabilityWaitMs = undefined;
-			switchedCredential = false;
 			delayMs = calculateRetryBackoffDelayMs(retrySettings.baseDelayMs, this.#retryAttempt);
 		}
 		const allowModelFallback = options?.allowModelFallback !== false && !this.#host.modelFallbackDisabled?.();
 		const currentSelector = currentModel
 			? formatRetryFallbackSelector(currentModel, this.#host.thinkingLevel())
 			: undefined;
-		if (accountPolicyDenial && currentModel) {
-			const accountPolicyKey = `${currentModel.provider}/${currentModel.id}`;
-			const rotationsRemaining =
-				this.#accountPolicyRotationsRemaining.get(accountPolicyKey) ??
-				Math.max(0, this.#host.modelRegistry.authStorage.credentials.list(currentModel.provider).length - 1);
-			this.#accountPolicyRotationsRemaining.set(accountPolicyKey, Math.max(0, rotationsRemaining - 1));
-			// `rotate` may sleep out a sibling's short block; register its signal
-			// as the retry controller so `abortRetry()` cancels that wait exactly
-			// like the backoff sleep below.
-			const rotateAbortController = new AbortController();
-			this.#retryAbortController?.abort();
-			this.#retryAbortController = rotateAbortController;
-			try {
-				const rotation = await this.#host.modelRegistry.authStorage.limits.rotate(
-					currentModel.provider,
-					this.#host.sessionId(),
-					{
-						error: message.errorClassificationMessage ?? errorMessage,
-						modelId: currentModel.id,
-						baseUrl: currentModel.baseUrl,
-						signal: rotateAbortController.signal,
-						waitForSibling: rotationsRemaining > 0,
-					},
-				);
-				switchedCredential = rotation.switched;
-				// Rotation is advisory: expired blocks or a repeatedly offered sibling
-				// must not retry beyond one pool traversal in this saga.
-				switchedCredential &&= rotationsRemaining > 0;
-			} catch (error) {
-				if (!rotateAbortController.signal.aborted) throw error;
-				if (this.#retryAbortController !== rotateAbortController) return false;
-				return this.#endCancelledRetry();
-			} finally {
-				if (this.#retryAbortController === rotateAbortController) this.#retryAbortController = undefined;
-			}
-			if (switchedCredential) delayMs = 0;
-		}
 		// A thinking-loop abort is not a provider failure — it is the loop guard
 		// asking for a same-model resample, paired with a hidden
 		// `thinking-loop-redirect` notice that only makes sense on the model that
@@ -3090,18 +2948,7 @@ export class TurnRecovery {
 		// budget is spent, the chain keeps its last-resort consult.
 		const sameModelSteerReplay =
 			!retryBudgetExhausted && AIError.isCodexSteerRejection({ api: currentModel?.api, errorMessage });
-		const effectiveUsageLimitWaitMs =
-			usageLimitWaitMs ??
-			(siblingAvailabilityWaitMs === undefined
-				? (recordedUsageLimitOutcome?.retryAfterMs ?? parsedRetryAfterMs)
-				: Math.min(
-						recordedUsageLimitOutcome?.retryAfterMs ?? parsedRetryAfterMs ?? Infinity,
-						siblingAvailabilityWaitMs,
-					));
-		const waitForSiblingCredential =
-			siblingAvailabilityWaitMs !== undefined &&
-			effectiveUsageLimitWaitMs !== undefined &&
-			effectiveUsageLimitWaitMs <= retrySettings.maxDelayMs;
+		const effectiveUsageLimitWaitMs = usageLimitWaitMs ?? recordedUsageLimitOutcome?.retryAfterMs ?? parsedRetryAfterMs;
 		const longUsageLimitFallback =
 			currentModel !== undefined &&
 			resolveModelPolicy(currentModel).catalog.longUsageLimitFallback === true &&
@@ -3112,7 +2959,7 @@ export class TurnRecovery {
 			(!this.#hasReplayUnsafeOutput(message) || this.#unexecutedToolCallsReplaySafe(message));
 
 		// Fail-fast cap: if the provider asks us to wait longer than
-		// retry.maxDelayMs and we have no fallback credential or model to
+		// retry.maxDelayMs and we have no fallback model to
 		// switch to, surface the error instead of sleeping. Defends against
 		// 3-hour Anthropic rate-limit windows that would otherwise leave a
 		// subagent (or interactive session) silently hung. The original
@@ -3191,7 +3038,6 @@ export class TurnRecovery {
 
 		if (
 			!staleOpenAIResponsesReplayError &&
-			!switchedCredential &&
 			!stripDemotedReasoning &&
 			!resampleMidStreamRefusal &&
 			currentSelector
@@ -3217,20 +3063,13 @@ export class TurnRecovery {
 				!staleUsageLimit &&
 				!thinkingLoop &&
 				!sameModelSteerReplay &&
-				(!waitForSiblingCredential || billingCap) &&
 				!refusalWalkRepeats &&
 				!this.#isFirstAttemptMidStreamSocketDrop(message, id, retryBudgetExhausted)
 			) {
 				if (classifierRefusal) {
 					this.#refusalWalkTried.add(refusalWalkKey);
 				} else {
-					// A usage-limit wait already knows when this provider can serve
-					// the session again (report reset, merged credential block,
-					// sibling unblock); cooling down for less sends the revert back
-					// to a still-exhausted primary. A switched credential means a
-					// sibling is free now, and that wait covers only the spent one.
-					const usageCooldownMs = recordedUsageLimitOutcome?.switchedCredential ? undefined : usageLimitWaitMs;
-					this.noteRetryFallbackCooldown(currentSelector, usageCooldownMs ?? parsedRetryAfterMs, errorMessage);
+					this.noteRetryFallbackCooldown(currentSelector, usageLimitWaitMs ?? parsedRetryAfterMs, errorMessage);
 				}
 				switchedModel = await this.#tryRetryModelFallback(currentSelector, message, {
 					excludeProvider: longUsageLimitFallback ? currentModel.provider : undefined,
@@ -3283,7 +3122,7 @@ export class TurnRecovery {
 			this.#retryAttempt = 1;
 			delayMs = 0;
 		} else if (retryBudgetExhausted) {
-			if (!switchedModel && !switchedCredential) {
+			if (!switchedModel) {
 				const attempt = this.#retryAttempt - 1;
 				message.errorMessage = `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${errorMessage}`;
 				await this.#closeRetrySaga(
@@ -3292,17 +3131,12 @@ export class TurnRecovery {
 				);
 				return false;
 			}
-			// A fallback model gets a fresh retry budget. Credential rotation
-			// instead keeps the cumulative attempt count while bypassing the
-			// same-route budget: every distinct account must be tried first.
-			if (switchedModel) {
-				this.#retryAttempt = 1;
-				this.#genericAbortStreak = 0;
-			}
+			// A fallback model gets a fresh retry budget.
+			this.#retryAttempt = 1;
+			this.#genericAbortStreak = 0;
 		}
 		if (
 			(classifierRefusal || accountPolicyDenial) &&
-			!switchedCredential &&
 			!switchedModel &&
 			!stripDemotedReasoning &&
 			!resampleMidStreamRefusal
@@ -3347,7 +3181,7 @@ export class TurnRecovery {
 		}
 
 		// The fail-fast cap (`exceedsDelayCap`, defined above the chain consult).
-		if (!switchedCredential && !switchedModel && (billingCap || exceedsDelayCap(delayMs))) {
+		if (!switchedModel && (billingCap || exceedsDelayCap(delayMs))) {
 			const attempt = this.#retryAttempt;
 			this.#retryAttempt = 0;
 			await this.#closeRetrySaga(
@@ -3365,14 +3199,14 @@ export class TurnRecovery {
 			return false;
 		}
 
-		return this.#scheduleRetry(message, generation, maxRetries, preserveFailedTurn, switchedCredential, switchedModel, delayMs);
+		return this.#scheduleRetry(message, generation, maxRetries, preserveFailedTurn, switchedModel, delayMs);
 	}
 
 	async #scheduleRetry(message: AssistantMessage, generation: number, maxRetries: number,
-		preserveFailedTurn: boolean, switchedCredential: boolean, switchedModel: boolean, delayMs: number): Promise<boolean> {
+		preserveFailedTurn: boolean, switchedModel: boolean, delayMs: number): Promise<boolean> {
 		const id = this.#classifyRetryMessage(message);
 		const errorMessage = message.errorMessage || "Unknown error";
-		await this.#recordPendingRetryError(message, id, { switchedCredential, switchedModel, delayMs });
+		await this.#recordPendingRetryError(message, id, { switchedModel, delayMs });
 		// Quota resets elapse while the machine sleeps; capture the deadline before event delivery.
 		const usageResetDeadline = AIError.is(id, AIError.Flag.UsageLimit) ? Date.now() + delayMs : undefined;
 

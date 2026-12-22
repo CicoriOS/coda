@@ -1077,7 +1077,6 @@ describe("AgentSession advisor toggle", () => {
 			const markUsageLimitReached = vi.spyOn(authStorage.limits, "markReached").mockImplementation(async () => {
 				const deadline = Date.now() + 20;
 				return {
-					switched: false,
 					blockedUntilMs: deadline,
 					requestedBlockedUntilMs: deadline,
 					reportResetAtMs: deadline,
@@ -1142,7 +1141,7 @@ describe("AgentSession advisor toggle", () => {
 			);
 			const markUsageLimitReached = vi
 				.spyOn(authStorage.limits, "markReached")
-				.mockResolvedValue({ switched: false });
+				.mockResolvedValue({});
 			const advisorYielded = Promise.withResolvers<void>();
 			const unsubscribe = quotaSession.subscribe(event => {
 				if (event.type === "advisor_yielded") advisorYielded.resolve();

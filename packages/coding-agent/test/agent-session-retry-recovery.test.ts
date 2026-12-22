@@ -25,7 +25,7 @@ type RecoveryRun = {
 };
 
 const RATE_LIMIT_ERROR =
-	'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}} retry-after-ms=11180000';
+	'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}} retry-after-ms=20';
 const SOCKET_CLOSE_MID_STREAM =
 	"The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
 const RETRIABLE_SERVER_ERROR = "503 service unavailable: overloaded_error";
@@ -159,17 +159,13 @@ describe("AgentSession retry recovery", () => {
 		fixtureDir.removeSync();
 	});
 
-	async function runCredentialRecovery(): Promise<RecoveryRun> {
+	async function runTimedRecovery(): Promise<RecoveryRun> {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {
 			throw new Error("Expected bundled Anthropic test model to exist");
 		}
 
-		authStorage.keys.removeRuntime("anthropic");
-		await authStorage.credentials.set("anthropic", [
-			{ type: "api_key", key: "anthropic-key-1" },
-			{ type: "api_key", key: "anthropic-key-2" },
-		]);
+		authStorage.keys.setRuntime("anthropic", "anthropic-key");
 
 		const mock = createMockModel();
 		const requestedKeys: string[] = [];
@@ -187,7 +183,7 @@ describe("AgentSession retry recovery", () => {
 				if (requestedKeys.length === 1) {
 					mock.push({ throw: RATE_LIMIT_ERROR });
 				} else {
-					mock.push({ content: ["recovered after credential switch"], stopReason: "stop" });
+					mock.push({ content: ["recovered after quota wait"], stopReason: "stop" });
 				}
 				return mock.stream(requestedModel, context, options);
 			},
@@ -295,15 +291,15 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	it("marks a recovered retry error, emits it, persists it, and excludes only model-context replay", async () => {
-		const { sessionManager, retryEndEvents, requestedKeys } = await runCredentialRecovery();
+		const { sessionManager, retryEndEvents, requestedKeys } = await runTimedRecovery();
 
-		expect(new Set(requestedKeys)).toEqual(new Set(["anthropic-key-1", "anthropic-key-2"]));
+		expect(requestedKeys).toEqual(["anthropic-key", "anthropic-key"]);
 		expect(retryEndEvents).toHaveLength(1);
 		expect(retryEndEvents[0]).toMatchObject({ success: true, attempt: 1 });
 		expect(retryEndEvents[0].retryErrors).toHaveLength(1);
 
 		const recoveredEntry = recoveredAssistantEntry(sessionManager);
-		const successfulEntry = successfulAssistantEntry(sessionManager, "recovered after credential switch");
+		const successfulEntry = successfulAssistantEntry(sessionManager, "recovered after quota wait");
 		const recoveredEvent = retryEndEvents[0].retryErrors?.[0];
 		if (!recoveredEvent) {
 			throw new Error("Expected a recovered error payload on auto_retry_end");
@@ -314,15 +310,15 @@ describe("AgentSession retry recovery", () => {
 		}
 		expect(recoveredEvent.entryId).toBe(recoveredEntry.entry.id);
 		expect(recoveredEvent.persistenceKey).toBeString();
-		expect(recoveredEvent.note).toBe("rate-limited; switched account; retried");
+		expect(recoveredEvent.note).toBe("rate-limited; waited; retried");
 		expect(recoveredEvent.retryRecovery).toEqual(recoveredMarker);
 		expect(recoveredEntry.message.stopReason).toBe("error");
 		expect(recoveredEntry.message.retryRecovery).toMatchObject({
 			kind: "auto-retry",
 			status: "recovered",
 			attempt: 1,
-			recovery: "credential",
-			note: "rate-limited; switched account; retried",
+			recovery: "wait",
+			note: "rate-limited; waited; retried",
 			supersededBy: {
 				provider: successfulEntry.message.provider,
 				model: successfulEntry.message.model,
@@ -338,7 +334,7 @@ describe("AgentSession retry recovery", () => {
 		).toBe(false);
 		expect(modelContext.messages.at(-1)).toMatchObject({
 			role: "assistant",
-			content: [{ type: "text", text: "recovered after credential switch" }],
+			content: [{ type: "text", text: "recovered after quota wait" }],
 		});
 
 		const transcriptContext = sessionManager.buildSessionContext({ transcript: true });
@@ -753,7 +749,7 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	it("keeps recovered markers durable across session reload and still excludes them from model context", async () => {
-		const { sessionManager } = await runCredentialRecovery();
+		const { sessionManager } = await runTimedRecovery();
 		const sessionFile = sessionManager.getSessionFile();
 		if (!sessionFile) {
 			throw new Error("Expected recovery run to persist a session file");
@@ -767,8 +763,8 @@ describe("AgentSession retry recovery", () => {
 		expect(recoveredEntry.message.retryRecovery).toMatchObject({
 			kind: "auto-retry",
 			status: "recovered",
-			recovery: "credential",
-			note: "rate-limited; switched account; retried",
+			recovery: "wait",
+			note: "rate-limited; waited; retried",
 		});
 
 		const modelContext = reloadedManager.buildSessionContext();
@@ -778,7 +774,7 @@ describe("AgentSession retry recovery", () => {
 		).toBe(false);
 		expect(modelContext.messages.at(-1)).toMatchObject({
 			role: "assistant",
-			content: [{ type: "text", text: "recovered after credential switch" }],
+			content: [{ type: "text", text: "recovered after quota wait" }],
 		});
 	});
 });
