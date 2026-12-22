@@ -26,7 +26,7 @@ async function withTemplateSession<T>(
 	const cwd = tempDir.join("project");
 	const authStorage = await AuthStorage.create(":memory:");
 	authStorage.keys.setRuntime("openai", "test-key");
-	const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	let session: AgentSession | undefined;
 	try {
 		const result = await createAgentSession({

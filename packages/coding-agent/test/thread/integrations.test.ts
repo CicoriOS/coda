@@ -61,7 +61,7 @@ describe("integrations thread service", () => {
 		fs.mkdirSync(dir, { recursive: true });
 		frameLog = path.join(dir, "frames.log");
 		authStorage = createInMemoryAuthStorage();
-		registry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
+		registry = new ModelRegistry(authStorage);
 		manager = new MCPManager(dir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 		const configs: Record<string, MCPStdioServerConfig> = {
 			progress: { type: "stdio", command: process.execPath, args: [path.join(FIXTURES, "progress-mcp.ts")] },

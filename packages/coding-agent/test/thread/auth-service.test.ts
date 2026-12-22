@@ -45,21 +45,12 @@ describe("auth thread service", () => {
 			const credential = credentials[provider];
 			return credential ? { newCredentials: credential, apiKey: credential.access } : null;
 		});
-		const modelsPath = path.join(tempDir, "models.json");
-		await Bun.write(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"unit-mirror": {
-						baseUrl: "https://unit-mirror.example.invalid/v1",
-						api: "openai-completions",
-						apiKey: "mirror-config-key",
-						models: [{ id: "mirror-model", name: "Mirror Model" }],
-					},
-				},
-			}),
-		);
-		registry = new ModelRegistry(storage, modelsPath, { cacheDbPath: path.join(tempDir, "models.db") });
+		registry = new ModelRegistry(storage, { cacheDbPath: path.join(tempDir, "models.db") });
+		registry.registerProvider("unit-mirror", {
+			baseUrl: "https://unit-mirror.example.invalid/v1", api: "openai-completions", apiKey: "mirror-config-key",
+			models: [{ id: "mirror-model", name: "Mirror Model", input: ["text"], contextWindow: 8192, maxTokens: 1024,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+		});
 
 		const spawned = new Worker(new URL("../fixtures/auth-service-worker.ts", import.meta.url).href, {
 			type: "module",

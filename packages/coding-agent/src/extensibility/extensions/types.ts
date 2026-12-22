@@ -2374,17 +2374,7 @@ export interface ProviderConfig extends Pick<ProviderConfigInput, "stream" | "ge
 		refreshToken?(credentials: OAuthCredentials): Promise<OAuthCredentials>;
 		/** Convert credentials to an API key string for requests. */
 		getApiKey?(credentials: OAuthCredentials): string;
-		/** Optional model rewrite hook for credential-aware routing (e.g., enterprise URLs). */
-		modifyModels?(models: Model<Api>[], credentials: OAuthCredentials): Model<Api>[];
 	};
-	/**
-	 * Async factory that fetches the live model list from the provider endpoint.
-	 * Runs through the same SQLite model-cache as built-in providers (keyed by
-	 * provider name, default 24 h TTL). Receives the resolved API key (undefined
-	 * when unauthenticated). When combined with `models`, the static models remain as fallbacks
-	 * alongside the live catalog.
-	 */
-	fetchDynamicModels?: (apiKey: string | undefined) => Promise<readonly ProviderModelConfig[]>;
 }
 
 /** Configuration for a model within a provider. */
@@ -2398,10 +2388,10 @@ export interface ProviderModelConfig {
 	api?: Api;
 	/**
 	 * Catalog kind; omitted means the api's kind (`image` for `openai-images`, …) or `chat`.
-	 * Must be a kind the api serves, as in `models.yml`.
+	 * Must be a kind the api serves.
 	 */
 	kind?: Model["kind"];
-	/** Reviewed thinking capability; omitted when request-time discovery should determine support. */
+	/** Reasoning capability declared by the channel. */
 	reasoning?: boolean;
 	/** Optional canonical thinking capability metadata for per-model effort support. */
 	thinking?: Model["thinking"];

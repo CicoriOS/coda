@@ -36,7 +36,7 @@ describe("SDK delayed quota error after a provider switch", () => {
 				"compaction.enabled": false,
 				"todo.enabled": false,
 			});
-			const registry = new ModelRegistry(auth, root.join("models.yml"), { settings });
+			const registry = new ModelRegistry(auth, { settings });
 			const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
 			const anthropic = getBundledModel("anthropic", "claude-sonnet-4-5");
 			if (!codex || !anthropic) throw new Error("Expected bundled Codex and Anthropic models");
@@ -107,7 +107,7 @@ describe("SDK delayed quota error after a provider switch", () => {
 			"compaction.enabled": false,
 			"todo.enabled": false,
 		});
-		const registry = new ModelRegistry(auth, root.join("models.yml"), { settings });
+		const registry = new ModelRegistry(auth, { settings });
 		const secondStarted = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const calls: string[] = [];

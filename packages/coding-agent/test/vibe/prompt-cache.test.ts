@@ -14,6 +14,7 @@ import * as settingsStream from "@oh-my-pi/pi-coding-agent/session/settings-stre
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { VibeSessionRegistry } from "@oh-my-pi/pi-coding-agent/vibe/runtime";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { registerCacheModel } from "../helpers/model-fixtures";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -32,10 +33,8 @@ it("shares Vibe sibling cache routing by worker type while keeping conversations
 	const authStorage = await AuthStorage.create(directory.join("auth.db"));
 	authStorage.keys.setRuntime("muse-code", JSON.stringify({ oauthAccessToken: "test-oauth", apiKey: "test-key" }));
 	const modelId = "muse-spark-1.3-contributor";
-	const modelRegistry = new ModelRegistry(authStorage, directory.join("models.yml"), {
-		fetch: async () => Response.json({ data: [{ id: modelId, object: "model", created: 0, owned_by: "meta" }] }),
-	});
-	await modelRegistry.refreshProvider("muse-code", "online");
+	const modelRegistry = new ModelRegistry(authStorage);
+	registerCacheModel(modelRegistry, "muse-code", modelId);
 	const settings = Settings.isolated({
 		modelRoles: { default: `muse-code/${modelId}`, task: `muse-code/${modelId}`, smol: `muse-code/${modelId}` },
 		"task.structured": true,

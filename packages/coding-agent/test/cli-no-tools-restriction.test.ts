@@ -69,7 +69,7 @@ describe("--no-tools", () => {
 			"mnemopi.llmMode": "none",
 			"dev.autoqa": true,
 		});
-		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const sessionManager = SessionManager.inMemory(tempDir.path());
 		const options = await buildSessionOptions(
 			parseArgs(["--no-tools", "--tools", "read"]),

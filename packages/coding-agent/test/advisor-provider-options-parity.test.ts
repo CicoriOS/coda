@@ -55,9 +55,7 @@ describe("AgentSession advisor provider-options parity", () => {
 		// An isolated discovery cache keeps the bundled catalog authoritative; the
 		// developer's `~/.omp` models.db can drop models these tests select.
 		cacheDir = TempDir.createSync("@pi-advisor-parity-cache-");
-		modelRegistry = new ModelRegistry(authStorage, cacheDir.join("models.yml"), {
-			cacheDbPath: cacheDir.join("models.db"),
-		});
+		modelRegistry = new ModelRegistry(authStorage, { cacheDbPath: cacheDir.join("models.db") });
 		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!bundled) throw new Error("Expected built-in anthropic model to exist");
 		model = bundled;

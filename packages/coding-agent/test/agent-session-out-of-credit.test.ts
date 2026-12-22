@@ -35,7 +35,7 @@ describe("AgentSession out-of-credit handling", () => {
 	beforeAll(async () => {
 		fixtureDir = TempDir.createSync("@pi-out-of-credit-fixture-");
 		authStorage = await AuthStorage.create(path.join(fixtureDir.path(), "testauth.db"));
-		modelRegistry = new ModelRegistry(authStorage, path.join(fixtureDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	beforeEach(() => {

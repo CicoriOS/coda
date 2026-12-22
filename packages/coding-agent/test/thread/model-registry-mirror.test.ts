@@ -164,9 +164,7 @@ describe("worker model registry mirror", () => {
 		dir = path.join(os.tmpdir(), `omp-registry-mirror-${Snowflake.next()}`);
 		fs.mkdirSync(dir, { recursive: true });
 		authStorage = createInMemoryAuthStorage();
-		const modelsPath = path.join(dir, "models.yml");
-		fs.writeFileSync(modelsPath, "providers: {}\n");
-		registry = new ModelRegistry(authStorage, modelsPath, { cacheDbPath: path.join(dir, "models.db") });
+		registry = new ModelRegistry(authStorage, { cacheDbPath: path.join(dir, "models.db") });
 		fixture = await startServiceWorker<MirrorProbe>(
 			new URL("../fixtures/model-registry-mirror-worker.ts", import.meta.url),
 			[authService],
@@ -182,11 +180,9 @@ describe("worker model registry mirror", () => {
 	});
 
 	it("answers the model-switch auth pre-flight for a provider keyed on main", async () => {
-		authStorage.keys.setRuntime("openai", "sk-main-runtime");
-		expect(registry.hasConfiguredAuth(registry.find("openai", "gpt-4o-mini")!)).toBe(true);
-
-		expect(await probe.hasConfiguredAuth(registry, "openai", "gpt-4o-mini")).toBe(true);
-		expect(await probe.hasConfiguredAuth(registry, "openai", "gpt-4o-mini")).toBe(true);
+		registry.registerProvider(PROVIDER, runtimeConfig({ apiKeys: [], aborted: false }), SOURCE);
+		expect(registry.hasConfiguredAuth(registry.find(PROVIDER, "runtime-model")!)).toBe(true);
+		expect(await probe.hasConfiguredAuth(registry, PROVIDER, "runtime-model")).toBe(true);
 	});
 
 	/** Main batches changes per microtask; let that flush post them ahead of the next probe call. */
@@ -197,21 +193,13 @@ describe("worker model registry mirror", () => {
 	it("re-runs a worker-cached `!command` header after main's credential refresh", async () => {
 		const tokenFile = path.join(dir, "header-token.txt");
 		fs.writeFileSync(tokenFile, "stale-header");
-		fs.writeFileSync(
-			path.join(dir, "models.yml"),
-			JSON.stringify({
-				providers: {
-					"command-header-proxy": {
-						baseUrl: "https://command-header-proxy.example.invalid/v1",
-						api: "openai-completions",
-						apiKey: "literal-key",
-						headers: { "x-token": `!cat ${JSON.stringify(tokenFile)}` },
-						models: [{ id: "command-header-model", name: "Command Header Model" }],
-					},
-				},
-			}),
-		);
-		await registry.refresh("offline");
+		registry.registerProvider("command-header-proxy", {
+			baseUrl: "https://command-header-proxy.example.invalid/v1",
+			api: "openai-completions",
+			apiKey: "literal-key",
+			headers: { "x-token": `!cat ${JSON.stringify(tokenFile)}` },
+			models: [modelDefinition("command-header-model")],
+		}, SOURCE);
 		await flushToMirrors();
 		const workerHeader = async (): Promise<string | undefined> =>
 			(await probe.resolveHeaders(registry, "command-header-proxy", "command-header-model"))?.["x-token"];
@@ -220,7 +208,7 @@ describe("worker model registry mirror", () => {
 		fs.writeFileSync(tokenFile, "fresh-header");
 		expect(await workerHeader()).toBe("stale-header");
 
-		await registry.refresh("offline", { refreshCommandCredentials: true });
+		registry.invalidateCommandConfigs();
 		await flushToMirrors();
 		expect(await workerHeader()).toBe("fresh-header");
 	});
@@ -353,37 +341,6 @@ describe("worker model registry mirror", () => {
 		expect(abortedInProcess).toMatchObject({ stopReason: "aborted", text: "201 Created from-fetch;chunk-1;" });
 		expect(abortedInProcess.errorMessage).toStartWith("AbortError: ");
 		expect(await probe.stream(registry, PROVIDER, "fetch-hold", 2, true)).toEqual(abortedInProcess);
-	});
-
-	it("adopts main's in-memory discovery results, including refreshes the worker asks main for", async () => {
-		expect(await probe.providerModels(registry, DYNAMIC_PROVIDER)).toBe("[]");
-		let fetches = 0;
-		registry.registerProvider(
-			DYNAMIC_PROVIDER,
-			{
-				baseUrl: "https://unit-dynamic-mirror.example.invalid/v1",
-				api: "openai-completions",
-				apiKey: "dynamic-literal-key",
-				fetchDynamicModels: async () => {
-					fetches++;
-					return fetches === 1 ? [modelDefinition("dyn-a")] : [modelDefinition("dyn-a"), modelDefinition("dyn-b")];
-				},
-			},
-			DYNAMIC_SOURCE,
-		);
-		await registry.refreshRuntimeProviders("online");
-		await flushToMirrors();
-
-		const first = await probe.providerModels(registry, DYNAMIC_PROVIDER);
-		expect(JSON.parse(first)).toHaveLength(1);
-		expect(first).toBe(mainProviderModels(DYNAMIC_PROVIDER));
-
-		// The refresh runs on main; its result reaches the mirror before the call resolves.
-		await probe.refreshRuntimeProviders(registry);
-		expect(fetches).toBe(2);
-		const second = await probe.providerModels(registry, DYNAMIC_PROVIDER);
-		expect(JSON.parse(second)).toHaveLength(2);
-		expect(second).toBe(mainProviderModels(DYNAMIC_PROVIDER));
 	});
 
 	it("drops providers main unregisters or whose extension source goes away", async () => {

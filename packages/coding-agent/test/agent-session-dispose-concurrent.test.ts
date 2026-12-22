@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -58,7 +57,7 @@ describe("AgentSession concurrent disposal", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings: Settings.isolated(),
-			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			ownedAsyncJobManager,
 			asyncJobManager: options?.asyncJobManager,
 			agentId: options?.agentId ?? "Main",

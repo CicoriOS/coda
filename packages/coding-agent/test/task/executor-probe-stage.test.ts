@@ -8,7 +8,6 @@
  * widget source).
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
 import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
@@ -115,7 +114,6 @@ describe("executor completion-probe stage and tool results", () => {
 			index: 0,
 			id: `probe-stage-${Math.random().toString(36).slice(2)}`,
 			settings: Settings.isolated(),
-			modelRegistry: { refresh: async () => {} } as ModelRegistry,
 			enableLsp: false,
 			eventBus: new EventBus(),
 			onProgress: progress => snapshots.push({ ...progress, recentTools: progress.recentTools.slice() }),

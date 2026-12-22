@@ -64,15 +64,13 @@ afterEach(async () => {
 /** Main registry the worker sessions are built over (their worker registry mirrors it). */
 async function mainRegistry(): Promise<ModelRegistry> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-focus-view-"));
-	const modelsPath = path.join(dir, "models.json");
-	await Bun.write(modelsPath, JSON.stringify({ providers: {} }));
 	const authStorage = await AuthStorage.create(":memory:");
 	authStorage.keys.setRuntime("anthropic", "test-key");
 	cleanups.push(async () => {
 		authStorage.close();
 		await fs.rm(dir, { recursive: true, force: true });
 	});
-	return new ModelRegistry(authStorage, modelsPath, { cacheDbPath: path.join(dir, "models.db") });
+	return new ModelRegistry(authStorage, { cacheDbPath: path.join(dir, "models.db") });
 }
 
 async function startWorker(): Promise<FocusProbe> {

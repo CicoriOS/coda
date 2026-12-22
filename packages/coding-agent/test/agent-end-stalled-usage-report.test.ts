@@ -7,7 +7,6 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
@@ -74,7 +73,7 @@ describe("agent_end with a stalled usage report", () => {
 		const model = getBundledModel("opencode-go", "deepseek-v4-flash");
 		if (!model) throw new Error("Expected bundled OpenCode Go test model to exist");
 
-		const registry = new ModelRegistry(storage, path.join(tempDir.path(), "models.yml"));
+		const registry = new ModelRegistry(storage);
 		const mock = createMockModel({ responses: [{ throw: "429 quota exceeded. retry-after-ms=11180000" }] });
 		const agent = new Agent({
 			getApiKey: () => "opencode-go-runtime-key",

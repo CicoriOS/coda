@@ -45,7 +45,7 @@ describe("skillful setting and /skillful session toggle", () => {
 	beforeAll(async () => {
 		sharedDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-skillful-shared-"));
 		sharedAuthStorage = await AuthStorage.create(path.join(sharedDir, "auth.db"));
-		sharedModelRegistry = new ModelRegistry(sharedAuthStorage, path.join(sharedDir, "models.yml"));
+		sharedModelRegistry = new ModelRegistry(sharedAuthStorage);
 	});
 
 	afterAll(() => {

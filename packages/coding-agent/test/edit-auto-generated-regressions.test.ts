@@ -99,7 +99,7 @@ function createSessionWith(
 		const settings = Settings.isolated(settingsOverrides);
 		const authStorage = await AuthStorage.create(path.join(tempDir, "testauth.db"));
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		return {
 			agent,
 			session: new AgentSession({ agent, sessionManager, settings, modelRegistry }),

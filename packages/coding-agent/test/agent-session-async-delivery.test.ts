@@ -180,7 +180,7 @@ describe("AgentSession owner-routed async delivery", () => {
 			}),
 			sessionManager,
 			settings: Settings.isolated(),
-			modelRegistry: new ModelRegistry(authStorage, temp.join("models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			agentId: "Lead",
 			asyncJobManager: manager,
 		});
@@ -1212,7 +1212,7 @@ describe("AgentSession owner-routed async delivery", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, undefined, { settings }),
+			modelRegistry: new ModelRegistry(authStorage, { settings }),
 			agentId: "Main",
 			ownedAsyncJobManager: manager,
 		});
@@ -1272,7 +1272,7 @@ describe("AgentSession owner-routed async delivery", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, undefined, { settings }),
+			modelRegistry: new ModelRegistry(authStorage, { settings }),
 			agentId: "Main",
 			ownedAsyncJobManager: manager,
 		});

@@ -230,7 +230,7 @@ describe("searchCodex model selection", () => {
 	beforeEach(() => {
 		authStorage = createAuthStorage();
 		authStorage.keys.setRuntime("cgs-codex", "test-proxy-key");
-		modelRegistry = new ModelRegistry(authStorage, undefined, { ignoreLocalModelConfig: true });
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	function makeSearchParams(

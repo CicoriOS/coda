@@ -53,7 +53,7 @@ async function runWorker(options: {
 	});
 	authStorage.keys.setRuntime("mock", "test-key");
 	registerMockApi(sourceId);
-	const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	const find = modelRegistry.find.bind(modelRegistry);
 	vi.spyOn(modelRegistry, "find").mockImplementation((provider, id) =>
 		provider === "mock" && id === model.id ? model : find(provider, id),

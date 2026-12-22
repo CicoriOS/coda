@@ -1,3 +1,4 @@
+import { registerTestModels } from "./helpers/model-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
@@ -62,7 +63,8 @@ describe("disabledProviders takes effect live", () => {
 		const opus = bundled("anthropic", "claude-opus-4-5");
 		const gpt = bundled("openai", "gpt-5");
 		const settings = Settings.isolated();
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"), { settings });
+		const modelRegistry = new ModelRegistry(authStorage, { settings });
+		registerTestModels(modelRegistry, "anthropic", "openai");
 		const live = startSession(settings, modelRegistry, [sonnet, gpt, opus]);
 		expect(live.getAvailableModels().some(model => model.provider === "openai")).toBe(true);
 
@@ -73,23 +75,5 @@ describe("disabledProviders takes effect live", () => {
 		const cycled = await live.cycleModel();
 		expect(cycled?.model.id).toBe(opus.id);
 		expect((await live.cycleModel())?.model.id).toBe(sonnet.id);
-	});
-
-	it("re-seeds implicit discovery for a provider re-enabled mid-session", async () => {
-		const sonnet = bundled("anthropic", "claude-sonnet-4-5");
-		const settings = Settings.isolated();
-		cfgDisabledProviders.set(settings, ["lm-studio"]);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"), { settings });
-		startSession(settings, modelRegistry, [sonnet]);
-		expect(modelRegistry.getDiscoverableProviders()).not.toContain("lm-studio");
-		// Only a catalog rebuild re-seeds implicit discovery; await the one the session's
-		// settings listener starts (the rebuild is async and exposes no other signal).
-		const reapply = vi.spyOn(modelRegistry, "reapplyModelPolicies");
-
-		cfgDisabledProviders.set(settings, []);
-		await Promise.resolve();
-		await reapply.mock.results[0]?.value;
-
-		expect(modelRegistry.getDiscoverableProviders()).toContain("lm-studio");
 	});
 });

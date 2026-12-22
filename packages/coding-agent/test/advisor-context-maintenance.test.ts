@@ -74,7 +74,7 @@ describe("AgentSession advisor context maintenance", () => {
 			responses: [{ content: ["advisor reviewed current update"] }],
 		});
 		Object.assign(advisorMock, { contextPromotionTarget });
-		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const settings = Settings.isolated({
 			"advisor.syncBacklog": "1",
 			"compaction.enabled": true,
@@ -190,7 +190,7 @@ describe("AgentSession advisor context maintenance", () => {
 		}
 
 		authStorage.keys.setRuntime(nativeModel.provider, "openai-key");
-		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const settings = Settings.isolated({
 			"advisor.syncBacklog": "1",
 			"compaction.enabled": true,
@@ -424,7 +424,7 @@ describe("AgentSession advisor context maintenance", () => {
 				return { content: ["unexpected fallback"] };
 			},
 		});
-		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const settings = Settings.isolated({
 			"advisor.syncBacklog": "1",
 			"compaction.enabled": true,
@@ -997,7 +997,7 @@ describe("AgentSession advisor context maintenance", () => {
 				{ content: ["advisor reviewed third update"] },
 			],
 		});
-		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const settings = Settings.isolated({
 			"advisor.syncBacklog": "1",
 			"compaction.enabled": true,

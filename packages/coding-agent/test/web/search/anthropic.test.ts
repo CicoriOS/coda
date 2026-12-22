@@ -11,7 +11,7 @@ const SELECTED_BASE_URL = "https://anthropic-grounding.example.test/v1";
 function createFixture(modelId = "claude-haiku-4-5", baseUrl = SELECTED_BASE_URL) {
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("anthropic", "selected-anthropic-key");
-	const modelRegistry = new ModelRegistry(authStorage, undefined, { ignoreLocalModelConfig: true });
+	const modelRegistry = new ModelRegistry(authStorage);
 	const model = buildModel({
 		id: modelId,
 		name: `Selected ${modelId}`,
@@ -31,7 +31,7 @@ function createFixture(modelId = "claude-haiku-4-5", baseUrl = SELECTED_BASE_URL
 function createCustomProviderFixture(headers?: Record<string, string>) {
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("custom-claude", "sk-ant-api03-console-key");
-	const modelRegistry = new ModelRegistry(authStorage, undefined, { ignoreLocalModelConfig: true });
+	const modelRegistry = new ModelRegistry(authStorage);
 	const model = buildModel({
 		id: "claude-haiku-4-5",
 		name: "Custom Claude Haiku",

@@ -1,8 +1,7 @@
 /**
  * Subagent runs routed into pooled worker threads, end to end: a real worker on the
  * direct-module entry with every thread service, a real child `AgentSession` homed there,
- * and a scripted OpenAI-compatible server the worker's model registry finds through
- * `models.yml` (the worker mirror re-reads it, so no spies reach into the worker).
+ * and a scripted OpenAI-compatible server registered on the main thread.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
@@ -120,25 +119,14 @@ class FakeModelServer {
 		return this.#hungRequest.promise;
 	}
 
-	async writeModelsYml(agentDir: string): Promise<string> {
-		const file = path.join(agentDir, "models.yml");
-		await Bun.write(
-			file,
-			[
-				"providers:",
-				"  fake:",
-				`    baseUrl: http://127.0.0.1:${this.port}/v1`,
-				"    auth: none",
-				"    api: openai-completions",
-				"    models:",
-				"      - id: fake-model",
-				"        name: Fake Model",
-				"        reasoning: false",
-				"        cost: { input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 }",
-				"",
-			].join("\n"),
-		);
-		return file;
+	registerModels(registry: ModelRegistry): void {
+		registry.registerProvider("fake", {
+			baseUrl: `http://127.0.0.1:${this.port}/v1`,
+			apiKey: "test-key", api: "openai-completions",
+			models: [{ id: "fake-model", name: "Fake Model", reasoning: false, input: ["text"],
+				contextWindow: 128000, maxTokens: 8192,
+				cost: { input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 } }],
+		});
 	}
 
 	stop(): void {
@@ -148,9 +136,6 @@ class FakeModelServer {
 
 	async #fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
-		if (url.pathname.endsWith("/models")) {
-			return Response.json({ object: "list", data: [{ id: "fake-model", object: "model", owned_by: "fake" }] });
-		}
 		if (!url.pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
 		const body: unknown = await request.json();
 		const rawMessages: unknown =
@@ -246,10 +231,9 @@ beforeEach(async () => {
 	IrcBus.resetGlobalForTests();
 
 	server = new FakeModelServer();
-	const modelsPath = await server.writeModelsYml(agentDir);
 	authStorage = createInMemoryAuthStorage();
-	modelRegistry = new ModelRegistry(authStorage, modelsPath);
-	await modelRegistry.refresh();
+		modelRegistry = new ModelRegistry(authStorage);
+		server.registerModels(modelRegistry);
 	settings = Settings.isolated({
 		"task.agentIdleTtlMs": 0,
 		"task.completionProbe": false,

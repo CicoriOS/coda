@@ -7,15 +7,12 @@
  *   subscriptions a worker holds are released when it exits.
  * - `ModelRegistry` crosses by reference too, but the worker builds ONE local
  *   mirror per main registry (`ModelRegistry` `owner` option) from the same
- *   construction inputs (models.yml, model cache db, `ignoreLocalModelConfig`,
- *   settings) over the worker `AuthStorage`, then subscribes to main's runtime
+ *   settings over the worker `AuthStorage`, then subscribes to main's runtime
  *   state: a snapshot at build, then every change batch in order (see
  *   `./model-registry-mirror`). Runtime providers main registers or drops
  *   (extensions, SDK callers) replay in the mirror — custom stream APIs stream
- *   through main, OAuth and `modifyModels` hooks run on main, runtime API keys
- *   resolve through main's `AuthStorage` — and main's in-memory discovery layer
- *   replaces the mirror's own. Discovery and refresh calls on the mirror run on
- *   main; runtime registration calls on it are dropped (worker-side extension
+ *   through main, as do OAuth callbacks and API key resolution. Local
+ *   registration calls on a mirror are dropped (worker-side extension
  *   instances repeat what the parent registered on main), so main stays the one
  *   source of truth. The mirror never installs key config into the shared
  *   `AuthStorage` and forwards `!command` cache invalidations to main.
@@ -24,7 +21,6 @@
  *   its lanes from main's, so every thread shares one state per account.
  */
 import { AuthStorage, type UsageProvider } from "@oh-my-pi/pi-ai";
-import { getBundledProviders } from "@oh-my-pi/pi-catalog/models";
 import {
 	ApiKeyRequiredError,
 	ConfigurationError,
@@ -159,9 +155,8 @@ function providerAvailability(storage: AuthStorage, provider: string): ProviderA
 
 /** Answer `keys.availability`: see {@link AuthStorageProtocol}. */
 function authAvailability(storage: AuthStorage, providers: readonly string[]): AuthAvailabilityTable {
-	const domain = new Set<string>(getBundledProviders());
+	const domain = new Set(providers);
 	for (const { provider } of storage.credentials.list()) domain.add(provider);
-	for (const provider of providers) domain.add(provider);
 	const table: AuthAvailabilityTable = {};
 	for (const provider of domain) table[provider] = providerAvailability(storage, provider);
 	return table;
@@ -294,19 +289,7 @@ function serveModelRegistry(state: PeerAuthState): RpcServe<ModelRegistry, Model
 			};
 		},
 		invalidateCommandConfigs: (registry, provider) => registry.invalidateCommandConfigs(provider),
-		refresh: (registry, strategy, options) => registry.refresh(strategy, options),
-		refreshProvider: (registry, providerId, strategy, options) =>
-			registry.refreshProvider(providerId, strategy, options),
-		refreshDiscoverableProviders: (registry, providerIds, strategy) =>
-			registry.refreshDiscoverableProviders(providerIds, strategy),
-		refreshRuntimeProviders: (registry, strategy) => registry.refreshRuntimeProviders(strategy),
-		hydrateCredentialScopedModelCaches: registry => registry.hydrateCredentialScopedModelCaches(),
 		reapplyModelPolicies: registry => registry.reapplyModelPolicies(),
-		refreshInBackground: (registry, strategy) => registry.refreshInBackground(strategy),
-		isBackgroundRefreshPending: registry => registry.isBackgroundRefreshPending(),
-		awaitBackgroundRefresh: registry => registry.awaitBackgroundRefresh(),
-		refreshIfStale: registry => registry.refreshIfStale(),
-		awaitInitialBackgroundRefresh: (registry, signal) => registry.awaitInitialBackgroundRefresh(signal),
 	};
 }
 
@@ -315,11 +298,9 @@ function mirrorModelRegistry(remote: RemoteObject<ModelRegistryProtocol>): Model
 	// Batches arrive as later link messages, never during this synchronous build, so `registry` exists by then.
 	const wire = remote.callSync("mirror", batch => {
 		registry.applyMirrorBatch(fromWireMirrorBatch(batch));
-		// Key config (models.yml `apiKey`, runtime providers) changes with the batches.
 		invalidateRemoteAuthAvailability(registry.authStorage);
 	});
-	const registry = new ModelRegistry(wire.authStorage, wire.modelsPath, {
-		ignoreLocalModelConfig: wire.ignoreLocalModelConfig,
+	const registry = new ModelRegistry(wire.authStorage, {
 		cacheDbPath: wire.cacheDbPath,
 		settings: wire.settings,
 		owner: new RemoteModelRegistryOwner(remote),
@@ -332,8 +313,7 @@ function mirrorModelRegistry(remote: RemoteObject<ModelRegistryProtocol>): Model
 const prewarmedMirrors = new Set<ModelRegistry>();
 
 /**
- * Build worker `peer`'s mirror of `registry` now and compose its catalog
- * (`getAll`, `getAvailable`), so the first subagent session there finds it
+ * Build the worker mirror and prime its credential availability cache so the first session finds it
  * warm. The mirror stays alive for the worker's life. Resolves once done;
  * rejects when the worker exits first.
  */
@@ -438,9 +418,8 @@ export const authService: ThreadService = {
 		const lanes = globals.slowModeLanes;
 		anthropicSlowModeLanes.useLaneSource(key => lanes.lane(key));
 		const host: MirrorHost = registry => {
-			// Decoding `registry` built the mirror; composing the catalog now keeps first use cheap.
+			// Decoding the registry installs the snapshot before the first worker request.
 			prewarmedMirrors.add(registry);
-			registry.getAll("all");
 			registry.getAvailable("all");
 		};
 		settleQuietly(globals.attachMirrorHost(host));

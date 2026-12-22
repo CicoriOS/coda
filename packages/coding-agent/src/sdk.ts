@@ -629,7 +629,7 @@ export interface CreateAgentSessionOptions {
 
 	/** Auth storage for credentials. Default: discoverAuthStorage(agentDir) */
 	authStorage?: AuthStorage;
-	/** Model registry. Default: constructed from <agentDir>/models.yml */
+	/** Model registry. Defaults to an empty registry populated by extensions. */
 	modelRegistry?: ModelRegistry;
 	/** Request credential resolver. Defaults to the model registry. */
 	getApiKey?: AgentOptions["getApiKey"];
@@ -1958,14 +1958,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// / session would silently miss credential_disabled events.
 	const modelRegistry =
 		options.modelRegistry ??
-		new ModelRegistry(
-			options.authStorage ?? (await logger.time("discoverAuthStorage", discoverAuthStorage, agentDir)),
-			path.join(agentDir, "models.yml"),
-			{
-				settings,
-				cacheDbPath: getModelDbPath(agentDir),
-			},
-		);
+		new ModelRegistry(options.authStorage ?? (await logger.time("discoverAuthStorage", discoverAuthStorage, agentDir)), { settings, cacheDbPath: getModelDbPath(agentDir) });
 	let prewalk = options.prewalk;
 	let deferredPrewalk = options.deferredPrewalk;
 	// Track whether we internally created the authStorage so we can close it

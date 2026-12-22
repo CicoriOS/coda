@@ -154,7 +154,7 @@ describe("/move re-scopes project-discovered capabilities", () => {
 				agentDir,
 				sessionManager,
 				authStorage,
-				modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
+				modelRegistry: new ModelRegistry(authStorage),
 				settings,
 				model: getBundledModel("openai", "gpt-4o-mini"),
 				toolNames: ["read", "task"],

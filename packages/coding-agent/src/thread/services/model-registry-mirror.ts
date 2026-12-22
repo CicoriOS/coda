@@ -5,26 +5,22 @@
  * Main side: {@link toWireMirrorBatch} turns the registry's change batches
  * (`ModelRegistry.subscribeMirror`) into wire form. Runtime provider configs
  * keep their functions as remote callables; the ones a worker calls
- * synchronously (OAuth `getApiKey`, `modifyModels`) are `rpcSync`; a custom
+ * synchronously (OAuth `getApiKey`) use `rpcSync`; a custom
  * `streamSimple` and a provider `stream` hook stay on main behind a
  * {@link MainStreamSimple}; `generateImage` and `usage` stay on main.
  *
  * Worker side: {@link fromWireMirrorBatch} rebuilds the configs (a custom API
  * streams through main via {@link proxyStreamSimple}; a `fetch` override in its
  * options keeps running on the worker, bridged request by request), and
- * {@link RemoteModelRegistryOwner} runs the mirror's discovery and refresh calls
- * on main. Main pushes the resulting changes before it answers the call, so the
- * mirror has applied them when the call resolves.
+ * {@link RemoteModelRegistryOwner} forwards credential invalidation and policy changes to main.
  */
 import type { Api, AssistantMessageEvent, Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import type { ModelRefreshStrategy } from "@oh-my-pi/pi-catalog/model-manager";
 import { type FetchImpl, logger } from "@oh-my-pi/pi-utils";
 import type {
 	ModelRegistryMirrorBatch,
 	ModelRegistryMirrorChange,
 	ModelRegistryOwner,
-	ModelRegistryRefreshOptions,
 	ProviderConfigInput,
 } from "../../config/model-registry";
 import { declaredTools } from "../../utils/tool-declarations";
@@ -129,11 +125,9 @@ function streamOnMain(streamSimple: StreamSimple): MainStreamSimple {
 /** OAuth hooks for a worker: the synchronous ones answer its blocking calls. */
 function oauthOnMain(oauth: ProviderOAuth): ProviderOAuth {
 	const view: ProviderOAuth = { name: oauth.name, login: callbacks => oauth.login(callbacks) };
-	const { refreshToken, getApiKey, modifyModels } = oauth;
+	const { refreshToken, getApiKey } = oauth;
 	if (refreshToken) view.refreshToken = credentials => refreshToken.call(oauth, credentials);
 	if (getApiKey) view.getApiKey = rpcSync(credentials => getApiKey.call(oauth, credentials));
-	if (modifyModels)
-		view.modifyModels = rpcSync((models, credentials) => modifyModels.call(oauth, models, credentials));
 	return view;
 }
 
@@ -302,7 +296,6 @@ export function fromWireMirrorBatch(batch: WireMirrorBatch): ModelRegistryMirror
 	return { ...batch, changes: batch.changes.map(fromWireChange) };
 }
 
-/** Worker side: the main-thread registry a mirror forwards discovery and refresh calls to. */
 export class RemoteModelRegistryOwner implements ModelRegistryOwner {
 	readonly #remote: RemoteObject<ModelRegistryProtocol>;
 
@@ -314,51 +307,7 @@ export class RemoteModelRegistryOwner implements ModelRegistryOwner {
 		this.#remote.notify("invalidateCommandConfigs", provider);
 	}
 
-	refresh(strategy: ModelRefreshStrategy, options?: ModelRegistryRefreshOptions): Promise<void> {
-		return this.#remote.call("refresh", strategy, options);
-	}
-
-	refreshProvider(
-		providerId: string,
-		strategy: ModelRefreshStrategy,
-		options?: ModelRegistryRefreshOptions,
-	): Promise<void> {
-		return this.#remote.call("refreshProvider", providerId, strategy, options);
-	}
-
-	refreshDiscoverableProviders(providerIds: string[], strategy: ModelRefreshStrategy): Promise<void> {
-		return this.#remote.call("refreshDiscoverableProviders", providerIds, strategy);
-	}
-
-	refreshRuntimeProviders(strategy: ModelRefreshStrategy): Promise<void> {
-		return this.#remote.call("refreshRuntimeProviders", strategy);
-	}
-
-	hydrateCredentialScopedModelCaches(): Promise<void> {
-		return this.#remote.call("hydrateCredentialScopedModelCaches");
-	}
-
 	reapplyModelPolicies(): Promise<void> {
 		return this.#remote.call("reapplyModelPolicies");
-	}
-
-	refreshInBackground(strategy: ModelRefreshStrategy): void {
-		this.#remote.notify("refreshInBackground", strategy);
-	}
-
-	isBackgroundRefreshPending(): boolean {
-		return this.#remote.callSync("isBackgroundRefreshPending");
-	}
-
-	awaitBackgroundRefresh(): Promise<void> {
-		return this.#remote.call("awaitBackgroundRefresh");
-	}
-
-	refreshIfStale(): Promise<boolean> {
-		return this.#remote.call("refreshIfStale");
-	}
-
-	awaitInitialBackgroundRefresh(signal?: AbortSignal): Promise<void> {
-		return this.#remote.call("awaitInitialBackgroundRefresh", signal);
 	}
 }

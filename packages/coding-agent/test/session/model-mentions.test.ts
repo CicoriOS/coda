@@ -66,7 +66,7 @@ let scoped: Model[];
 
 beforeEach(async () => {
 	auth = await AuthStorage.create(":memory:");
-	registry = new ModelRegistry(auth, "/nonexistent/model-mentions/models.yml");
+	registry = new ModelRegistry(auth);
 	vi.spyOn(registry, "getAvailable").mockReturnValue(models);
 	session = SessionManager.inMemory();
 	scoped = [];

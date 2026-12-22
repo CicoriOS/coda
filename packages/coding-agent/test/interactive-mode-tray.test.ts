@@ -941,7 +941,7 @@ describe("InteractiveMode tray: the main agent across a real turn", () => {
 			}),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings: Settings.isolated({ "compaction.enabled": false, "retry.enabled": false, "todo.enabled": false }),
-			modelRegistry: new ModelRegistry(auth, path.join(tempDir.path(), "models.yml")),
+			modelRegistry: new ModelRegistry(auth),
 		});
 		({ mode, term } = await trayHost(session, undefined, signal(true)));
 		// A card, so the tray node is sent: a running agent only the registry knows.

@@ -64,7 +64,7 @@ describe("AgentSession dispose forwards tool ends settled inside its drain", () 
 			agent,
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings: Settings.isolated({ "compaction.enabled": false }),
-			modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 		});
 		const forwardedEnds: string[] = [];
 		session.subscribe(event => {

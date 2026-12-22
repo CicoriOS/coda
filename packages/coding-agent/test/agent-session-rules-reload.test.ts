@@ -56,7 +56,7 @@ async function createReloadSession(
 	const marker = Bun.nanoseconds().toString(36);
 	const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
 	authStorage.keys.setRuntime("managed-primary", "test-key");
-	const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	const { session } = await createAgentSession({
 		cwd: tempDir.path(),
 		agentDir: tempDir.path(),

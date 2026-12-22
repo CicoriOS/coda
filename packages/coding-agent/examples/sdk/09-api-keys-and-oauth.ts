@@ -12,7 +12,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent";
 
 // Default: discoverAuthStorage() uses ~/.omp/agent/agent.db
-// ModelRegistry loads built-in + custom models from ~/.omp/agent/models.yml
 const authStorage = await discoverAuthStorage();
 const modelRegistry = new ModelRegistry(authStorage);
 
@@ -25,7 +24,7 @@ console.log("Session with default auth storage and model registry");
 
 // Custom auth storage location
 const customAuthStorage = await AuthStorage.create("/tmp/my-app/agent.db");
-const customModelRegistry = new ModelRegistry(customAuthStorage, "/tmp/my-app/models.yml");
+const customModelRegistry = new ModelRegistry(customAuthStorage);
 
 await createAgentSession({
 	sessionManager: SessionManager.inMemory(),
@@ -42,12 +41,3 @@ await createAgentSession({
 	modelRegistry,
 });
 console.log("Session with runtime API key override");
-
-// Ignore local models.yml configuration
-const isolatedRegistry = new ModelRegistry(authStorage, undefined, { ignoreLocalModelConfig: true });
-await createAgentSession({
-	sessionManager: SessionManager.inMemory(),
-	authStorage,
-	modelRegistry: isolatedRegistry,
-});
-console.log("Session without local model configuration");

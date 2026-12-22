@@ -786,7 +786,7 @@ describe("structured subagent primitive", () => {
 			id: "structured-subagent-unstructured",
 			handler: () => ({ content: [report] }),
 		});
-		const modelRegistry = new ModelRegistry(authStorage, path.join(root, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const find = modelRegistry.find.bind(modelRegistry);
 		modelRegistry.find = (provider, id) => (provider === "mock" && id === model.id ? model : find(provider, id));
 		modelRegistry.getAvailable = () => [model];

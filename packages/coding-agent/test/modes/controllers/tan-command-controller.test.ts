@@ -249,7 +249,7 @@ describe("TanCommandController", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated({ "compaction.enabled": false }),
-			modelRegistry: new ModelRegistry(auth, path.join(harness.tempDir.path(), "models.yml")),
+			modelRegistry: new ModelRegistry(auth),
 			asyncJobManager,
 		});
 		vi.spyOn(session, "generateTitle").mockResolvedValue(null);

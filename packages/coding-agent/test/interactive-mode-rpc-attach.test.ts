@@ -41,7 +41,7 @@ describe("RPC attach to an interactive session", () => {
 		await Settings.init({ inMemory: true, cwd, overrides: { "startup.quiet": true } });
 		auth = await AuthStorage.create(path.join(cwd, "auth.db"));
 		auth.keys.setRuntime("anthropic", "test-key");
-		const registry = new ModelRegistry(auth, path.join(cwd, "models.yml"));
+		const registry = new ModelRegistry(auth);
 		const manager = SessionManager.create(cwd, cwd);
 		const runtime = new ExtensionRuntime();
 		const eventBus = new EventBus();

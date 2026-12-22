@@ -51,7 +51,7 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 	const authStorage = await discoverAuthStorage();
 	let result;
 	try {
-		const modelRegistry = new ModelRegistry(authStorage, undefined, { settings, ignoreLocalModelConfig: true });
+		const modelRegistry = new ModelRegistry(authStorage, { settings });
 		await loadCliExtensionProviders(modelRegistry, settings, cwd);
 		result = await runSearchQuery(params, { modelRegistry, settings });
 	} finally {

@@ -84,7 +84,7 @@ describe("AgentSession plan-mode compaction hook contract (issue #4359)", () => 
 
 		const authStorage = await AuthStorage.create(path.join(tempDir.path(), `testauth-${cleanups.length}.db`));
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), `models-${cleanups.length}.yml`));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const settings = Settings.isolated({
 			"compaction.enabled": true,
 			"compaction.methodOrder": ["soft"],

@@ -5,6 +5,7 @@ import { setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models";
 import { logger } from "@oh-my-pi/pi-utils";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { parseModelString } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import {
 	expandRoleAlias,
@@ -1585,11 +1586,8 @@ describe("resolveSessionModelSelector", () => {
 		const auth = await AuthStorage.create(":memory:");
 		try {
 			auth.keys.setRuntime("openrouter", "test-key");
-			const registry = new ModelRegistry(auth, undefined, {
-				settings: Settings.isolated(),
-				ignoreLocalModelConfig: true,
-				cacheDbPath: ":memory:",
-			});
+			const registry = new ModelRegistry(auth, { settings: Settings.isolated(), cacheDbPath: ":memory:" });
+			registerTestModels(registry, "openrouter");
 			const selected = parseModelPattern(
 				"openrouter/qwen/qwen3-coder@cerebras:exacto",
 				registry.getProviderModels("openrouter"),

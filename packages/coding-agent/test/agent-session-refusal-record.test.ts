@@ -38,7 +38,7 @@ describe("AgentSession reasoning_extraction refusals", () => {
 		tempDir = TempDir.createSync("@pi-refusal-record-");
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime("anthropic", "anthropic-test-key");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	afterAll(() => {

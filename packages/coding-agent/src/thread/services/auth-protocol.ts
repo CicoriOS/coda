@@ -2,7 +2,7 @@
  * Wire protocols of the main-thread auth objects a subagent worker reaches by
  * reference: `AuthStorage` (every namespace method as `"<namespace>.<method>"`),
  * `ModelRegistry` (the worker mirror's subscription to main's runtime state,
- * plus the discovery and refresh calls it runs on main), and the Anthropic
+ * plus credential invalidation and policy changes), and the Anthropic
  * slow-mode lane registry and lanes.
  *
  * Inputs the main thread would have to call back synchronously are carried as
@@ -59,12 +59,10 @@ import type {
 	ImageGenerationRequest,
 	ImageGenerationResult,
 } from "@oh-my-pi/pi-ai/images/types";
-import type { ModelRefreshStrategy } from "@oh-my-pi/pi-catalog/model-manager";
 import type {
 	ModelRegistryMirrorBatch,
 	ModelRegistryMirrorChange,
 	ModelRegistryMirrorInputs,
-	ModelRegistryRefreshOptions,
 	ProviderConfigInput,
 } from "../../config/model-registry";
 import type {
@@ -140,8 +138,7 @@ export type AuthStorageProtocol = {
 	>;
 	"keys.peek": RpcMethod<[provider: string, options?: AuthPeekOptions], string | undefined>;
 	/**
-	 * `keys.source` and `keys.keyless` of every bundled provider, every
-	 * provider with stored credentials, and `providers`, in one call (a worker caches it).
+	 * `keys.source` and `keys.keyless` of requested providers and those with stored credentials.
 	 */
 	"keys.availability": RpcMethod<[providers: readonly string[]], AuthAvailabilityTable>;
 	/** {@link ProviderAuthAvailability} of one provider the cached table lacks. */
@@ -232,7 +229,7 @@ export type MainStreamSimple = (
 /**
  * `ProviderConfigInput` on the wire. `streamSimple` stays on main behind
  * {@link streamOnMain}; `usage` stays on main (main's `AuthStorage` already
- * serves it); OAuth `getApiKey`/`modifyModels` are `rpcSync`.
+ * serves it); OAuth `getApiKey` uses `rpcSync`.
  */
 export interface WireProviderConfig extends Omit<
 	ProviderConfigInput,
@@ -320,21 +317,7 @@ export type ModelRegistryProtocol = {
 	/** Sync: subscribe `listener` to main's change batches (until the worker exits) and return the mirror's inputs. */
 	mirror: RpcMethod<[listener: (batch: WireMirrorBatch) => void], ModelRegistryMirrorWire>;
 	invalidateCommandConfigs: RpcMethod<[provider?: string], void>;
-	refresh: RpcMethod<[strategy: ModelRefreshStrategy, options?: ModelRegistryRefreshOptions], void>;
-	refreshProvider: RpcMethod<
-		[providerId: string, strategy: ModelRefreshStrategy, options?: ModelRegistryRefreshOptions],
-		void
-	>;
-	refreshDiscoverableProviders: RpcMethod<[providerIds: string[], strategy: ModelRefreshStrategy], void>;
-	refreshRuntimeProviders: RpcMethod<[strategy: ModelRefreshStrategy], void>;
-	hydrateCredentialScopedModelCaches: RpcMethod<[], void>;
 	reapplyModelPolicies: RpcMethod<[], void>;
-	refreshInBackground: RpcMethod<[strategy: ModelRefreshStrategy], void>;
-	/** Sync. */
-	isBackgroundRefreshPending: RpcMethod<[], boolean>;
-	awaitBackgroundRefresh: RpcMethod<[], void>;
-	refreshIfStale: RpcMethod<[], boolean>;
-	awaitInitialBackgroundRefresh: RpcMethod<[signal?: AbortSignal], void>;
 };
 
 /** Slow-mode hook options on the wire: `lowPriority()` is read by the caller at call time. */

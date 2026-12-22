@@ -48,7 +48,7 @@ describe("AgentSession.resume", () => {
 		tempDir = TempDir.createSync("@pi-resume-");
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "auth.db"));
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	afterEach(async () => {
@@ -124,7 +124,7 @@ describe("AgentSession.resume", () => {
 	});
 
 	it("returns an uncredentialed prompt for retry and refuses context-free resume", async () => {
-		const registry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const registry = new ModelRegistry(authStorage);
 		const getApiKey = spyOn(registry, "getApiKey").mockResolvedValue(undefined);
 		try {
 			const { session, mock } = createSession([{ content: ["answer"] }], { registry });

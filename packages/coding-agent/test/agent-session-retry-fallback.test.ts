@@ -1,3 +1,4 @@
+import { registerTestModels } from "./helpers/model-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
@@ -337,7 +338,8 @@ describe("AgentSession retry fallback", () => {
 		authStorage.keys.setRuntime("openrouter", "openrouter-test-key");
 		authStorage.keys.setRuntime("devin", "devin-test-key");
 		authStorage.keys.setRuntime("openai-codex", "openai-codex-test-key");
-		sharedRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		sharedRegistry = new ModelRegistry(authStorage);
+		registerTestModels(sharedRegistry, "anthropic", "openai", "openrouter", "openai-codex", "google", "google-vertex", "fireworks", "devin");
 	});
 
 	afterAll(() => {
@@ -1079,7 +1081,8 @@ describe("AgentSession retry fallback", () => {
 			},
 		});
 		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models-disabled.yml"), { settings });
+		modelRegistry = new ModelRegistry(authStorage, { settings });
+		registerTestModels(modelRegistry, "anthropic", "openai");
 
 		session = new AgentSession({
 			agent,
@@ -6663,21 +6666,14 @@ describe("AgentSession retry fallback", () => {
 		// small primary (4000-token window) fell back to a large-window model,
 		// accumulated context past 4000 while there, then the cooldown expired and
 		// a queued follow-up drained through the auto-continue path.
-		const modelsConfigPath = path.join(tempDir.path(), "revert-overflow-models.json");
-		await Bun.write(
-			modelsConfigPath,
-			JSON.stringify({
-				providers: {
-					openai: {
-						modelOverrides: {
-							"gpt-4o-mini": { contextWindow: 4000, contextPromotionTarget: "openai/gpt-4o" },
-							"gpt-4o": { contextWindow: 1_000_000 },
-						},
-					},
-				},
-			}),
-		);
-		modelRegistry = new ModelRegistry(authStorage, modelsConfigPath);
+		modelRegistry = new ModelRegistry(authStorage);
+		modelRegistry.registerProvider("openai", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "openai-completions",
+			models: [
+				{ id: "gpt-4o-mini", name: "gpt-4o-mini", input: ["text"], contextWindow: 4000, contextPromotionTarget: "openai/gpt-4o", maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+				{ id: "gpt-4o", name: "gpt-4o", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
 
 		const primaryModel = modelRegistry.find("openai", "gpt-4o-mini");
 		const fallbackModel = modelRegistry.find("openai", "gpt-4o");
@@ -6772,21 +6768,14 @@ describe("AgentSession retry fallback", () => {
 		{ label: "promotes while model switching is allowed", disableModelFallback: false },
 		{ label: "never promotes a session with disableModelFallback", disableModelFallback: true },
 	])("context promotion: $label", async ({ disableModelFallback }) => {
-		const modelsConfigPath = path.join(tempDir.path(), `promotion-disabled-${disableModelFallback}.json`);
-		await Bun.write(
-			modelsConfigPath,
-			JSON.stringify({
-				providers: {
-					openai: {
-						modelOverrides: {
-							"gpt-4o-mini": { contextWindow: 4000, contextPromotionTarget: "openai/gpt-4o" },
-							"gpt-4o": { contextWindow: 1_000_000 },
-						},
-					},
-				},
-			}),
-		);
-		modelRegistry = new ModelRegistry(authStorage, modelsConfigPath);
+		modelRegistry = new ModelRegistry(authStorage);
+		modelRegistry.registerProvider("openai", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "openai-completions",
+			models: [
+				{ id: "gpt-4o-mini", name: "gpt-4o-mini", input: ["text"], contextWindow: 4000, contextPromotionTarget: "openai/gpt-4o", maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+				{ id: "gpt-4o", name: "gpt-4o", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
 		const small = modelRegistry.find("openai", "gpt-4o-mini");
 		const large = modelRegistry.find("openai", "gpt-4o");
 		if (!small || !large) throw new Error("Expected override models to resolve");
@@ -6925,26 +6914,20 @@ describe("AgentSession retry fallback", () => {
 		// and immediately send a predictably oversized request. The fit gate must
 		// skip the undersized candidate and advance to the first configured
 		// candidate whose window can hold the accumulated context.
-		const modelsConfigPath = path.join(tempDir.path(), "fallback-overflow-models.json");
-		await Bun.write(
-			modelsConfigPath,
-			JSON.stringify({
-				providers: {
-					anthropic: {
-						modelOverrides: {
-							"claude-sonnet-4-5": { contextWindow: 1_000_000 },
-						},
-					},
-					openai: {
-						modelOverrides: {
-							"gpt-4o-mini": { contextWindow: 4000, contextPromotionTarget: "openai/gpt-4o" },
-							"gpt-4o": { contextWindow: 1_000_000 },
-						},
-					},
-				},
-			}),
-		);
-		modelRegistry = new ModelRegistry(authStorage, modelsConfigPath);
+		modelRegistry = new ModelRegistry(authStorage);
+		modelRegistry.registerProvider("anthropic", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "anthropic-messages",
+			models: [
+				{ id: "claude-sonnet-4-5", name: "claude-sonnet-4-5", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
+		modelRegistry.registerProvider("openai", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "openai-completions",
+			models: [
+				{ id: "gpt-4o-mini", name: "gpt-4o-mini", input: ["text"], contextWindow: 4000, contextPromotionTarget: "openai/gpt-4o", maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+				{ id: "gpt-4o", name: "gpt-4o", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
 
 		const primaryModel = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		const smallFallback = modelRegistry.find("openai", "gpt-4o-mini");
@@ -7017,25 +7000,19 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("fits retry fallbacks after excluding the failed assistant turn", async () => {
-		const modelsConfigPath = path.join(tempDir.path(), "fallback-failed-turn-models.json");
-		await Bun.write(
-			modelsConfigPath,
-			JSON.stringify({
-				providers: {
-					anthropic: {
-						modelOverrides: {
-							"claude-sonnet-4-5": { contextWindow: 1_000_000 },
-						},
-					},
-					openai: {
-						modelOverrides: {
-							"gpt-4o-mini": { contextWindow: 8000 },
-						},
-					},
-				},
-			}),
-		);
-		modelRegistry = new ModelRegistry(authStorage, modelsConfigPath);
+		modelRegistry = new ModelRegistry(authStorage);
+		modelRegistry.registerProvider("anthropic", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "anthropic-messages",
+			models: [
+				{ id: "claude-sonnet-4-5", name: "claude-sonnet-4-5", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
+		modelRegistry.registerProvider("openai", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "openai-completions",
+			models: [
+				{ id: "gpt-4o-mini", name: "gpt-4o-mini", input: ["text"], contextWindow: 8000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
 
 		const primaryModel = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		const fallbackModel = modelRegistry.find("openai", "gpt-4o-mini");
@@ -7102,26 +7079,20 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("includes a preserved transport-error turn when fitting retry fallback windows", async () => {
-		const modelsConfigPath = path.join(tempDir.path(), "preserved-failed-turn-models.json");
-		await Bun.write(
-			modelsConfigPath,
-			JSON.stringify({
-				providers: {
-					anthropic: {
-						modelOverrides: {
-							"claude-sonnet-4-5": { contextWindow: 1_000_000 },
-						},
-					},
-					openai: {
-						modelOverrides: {
-							"gpt-4o-mini": { contextWindow: 4000 },
-							"gpt-4o": { contextWindow: 1_000_000 },
-						},
-					},
-				},
-			}),
-		);
-		modelRegistry = new ModelRegistry(authStorage, modelsConfigPath);
+		modelRegistry = new ModelRegistry(authStorage);
+		modelRegistry.registerProvider("anthropic", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "anthropic-messages",
+			models: [
+				{ id: "claude-sonnet-4-5", name: "claude-sonnet-4-5", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
+		modelRegistry.registerProvider("openai", {
+			baseUrl: "https://test.invalid/v1", apiKey: "test-key", api: "openai-completions",
+			models: [
+				{ id: "gpt-4o-mini", name: "gpt-4o-mini", input: ["text"], contextWindow: 4000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+				{ id: "gpt-4o", name: "gpt-4o", input: ["text"], contextWindow: 1_000_000, maxTokens: 2048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			],
+		});
 
 		const primaryModel = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		const smallFallback = modelRegistry.find("openai", "gpt-4o-mini");
@@ -7550,7 +7521,7 @@ describe("AgentSession retry fallback", () => {
 		expect(warningEvents).toBe(1);
 	});
 
-	it("normalizes suppression by base selector and clears it on model refresh", async () => {
+	it("normalizes suppression by base selector and clears it explicitly", () => {
 		const future = Date.now() + 60_000;
 		modelRegistry.suppressSelector("openai/gpt-4o:high", future);
 		expect(modelRegistry.isSelectorSuppressed("openai/gpt-4o")).toBe(true);
@@ -7566,7 +7537,7 @@ describe("AgentSession retry fallback", () => {
 		expect(modelRegistry.isSelectorSuppressed("openai/gpt-4o:xhigh")).toBe(true);
 		expect(modelRegistry.isSelectorSuppressed("openai/gpt-4o:max")).toBe(true);
 
-		await modelRegistry.refresh("offline");
+		modelRegistry.clearSuppressedSelectors();
 		expect(modelRegistry.isSelectorSuppressed("openai/gpt-4o")).toBe(false);
 	});
 

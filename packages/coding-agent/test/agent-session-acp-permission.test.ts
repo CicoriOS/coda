@@ -131,7 +131,7 @@ async function createSession(
 		agent,
 		sessionManager,
 		settings,
-		modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+		modelRegistry: new ModelRegistry(authStorage),
 		toolRegistry,
 		toolCommands: options?.toolCommands,
 		builtInToolNames: options?.builtInToolNames,

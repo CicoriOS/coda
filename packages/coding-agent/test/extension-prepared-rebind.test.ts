@@ -94,7 +94,7 @@ describe("prepared extension rebinding", () => {
 			cwd: directory,
 			agentDir: directory,
 			authStorage,
-			modelRegistry: new ModelRegistry(authStorage, path.join(directory, "models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			settings: Settings.isolated({ "marketplace.autoUpdate": "off", "compaction.enabled": false }),
 			disableExtensionDiscovery: true,
 			skills: [],

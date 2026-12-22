@@ -75,7 +75,7 @@ describe("#emit listener isolation", () => {
 			if (!model) throw new Error("Test model not found");
 			authStorage = await AuthStorage.create(path.join(tempDir, "auth.db"));
 			authStorage.keys.setRuntime("anthropic", "test-key");
-			const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+			const modelRegistry = new ModelRegistry(authStorage);
 			const mock = createMockModel({ responses: [{ content: ["ok"] }] });
 			const agent = new Agent({
 				initialState: { model, systemPrompt: ["t"], tools: [], messages: [] },

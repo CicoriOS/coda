@@ -164,7 +164,7 @@ describe("advisor tool-call loop guard", () => {
 			});
 			return stream;
 		};
-		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const settings = Settings.isolated({
 			"advisor.syncBacklog": "1",
 			"compaction.enabled": false,
@@ -879,7 +879,7 @@ describe("advisor tool-call loop guard", () => {
 			}),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			advisorStreamFn,
 			advisorConfigs: [
 				{ name: "Parked reviewer", syncBacklog: "off", instructions: "parked-reviewer-marker" },
@@ -939,7 +939,7 @@ describe("advisor tool-call loop guard", () => {
 			}),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			advisorStreamFn,
 			advisorConfigs: [{ name: "Final reviewer", reviewMode: "agent-end", reviewInterval: 2 }],
 		});

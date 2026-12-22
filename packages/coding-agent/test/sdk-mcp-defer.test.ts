@@ -53,10 +53,7 @@ describe("createAgentSession MCP deferral (B1)", () => {
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
-		modelRegistry = new ModelRegistry(
-			authStorage,
-			path.join(os.tmpdir(), `pi-sdk-mcp-defer-models-${Snowflake.next()}.yml`),
-		);
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	afterAll(() => {
@@ -228,7 +225,7 @@ describe("createAgentSession MCP catalog handoff", () => {
 				cwd: tempDir,
 				agentDir: tempDir,
 				authStorage,
-				modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
+				modelRegistry: new ModelRegistry(authStorage),
 				model: getBundledModel("openai", "gpt-4o-mini"),
 				// A zero startup window waits for the fixture to connect, so its change
 				// lands while extensions load, the window this contract covers.

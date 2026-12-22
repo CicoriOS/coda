@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed built-in model catalogs, models.yml providers, endpoint discovery and model-list caches. The registry and its worker mirrors use explicit model registrations only.
 - Removed provider retries from model mentions and slash completions, and local API key and models.yml setup hints from the CLI.
 - Removed model discovery from RPC, subagents and standalone commands. Model lookup uses the registered catalog.
 - Removed model discovery on opening the model picker, hovering a provider and pressing F5. The picker lists registered models without probing endpoints.

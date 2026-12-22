@@ -40,7 +40,7 @@ describe("AgentSession resolve reminder", () => {
 		const auth = await AuthStorage.create(path.join(tempDir, `auth-${Snowflake.next()}.db`));
 		auth.keys.setRuntime("anthropic", "test-key");
 		authStorages.push(auth);
-		const modelRegistry = new ModelRegistry(auth, path.join(tempDir, `models-${Snowflake.next()}.yml`));
+		const modelRegistry = new ModelRegistry(auth);
 
 		const mock = createMockModel({ handler: () => ({ content: ["Done"] }) });
 		const bashTool: AgentTool = {

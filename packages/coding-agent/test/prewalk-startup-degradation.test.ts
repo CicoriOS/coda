@@ -26,7 +26,7 @@ describe("prewalk startup degradation", () => {
 		tempDir = path.join(os.tmpdir(), `pi-prewalk-repro-${Snowflake.next()}`);
 		fs.mkdirSync(tempDir, { recursive: true });
 		authStorage = await AuthStorage.create(path.join(tempDir, "auth.db"));
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	afterAll(() => {

@@ -97,7 +97,7 @@ describe("AgentSession memory backend lifecycle", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			memoryAgentDir: tempDir.path(),
 			memoryTaskDepth: 0,
 			createMemoryTools,

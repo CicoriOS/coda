@@ -73,7 +73,7 @@ function makeSession(opts: { agentId?: string; jobs?: boolean; vision?: boolean;
 	});
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("p", "test-key");
-	const modelRegistry = new ModelRegistry(authStorage, "/nonexistent/judgment-batch-models.yml");
+	const modelRegistry = new ModelRegistry(authStorage);
 	vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([opts.vision ? VISION : SMOL]);
 	const session: Record<string, unknown> = {
 		cwd: opts.cwd ?? process.cwd(),

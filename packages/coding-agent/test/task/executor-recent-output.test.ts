@@ -17,7 +17,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as os from "node:os";
 import type { AssistantMessage, AssistantMessageEvent, TextContent, ToolCall } from "@oh-my-pi/pi-ai";
-import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
 import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
@@ -265,7 +264,6 @@ async function runScenario(
 		index: 0,
 		id: `recent-output-${Math.random().toString(36).slice(2)}`,
 		settings: Settings.isolated(),
-		modelRegistry: { refresh: async () => {} } as ModelRegistry,
 		enableLsp: false,
 		signal: abortController.signal,
 		eventBus: new EventBus(),
@@ -444,7 +442,6 @@ describe("streaming progress", () => {
 			index: 0,
 			id: `streaming-${Math.random().toString(36).slice(2)}`,
 			settings: Settings.isolated(),
-			modelRegistry: { refresh: async () => {} } as ModelRegistry,
 			enableLsp: false,
 			eventBus: new EventBus(),
 			onProgress: progress => {

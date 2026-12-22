@@ -76,7 +76,7 @@ describe("AgentSession magic keyword settings", () => {
 		authStorage = await AuthStorage.create(path.join(authRoot, "auth.db"));
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		authStorage.keys.setRuntime("openai-codex", "test-key");
-		modelRegistry = new ModelRegistry(authStorage, path.join(authRoot, "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 	});
 
 	afterAll(async () => {

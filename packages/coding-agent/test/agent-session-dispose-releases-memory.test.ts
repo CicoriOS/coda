@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as path from "node:path";
 import { Agent, type AgentMessage, AppendOnlyContextManager } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -59,7 +58,7 @@ describe("AgentSession dispose releases retained memory", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings: Settings.isolated(),
-			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			agentId: "Main",
 		});
 		return session;
@@ -204,7 +203,7 @@ describe("AgentSession dispose releases retained memory", () => {
 			streamFn: mock.stream,
 		});
 		const sessionManager = SessionManager.inMemory(tempDir.path());
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 
 		// Persistence proceeds independently, but dispose must still drain the
 		// notification handler before releasing the session state it can access.
@@ -290,7 +289,7 @@ describe("AgentSession dispose releases retained memory", () => {
 			streamFn: mock.stream,
 		});
 		const sessionManager = SessionManager.inMemory(tempDir.path());
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 
 		// Dispose must resolve at the deadline without retaining completed messages,
 		// and late notification bookkeeping must not repopulate the session.
@@ -375,7 +374,7 @@ describe("AgentSession dispose releases retained memory", () => {
 		// manager immediately — while the timed-out handler is still parked in
 		// the extension hook holding the OLD manager.
 		const sessionManager = SessionManager.create(tempDir.path(), tempDir.path());
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const reached = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const runtime = new ExtensionRuntime();
@@ -555,7 +554,7 @@ describe("AgentSession dispose releases retained memory", () => {
 			streamFn: mock.stream,
 		});
 		const sessionManager = SessionManager.inMemory(tempDir.path());
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const reached = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const notificationDone = Promise.withResolvers<void>();

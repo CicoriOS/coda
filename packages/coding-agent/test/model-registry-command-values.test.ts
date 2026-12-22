@@ -84,7 +84,7 @@ function refreshGateFetch(seen: Array<{ auth?: string; tenant?: string }>): Fetc
 	};
 }
 
-describe("ModelRegistry command-resolved models.yml values", () => {
+describe("ModelRegistry command-resolved provider values", () => {
 	test("does not run a command-backed value outside an enterable project", async () => {
 		const enterable = spyOn(piUtils, "directoryIsEnterable").mockResolvedValue(false);
 		try {
@@ -96,12 +96,14 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 
 	let tempDir = "";
 	let authStorage: AuthStorage;
-	let modelsPath = "";
+	const baseModel = {
+		id: "custom-model", name: "Custom Model", input: ["text"] as ("text" | "image")[],
+		contextWindow: 128000, maxTokens: 8192, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	};
 
 	beforeEach(async () => {
 		tempDir = path.join(os.tmpdir(), `pi-test-model-command-values-${Snowflake.next()}`);
 		fs.mkdirSync(tempDir, { recursive: true });
-		modelsPath = path.join(tempDir, "models.json");
 		authStorage = await AuthStorage.create(":memory:");
 	});
 
@@ -116,21 +118,14 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 	});
 
 	test("provider apiKey and headers resolve from command stdout", async () => {
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					anthropic: {
-						baseUrl: "https://anthropic-proxy.example.com/v1",
-						apiKey: `!${stdoutCommand("cmd-api-key")}`,
-						authHeader: true,
-						headers: { "X-Api-Key": `!${stdoutCommand("cmd-header")}` },
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("anthropic", {
+			baseUrl: "https://anthropic.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${stdoutCommand("cmd-api-key")}`,
+			authHeader: true, headers: { "X-Api-Key": `!${stdoutCommand("cmd-header")}` },
+			models: [baseModel, { ...baseModel, id: "second-model" }],
+		});
 		expect(registry.hasCommandBackedApiKey("anthropic")).toBe(true);
 		expect(registry.hasCommandBackedApiKey("openai")).toBe(false);
 		const models = registry.getAll().filter(model => model.provider === "anthropic");
@@ -144,54 +139,19 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		expect(await registry.getApiKey(models[0])).toBe("cmd-api-key");
 	});
 
-	test("modelOverrides headers resolve from command stdout", async () => {
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${stdoutCommand("cmd-api-key")}`,
-						authHeader: true,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-						modelOverrides: {
-							"custom-model": { headers: { "X-Model-Key": `!${stdoutCommand("cmd-model-header")}` } },
-						},
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		const model = registry.find("custom-proxy", "custom-model");
-
-		expect(model).toBeDefined();
-		const headers = await registry.resolveModelHeaders(model!);
-		expect(headers?.["X-Model-Key"]).toBe("cmd-model-header");
-		expect(headers?.Authorization).toBe("Bearer cmd-api-key");
-	});
-
 	test("runtime API keys win without executing configured credential commands", async () => {
 		const tokenFile = path.join(tempDir, "token.txt");
 		const counterFile = path.join(tempDir, "counter.txt");
 		fs.writeFileSync(tokenFile, "configured-key");
 		fs.writeFileSync(counterFile, "");
-		await Bun.write(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${trackedTokenCommand(tokenFile, counterFile)}`,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
 		authStorage.keys.setRuntime("custom-proxy", "runtime-key");
-		const registry = new ModelRegistry(authStorage, modelsPath);
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("custom-proxy", {
+			baseUrl: "https://custom-proxy.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${trackedTokenCommand(tokenFile, counterFile)}`,
+			models: [baseModel],
+		});
 		const model = registry.find("custom-proxy", "custom-model");
 		if (!model) throw new Error("Expected custom model");
 
@@ -207,22 +167,14 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		fs.writeFileSync(counterFile, "");
 		const command = trackedTokenCommand(tokenFile, counterFile);
 
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${command}`,
-						authHeader: true,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("custom-proxy", {
+			baseUrl: "https://custom-proxy.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${command}`,
+			authHeader: true,
+			models: [baseModel],
+		});
 		const model = registry.find("custom-proxy", "custom-model");
 		if (!model) throw new Error("Expected custom model");
 		expect(await registry.getApiKey(model)).toBe("stale-key");
@@ -251,22 +203,14 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		fs.writeFileSync(counterFile, "");
 		const command = trackedTokenCommand(tokenFile, counterFile);
 
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${command}`,
-						authHeader: true,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("custom-proxy", {
+			baseUrl: "https://custom-proxy.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${command}`,
+			authHeader: true,
+			models: [baseModel],
+		});
 		const model = registry.find("custom-proxy", "custom-model");
 		if (!model) throw new Error("Expected custom model");
 		expect(await registry.getApiKey(model)).toBe("stale-key");
@@ -290,21 +234,13 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		// Command increments a counter and then fails (exit 1).
 		const trackingCommand = failedTrackingCommand(counterFile);
 
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${trackingCommand}`,
-					},
-				},
-			}),
-		);
-
-		// Catalog construction records the command without executing it.
-		const registry = new ModelRegistry(authStorage, modelsPath);
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("custom-proxy", {
+			baseUrl: "https://custom-proxy.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${trackingCommand}`,
+			models: [baseModel],
+		});
 		expect(fs.readFileSync(counterFile, "utf8")).toBe("");
 
 		const dummyModel: Model<Api> = buildModel({
@@ -335,22 +271,14 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		const tenantFile = path.join(tempDir, "tenant.txt");
 		fs.writeFileSync(bearerFile, "stale-bearer");
 		fs.writeFileSync(tenantFile, "stale-tenant");
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${stdoutFileCommand(bearerFile)}`,
-						headers: { "x-tenant-token": `!${stdoutFileCommand(tenantFile)}` },
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("custom-proxy", {
+			baseUrl: "https://custom-proxy.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${stdoutFileCommand(bearerFile)}`,
+			headers: { "x-tenant-token": `!${stdoutFileCommand(tenantFile)}` },
+			models: [baseModel],
+		});
 		const model = registry.find("custom-proxy", "custom-model");
 		if (!model) throw new Error("Expected custom model");
 		// Materializing the request headers caches the stale command result, as
@@ -386,76 +314,13 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 		const tenantFile = path.join(tempDir, "tenant.txt");
 		fs.writeFileSync(bearerFile, "stale-bearer");
 		fs.writeFileSync(tenantFile, "stale-tenant");
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${stdoutFileCommand(bearerFile)}`,
-						models: [
-							{
-								id: "custom-model",
-								name: "Custom Model",
-								headers: { "x-tenant-token": `!${stdoutFileCommand(tenantFile)}` },
-							},
-						],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		const model = registry.find("custom-proxy", "custom-model");
-		if (!model) throw new Error("Expected custom model");
-		expect((await registry.resolveModelHeaders(model))?.["x-tenant-token"]).toBe("stale-tenant");
-		expect(await registry.getApiKey(model)).toBe("stale-bearer");
-		fs.writeFileSync(bearerFile, "fresh-bearer");
-		fs.writeFileSync(tenantFile, "fresh-tenant");
-
-		const seen: Array<{ auth?: string; tenant?: string }> = [];
-		const context: Context = { systemPrompt: ["s"], messages: [{ role: "user", content: "hi", timestamp: 0 }] };
-		const streamHandle = streamSimple(model, context, {
-			apiKey: registry.resolver(model),
-			fetch: refreshGateFetch(seen),
-			maxTokens: 16,
+		const registry = new ModelRegistry(authStorage);
+		registry.registerProvider("custom-proxy", {
+			baseUrl: "https://custom-proxy.example.com/v1",
+			api: "openai-completions",
+			apiKey: `!${stdoutFileCommand(bearerFile)}`,
+			models: [{ ...baseModel, headers: { "x-tenant-token": `!${stdoutFileCommand(tenantFile)}` } }],
 		});
-		for await (const _event of streamHandle) {
-			// drain
-		}
-		const result = await streamHandle.result();
-
-		expect(result.stopReason).not.toBe("error");
-		expect(seen).toEqual([
-			{ auth: "Bearer stale-bearer", tenant: "stale-tenant" },
-			{ auth: "Bearer fresh-bearer", tenant: "fresh-tenant" },
-		]);
-	});
-
-	test("401 refreshes a command-backed modelOverrides header and retries with the fresh value", async () => {
-		const bearerFile = path.join(tempDir, "bearer.txt");
-		const tenantFile = path.join(tempDir, "tenant.txt");
-		fs.writeFileSync(bearerFile, "stale-bearer");
-		fs.writeFileSync(tenantFile, "stale-tenant");
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${stdoutFileCommand(bearerFile)}`,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-						modelOverrides: {
-							"custom-model": { headers: { "x-tenant-token": `!${stdoutFileCommand(tenantFile)}` } },
-						},
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
 		const model = registry.find("custom-proxy", "custom-model");
 		if (!model) throw new Error("Expected custom model");
 		expect((await registry.resolveModelHeaders(model))?.["x-tenant-token"]).toBe("stale-tenant");
@@ -510,315 +375,5 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 
 		expect(values).toEqual(["shared-key", "shared-key", "shared-key"]);
 		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-	});
-
-	test("refresh('online') re-runs a command-backed API key after the backend rotates", async () => {
-		const tokenFile = path.join(tempDir, "token.txt");
-		const counterFile = path.join(tempDir, "counter.txt");
-		fs.writeFileSync(tokenFile, "stale-key");
-		fs.writeFileSync(counterFile, "");
-		const command = trackedTokenCommand(tokenFile, counterFile);
-
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${command}`,
-						authHeader: true,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		const model = registry.find("custom-proxy", "custom-model");
-		if (!model) throw new Error("Expected custom model");
-		expect(await registry.getApiKey(model)).toBe("stale-key");
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-
-		fs.writeFileSync(tokenFile, "fresh-key");
-		// Background / policy reloads must not spawn credential helpers.
-		await registry.refresh("online-if-uncached");
-		await registry.refresh("offline");
-		// Passive online discovery (unscoped /models hub open) must not either.
-		await registry.refresh("online");
-		expect(await registry.getApiKey(model)).toBe("stale-key");
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-
-		// User-facing recovery: `omp models refresh`, TUI F5.
-		await registry.refresh("online", { refreshCommandCredentials: true });
-		expect(await registry.getApiKey(model)).toBe("fresh-key");
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("11");
-		const refreshed = registry.find("custom-proxy", "custom-model");
-		expect(refreshed && (await registry.resolveModelHeaders(refreshed))?.Authorization).toBe("Bearer fresh-key");
-	});
-
-	test("refresh('online') retries a command that was negative-cached after a failure", async () => {
-		const tokenFile = path.join(tempDir, "token.txt");
-		const counterFile = path.join(tempDir, "counter.txt");
-		fs.writeFileSync(tokenFile, "FAIL");
-		fs.writeFileSync(counterFile, "");
-		const command = trackedTokenCommand(tokenFile, counterFile);
-
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${command}`,
-						authHeader: true,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		const model = registry.find("custom-proxy", "custom-model");
-		if (!model) throw new Error("Expected custom model");
-		expect(await registry.getApiKey(model)).toBeUndefined();
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-
-		// Helper is healthy again, but the 30s failure backoff would still block
-		// getApiKey until process restart — unless online refresh clears it.
-		fs.writeFileSync(tokenFile, "recovered-key");
-		expect(await registry.getApiKey(model)).toBeUndefined();
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-
-		await registry.refresh("online", { refreshCommandCredentials: true });
-		expect(await registry.getApiKey(model)).toBe("recovered-key");
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("11");
-	});
-
-	test("refreshProvider('online') without refreshCommandCredentials leaves command cache intact", async () => {
-		const tokenFile = path.join(tempDir, "token.txt");
-		const counterFile = path.join(tempDir, "counter.txt");
-		fs.writeFileSync(tokenFile, "stale-key");
-		fs.writeFileSync(counterFile, "");
-
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"custom-proxy": {
-						baseUrl: "https://custom-proxy.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${trackedTokenCommand(tokenFile, counterFile)}`,
-						models: [{ id: "custom-model", name: "Custom Model" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		expect(await registry.getApiKeyForProvider("custom-proxy")).toBe("stale-key");
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-
-		fs.writeFileSync(tokenFile, "fresh-key");
-		// Hover / auto-refresh: live catalog, same cached credential.
-		await registry.refreshProvider("custom-proxy", "online");
-		expect(await registry.getApiKeyForProvider("custom-proxy")).toBe("stale-key");
-		expect(fs.readFileSync(counterFile, "utf8")).toBe("1");
-	});
-
-	test("refreshProvider('online') invalidates only that provider's command cache", async () => {
-		const tokenA = path.join(tempDir, "token-a.txt");
-		const tokenB = path.join(tempDir, "token-b.txt");
-		const counterA = path.join(tempDir, "counter-a.txt");
-		const counterB = path.join(tempDir, "counter-b.txt");
-		fs.writeFileSync(tokenA, "a-stale");
-		fs.writeFileSync(tokenB, "b-stale");
-		fs.writeFileSync(counterA, "");
-		fs.writeFileSync(counterB, "");
-
-		fs.writeFileSync(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					"proxy-a": {
-						baseUrl: "https://a.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${trackedTokenCommand(tokenA, counterA)}`,
-						models: [{ id: "model-a", name: "A" }],
-					},
-					"proxy-b": {
-						baseUrl: "https://b.example.com/v1",
-						api: "openai-completions",
-						apiKey: `!${trackedTokenCommand(tokenB, counterB)}`,
-						models: [{ id: "model-b", name: "B" }],
-					},
-				},
-			}),
-		);
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		expect(await registry.getApiKeyForProvider("proxy-a")).toBe("a-stale");
-		expect(await registry.getApiKeyForProvider("proxy-b")).toBe("b-stale");
-		expect(fs.readFileSync(counterA, "utf8")).toBe("1");
-		expect(fs.readFileSync(counterB, "utf8")).toBe("1");
-
-		fs.writeFileSync(tokenA, "a-fresh");
-		fs.writeFileSync(tokenB, "b-fresh");
-		await registry.refreshProvider("proxy-a", "online", { refreshCommandCredentials: true });
-
-		expect(await registry.getApiKeyForProvider("proxy-a")).toBe("a-fresh");
-		expect(await registry.getApiKeyForProvider("proxy-b")).toBe("b-stale");
-		expect(fs.readFileSync(counterA, "utf8")).toBe("11");
-		expect(fs.readFileSync(counterB, "utf8")).toBe("1");
-	});
-
-	test("refreshProvider('online') re-runs extension-registered command-backed headers", async () => {
-		const providerHeaderFile = path.join(tempDir, "provider-header.txt");
-		const modelHeaderFile = path.join(tempDir, "model-header.txt");
-		const providerCounter = path.join(tempDir, "provider-counter.txt");
-		const modelCounter = path.join(tempDir, "model-counter.txt");
-		fs.writeFileSync(providerHeaderFile, "stale-provider");
-		fs.writeFileSync(modelHeaderFile, "stale-model");
-		fs.writeFileSync(providerCounter, "");
-		fs.writeFileSync(modelCounter, "");
-		fs.writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		registry.registerProvider("ext-proxy", {
-			baseUrl: "https://ext.example.com/v1",
-			api: "openai-completions",
-			apiKey: "literal-key",
-			headers: { "x-tenant-token": `!${trackedTokenCommand(providerHeaderFile, providerCounter)}` },
-			models: [
-				{
-					id: "ext-model",
-					name: "Ext",
-					reasoning: false,
-					input: ["text"],
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-					contextWindow: 4096,
-					maxTokens: 1024,
-					headers: { "x-model-token": `!${trackedTokenCommand(modelHeaderFile, modelCounter)}` },
-				},
-			],
-		});
-
-		const model = registry.find("ext-proxy", "ext-model");
-		if (!model) throw new Error("Expected extension model");
-		const initialHeaders = await registry.resolveModelHeaders(model);
-		expect(initialHeaders?.["x-tenant-token"]).toBe("stale-provider");
-		expect(initialHeaders?.["x-model-token"]).toBe("stale-model");
-		expect(fs.readFileSync(providerCounter, "utf8")).toBe("1");
-		expect(fs.readFileSync(modelCounter, "utf8")).toBe("1");
-
-		fs.writeFileSync(providerHeaderFile, "fresh-provider");
-		fs.writeFileSync(modelHeaderFile, "fresh-model");
-		await registry.refreshProvider("ext-proxy", "online", { refreshCommandCredentials: true });
-
-		const refreshed = registry.find("ext-proxy", "ext-model");
-		const refreshedHeaders = refreshed ? await registry.resolveModelHeaders(refreshed) : undefined;
-		expect(refreshedHeaders?.["x-tenant-token"]).toBe("fresh-provider");
-		expect(refreshedHeaders?.["x-model-token"]).toBe("fresh-model");
-		expect(fs.readFileSync(providerCounter, "utf8")).toBe("11");
-		expect(fs.readFileSync(modelCounter, "utf8")).toBe("11");
-	});
-
-	test("refreshProvider re-runs fetchDynamicModels header commands after explicit credential refresh", async () => {
-		const modelHeaderFile = path.join(tempDir, "dynamic-header.txt");
-		const modelCounter = path.join(tempDir, "dynamic-counter.txt");
-		fs.writeFileSync(modelHeaderFile, "stale-dynamic");
-		fs.writeFileSync(modelCounter, "");
-		fs.writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		registry.registerProvider("dyn-proxy", {
-			baseUrl: "https://dyn.example.com/v1",
-			api: "openai-completions",
-			apiKey: "literal-key",
-			fetchDynamicModels: async () => [
-				{
-					id: "dyn-model",
-					name: "Dyn",
-					reasoning: false,
-					input: ["text"],
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-					contextWindow: 4096,
-					maxTokens: 1024,
-					headers: { "x-model-token": `!${trackedTokenCommand(modelHeaderFile, modelCounter)}` },
-				},
-			],
-		});
-
-		await registry.refreshProvider("dyn-proxy", "online");
-		const model = registry.find("dyn-proxy", "dyn-model");
-		if (!model) throw new Error("Expected dynamic model");
-		expect((await registry.resolveModelHeaders(model))?.["x-model-token"]).toBe("stale-dynamic");
-		expect(fs.readFileSync(modelCounter, "utf8")).toBe("1");
-
-		fs.writeFileSync(modelHeaderFile, "fresh-dynamic");
-		await registry.refreshProvider("dyn-proxy", "online");
-		const cached = registry.find("dyn-proxy", "dyn-model");
-		expect(cached && (await registry.resolveModelHeaders(cached))?.["x-model-token"]).toBe("stale-dynamic");
-		expect(fs.readFileSync(modelCounter, "utf8")).toBe("1");
-
-		await registry.refreshProvider("dyn-proxy", "online", { refreshCommandCredentials: true });
-		const refreshed = registry.find("dyn-proxy", "dyn-model");
-		expect(refreshed && (await registry.resolveModelHeaders(refreshed))?.["x-model-token"]).toBe("fresh-dynamic");
-		expect(fs.readFileSync(modelCounter, "utf8")).toBe("11");
-	});
-
-	test("401 refreshes a fetchDynamicModels command-backed header", async () => {
-		const bearerFile = path.join(tempDir, "bearer.txt");
-		const tenantFile = path.join(tempDir, "tenant.txt");
-		fs.writeFileSync(bearerFile, "stale-bearer");
-		fs.writeFileSync(tenantFile, "stale-tenant");
-		fs.writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
-
-		const registry = new ModelRegistry(authStorage, modelsPath);
-		registry.registerProvider("dyn-proxy", {
-			baseUrl: "https://dyn.example.com/v1",
-			api: "openai-completions",
-			apiKey: `!${stdoutFileCommand(bearerFile)}`,
-			authHeader: true,
-			fetchDynamicModels: async () => [
-				{
-					id: "dyn-model",
-					name: "Dyn",
-					reasoning: false,
-					input: ["text"],
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-					contextWindow: 4096,
-					maxTokens: 1024,
-					headers: { "x-tenant-token": `!${stdoutFileCommand(tenantFile)}` },
-				},
-			],
-		});
-
-		await registry.refreshProvider("dyn-proxy", "online");
-		const model = registry.find("dyn-proxy", "dyn-model");
-		if (!model) throw new Error("Expected dynamic model");
-		expect((await registry.resolveModelHeaders(model))?.["x-tenant-token"]).toBe("stale-tenant");
-		expect(await registry.getApiKey(model)).toBe("stale-bearer");
-		fs.writeFileSync(bearerFile, "fresh-bearer");
-		fs.writeFileSync(tenantFile, "fresh-tenant");
-
-		const seen: Array<{ auth?: string; tenant?: string }> = [];
-		const context: Context = { systemPrompt: ["s"], messages: [{ role: "user", content: "hi", timestamp: 0 }] };
-		const streamHandle = streamSimple(model, context, {
-			apiKey: registry.resolver(model),
-			fetch: refreshGateFetch(seen),
-			maxTokens: 16,
-		});
-		for await (const _event of streamHandle) {
-			// drain
-		}
-		const result = await streamHandle.result();
-
-		expect(result.stopReason).not.toBe("error");
-		expect(seen).toEqual([
-			{ auth: "Bearer stale-bearer", tenant: "stale-tenant" },
-			{ auth: "Bearer fresh-bearer", tenant: "fresh-tenant" },
-		]);
 	});
 });

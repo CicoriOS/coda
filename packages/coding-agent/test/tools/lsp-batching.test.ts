@@ -397,7 +397,7 @@ describe.skipIf(process.platform === "win32")("write tool shebang execute bits u
 		useModeCheckingLinter();
 		const first = await existingScript("first.py");
 		const last = await existingScript("last.py");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const context: AgentToolContext = {
 			sessionManager,
 			modelRegistry,

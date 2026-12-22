@@ -2629,15 +2629,8 @@ function resolveCliModelInScope(
 		isKnownProvider: id => modelRegistry.hasProvider?.(id) ?? false,
 	};
 	const { all: allModels, available: availableModels } = scope;
-	if (allModels.length === 0) {
-		return {
-			model: undefined,
-			selector: undefined,
-			warning: undefined,
-			error: "No models available. Check your installation or add models to models.json.",
-		};
-	}
-
+	// An empty registry can still resolve a configured role to selectors for late extension registration.
+	if (allModels.length === 0 && cliProvider) return { model: undefined, selector: undefined, warning: undefined, error: "No models available." };
 	const providerMap = new Map<string, string>();
 	for (const model of allModels) {
 		providerMap.set(model.provider.toLowerCase(), model.provider);

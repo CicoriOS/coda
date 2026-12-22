@@ -22,10 +22,7 @@ describe("createAgentSession dispose releases postmortem registrations", () => {
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
-		modelRegistry = new ModelRegistry(
-			authStorage,
-			path.join(os.tmpdir(), `pi-sdk-pm-models-${Snowflake.next()}.yml`),
-		);
+		modelRegistry = new ModelRegistry(authStorage);
 		tempDir = path.join(os.tmpdir(), `pi-sdk-dispose-postmortem-${Snowflake.next()}`);
 		fs.mkdirSync(tempDir, { recursive: true });
 	});

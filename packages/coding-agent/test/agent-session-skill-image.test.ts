@@ -1,5 +1,4 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Message } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -37,7 +36,7 @@ function setup() {
 	const tempDir = TempDir.createSync("@skill-image-");
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("zai", "test-key");
-	const registry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+	const registry = new ModelRegistry(authStorage);
 	const settings = Settings.isolated({
 		"compaction.enabled": false,
 		modelRoles: { vision: "zai/glm-5.3-flash:max", default: "zai/glm-5.3:max" },

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import * as path from "node:path";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -13,7 +12,7 @@ async function promptFor(options: CreateAgentSessionOptions): Promise<string> {
 	using tempDir = TempDir.createSync("@omp-sdk-visuals-prompt-");
 	const cwd = tempDir.join("project");
 	const authStorage = await AuthStorage.create(":memory:");
-	const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	const { session } = await createAgentSession({
 		cwd,
 		agentDir: tempDir.join("agent"),

@@ -56,7 +56,7 @@ async function createScopedSession(agentDir: string, { discovery = false } = {})
 		agentDir,
 		sessionManager: SessionManager.inMemory(cwd),
 		authStorage,
-		modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+		modelRegistry: new ModelRegistry(authStorage),
 		settings: Settings.isolated({ "compaction.enabled": false }),
 		model: buildLocalModel(),
 		disableExtensionDiscovery: !discovery,

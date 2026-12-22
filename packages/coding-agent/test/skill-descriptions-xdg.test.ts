@@ -156,7 +156,7 @@ describe("skill description failure caching and shutdown", () => {
 		authStorages.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const settings = Settings.isolated({ modelRoles: { smol: "anthropic/claude-sonnet-4-5" } });
-		const registry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"), { settings });
+		const registry = new ModelRegistry(authStorage, { settings });
 		vi.spyOn(agentCore, "instrumentedCompleteSimple").mockResolvedValue({
 			...createAssistantMessage(compressed),
 			stopReason,
@@ -548,13 +548,7 @@ describe("skill description compressor model selection", () => {
 		authStorages.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const settings = Settings.isolated({ modelRoles });
-		const registry = new ModelRegistry(
-			authStorage,
-			path.join(os.tmpdir(), `omp-skill-models-${Snowflake.next()}.yml`),
-			{
-				settings,
-			},
-		);
+		const registry = new ModelRegistry(authStorage, { settings });
 		return { registry, settings, authStorage, compressor: createSkillDescriptionCompressor(registry, settings) };
 	}
 
@@ -707,11 +701,7 @@ describe("skill description compressor cost gate", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStorages.push(authStorage);
 		const settings = Settings.isolated({ modelRoles: { smol: "skill-gate/probe" } });
-		const registry = new ModelRegistry(
-			authStorage,
-			path.join(os.tmpdir(), `omp-skill-models-${Snowflake.next()}.yml`),
-			{ settings },
-		);
+		const registry = new ModelRegistry(authStorage, { settings });
 		registry.registerProvider("skill-gate", {
 			baseUrl: "https://provider.invalid/v1",
 			api: "openai-completions",

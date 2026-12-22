@@ -40,7 +40,7 @@ describe("spills of a session without a session file", () => {
 		const context: AgentToolContext = {
 			sessionManager: manager,
 			settings: Settings.isolated(),
-			modelRegistry: new ModelRegistry(await AuthStorage.create(":memory:"), path.join(testDir, "models.yml")),
+			modelRegistry: new ModelRegistry(await AuthStorage.create(":memory:")),
 			model: undefined,
 			isIdle: () => true,
 			hasQueuedMessages: () => false,

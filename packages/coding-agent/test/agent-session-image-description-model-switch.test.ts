@@ -4,7 +4,6 @@
  * to a vision model sends the images again without descriptions.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Message, Model } from "@oh-my-pi/pi-ai";
@@ -72,7 +71,7 @@ describe("image descriptions follow the receiving model", () => {
 		tempDir = TempDir.createSync("@pi-image-switch-");
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime(vision.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		vi.spyOn(modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async model => model);
 		const settings = Settings.isolated({
 			// Compaction summarizes all but the latest turn, and an over-full turn compacts at once.

@@ -44,7 +44,7 @@ describe("AgentSession snapcompact no-reduction guard", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		// Default context windows: without its own settings the registry reads the
 		// process-global ones, which an earlier file may have loaded from the user's config.
-		modelRegistry = new ModelRegistry(authStorage, undefined, { settings: Settings.isolated() });
+		modelRegistry = new ModelRegistry(authStorage, { settings: Settings.isolated() });
 		sessionManager = SessionManager.inMemory();
 
 		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");

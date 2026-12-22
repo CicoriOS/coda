@@ -43,7 +43,7 @@ try {
 	});
 	settings.setModelRole("default", "denied/probe");
 	settings.setModelRole("smol", "denied/probe");
-	const registry = new ModelRegistry(auth, path.join(dir.path(), "models.yml"), { settings });
+	const registry = new ModelRegistry(auth, { settings });
 	const api = mode === "metered" || mode === "queued" ? "test-skill-metered" : "openai-completions";
 	const firstStarted = Promise.withResolvers<void>();
 	const releaseFirst = Promise.withResolvers<void>();

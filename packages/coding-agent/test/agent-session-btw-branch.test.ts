@@ -87,7 +87,7 @@ describe("AgentSession.branchFromBtw", () => {
 		const mock = createMockModel({ handler: options?.handler ?? (() => ({ content: ["unused"] })) });
 		const settings = Settings.isolated({ "compaction.enabled": false });
 		authStorage = await AuthStorage.create(":memory:");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const descriptions = createTestImageDescriptions({
 			modelRegistry,

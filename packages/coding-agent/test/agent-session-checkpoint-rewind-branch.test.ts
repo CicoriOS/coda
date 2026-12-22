@@ -115,7 +115,7 @@ async function createHarness(
 	authStorage.keys.setRuntime("mock", "test-key");
 
 	const mock = createMockModel({ responses });
-	const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	const settings = Settings.isolated({
 		"compaction.enabled": false,
 		"retry.enabled": false,
@@ -737,10 +737,7 @@ describe("AgentSession checkpoint rewind branch context", () => {
 			agent: reloadedAgent,
 			sessionManager: harness.session.sessionManager,
 			settings: reloadedSettings,
-			modelRegistry: new ModelRegistry(
-				harness.authStorage,
-				path.join(harness.tempDir.path(), "models-reloaded.yml"),
-			),
+			modelRegistry: new ModelRegistry(harness.authStorage),
 			toolRegistry: new Map(reloadedTools.map(tool => [tool.name, tool])),
 		});
 		harness.extraSessions.push(reloadedSession);
@@ -885,10 +882,7 @@ describe("AgentSession checkpoint rewind branch context", () => {
 			agent: reloadedAgent,
 			sessionManager: harness.session.sessionManager,
 			settings: reloadedSettings,
-			modelRegistry: new ModelRegistry(
-				harness.authStorage,
-				path.join(harness.tempDir.path(), "models-reloaded.yml"),
-			),
+			modelRegistry: new ModelRegistry(harness.authStorage),
 			toolRegistry: new Map(reloadedTools.map(tool => [tool.name, tool])),
 		});
 		harness.extraSessions.push(reloadedSession);
@@ -1012,10 +1006,7 @@ describe("AgentSession checkpoint rewind branch context", () => {
 			agent: reloadedAgent,
 			sessionManager: harness.session.sessionManager,
 			settings: reloadedSettings,
-			modelRegistry: new ModelRegistry(
-				harness.authStorage,
-				path.join(harness.tempDir.path(), "models-tool-command-reloaded.yml"),
-			),
+			modelRegistry: new ModelRegistry(harness.authStorage),
 			toolRegistry: new Map(reloadedTools.map(tool => [tool.name, tool])),
 		});
 		harness.extraSessions.push(reloadedSession);

@@ -1671,11 +1671,7 @@ export async function buildSessionOptions(
 			// Extensions may register an earlier configured role candidate.
 			options.modelPattern = parsed.model;
 		} else if (resolved.error) {
-			if (
-				parsed.provider &&
-				!parsed.model.includes(":") &&
-				(modelRegistry.hasProvider(parsed.provider) || modelRegistry.hasProvider(parsed.provider.toLowerCase()))
-			) {
+			if (parsed.provider && !parsed.model.includes(":")) {
 				// Registered extensions may still add models during session creation.
 				options.modelPattern = parsed.model.toLowerCase().startsWith(`${parsed.provider.toLowerCase()}/`)
 					? parsed.model
@@ -1684,8 +1680,7 @@ export async function buildSessionOptions(
 				!parsed.provider &&
 				((resolved.configuredPatterns?.length ?? 0) > 0 || !parsed.model.includes(":"))
 			) {
-				// Model not found in built-in registry — defer resolution to after extensions load
-				// (extensions may register additional providers/models via registerProvider)
+				// Extensions register models during session creation.
 				options.modelPattern = parsed.model;
 			} else {
 				process.stderr.write(`${chalk.red(resolved.error)}\n`);
@@ -2046,7 +2041,7 @@ export async function runRootCommand(
 		// extended-context window caps, so it must receive the finalized settings.
 		const modelRegistry = logger.time(
 			"modelRegistry:init",
-			() => new ModelRegistry(authStorage, undefined, { settings: settingsInstance }),
+			() => new ModelRegistry(authStorage, { settings: settingsInstance }),
 		);
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";

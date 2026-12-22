@@ -1,3 +1,4 @@
+import { registerTestModels } from "./helpers/model-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -47,16 +48,13 @@ import { cfgRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/settin
 
 describe("createAgentSession deferred model pattern resolution", () => {
 	let tempDir: string;
-	let fixtureDir: string;
 	let fixtureAuthStorage: AuthStorage;
 	let fixtureModelRegistry: ModelRegistry;
 	const authStoragesToClose: AuthStorage[] = [];
 
 	beforeAll(() => {
-		fixtureDir = path.join(os.tmpdir(), `pi-sdk-model-selection-fixture-${Snowflake.next()}`);
-		fs.mkdirSync(fixtureDir, { recursive: true });
 		fixtureAuthStorage = createInMemoryAuthStorage();
-		fixtureModelRegistry = new ModelRegistry(fixtureAuthStorage, path.join(fixtureDir, "models.yml"));
+		fixtureModelRegistry = new ModelRegistry(fixtureAuthStorage);
 	});
 
 	beforeEach(() => {
@@ -81,7 +79,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 	afterAll(() => {
 		fixtureAuthStorage.close();
-		removeSyncWithRetries(fixtureDir);
 	});
 
 	const providerExtension: ExtensionFactory = pi => {
@@ -226,7 +223,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		if (authenticatedProvider) authStorage.keys.setRuntime(authenticatedProvider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		if (authenticatedProvider === "anthropic") registerTestModels(modelRegistry, "anthropic");
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		if (defaultRole) settings.setModelRole("default", defaultRole);
 		if (smolRole) settings.setModelRole("smol", smolRole);
@@ -339,7 +337,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "anthropic-test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const catalogModel = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!catalogModel) throw new Error("missing bundled registry model");
 		const explicitModel = buildModel({
@@ -452,7 +451,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime(parentModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "fallback-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const getApiKeySpy = vi.spyOn(modelRegistry, "getApiKey").mockImplementation(async requested => {
 			if (requested.provider === "runtime-provider") return undefined;
 			if (requested.provider === parentModel.provider) return "test-key";
@@ -531,7 +531,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		settings.setModelRole("task", "runtime-provider/runtime-fallback-model");
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "cli-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const parsed = parseArgs(["--model", "task:high"]);
 		const exitSpy = vi.spyOn(process, "exit").mockImplementation((code?: number | string | null) => {
 			throw new Error(`buildSessionOptions unexpectedly exited with ${code}`);
@@ -589,7 +589,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		settings.setModelRole("task", `runtime-provider/runtime-model,${fallbackModel.provider}/${fallbackModel.id}`);
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "role-chain-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const parsed = parseArgs(["--model", "task"]);
 		const exitSpy = vi.spyOn(process, "exit").mockImplementation((code?: number | string | null) => {
 			throw new Error(`buildSessionOptions unexpectedly exited with ${code}`);
@@ -646,7 +646,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openai", "test-key");
 		authStoragesToClose.push(authStorage);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "ambiguous-role-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "openai");
 		const parsed = parseArgs(["--model", "task"]);
 		const exitSpy = vi.spyOn(process, "exit").mockImplementation((code?: number | string | null) => {
 			throw new Error(`buildSessionOptions unexpectedly exited with ${code}`);
@@ -703,7 +704,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("runtime-provider", "test-key");
 		authStoragesToClose.push(authStorage);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "missing-role-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const parsed = parseArgs(["--model", "slow:low"]);
 		const exitSpy = vi.spyOn(process, "exit").mockImplementation((code?: number | string | null) => {
 			throw new Error(`buildSessionOptions unexpectedly exited with ${code}`);
@@ -765,7 +766,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("runtime-provider", "test-key");
 		authStoragesToClose.push(authStorage);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "default-fallback-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 
 		const { session, modelFallbackMessage } = await createAgentSession({
 			cwd: tempDir,
@@ -807,7 +808,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		settings.setModelRole("default", "missing-provider/missing-model");
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "alias-fallback-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const originalXaiApiKey = Bun.env.XAI_API_KEY;
 		const originalXaiOauthToken = Bun.env.XAI_OAUTH_TOKEN;
 		Bun.env.XAI_API_KEY = "xai-env-key";
@@ -1177,7 +1178,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime(defaultModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
 		settings.setModelRole("default", `${defaultModel.provider}/${defaultModel.id}`);
 
@@ -1225,7 +1227,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			const authStorage = createInMemoryAuthStorage();
 			authStoragesToClose.push(authStorage);
 			authStorage.keys.setRuntime("openrouter", "test-key");
-			const modelsPath = path.join(tempDir, "models.yml");
 			const id = "z-ai/glm-4.7";
 			const selectors = [`openrouter/${id}@sambanova`, `openrouter/${id}@cerebras`] as const;
 			const retry = source === "default retry chain";
@@ -1235,7 +1236,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				"retry.modelFallback": retry,
 				"retry.fallbackChains": retry ? { default: [...selectors] } : {},
 			});
-			const modelRegistry = new ModelRegistry(authStorage, modelsPath);
+			const modelRegistry = new ModelRegistry(authStorage);
+			registerTestModels(modelRegistry, "openrouter");
 			const { session, modelFallbackMessage } = await createAgentSession({
 				...buildSessionOptions(""),
 				authStorage,
@@ -1262,8 +1264,9 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		async (configured, reason) => {
 			const authStorage = createInMemoryAuthStorage();
 			authStorage.keys.setRuntime("anthropic", "test-key");
-			const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-			const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
+			const modelRegistry = new ModelRegistry(authStorage);
+			registerTestModels(modelRegistry, "anthropic", "google");
+			const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["anthropic/*"] });
 			settings.setModelRole("default", configured);
 
 			try {
@@ -1315,7 +1318,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime(savedModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 
 		const targetSessionFile = path.join(tempDir, "resume-saved-model.jsonl");
 		const timestamp = "2026-06-01T00:00:00.000Z";
@@ -1382,10 +1386,12 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const sessionManager = SessionManager.inMemory();
 		sessionManager.appendModelChange("missing-provider/missing-model");
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		return {
 			...buildSessionOptions(""),
 			authStorage,
-			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
+			modelRegistry,
 			sessionManager,
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", modelRoles: { default: "anthropic/claude-sonnet-4-5" } }),
 			extensions: [],
@@ -1662,7 +1668,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		// No `default` model role configured: forces the step-4 startup fallback.
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["anthropic/*"] });
 
@@ -1708,7 +1715,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("devin", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "devin");
 
 		const { session } = await createAgentSession({
 			cwd: tempDir,
@@ -1739,15 +1747,27 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
+	function registerWindowModel(registry: ModelRegistry, provider: string, id: string): void {
+		registry.registerProvider(provider, {
+			api: "openai-codex-responses", baseUrl: "https://example.invalid/v1", apiKey: "test-key",
+			models: [{
+				id, name: id, input: ["text"], contextWindow: 272000, maxContextWindow: 1050000,
+				maxTokens: 16384, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+			}],
+		});
+	}
+
 	test("caps premium Codex context before a new session starts", async () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("openai-codex", "codex-oauth-token");
-
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerWindowModel(modelRegistry, "openai-codex", "gpt-5.6-sol");
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir: tempDir,
 			authStorage,
+			modelRegistry,
 			settings: Settings.isolated({ "tools.approvalMode": "yolo", extendedContext: false }),
 			sessionManager: SessionManager.inMemory(),
 			disableExtensionDiscovery: true,
@@ -1781,7 +1801,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			extendedContext: false,
 			"compaction.modelThresholds": { "openai/gpt-5.6-terra": 400_000 },
 		});
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"), { settings: root });
+		const modelRegistry = new ModelRegistry(authStorage, { settings: root });
+		registerWindowModel(modelRegistry, "openai", "gpt-5.6-terra");
 		const child = executorModule.createSubagentSettings(
 			root,
 			executorModule.compactionThresholdSettings({ thresholdPercent: 80, thresholdTokens: -1 }),
@@ -1829,10 +1850,13 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("openai", "sk-test");
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo" });
+		const modelRegistry = new ModelRegistry(authStorage, { settings });
+		registerWindowModel(modelRegistry, "openai", "gpt-5.6-terra");
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir: tempDir,
 			authStorage,
+			modelRegistry,
 			settings,
 			sessionManager: SessionManager.inMemory(),
 			disableExtensionDiscovery: true,
@@ -1863,50 +1887,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("loads model overrides from the supplied agent directory", async () => {
-		await Bun.write(
-			path.join(tempDir, "models.yml"),
-			[
-				"providers:",
-				"  openai-codex:",
-				"    modelOverrides:",
-				"      gpt-5.6-sol:",
-				"        contextWindow: 123456",
-			].join("\n"),
-		);
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		authStorage.keys.setRuntime("openai-codex", "codex-oauth-token");
-
-		const { session } = await createAgentSession({
-			cwd: tempDir,
-			agentDir: tempDir,
-			authStorage,
-			settings: Settings.isolated({ "tools.approvalMode": "yolo", extendedContext: true }),
-			sessionManager: SessionManager.inMemory(),
-			disableExtensionDiscovery: true,
-			skills: [],
-			contextFiles: [],
-			promptTemplates: [],
-			slashCommands: [],
-			enableMCP: false,
-			enableLsp: false,
-			skipPythonPreflight: true,
-			rules: [],
-			preloadedCustomToolPaths: [],
-			toolNames: ["read"],
-			modelPattern: "openai-codex/gpt-5.6-sol",
-		});
-
-		try {
-			expect(session.model?.provider).toBe("openai-codex");
-			expect(session.model?.id).toBe("gpt-5.6-sol");
-			expect(session.model?.contextWindow).toBe(123_456);
-		} finally {
-			await session.dispose();
-		}
-	});
-
 	test("restores role model max selector from extension provider after startup resume", async () => {
 		const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!defaultModel) {
@@ -1915,7 +1895,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime(defaultModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 
 		const targetSessionFile = path.join(tempDir, "resume-extension.jsonl");
 		const timestamp = "2026-06-01T00:00:00.000Z";
@@ -1984,7 +1965,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime(settingsDefaultModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 
 		// Saved default points at a provider that has no usable credentials. The
 		// last active role (`smol`) is supplied by the inline extension and is
@@ -2060,7 +2042,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		// The extension provider carries an inline apiKey; the "normally
 		// configured" provider needs credentials so it lands in the startup scope.
 		authStorage.keys.setRuntime(configuredModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "scope-6694-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 
 		const enabledModels = ["runtime-provider/runtime-model", `${configuredModel.provider}/${configuredModel.id}`];
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels });
@@ -2136,7 +2119,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime(configuredModel.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "scope-extension-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const settings = Settings.isolated({ "tools.approvalMode": "yolo", enabledModels: ["runtime-provider/*", configuredSelector] });
 		const parsed = parseArgs([]);
 		const scopeIds = (scope: ReadonlyArray<{ model: { provider: string; id: string } }> | undefined) =>
@@ -2204,7 +2188,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime(scopedTarget.provider, "test-key");
 		authStorage.keys.setRuntime(savedDefault.provider, "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "cli-scope-models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic", "openai");
 		const settings = Settings.isolated({});
 		settings.setModelRole("default", `${savedDefault.provider}/${savedDefault.id}`);
 

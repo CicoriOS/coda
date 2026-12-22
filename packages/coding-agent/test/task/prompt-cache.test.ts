@@ -18,6 +18,7 @@ import * as settingsStream from "@oh-my-pi/pi-coding-agent/session/settings-stre
 import type { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import * as discovery from "@oh-my-pi/pi-coding-agent/task/discovery";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { registerCacheModel, registerTestModels } from "../helpers/model-fixtures";
 import { localSession } from "../helpers/local-session";
 
 describe("task sibling prompt-cache routing", () => {
@@ -196,12 +197,11 @@ describe("task sibling prompt-cache routing", () => {
 					: "test-key",
 			);
 			if (parentOverride && parentProvider !== provider) authStorage.keys.setRuntime(parentProvider, "test-key");
-			const modelRegistry = new ModelRegistry(authStorage, directory.join("models.yml"), {
-				fetch: async () =>
-					Response.json({ data: [{ id: modelId, object: "model", created: 0, owned_by: "meta" }] }),
-			});
-			if (provider === "muse-code" || provider === "opencode-go")
-				await modelRegistry.refreshProvider(provider, "online");
+			const modelRegistry = new ModelRegistry(authStorage);
+			if (provider === "muse-code" || provider === "opencode-go") {
+				registerCacheModel(modelRegistry, provider, modelId, modelId === "deepseek-v4-pro" ? "openai-completions" : "openai-responses");
+			} else registerTestModels(modelRegistry, provider);
+			if (parentOverride && parentProvider !== provider) registerTestModels(modelRegistry, "openai");
 			const model = modelRegistry.find(provider, modelId);
 			if (!model) throw new Error(`Model missing from offline catalog fixture: ${provider}/${modelId}`);
 			const parentModel = parentOverride ? modelRegistry.find(parentProvider, parentModelId) : model;
@@ -420,11 +420,8 @@ describe("task sibling prompt-cache routing", () => {
 		vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network is disabled in this test"));
 		const authStorage = await AuthStorage.create(directory.join("auth.db"));
 		authStorage.keys.setRuntime("opencode-go", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, directory.join("models.yml"), {
-			fetch: async () =>
-				Response.json({ data: [{ id: "gpt-6-luna", object: "model", created: 0, owned_by: "meta" }] }),
-		});
-		await modelRegistry.refreshProvider("opencode-go", "online");
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerCacheModel(modelRegistry, "opencode-go", "gpt-6-luna");
 		const model = modelRegistry.find("opencode-go", "gpt-6-luna");
 		if (!model) throw new Error("Model missing from offline catalog fixture: opencode-go/gpt-6-luna");
 		const requests: Array<{
@@ -543,11 +540,9 @@ describe("task sibling prompt-cache routing", () => {
 		const authStorage = await AuthStorage.create(directory.join("auth.db"));
 		authStorage.keys.setRuntime("openai", "test-key");
 		authStorage.keys.setRuntime("opencode-go", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, directory.join("models.yml"), {
-			fetch: async () =>
-				Response.json({ data: [{ id: "gpt-6-luna", object: "model", created: 0, owned_by: "meta" }] }),
-		});
-		await modelRegistry.refreshProvider("opencode-go", "online");
+		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "openai");
+		registerCacheModel(modelRegistry, "opencode-go", "gpt-6-luna");
 		const initialModel = modelRegistry.find("openai", "gpt-5.4");
 		const optedModel = modelRegistry.find("opencode-go", "gpt-6-luna");
 		if (!initialModel) throw new Error("Model missing from offline catalog fixture: openai/gpt-5.4");
@@ -769,10 +764,13 @@ describe("task sibling prompt-cache routing", () => {
 			const authStorage = await AuthStorage.create(directory.join("auth.db"));
 			authStorage.keys.setRuntime(provider, "test-key");
 			try {
+				const modelRegistry = new ModelRegistry(authStorage);
+				registerCacheModel(modelRegistry, provider, modelId);
 				const { session } = await sdk.createAgentSession({
 					cwd: directory.path(),
 					agentDir: directory.path(),
 					authStorage,
+					modelRegistry,
 					modelPattern: requested,
 					modelPatternParentFallback: `${provider}/${modelId}`,
 					taskPromptCacheKey: "parent:task",
@@ -840,11 +838,9 @@ describe("task sibling prompt-cache routing", () => {
 		authStorage.keys.setRuntime("muse-code", JSON.stringify({ oauthAccessToken: "test-oauth", apiKey: "test-key" }));
 		authStorage.keys.setRuntime("openai-codex", "test-key");
 		try {
-			const modelRegistry = new ModelRegistry(authStorage, directory.join("models.yml"), {
-				fetch: async () =>
-					Response.json({ data: [{ id: modelId, object: "model", created: 0, owned_by: "meta" }] }),
-			});
-			await modelRegistry.refreshProvider("muse-code", "online");
+			const modelRegistry = new ModelRegistry(authStorage);
+			registerCacheModel(modelRegistry, "muse-code", modelId);
+			registerTestModels(modelRegistry, "openai-codex");
 			const muse = modelRegistry.find("muse-code", modelId);
 			if (!muse) throw new Error(`Model missing from offline catalog fixture: muse-code/${modelId}`);
 			const luna = getBundledModel("openai-codex", "gpt-6-luna");

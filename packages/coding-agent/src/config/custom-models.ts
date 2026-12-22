@@ -1,167 +1,47 @@
-import type { Api, Model, ModelSpec, RemoteCompactionConfig } from "@oh-my-pi/pi-ai/types";
+import type { Api, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getVariantAliasSources, resolveVariantSelector } from "@oh-my-pi/pi-catalog/compat/collapse";
-import {
-	getBundledModelReferenceIndex,
-	inheritReferenceThinking,
-	resolveModelReference,
-} from "@oh-my-pi/pi-catalog/identity";
+import { resolveVariantSelector } from "@oh-my-pi/pi-catalog/compat/collapse";
 import { runnerApiKind } from "@oh-my-pi/pi-catalog/types";
-import { logger } from "@oh-my-pi/pi-utils";
-import { type ConfigHeaderResolver, type ConfigHeaderSource, createConfigHeaderResolver } from "./resolve-config-value";
-import { type ModelPatch, mergeCompat, mergeRemoteCompactionConfig } from "./model-patch";
+import { mergeCompat, mergeRemoteCompactionConfig } from "./model-patch";
+import type { ProviderConfigInput } from "./model-registry";
 import { parseModelString } from "./model-selector";
-import type { ModelOverride, ProviderAuthMode } from "./models-config-schema";
-export interface CustomModelDefinitionLike extends ModelPatch {
-	id: string;
-	api?: Api;
-	baseUrl?: string;
-	cost?: Model<Api>["cost"];
-}
+import { createConfigHeaderResolver } from "./resolve-config-value";
 
-export interface CustomModelBuildOptions {
-	useDefaults: boolean;
-}
-
-export interface CustomModelOverlay extends ModelPatch {
-	id: string;
-	provider: string;
-	api: Api;
-	baseUrl: string;
-	cost?: Model<Api>["cost"];
-	isOAuth?: boolean;
-}
-
-function mergeCustomModelHeaders(
-	providerHeaders: Record<string, string> | undefined,
-	modelHeaders: Record<string, string> | undefined,
-	authHeader: boolean | undefined,
-	apiKeyConfig: string | undefined,
-): ConfigHeaderResolver | undefined {
-	return createConfigHeaderResolver([providerHeaders, modelHeaders], { authHeader, apiKeyConfig });
-}
-
-export function mergeAuthHeaderSources(
-	sources: readonly ConfigHeaderSource[],
-	authHeader: boolean | undefined,
-	apiKeyConfig: string | undefined,
-): ConfigHeaderResolver | undefined {
-	return createConfigHeaderResolver(sources, { authHeader, apiKeyConfig });
-}
-
-/**
- * Decide whether a custom-yaml model should force OAuth-style request shaping.
- * - Explicit `auth: oauth` → force on.
- *   endpoints are typically Claude-Code-style proxies (e.g. CLIProxyAPI) that expect
- *   the cloaked request shape regardless of how the proxy itself is authenticated.
- * - Otherwise → unset.
- */
-function resolveCustomModelIsOAuth(api: Api, providerAuth: ProviderAuthMode | undefined): boolean | undefined {
-	if (providerAuth === "oauth") return true;
-	if (providerAuth !== undefined) return undefined;
-	if (api === "anthropic-messages") return true;
-	return undefined;
-}
-
-export function buildCustomModelOverlay(
-	providerName: string,
-	providerBaseUrl: string,
-	providerApi: Api | undefined,
-	providerHeaders: Record<string, string> | undefined,
-	providerApiKey: string | undefined,
-	authHeader: boolean | undefined,
-	providerCompat: ModelSpec<Api>["compat"] | undefined,
-	providerAuth: ProviderAuthMode | undefined,
-	providerRemoteCompaction: RemoteCompactionConfig<Api> | undefined,
-	modelDef: CustomModelDefinitionLike,
-): CustomModelOverlay | undefined {
-	const api = modelDef.api ?? providerApi;
-	if (!api) return undefined;
-	return {
-		id: modelDef.id,
-		provider: providerName,
-		api,
-		baseUrl: modelDef.baseUrl ?? providerBaseUrl,
-		name: modelDef.name,
-		capabilities: modelDef.capabilities,
-		kind: modelDef.kind ?? runnerApiKind(api),
-		reasoning: modelDef.reasoning,
-		thinking: modelDef.thinking,
-		input: modelDef.input,
-		imageInputDecoder: modelDef.imageInputDecoder,
-		imageCountBudget: modelDef.imageCountBudget,
-		snapcompactShape: modelDef.snapcompactShape,
-		tokenizer: modelDef.tokenizer,
-		supportsTools: modelDef.supportsTools,
-		cost: modelDef.cost,
-		promptCache: modelDef.promptCache,
-		contextWindow: modelDef.contextWindow,
-		maxContextWindow: modelDef.maxContextWindow,
-		maxTokens: modelDef.maxTokens,
-		omitMaxOutputTokens: modelDef.omitMaxOutputTokens,
-		preferWebsockets: modelDef.preferWebsockets,
-		resolveHeaders: mergeCustomModelHeaders(providerHeaders, modelDef.headers, authHeader, providerApiKey),
-		compat: mergeCompat(providerCompat, modelDef.compat),
-		contextPromotionTarget: modelDef.contextPromotionTarget,
-		compactionModel: modelDef.compactionModel,
-		remoteCompaction: mergeRemoteCompactionConfig(providerRemoteCompaction, modelDef.remoteCompaction),
-		premiumMultiplier: modelDef.premiumMultiplier,
-		isOAuth: resolveCustomModelIsOAuth(api, providerAuth),
-	};
-}
-
-export function finalizeCustomModel(resolvedModel: CustomModelOverlay, options: CustomModelBuildOptions): Model<Api> {
-	const reference = options.useDefaults
-		? resolveModelReference(resolvedModel.id, getBundledModelReferenceIndex())
-		: undefined;
-	const cost =
-		resolvedModel.cost ??
-		reference?.cost ??
-		(options.useDefaults ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } : undefined);
-	const input = resolvedModel.input ?? reference?.input ?? (options.useDefaults ? ["text"] : undefined);
-	const supportsTools = resolvedModel.supportsTools ?? reference?.supportsTools;
+/** Build from the registration, never a same-named model in a vendor catalog. */
+export function buildRegisteredModel(
+	provider: string,
+	config: ProviderConfigInput,
+	model: NonNullable<ProviderConfigInput["models"]>[number],
+	override?: ProviderConfigInput,
+): Model<Api> {
+	// Registration validation requires a base URL and an API for each row.
+	const api = model.api ?? config.api!;
+	const resolveHeaders = createConfigHeaderResolver([config.headers, model.headers, override?.headers], {
+		authHeader: override?.authHeader ?? config.authHeader,
+		apiKeyConfig: override?.apiKey ?? config.apiKey,
+	});
 	const built = buildModel({
-		id: resolvedModel.id,
-		name: resolvedModel.name ?? (options.useDefaults ? resolvedModel.id : undefined),
-		api: resolvedModel.api,
-		kindConfig: resolvedModel.kind,
-		capabilities: resolvedModel.capabilities,
-		provider: resolvedModel.provider,
-		baseUrl: resolvedModel.baseUrl,
-		reasoning: resolvedModel.reasoning ?? reference?.reasoning,
-		thinking: inheritReferenceThinking(resolvedModel.thinking, reference, resolvedModel.provider),
-		input: input as ("text" | "image")[],
-		imageInputDecoder: resolvedModel.imageInputDecoder,
-		imageCountBudget: resolvedModel.imageCountBudget,
-		snapcompactShape: resolvedModel.snapcompactShape,
-		...(supportsTools !== undefined ? { supportsTools } : {}),
-		cost,
-		promptCache: resolvedModel.promptCache,
-		promptCacheConfig: resolvedModel.promptCache,
-		contextWindow: resolvedModel.contextWindow ?? reference?.contextWindow ?? (options.useDefaults ? 128000 : null),
-		maxContextWindow: resolvedModel.maxContextWindow,
-		maxTokens: resolvedModel.maxTokens ?? reference?.maxTokens ?? (options.useDefaults ? 16384 : null),
-		headers: resolvedModel.headers,
-		resolveHeaders: resolvedModel.resolveHeaders,
-		omitMaxOutputTokens: resolvedModel.omitMaxOutputTokens ?? reference?.omitMaxOutputTokens,
-		preferWebsockets: resolvedModel.preferWebsockets,
-		compat: mergeCompat(reference?.compatConfig, resolvedModel.compat),
-		tokenizer: resolvedModel.tokenizer,
-		contextPromotionTarget: resolvedModel.contextPromotionTarget,
-		compactionModel: resolvedModel.compactionModel,
-		remoteCompaction: resolvedModel.remoteCompaction,
-		premiumMultiplier: resolvedModel.premiumMultiplier,
-		isOAuth: resolvedModel.isOAuth,
+		...model,
+		provider,
+		api,
+		kindConfig: model.kind ?? runnerApiKind(api),
+		baseUrl: override?.baseUrl ?? model.baseUrl ?? config.baseUrl!,
+		input: model.input ?? ["text"],
+		headers: undefined,
+		resolveHeaders,
+		compat: mergeCompat(config.compat, model.compat),
+		transport: override?.transport ?? config.transport,
+		promptCacheConfig: model.promptCache,
+		remoteCompaction: mergeRemoteCompactionConfig(
+			mergeRemoteCompactionConfig(config.remoteCompaction, override?.remoteCompaction),
+			model.remoteCompaction,
+		),
+		isOAuth: api === "anthropic-messages" ? true : undefined,
 	} as ModelSpec<Api>);
-	if (resolvedModel.cost) {
-		// Explicit custom prices outrank catalog corrections and schedules, just
-		// as they do for same-id model patches.
-		built.cost = { ...resolvedModel.cost };
-		delete built.cost.timeBased;
-	}
-	// Explicit custom limits outrank the catalog `limits-patch` buildModel applied.
-	if (resolvedModel.contextWindow !== undefined) built.contextWindow = resolvedModel.contextWindow;
-	if (resolvedModel.maxTokens !== undefined) built.maxTokens = resolvedModel.maxTokens;
+	// Wire rules can shape requests but cannot replace manifest prices or limits.
+	built.cost = { ...model.cost };
+	built.contextWindow = model.contextWindow;
+	built.maxTokens = model.maxTokens;
 	return built;
 }
 
@@ -181,31 +61,4 @@ export function normalizeSuppressedSelector(
 	// so persisted suppressions keyed by raw member ids still bind.
 	const aliasId = resolveVariantSelector(parsed.provider, parsed.id);
 	return `${parsed.provider}/${aliasId ?? parsed.id}`;
-}
-
-/**
- * Look up a model's override, falling back to entries keyed by retired
- * effort-tier variant ids (models.yml authored before collapsing). A raw key
- * only re-binds when no live model holds that id.
- */
-export function resolveModelOverrideWithAliases(
-	overrides: Map<string, ModelOverride>,
-	model: Model<Api>,
-	hasLiveModel: (provider: string, id: string) => boolean,
-): ModelOverride | undefined {
-	const direct = overrides.get(model.id);
-	if (direct) return direct;
-	for (const rawId of getVariantAliasSources(model.provider, model.id)) {
-		if (hasLiveModel(model.provider, rawId)) continue;
-		const remapped = overrides.get(rawId);
-		if (remapped) {
-			logger.debug("model override re-keyed through variant alias", {
-				provider: model.provider,
-				from: rawId,
-				to: model.id,
-			});
-			return remapped;
-		}
-	}
-	return undefined;
 }

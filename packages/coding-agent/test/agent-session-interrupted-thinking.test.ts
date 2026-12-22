@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as path from "node:path";
 import { Agent, agentLoop } from "@oh-my-pi/pi-agent-core";
 import type { Api, AssistantMessage, Model, ThinkingContent } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -172,7 +171,7 @@ describe("AgentSession interrupted thinking persistence", () => {
 			agent,
 			sessionManager,
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			extensionRunner,
 		});
 		return { model, sessionManager, session };
@@ -355,7 +354,7 @@ describe("AgentSession interrupted thinking persistence", () => {
 			extensionRuntime,
 			tempDir.path(),
 			SessionManager.inMemory(),
-			new ModelRegistry(authStorage, path.join(tempDir.path(), "extension-models.yml")),
+			new ModelRegistry(authStorage),
 		);
 		const harness = createSession(extensionRunner);
 		const persisted = Promise.withResolvers<void>();

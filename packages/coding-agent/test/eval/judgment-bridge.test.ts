@@ -54,7 +54,7 @@ function makeSession(
 	});
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("p", "test-key");
-	const modelRegistry = new ModelRegistry(authStorage, "/nonexistent/judgment-bridge-models.yml");
+	const modelRegistry = new ModelRegistry(authStorage);
 	const models = [opts.vision ? VISION : SMOL];
 	vi.spyOn(modelRegistry, "getAvailable").mockReturnValue(models);
 	return {

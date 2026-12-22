@@ -24,7 +24,7 @@ describe("AsyncJobManager ownership across concurrent top-level sessions", () =>
 	beforeAll(async () => {
 		sharedTempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sdk-async-singleton-shared-"));
 		sharedAuthStorage = await AuthStorage.create(path.join(sharedTempDir, "auth.db"));
-		sharedModelRegistry = new ModelRegistry(sharedAuthStorage, path.join(sharedTempDir, "models.yml"));
+		sharedModelRegistry = new ModelRegistry(sharedAuthStorage);
 	});
 
 	afterAll(() => {

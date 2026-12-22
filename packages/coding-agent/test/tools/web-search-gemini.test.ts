@@ -32,7 +32,7 @@ describe("Gemini through web_search", () => {
 		const selector = `${provider}/${model}`;
 		const settings = Settings.isolated({ "retry.fallbackChains": { web: [`${cgsProvider}/${cgsModel}`] } });
 		settings.setModelRole("web", selector);
-		const modelRegistry = new ModelRegistry(authStorage, undefined, { settings, ignoreLocalModelConfig: true });
+		const modelRegistry = new ModelRegistry(authStorage, { settings });
 		const sessionManager = SessionManager.inMemory();
 		const tool = new WebSearchTool({
 			authStorage,

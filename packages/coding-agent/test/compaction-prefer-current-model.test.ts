@@ -65,7 +65,7 @@ describe("compaction prefers the current session model over modelRoles.default",
 		// reason a candidate is skipped — order alone must drive the choice.
 		authStorage.keys.setRuntime(currentModel.provider, "anthropic-token");
 		authStorage.keys.setRuntime(defaultRoleModel.provider, "openai-token");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 
 		session = new AgentSession({
 			agent,
@@ -125,7 +125,7 @@ describe("compaction prefers the current session model over modelRoles.default",
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime(currentModel.provider, "bedrock-credentials");
 		authStorage.keys.setRuntime(fallbackModel.provider, "anthropic-token");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 
 		session = new AgentSession({
 			agent,
@@ -193,7 +193,7 @@ describe("compaction prefers the current session model over modelRoles.default",
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime(currentModel.provider, "anthropic-token");
 		authStorage.keys.setRuntime(otherProvider.provider, "openai-token");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 		session = new AgentSession({
 			agent: new Agent({ initialState: { model: currentModel, systemPrompt: ["Test"], tools: [], messages: [] } }),
 			sessionManager: SessionManager.inMemory(),
@@ -256,7 +256,7 @@ describe("compaction prefers the current session model over modelRoles.default",
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime(currentModel.provider, "anthropic-token");
 		authStorage.keys.setRuntime(compactionModel.provider, "openai-token");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 
 		session = new AgentSession({
 			agent,
@@ -327,7 +327,7 @@ describe("compaction prefers the current session model over modelRoles.default",
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		authStorage.keys.setRuntime(currentModel.provider, "openai-token");
 		authStorage.keys.setRuntime(nonRemoteCompactionModel.provider, "anthropic-token");
-		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+		modelRegistry = new ModelRegistry(authStorage);
 
 		session = new AgentSession({
 			agent,

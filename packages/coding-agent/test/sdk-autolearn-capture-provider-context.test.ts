@@ -42,7 +42,7 @@ it("runs the primary's snapcompact transform on the auto-learn capture request",
 		agentDir: tempDir.path(),
 		sessionManager: SessionManager.inMemory(tempDir.path()),
 		authStorage,
-		modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+		modelRegistry: new ModelRegistry(authStorage),
 		settings: Settings.isolated({
 			"compaction.enabled": false,
 			"autolearn.enabled": true,

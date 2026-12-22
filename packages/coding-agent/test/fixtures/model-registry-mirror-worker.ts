@@ -46,8 +46,6 @@ export interface MirrorProbe {
 	streamWithTools(registry: ModelRegistry, provider: string, id: string): Promise<StreamRecord>;
 	/** Request-time headers of `provider/id` on the mirror, resolving `!command` values in this worker. */
 	resolveHeaders(registry: ModelRegistry, provider: string, id: string): Promise<Record<string, string> | undefined>;
-	/** `refreshRuntimeProviders` on the mirror (runs on main). */
-	refreshRuntimeProviders(registry: ModelRegistry): Promise<void>;
 	/** Register a provider on the mirror itself; returns whether the mirror then serves it. */
 	registerLocally(registry: ModelRegistry, provider: string): Promise<boolean>;
 }
@@ -133,7 +131,6 @@ const probe: MirrorProbe = {
 		if (!model) throw new Error(`mirror has no ${provider}/${id}`);
 		return registry.resolveModelHeaders(model);
 	},
-	refreshRuntimeProviders: registry => registry.refreshRuntimeProviders("online"),
 	registerLocally: async (registry, provider) => {
 		registry.registerProvider(
 			provider,

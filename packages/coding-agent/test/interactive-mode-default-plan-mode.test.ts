@@ -99,7 +99,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 	 *  modes may force-activate on entry. `builtInToolNames` marks which registry
 	 *  entries still have built-in provenance after extension shadowing. */
 	function createHarness(settings: Settings, options: HarnessOptions = {}): InteractiveMode {
-		const registry = new ModelRegistry(authStorage, path.join(tempDir.path(), `models-${Bun.nanoseconds()}.yml`));
+		const registry = new ModelRegistry(authStorage);
 		const initialModel = modelOrThrow(registry, "claude-sonnet-4-5");
 		const readTool = makeTool("read");
 		// AgentSession requires a Map-typed tool registry; `read` is the initial

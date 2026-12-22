@@ -106,7 +106,7 @@ async function createTestSession(options: {
 	const authStorage = await AuthStorage.create(path.join(dir, "auth.db"));
 	authStorage.keys.setRuntime("cgs-openai", "test-key");
 	authStorage.keys.setRuntime("cgs-claude", "test-key");
-	const modelRegistry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	const paid = makeChatModel("cgs-openai", "manual-main");
 	const ecoMain = makeChatModel("cgs-openai", "eco-main");
 	const ecoTask = makeChatModel("cgs-openai", "eco-task");
@@ -666,7 +666,7 @@ describe("Desktop Auto RPC and session policy", () => {
 		const dir = makeTempDir();
 		const authStorage = await AuthStorage.create(path.join(dir, "auth.db"));
 		authStorage.keys.setRuntime("cgs-openai", "test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage);
 		const ecoMain = makeChatModel("cgs-openai", "eco-main");
 		vi.spyOn(modelRegistry, "getAll").mockReturnValue([ecoMain]);
 		vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([ecoMain]);

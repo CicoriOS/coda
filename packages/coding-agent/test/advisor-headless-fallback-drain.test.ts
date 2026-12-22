@@ -88,7 +88,7 @@ describe("headless advisor drain with a fallback reviewer", () => {
 			agent,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+			modelRegistry: new ModelRegistry(authStorage),
 			advisorStreamFn,
 		});
 		session = advised;

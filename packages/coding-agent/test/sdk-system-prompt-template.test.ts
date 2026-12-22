@@ -27,7 +27,7 @@ async function withSession<T>(
 	await Bun.write(path.join(cwd, CONFIG_DIR_NAME, "SYSTEM_TEMPLATE.md"), nativeTemplate);
 
 	const authStorage = await AuthStorage.create(":memory:");
-	const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
+	const modelRegistry = new ModelRegistry(authStorage);
 	let session: AgentSession | undefined;
 	try {
 		const result = await createAgentSession({

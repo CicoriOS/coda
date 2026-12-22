@@ -37,7 +37,7 @@ describe("advisor watchdog prompt discovery", () => {
 		let session: AgentSession | undefined;
 		try {
 			authStorage.keys.setRuntime("openai", "test-key");
-			const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
+			const modelRegistry = new ModelRegistry(authStorage);
 			const sessionManager = SessionManager.inMemory(cwd);
 			const result = await createAgentSession({
 				cwd,
