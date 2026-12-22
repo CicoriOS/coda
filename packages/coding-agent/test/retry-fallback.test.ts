@@ -445,7 +445,7 @@ describe("retry fallback route validation", () => {
 describe("retry fallback kind-role validation", () => {
 	const chatModel = getBundledModel("openai", "gpt-4o-mini");
 	if (!chatModel) throw new Error("Expected bundled OpenAI test model");
-	const judgeModel: Model = { ...chatModel, id: "test-judge", name: "Test Judge", kind: "judge" };
+	const judgeModel: Model = { ...chatModel, id: "test-judge", name: "Test Judge" };
 	const imageModel: Model = { ...chatModel, id: "test-image", name: "Test Image", kind: "image" };
 	const models = [chatModel, judgeModel, imageModel];
 	const registry = {
@@ -525,18 +525,5 @@ describe("retry fallback kind-role validation", () => {
 		);
 		expect(warnings).toEqual([]);
 		expect(fullCatalogReads).toBe(1);
-	});
-
-	it("keeps pending-discovery suppression for unresolved kind-role entries", () => {
-		const settings = Settings.isolated({
-			"retry.fallbackChains": { judge: ["litellm/pending-judge"] },
-		});
-		const warnings: string[] = [];
-
-		validateRetryFallbackChains(settings, registry, warning => warnings.push(warning), {
-			isDiscoveryPending: provider => provider === "litellm",
-		});
-
-		expect(warnings).toEqual([]);
 	});
 });

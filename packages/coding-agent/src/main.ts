@@ -713,10 +713,6 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		const configuredScope = args.parsedArgs.models ?? cfgEnabledModels.get(nextSettings);
 		if (configuredScope.length > 0) {
 			await rebuildScopedModels(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
-			// Fire-and-forget is safe: rebuildScopedModels returns without writing once the session is disposed.
-			void rebuildScopedModelsAfterDiscovery(nextSession, args.parsedArgs, args.modelRegistry, nextSettings).catch(
-				error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
-			);
 		}
 		return { session: nextSession, setToolUIContext };
 	};
@@ -1148,22 +1144,10 @@ function notifyResumeCwdFallback(
 	else writeStartupNotice(parsedArgs, `${chalk.yellow(notice)}\n`);
 }
 
-/**
- * Resolve the effective model allow-list from an explicit `--models` scope or,
- * failing that, the active project's `enabledModels`. A totally collapsed scope
- * gets one cache-aware discovery pass before session construction: otherwise an
- * all-discovery `--models` launch can select an unrelated static model before the
- * later background rebuild activates the requested scope. The pass only helps
- * providers already known to be discoverable (models.yml `discovery:`, runtime
- * managers); a scope naming only extension-supplied models stays empty here
- * because those providers register during `createAgentSession` — that case is
- * covered by deferring to the SDK's `modelPattern` resolution in
- * {@link buildSessionOptions}. Re-run after a resume switches projects so the
- * destination project's settings-derived scope wins over the launch directory's.
- */
+/** Resolve the CLI or settings scope against the models registered so far. */
 export async function resolveScopedModels(
 	parsed: Pick<Args, "models">,
-	modelRegistry: Pick<ModelRegistry, "getAvailable" | "getDiscoverableProviders" | "refresh">,
+	modelRegistry: Pick<ModelRegistry, "getAvailable">,
 	activeSettings: Settings,
 ): Promise<ScopedModel[]> {
 	const modelPatterns = parsed.models ?? cfgEnabledModels.get(activeSettings);
@@ -1171,12 +1155,7 @@ export async function resolveScopedModels(
 		return [];
 	}
 	const preferences = getModelMatchPreferences(activeSettings);
-	const scopedModels = await resolveModelScope(modelPatterns, modelRegistry, preferences, activeSettings);
-	if (scopedModels.length > 0 || modelRegistry.getDiscoverableProviders().length === 0) {
-		return scopedModels;
-	}
-	await modelRegistry.refresh("online-if-uncached");
-	return await resolveModelScope(modelPatterns, modelRegistry, preferences, activeSettings);
+	return resolveModelScope(modelPatterns, modelRegistry, preferences, activeSettings);
 }
 
 /**
@@ -1206,35 +1185,10 @@ function sameScopedModelSet(a: ReadonlyArray<{ model: Model }>, b: ReadonlyArray
 	return a.length === b.length && a.every(entry => b.some(other => routedModelsAreEqual(entry.model, other.model)));
 }
 
-/** Minimal session surface the post-discovery scope rebuild mutates. */
 export interface ScopedModelSink {
 	readonly isDisposed: boolean;
 	readonly scopedModels: ReadonlyArray<{ model: Model; thinkingLevel?: ThinkingLevel }>;
 	setScopedModels(scopedModels: Array<{ model: Model; thinkingLevel?: ThinkingLevel }>): void;
-}
-
-/**
- * Startup resolves the `--models`/`enabledModels` scope from the model registry
- * before background provider discovery runs — `createSession` fires
- * `refreshInBackground()` only after the session is built — so a scoped selector
- * whose model first materializes through runtime discovery (e.g.
- * `opencode-go/ox-alpha-free` on a fresh launch with no cache row) is absent from
- * the frozen scoped `/models` list even though it is in `enabledModels`, invokable
- * via `--model`, and listed by `omp models find`. Once the initial refresh settles,
- * re-resolve the scope and, when the set changed, push the fuller list into the
- * session so the scoped picker and Ctrl+P cycle include it. A scope that resolved
- * to zero models may become active here when the startup discovery pass returned
- * no models but the background pass succeeded. Fire-and-forget — never blocks the
- * prompt on background discovery latency. Issue #9220.
- */
-export async function rebuildScopedModelsAfterDiscovery(
-	session: ScopedModelSink,
-	parsed: Pick<Args, "models">,
-	modelRegistry: Pick<ModelRegistry, "getAvailable" | "awaitBackgroundRefresh">,
-	activeSettings: Settings,
-): Promise<void> {
-	await modelRegistry.awaitBackgroundRefresh();
-	await rebuildScopedModels(session, parsed, modelRegistry, activeSettings);
 }
 
 /**
@@ -1243,8 +1197,7 @@ export async function rebuildScopedModelsAfterDiscovery(
  * or `undefined` when the session keeps its current one. Extension providers
  * register inside `createSession`, after the startup snapshot, so the CLI calls
  * this right after the session is built: their models then join the scoped
- * `/models` list and Ctrl+P cycle before the first frame instead of after the
- * background catalog refresh. Issue #6694.
+ * `/models` list and Ctrl+P cycle before the first frame.
  */
 export async function rebuildScopedModels(
 	session: ScopedModelSink,
@@ -1547,7 +1500,6 @@ function applyStartupScopedModels(
 					scopedModels.find(scopedModel => scopedModel.model.id.toLowerCase() === remembered.toLowerCase())?.model;
 				if (rememberedModel) {
 					options.model = rememberedModel;
-					options.rebindModelAfterDiscovery = true;
 					// Apply explicit thinking level from remembered role value
 					if (!parsed.thinking && rememberedSpec.explicitThinkingLevel && rememberedSpec.thinkingLevel) {
 						options.thinkingLevel = rememberedSpec.thinkingLevel;
@@ -1569,19 +1521,9 @@ function applyStartupScopedModels(
 			deferredDefaultRole = !options.model && Boolean(remembered) && !((parsed.models?.length ?? 0) > 0);
 			if (!options.model && !deferredDefaultRole) {
 				options.model = first.model;
-				options.rebindModelAfterDiscovery = true;
 			}
 		} else if ((parsed.models?.length ?? 0) > 0) {
-			// A CLI `--models` scope that resolved to zero models at startup: its
-			// selectors name only models supplied by extension providers (or discovery)
-			// that register during createAgentSession, so nothing matched the
-			// pre-session catalog and `getDiscoverableProviders()` did not yet list the
-			// provider for resolveScopedModels' pre-refresh. Defer the choice to the
-			// SDK's post-extension resolution — the same `modelPattern` path a deferred
-			// `--model` uses — so the initial model is picked from the requested scope
-			// instead of an unrelated fallback. The rebuild right after createSession
-			// then activates the scoped list for extension providers (issue #6694), and
-			// the fire-and-forget one once discovery settles (issue #9220).
+			// Extension providers register during session creation, after the first scope resolution.
 			options.modelPattern = parsed.models;
 		}
 	}
@@ -1733,11 +1675,9 @@ export async function buildSessionOptions(
 			if (
 				parsed.provider &&
 				!parsed.model.includes(":") &&
-				// Provider-level knowledge: a discovery provider may hold no rows until refresh.
 				(modelRegistry.hasProvider(parsed.provider) || modelRegistry.hasProvider(parsed.provider.toLowerCase()))
 			) {
-				// Same deferral as `provider/id` for a known provider: extensions and account
-				// discovery may still add the id. An unknown `--provider` still fails here.
+				// Registered extensions may still add models during session creation.
 				options.modelPattern = parsed.model.toLowerCase().startsWith(`${parsed.provider.toLowerCase()}/`)
 					? parsed.model
 					: `${parsed.provider}/${parsed.model}`;
@@ -1755,7 +1695,6 @@ export async function buildSessionOptions(
 		} else if (resolved.model) {
 			options.model = resolved.model;
 			if (resolved.configuredRole) options.modelRole = resolved.configuredRole;
-			options.rebindModelAfterDiscovery = true;
 			// The recorded role must carry the effort the session actually starts
 			// at, or the first cycle back into `default` overrides it.
 			activeSettings.overrideModelRoles({
@@ -1801,7 +1740,7 @@ export async function buildSessionOptions(
 		const targetPatterns = configuredPatterns.length > 0 ? configuredPatterns : [targetSelector];
 
 		const { resolvePrewalkTarget } = await import("./sdk");
-		const selection = await resolvePrewalkTarget(
+		const selection = resolvePrewalkTarget(
 			targetPatterns,
 			target,
 			modelRegistry,
@@ -2110,15 +2049,6 @@ export async function runRootCommand(
 			"modelRegistry:init",
 			() => new ModelRegistry(authStorage, undefined, { settings: settingsInstance }),
 		);
-		// Credential-scoped catalogs (e.g. GitHub Copilot) load from their cache
-		// rows only after credentials resolve. `--model` and `enabledModels` below
-		// resolve against the registry before `createAgentSession` hydrates it, so
-		// without this a cached-only model is absent and its selector fuzzy-matches
-		// a bundled sibling (issue #14075). Local-only and never rejects; awaited
-		// right before the first catalog read so its I/O overlaps theme setup.
-		const credentialScopedCacheHydration = logger.time("hydrateCredentialScopedModelCaches", () =>
-			modelRegistry.hydrateCredentialScopedModelCaches(),
-		);
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";
 		}
@@ -2209,7 +2139,6 @@ export async function runRootCommand(
 			},
 		});
 
-		await credentialScopedCacheHydration;
 		// ACP's settings-derived scope belongs to each session/new workspace.
 		const resolveStartupScopedModels = () =>
 			mode === "acp" && parsedArgs.models === undefined
@@ -2543,15 +2472,8 @@ export async function runRootCommand(
 
 		const sdk = await import("./sdk");
 		const createAgentSessionImpl = deps.createAgentSession ?? sdk.createAgentSession;
-		const createSession = async (options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> => {
-			const result = await logger.time("createAgentSession", createAgentSessionImpl, options);
-			// Kick off background model discovery only after createAgentSession finishes its parallel
-			// discovery arms; running these concurrently contends for the event loop and stretches
-			// every parallel arm by ~30ms. Interactive startup defers it further, behind the first
-			// frame (see `startDeferredStartupWork`), for the same reason.
-			if (!isInteractive) modelRegistry.refreshInBackground();
-			return result;
-		};
+		const createSession = (options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> =>
+			logger.time("createAgentSession", createAgentSessionImpl, options);
 
 		if (mode === "acp") {
 			// ACP binds extensions per `session/new`, and any of them may own a flag
@@ -2756,14 +2678,7 @@ export async function runRootCommand(
 					message: `Auto resume skipped: ${sanitizeDisplayWarnings([error.message])[0]}. Started a new session without the saved history.`,
 				});
 			}
-			const {
-				session,
-				setToolUIContext,
-				modelFallbackMessage,
-				lspServers,
-				mcpManager,
-				startBackgroundModelDiscovery,
-			} = createdSession;
+			const { session, setToolUIContext, modelFallbackMessage, lspServers, mcpManager } = createdSession;
 			if (isInteractive)
 				session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance, session));
 			if (!isInteractive) session.validateRetryFallbackChains();
@@ -2830,16 +2745,7 @@ export async function runRootCommand(
 				);
 				if (rebuilt) scopedModels = rebuilt;
 			}
-			// Runtime provider discovery (opencode-go, models.yml `discovery:`, proxies)
-			// populates the registry AFTER the scope was snapshotted at startup; re-resolve
-			// once it settles so newly-discovered configured models join the scoped
-			// /models list and Ctrl+P cycle, including scopes that initially resolved
-			// empty (issue #9220). Fire-and-forget: the prompt must never block on the
-			// background pass.
-			// Interactive-only work that must not delay the first session-bound frame:
-			// runInteractiveMode calls it once init has painted. None feeds the first
-			// prompt: fallback-chain validation and the startup changelog only add header
-			// rows, and the background refresh already raced the first prompt when it ran earlier.
+			// Keep non-blocking startup work off the first interactive frame.
 			const startDeferredStartupWork = (interactive: InteractiveMode): void => {
 				if (showsStartupChangelog) {
 					void resolveStartupChangelogForDisplay({
@@ -2853,15 +2759,7 @@ export async function runRootCommand(
 				}
 				void session.loadDeferredExtensions();
 				session.startHintCompression();
-				modelRegistry.refreshInBackground();
 				session.validateRetryFallbackChains();
-				if (configuredScope.length > 0) {
-					// Must follow refreshInBackground: it waits on the in-flight refresh.
-					void rebuildScopedModelsAfterDiscovery(session, parsedArgs, modelRegistry, settingsInstance).catch(
-						error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
-					);
-				}
-				void startBackgroundModelDiscovery?.();
 				if (cfgGcAutoCompress.get(settingsInstance)) {
 					void scheduleGcAutoCompress(getAgentDir()).catch(error =>
 						logger.warn("Background session compression failed to start", { error: String(error) }),

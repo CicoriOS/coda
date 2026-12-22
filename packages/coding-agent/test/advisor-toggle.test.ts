@@ -368,48 +368,6 @@ describe("AgentSession advisor toggle", () => {
 		session.agent.state.isStreaming = false;
 	});
 
-	it("activates the default advisor when discovery starts after session construction", async () => {
-		const advisorSelector = `${replacementModel.provider}/${replacementModel.id}`;
-		const settings = Settings.isolated({ "compaction.enabled": false, "advisor.enabled": true });
-		settings.setModelRole("advisor", advisorSelector);
-		const registry = new ModelRegistry(authStorage);
-		const fullCatalog = registry.getAvailable();
-		const withoutAdvisorModel = fullCatalog.filter(
-			m => !(m.provider === replacementModel.provider && m.id === replacementModel.id),
-		);
-		let discovered = false;
-		vi.spyOn(registry, "getAvailable").mockImplementation(() => (discovered ? fullCatalog : withoutAdvisorModel));
-		const { promise: refreshSettled, resolve: settleRefresh } = Promise.withResolvers<void>();
-		vi.spyOn(registry, "refresh").mockImplementation(() => refreshSettled);
-
-		const raceSession = new AgentSession({
-			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
-			sessionManager,
-			settings,
-			modelRegistry: registry,
-		});
-		try {
-			expect(raceSession.isAdvisorEnabled()).toBe(true);
-			expect(raceSession.isAdvisorActive()).toBe(false);
-			await registry.awaitBackgroundRefresh();
-			await Promise.resolve();
-			expect(raceSession.isAdvisorActive()).toBe(false);
-
-			registry.refreshInBackground();
-			await Promise.resolve();
-			expect(raceSession.isAdvisorActive()).toBe(false);
-			discovered = true;
-			settleRefresh();
-			await registry.awaitBackgroundRefresh();
-			expect(raceSession.getAdvisorAgent()?.state.model.id).toBe(replacementModel.id);
-			expect(raceSession.isAdvisorActive()).toBe(true);
-		} finally {
-			settleRefresh();
-			vi.restoreAllMocks();
-			await raceSession.dispose();
-		}
-	});
-
 	it("keeps sessions isolated when sharing a Settings instance", async () => {
 		const sharedSettings = Settings.isolated({ "compaction.enabled": false });
 		sharedSettings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");

@@ -300,7 +300,7 @@ export interface AgentSessionConfig {
 	createMemoryTools?: () => Promise<AgentTool[]>;
 	/** Creates the private `think` scratchpad tool for runtime setting changes. */
 	createThinkTool?: () => Promise<AgentTool | null>;
-	/** Model registry for API key resolution and model discovery. */
+	/** Model registry for API key resolution. */
 	modelRegistry: ModelRegistry;
 	/**
 	 * Whether `switchSession` may open a session whose saved models cannot be
@@ -310,8 +310,6 @@ export interface AgentSessionConfig {
 	 * `allowSessionModelFallback` option. Default: false.
 	 */
 	allowSessionModelFallback?: boolean;
-	/** Whether the startup model may be replaced by refreshed same-selector registry metadata. */
-	rebindModelAfterDiscovery?: boolean;
 	/** Tool registry for LSP and settings. */
 	toolRegistry?: Map<string, AgentTool>;
 	/** Creates tools registered only while vibe mode is active. */

@@ -83,7 +83,6 @@ import {
 	type ResolvedModelRoleValue,
 	resolveModelRoleValue,
 	resolveSessionModelSelector,
-	sessionModelDiscoveryProviders,
 } from "./config/model-resolver";
 import { formatModelSelectorValue, parseModelString } from "./config/model-selector";
 import { loadPromptTemplates as loadPromptTemplatesInternal, type PromptTemplate } from "./config/prompt-templates";
@@ -640,13 +639,6 @@ export interface CreateAgentSessionOptions {
 	/** Role whose alias selected {@link model} (CLI `--model pi/<role>`); retries walk that role's fallback chain. */
 	modelRole?: string;
 	/**
-	 * Allow an explicit {@link model} to be rebound to its same-selector registry
-	 * entry after initial background discovery. The CLI enables this for models
-	 * it resolved from the registry; SDK-supplied model objects default to false
-	 * so caller-owned routing and limits remain authoritative.
-	 */
-	rebindModelAfterDiscovery?: boolean;
-	/**
 	 * Skip retry.fallbackChains validation while building the session; the host
 	 * MUST call `session.validateRetryFallbackChains()` once its first frame is
 	 * up. Validation composes the catalog slice of every provider a chain names,
@@ -992,7 +984,7 @@ export interface CreateAgentSessionOptions {
 	hasUI?: boolean;
 	/**
 	 * When a resumed session's saved models cannot be restored even after
-	 * discovery, allow continuing with a warning on another model: the settings
+	 * extension registration, allow continuing with a warning on another model: the settings
 	 * default at startup (`modelFallbackMessage`), or the current model when
 	 * `switchSession` later opens another session. Applies only when `hasUI` is
 	 * true and `retry.modelFallback` is on; otherwise `createAgentSession` and
@@ -1087,8 +1079,6 @@ export interface CreateAgentSessionResult {
 	modelFallbackMessage?: string;
 	/** LSP servers detected for startup; warmup may continue in the background */
 	lspServers?: LspStartupServerInfo[];
-	/** Start cache-aware online runtime model discovery after the first UI paint. */
-	startBackgroundModelDiscovery?: () => Promise<void>;
 	/** Shared event bus for tool/extension communication */
 	eventBus: EventBus;
 	/** Root-scoped bus carrying this session tree's `task:subagent:*` frames. */
@@ -1166,11 +1156,6 @@ type ExtensionDiscoveryOptions = Pick<
 	"disableExtensionDiscovery" | "additionalExtensionPaths" | "extensionRoots"
 > & { includeAmbientHooks?: boolean };
 
-type CliExtensionProviderOptions = ExtensionDiscoveryOptions & {
-	/** Discover extension model catalogs after registration (default true); usage-only commands skip it. */
-	discoverModels?: boolean;
-};
-
 /**
  * Path-only counterpart of {@link loadSessionExtensions}: the FS-heavy scan
  * without the per-session module load. Subagents reuse the parent's path list
@@ -1230,23 +1215,12 @@ export async function loadSessionExtensions(
 	return { ...result, deferredPaths: deferred };
 }
 
-/**
- * Load discovered/configured extensions and register their providers into
- * `modelRegistry`, then discover the dynamic provider catalogs. One-shot CLIs
- * such as `coda bench` build a bare {@link ModelRegistry} that only knows
- * built-in catalog providers; without this, providers contributed by an
- * extension (e.g. a custom OpenAI-compatible provider under
- * `~/.omp/agent/extensions/`) never reach model resolution. Mirrors the
- * session / `omp models` path: drain the queued provider registrations, then
- * `refreshRuntimeProviders` so dynamically-discovered models exist before
- * selectors are resolved, unless `discoverModels: false` (e.g. `omp usage`,
- * which needs only registered usage providers).
- */
+/** Register extension providers before resolving models for a one-shot command. */
 export async function loadCliExtensionProviders(
 	modelRegistry: ModelRegistry,
 	settings: Settings,
 	cwd: string,
-	options: CliExtensionProviderOptions = {},
+	options: ExtensionDiscoveryOptions = {},
 ): Promise<void> {
 	const eventBus = new EventBus();
 	const extensionsResult = await loadSessionExtensions(options, cwd, settings, eventBus);
@@ -1257,22 +1231,17 @@ export async function loadCliExtensionProviders(
 		modelRegistry.registerProvider(name, config, sourceId);
 	}
 	extensionsResult.runtime.pendingProviderRegistrations = [];
-	if (options.discoverModels !== false) await modelRegistry.refreshRuntimeProviders();
 }
 
 /** Resolve prewalk with the same ordering before and after extension registration. */
-export async function resolvePrewalkTarget(
+export function resolvePrewalkTarget(
 	patterns: readonly string[],
 	target: string,
 	modelRegistry: ModelRegistry,
 	preferences: ModelMatchPreferences,
 	disabledProviders: ReadonlySet<string>,
-	{
-		deferUnregistered = false,
-		beforeRefresh,
-	}: { deferUnregistered?: boolean; beforeRefresh?: () => Promise<void> } = {},
-): Promise<{ prewalk?: Prewalk; warnings: string[]; deferred: boolean }> {
-	let refreshedProviders: Set<string> | undefined;
+	{ deferUnregistered = false }: { deferUnregistered?: boolean } = {},
+): { prewalk?: Prewalk; warnings: string[]; deferred: boolean } {
 	const resolveCandidate = (pattern: string) => resolveCliModel({ cliModel: pattern, modelRegistry, preferences });
 	let authenticated: ResolveCliModelResult | undefined;
 	let firstUnauthenticated: ResolveCliModelResult | undefined;
@@ -1280,11 +1249,9 @@ export async function resolvePrewalkTarget(
 	let deferred = false;
 	let disabledProvider: string | undefined;
 
-	// Each provider-qualified candidate gets its scoped discovery opportunity
-	// before advancing to the next candidate in the configured role chain.
 	for (const pattern of patterns) {
 		disabledProvider = undefined;
-		let candidate = resolveCandidate(pattern);
+		const candidate = resolveCandidate(pattern);
 		lastResolution = candidate;
 		if (candidate.model && disabledProviders.has(candidate.model.provider)) {
 			disabledProvider = candidate.model.provider;
@@ -1304,31 +1271,7 @@ export async function resolvePrewalkTarget(
 			disabledProvider = requestedProvider;
 			continue;
 		}
-		if (!requestedProvider) {
-			if (deferUnregistered) deferred = true;
-			continue;
-		}
-		if (refreshedProviders?.has(requestedProvider)) continue;
-		const provider = modelRegistry.getDiscoveryProviderId(requestedProvider);
-		if (!provider) {
-			if (deferUnregistered) deferred = true;
-			continue;
-		}
-
-		(refreshedProviders ??= new Set()).add(requestedProvider);
-		await beforeRefresh?.();
-		await modelRegistry.refreshDiscoverableProviders([provider], "online-if-uncached");
-		candidate = resolveCandidate(pattern);
-		lastResolution = candidate;
-		if (candidate.model && disabledProviders.has(candidate.model.provider)) {
-			disabledProvider = candidate.model.provider;
-			continue;
-		}
-		if (candidate.model && modelRegistry.hasConfiguredAuth(candidate.model)) {
-			authenticated = candidate;
-			break;
-		}
-		if (candidate.model) firstUnauthenticated ??= candidate;
+		if (deferUnregistered) deferred = true;
 	}
 
 	if (deferred) return { warnings: [], deferred: true };
@@ -2055,11 +1998,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		}
 	});
 	startupCleanup.defer(unsubscribeCredentialDisabled);
-	// Local-only and never rejects; awaited just before the first catalog read so
-	// its credential/cache I/O overlaps the cwd-scoped discoveries started below.
-	const credentialScopedCacheHydration = logger.time("hydrateCredentialScopedModelCaches", () =>
-		modelRegistry.hydrateCredentialScopedModelCaches(),
-	);
 	// Kick off workspace tree discovery early. The native workspace scan returns
 	// both the rendered-tree input and the AGENTS.md directory-context index, so
 	// startup does not perform a second recursive filesystem search. Subagents
@@ -2291,10 +2229,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			}
 			if (providers.size > 0) explicitDefaultProviders = providers;
 		}
-	}
-	await credentialScopedCacheHydration;
-	if (!options.modelRegistry) {
-		modelRegistry.refreshInBackground();
 	}
 	let defaultRoleSpec: ResolvedModelRoleValue = {
 		model: undefined,
@@ -3233,28 +3167,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			}
 			extensionsResult.runtime.pendingProviderRegistrations = [];
 		}
-		// Hydrate cached runtime (extension) provider catalogs before model
-		// resolution. Dynamic-only providers have no synchronous registration side
-		// effect, so a cold --model/provider resume must see the same fresh SQLite
-		// cache that `omp models find` uses before the online refresh continues in
-		// the background.
-		await modelRegistry.refreshRuntimeProviders("offline");
-		// Online runtime discovery must not steal the event loop from the first UI
-		// frame. Explicit deferred model selectors still start it immediately
-		// because they await it below; normal UI startup receives a one-shot
-		// starter in CreateAgentSessionResult and calls it after mode.init paints.
-		let runtimeDiscoveryPromise: Promise<void> | undefined;
-		const startRuntimeDiscovery = (): Promise<void> => {
-			runtimeDiscoveryPromise ??= modelRegistry.refreshRuntimeProviders().catch(error => {
-				logger.warn("runtime provider discovery failed", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
-			return runtimeDiscoveryPromise;
-		};
-		if (!options.hasUI || deferredModelPatterns.length > 0) {
-			void startRuntimeDiscovery();
-		}
 
 		// Retry session-model candidates now that extension providers are
 		// registered. The initial restore runs before extensions load, so a role
@@ -3266,47 +3178,21 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const sessionRetryLimit = restoredSessionModelIndex >= 0 ? restoredSessionModelIndex : sessionModelStrings.length;
 		const savedInstant = sessionModelStrings[0]?.split(":", 1)[0] === INSTANT_SELECTOR;
 		if (!hasExplicitModel && sessionRetryLimit > 0) {
-			const restoreSessionModel = (): boolean => {
-				for (let i = 0; i < sessionRetryLimit; i++) {
-					if (savedInstant && i > 0) break;
-					const restored = resolveSessionModelSelector(modelRegistry, sessionModelStrings[i]);
-					if (restored) {
-						const restoredModel = restored.model;
-						model = restoredModel;
-						modelFallbackMessage = undefined;
-						restoredSessionModelIndex = i;
-						restoredSessionThinkingLevel = restored.thinkingLevel;
-						// Recompute thinking-level from scratch against the reclaimed
-						// model: any value derived from the earlier fallback model's
-						// `thinking.defaultLevel` must not become sticky.
-						adoptThinkingForModel(restoredModel);
-						void prewarmModelConnection(restoredModel);
-						return true;
-					}
-				}
-				return false;
-			};
-			if (!restoreSessionModel()) {
-				// The saved candidates weren't in the static+cached catalog. If any
-				// belongs to a discovery-backed provider that hasn't been fetched
-				// yet (models.yml `discovery:` or extension `fetchDynamicModels`),
-				// trigger a cache-aware, provider-scoped discovery pass and retry
-				// before resume silently downgrades to the default role. The
-				// registry coalesces this with any matching request already running
-				// in the SDK's startup background refresh.
-				const candidateProviders = sessionModelDiscoveryProviders(
-					modelRegistry,
-					sessionModelStrings.slice(0, sessionRetryLimit),
-					disabledProviderIds(settings),
-				);
-				if (candidateProviders.size > 0) {
-					// This skips the static reload and all-other-runtime restore
-					// performed by `refreshProvider`, so unrelated runtime providers
-					// continue independently.
-					await logger.time("restoreSessionModelDiscoveryFallback", () =>
-						modelRegistry.refreshDiscoverableProviders(candidateProviders, "online-if-uncached"),
-					);
-					restoreSessionModel();
+			for (let i = 0; i < sessionRetryLimit; i++) {
+				if (savedInstant && i > 0) break;
+				const restored = resolveSessionModelSelector(modelRegistry, sessionModelStrings[i]);
+				if (restored) {
+					const restoredModel = restored.model;
+					model = restoredModel;
+					modelFallbackMessage = undefined;
+					restoredSessionModelIndex = i;
+					restoredSessionThinkingLevel = restored.thinkingLevel;
+					// Recompute thinking-level from scratch against the reclaimed
+					// model: any value derived from the earlier fallback model's
+					// `thinking.defaultLevel` must not become sticky.
+					adoptThinkingForModel(restoredModel);
+					void prewarmModelConnection(restoredModel);
+					break;
 				}
 			}
 		}
@@ -3328,8 +3214,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				throw new SessionModelRestoreError(INSTANT_SELECTOR);
 			}
 		}
-		// Exhaust persisted candidates (including configured and extension discovery)
-		// before permitting a settings-default or first-available substitution.
 		if (
 			sessionModelStrings.length > 0 &&
 			restoredSessionModelIndex < 0 &&
@@ -3341,49 +3225,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// registered. Use the same CLI resolver as the immediate path so bare role
 		// names, exact model names, and provider selectors keep one precedence rule.
 		if (!model && deferredModelPatterns.length > 0) {
-			// Deferred `--model` patterns almost always failed at the immediate
-			// path (main.ts:881) precisely because discovery-backed providers
-			// hadn't populated yet. Await the in-flight runtime discovery
-			// already kicked off above (stash + reuse avoids a second concurrent
-			// `#refreshRuntimeDiscoveries` pass for the same runtime model
-			// managers; it resolves instantly when no runtime managers are
-			// registered). `refreshRuntimeProviders()` only covers runtime model
-			// managers, not config-discovery providers (e.g. user-configured
-			// ollama); fall back to a full cache-aware refresh only when the
-			// runtime pass didn't surface a match AND config-discovery providers
-			// exist to fetch from. By then runtime managers short-circuit on the
-			// fresh cache written by the awaited pass, closing the double-fetch
-			// window.
-			await logger.time("resolveModelDiscoveryDeferredRetry", startRuntimeDiscovery);
 			const matchPreferences = getModelMatchPreferences(settings);
 			const disabledProviders = new Set(cfgDisabledProviders.get(settings));
-			const runtimeResolved = deferredModelPatterns.some(pattern =>
-				pattern.split(",").some(selector => {
-					const trimmedSelector = selector.trim();
-					if (!trimmedSelector) return false;
-					const resolved = resolveCliModel({
-						cliModel: trimmedSelector,
-						modelRegistry,
-						settings,
-						preferences: matchPreferences,
-					});
-					// Only a concretely resolved model counts as a runtime match. A role
-					// alias that expanded to `configuredPatterns` but resolved no model
-					// (its discoverable provider hasn't been fetched yet) must NOT
-					// short-circuit the fallback refresh below — otherwise `@role`
-					// selectors pointing at discovery-backed models never trigger the
-					// fetch and fail with `Model "@role" not found`. A disabled provider
-					// is unreachable, so a match on one likewise must not count: otherwise
-					// a disabled first selector suppresses the discovery refresh an enabled
-					// later selector still needs.
-					return resolved.model !== undefined && !disabledProviders.has(resolved.model.provider);
-				}),
-			);
-			if (!runtimeResolved && modelRegistry.getDiscoverableProviders().length > 0) {
-				await logger.time("resolveModelDiscoveryFallbackNonRuntime", () =>
-					modelRegistry.refresh("online-if-uncached"),
-				);
-			}
 			const allEnabledModels =
 				disabledProviders.size === 0
 					? modelRegistry.getAll()
@@ -3665,38 +3508,25 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// path-scoped `enabledModels` allow-list when configured. Skip when the
 		// user explicitly requested a model via --model that wasn't found.
 		if (!model && deferredModelPatterns.length === 0) {
-			// Retry the configured default role against the current catalog,
-			// setting `model` (+ thinking level) when it resolves. Extension
-			// factories register providers AFTER the early `defaultRoleSpec`
-			// resolution, and configured discovery providers may still be
-			// mid-discovery, so a role pointing at such a model (an openai-compat
-			// plugin's `posthog/claude-opus-4-8`, a models.yml `openai-models-list`
-			// endpoint) returned `undefined` there. Without this retry the
-			// `pickDefaultAvailableModel` fallback below happily replaces the
-			// user's configured default with a bundled provider's default whenever
-			// a stray `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` is in the environment.
-			// (issues #3569, #6162)
-			const tryResolveDefaultRole = async (): Promise<boolean> => {
-				if (hasExplicitModel) return false;
-				// Re-resolve the allowed set: extension factories and discovery
-				// refreshes above may have registered models not visible earlier.
-				const fallbackCandidates = await resolveAllowedModels(modelRegistry, settings, modelMatchPreferences);
+			// Extension registration may have supplied the configured default role.
+			const fallbackCandidates = await resolveAllowedModels(modelRegistry, settings, modelMatchPreferences);
+			if (!hasExplicitModel) {
 				const reResolvedRoleSpec = resolveModelRoleValue(settings.getModelRole("default"), fallbackCandidates, {
 					settings,
 					matchPreferences: modelMatchPreferences,
 				});
-				if (!reResolvedRoleSpec.model) return false;
-				defaultRoleSpec = reResolvedRoleSpec;
-				const resolvedDefaultModel = reResolvedRoleSpec.model;
-				model = resolvedDefaultModel;
-				modelFallbackMessage = undefined;
-				// Recompute the thinking level against the now-real model.
-				// `pickInitialThinkingLevel` closes over `defaultRoleSpec`,
-				// so the role's explicit selector (e.g. `:max`) now applies.
-				adoptThinkingForModel(resolvedDefaultModel);
-				void prewarmModelConnection(resolvedDefaultModel);
-				return true;
-			};
+				if (reResolvedRoleSpec.model) {
+					defaultRoleSpec = reResolvedRoleSpec;
+					const resolvedDefaultModel = reResolvedRoleSpec.model;
+					model = resolvedDefaultModel;
+					modelFallbackMessage = undefined;
+					// Recompute the thinking level against the now-real model.
+					// `pickInitialThinkingLevel` closes over `defaultRoleSpec`,
+					// so the role's explicit selector (e.g. `:max`) now applies.
+					adoptThinkingForModel(resolvedDefaultModel);
+					void prewarmModelConnection(resolvedDefaultModel);
+				}
+			}
 
 			const tryResolveDefaultRoleFallback = (fallbackCandidates: Model[]): boolean => {
 				const originalSelector = settings.getModelRole("default");
@@ -3774,38 +3604,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				return false;
 			};
 
-			await tryResolveDefaultRole();
-
-			if (!model) {
-				let fallbackCandidates = await resolveAllowedModels(modelRegistry, settings, modelMatchPreferences);
-				let pick = pickDefaultAvailableModel(fallbackCandidates.filter(hasModelAuth), provider =>
+			if (!model && !tryResolveDefaultRoleFallback(fallbackCandidates)) {
+				const pick = pickDefaultAvailableModel(fallbackCandidates.filter(hasModelAuth), provider =>
 					modelRegistry.hasConcreteAuth(provider),
 				);
-
-				// Cold-cache discovery race (issues #6114, #6162): a discovery
-				// provider (models.yml openai-models-list, LM Studio/Ollama/
-				// llama.cpp, or an openai-compat proxy) ships no static models, so
-				// the static+cached catalog resolved nothing above. Background
-				// discovery in main.ts fires only AFTER createAgentSession returns,
-				// so on a cache-cold boot the configured default stays unresolved.
-				// Await one cache-aware discovery pass before choosing either its
-				// configured retry fallback or an unrelated provider default.
-				const defaultRoleConfigured = Boolean(settings.getModelRole("default"));
-				if (
-					!hasExplicitModel &&
-					(defaultRoleConfigured || !pick) &&
-					modelRegistry.getDiscoverableProviders().length > 0
-				) {
-					await logger.time("resolveModelDiscoveryFallback", () => modelRegistry.refresh("online-if-uncached"));
-					if (!(await tryResolveDefaultRole()) && !model) {
-						fallbackCandidates = await resolveAllowedModels(modelRegistry, settings, modelMatchPreferences);
-						pick = pickDefaultAvailableModel(fallbackCandidates.filter(hasModelAuth), provider =>
-							modelRegistry.hasConcreteAuth(provider),
-						);
-					}
-				}
-
-				if (!model && !tryResolveDefaultRoleFallback(fallbackCandidates) && pick) {
+				if (pick) {
 					model = pick;
 					adoptThinkingForModel(pick);
 					// A configured default that no longer resolves (a renamed or retired
@@ -3837,21 +3640,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				modelFallbackMessage =
 					patterns && patterns.length > 0
 						? `No model available matching enabledModels (${patterns.join(", ")}) with usable credentials. Configure auth for an allowed provider or adjust enabledModels.`
-						: "No default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model.";
+						: "No default model selected. Use /login.";
 			}
 		}
 
 		if (deferredPrewalk) {
 			const { target, patterns } = deferredPrewalk;
-			const discoveryInFlight = runtimeDiscoveryPromise;
-			const selection = await resolvePrewalkTarget(
-				patterns,
-				target,
-				modelRegistry,
-				modelMatchPreferences,
-				disabledProviderIds(settings),
-				{ beforeRefresh: discoveryInFlight ? () => discoveryInFlight : undefined },
-			);
+			const selection = resolvePrewalkTarget(patterns, target, modelRegistry, modelMatchPreferences, disabledProviderIds(settings));
 			prewalk = selection.prewalk;
 			deferredPrewalk = undefined;
 			for (const warning of selection.warnings) {
@@ -5404,7 +5199,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			skillsSettings: cfgSkills.get(settings),
 			modelRegistry,
 			allowSessionModelFallback: options.hasUI === true && options.allowSessionModelFallback !== false,
-			rebindModelAfterDiscovery: options.model === undefined || options.rebindModelAfterDiscovery === true,
 			toolRegistry,
 			reconcileBrowserMcpFilter: mcpManager
 				? async enabled => {
@@ -6353,7 +6147,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			mcpManager: ownedMcpManager ?? (mcpManager instanceof MCPManager ? mcpManager : undefined),
 			modelFallbackMessage,
 			lspServers,
-			startBackgroundModelDiscovery: startRuntimeDiscovery,
 			eventBus,
 			subagentEventBus,
 		};

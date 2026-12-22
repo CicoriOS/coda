@@ -52,7 +52,7 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 	let result;
 	try {
 		const modelRegistry = new ModelRegistry(authStorage, undefined, { settings, ignoreLocalModelConfig: true });
-		await loadCliExtensionProviders(modelRegistry, settings, cwd, { discoverModels: false });
+		await loadCliExtensionProviders(modelRegistry, settings, cwd);
 		result = await runSearchQuery(params, { modelRegistry, settings });
 	} finally {
 		authStorage.close();

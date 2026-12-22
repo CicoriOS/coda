@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Model } from "@oh-my-pi/pi-ai";
+import { registerOAuthProvider, unregisterOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgSetupVersion } from "@oh-my-pi/pi-coding-agent/modes/settings";
@@ -110,8 +111,6 @@ function setupContext(shell: Shell, models: readonly Model[] = []): Context {
 				authStorage,
 				getAvailable: () => [...models],
 				getAll: () => [...models],
-				refresh: async () => {},
-				refreshProvider: async () => {},
 			},
 		},
 	} as unknown as InteractiveModeContext;
@@ -204,27 +203,33 @@ describe("the setup page in Tern", () => {
 
 	it("shows a sign-in as a sheet over the page, typed into and left with Escape", async () => {
 		await using ui = await nativeShell();
-		const done = runProviderSetupWizard(setupContext(ui.shell).ctx);
-		ui.type(ENTER);
-		await settle();
+		const id = "setup-sign-in-test";
+		registerOAuthProvider({ id, name: "Test login", login: callbacks => callbacks.onPrompt({ message: "Code" }) });
+		try {
+			const done = runProviderSetupWizard(setupContext(ui.shell).ctx);
+			ui.type(ENTER);
+			await settle();
 
-		ui.type(ENTER);
-		await settle();
-		expect(names(region(ui.page(), "layer"))).toEqual(["overlay:omp.overlay.login"]);
-		// Where the dialog is mounted the page keeps bare columns: the sheet is all Tern draws of it.
-		expect(byRole(region(ui.page(), "main"), "omp.setup.body")?.c).toEqual([{ k: "col", c: [{ k: "col" }] }]);
+			ui.type(ENTER);
+			await settle();
+			expect(names(region(ui.page(), "layer"))).toEqual(["overlay:omp.overlay.login"]);
+			// Where the dialog is mounted the page keeps bare columns: the sheet is all Tern draws of it.
+			expect(byRole(region(ui.page(), "main"), "omp.setup.body")?.c).toEqual([{ k: "col", c: [{ k: "col" }] }]);
 
-		ui.type("sk");
-		expect(ui.node("input").p.text).toBe("sk");
+			ui.type("sk");
+			expect(ui.node("input").p.text).toBe("sk");
 
-		ui.type(ESCAPE);
-		await settle();
-		expect(names(region(ui.page(), "layer"))).toEqual(["picker:omp.setup.sheet"]);
-		expect(screen(ui.page())).toEqual(["col:omp.setup.scene"]);
+			ui.type(ESCAPE);
+			await settle();
+			expect(names(region(ui.page(), "layer"))).toEqual(["picker:omp.setup.sheet"]);
+			expect(screen(ui.page())).toEqual(["col:omp.setup.scene"]);
 
-		ui.type(ESCAPE);
-		ui.type(ESCAPE);
-		await done;
+			ui.type(ESCAPE);
+			ui.type(ESCAPE);
+			await done;
+		} finally {
+			unregisterOAuthProvider(id);
+		}
 	});
 
 	it("walks the first run: sign-in skipped, a chat model saved, the outro naming it, then the session", async () => {

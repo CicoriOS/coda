@@ -137,7 +137,6 @@ import {
 	type ResolvedModelRoleValue,
 	resolveCliModel,
 	resolveSessionModelSelector,
-	sessionModelDiscoveryProviders,
 	withUpstreamPinOf,
 } from "../config/model-resolver";
 import { InstantError, instantHeaders, instantHost, isInstant, type InstantState, type InstantTarget } from "./instant";
@@ -1303,7 +1302,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#autolearnCaptureAbortController: AbortController | undefined;
 	#autolearnCaptureTask: Promise<void> | undefined;
 	#isDisposed = false;
-	#modelDiscoveryAbortController = new AbortController();
 	// Extension system
 	#extensionRunner: ExtensionRunner | undefined = undefined;
 	#getEvalPreludes: (() => readonly EvalPreludeDefinition[]) | undefined;
@@ -3217,20 +3215,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		});
 
-		// Config-declared resolution done against the catalog as it stands at
-		// construction can be premature: background discovery is started
-		// fire-and-forget (before the session in the SDK path, right after it in
-		// the CLI path), so discovery-backed providers (e.g. GitHub Copilot, or a
-		// models.yml LiteLLM provider with a cold cache) may not be populated yet.
-		// Reactivate a `no_model` advisor (#9010), retract stale
-		// retry.fallbackChains warnings (#10048), rebind the active model to
-		// its refreshed same-selector entry (#10488), and surface registry
-		// warnings discovery produced (e.g. an unreachable OLLAMA_BASE_URL)
-		// once discovery settles.
-		void this.#retryInactiveAdvisorAfterModelDiscovery();
-		void this.#revalidateFallbackChainsAfterModelDiscovery();
-		if (config.rebindModelAfterDiscovery) void this.#rebindActiveModelAfterModelDiscovery();
-		void this.#surfaceModelRegistryWarningsAfterDiscovery();
 		this.#watchWorkspaceAndPowerSettings();
 		this.#watchSessionSettings();
 		this.#watchModelAvailabilitySettings();
@@ -6994,7 +6978,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#isDisposed = true;
 		for (const dispose of this.#disposers.splice(0)) dispose();
 		if (this.#runActive) this.#closeRun();
-		this.#modelDiscoveryAbortController.abort();
 		this.#queuedMessageDrainBlocked = false;
 		this.#usagePreflightReadyForNextModelCall = false;
 		this.#detachUsageBeforeQueueDequeue?.();
@@ -9132,7 +9115,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#clearDesktopAutoOverlay();
 			return this.getDesktopAuto();
 		}
-		await this.#modelRegistry.awaitBackgroundRefresh();
 		const config = desktopAutoHost()?.getConfig();
 		if (!config) {
 			throw new DesktopAutoError("desktop_auto_failed");
@@ -9244,7 +9226,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.desktopAutoMode() === "auto";
 
 		try {
-			await this.#modelRegistry.awaitBackgroundRefresh();
 			if (!isCurrent()) {
 				throw new DesktopAutoError("desktop_auto_failed");
 			}
@@ -14996,7 +14977,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			let targetModel = explicitModel;
 			let modelFallbackWarning: string | undefined;
 			if (!targetModel && !options?.keepModel && targetModelStrings.length > 0) {
-				targetModel = await this.#resolveSessionModel(targetModelStrings);
+				targetModel = this.#resolveSessionModel(targetModelStrings);
 				if (!targetModel && switchingToDifferentSession) {
 					// Like startup resume: never hand the transcript to a model the
 					// session did not choose unless a UI can say so.
@@ -15262,29 +15243,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 	}
 
-	/**
-	 * First restorable saved session model, resolved like startup resume: when
-	 * none is in the catalog, refresh the discovery-backed providers among them
-	 * once and retry.
-	 */
-	async #resolveSessionModel(selectors: readonly string[]): Promise<Model | undefined> {
-		const resolve = (): Model | undefined => {
-			for (const selector of selectors) {
-				const restored = resolveSessionModelSelector(this.#modelRegistry, selector);
-				if (restored) return restored.model;
-			}
-			return undefined;
-		};
-		const restored = resolve();
-		if (restored) return restored;
-		const providers = sessionModelDiscoveryProviders(
-			this.#modelRegistry,
-			selectors,
-			disabledProviderIds(this.settings),
-		);
-		if (providers.size === 0) return undefined;
-		await this.#modelRegistry.refreshDiscoverableProviders(providers, "online-if-uncached");
-		return resolve();
+	#resolveSessionModel(selectors: readonly string[]): Model | undefined {
+		for (const selector of selectors) {
+			const restored = resolveSessionModelSelector(this.#modelRegistry, selector);
+			if (restored) return restored.model;
+		}
+		return undefined;
 	}
 
 	/**
@@ -16404,19 +16368,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
-	 * Reactivate an advisor that resolved to `no_model` at construction because a
-	 * discovery-backed provider had not populated the model registry yet. Awaits
-	 * the initial background refresh, then rebuilds the advisor and emits
-	 * `model_changed` so the status line reflects the now-active advisor. See #9010.
-	 */
-	async #retryInactiveAdvisorAfterModelDiscovery(): Promise<void> {
-		if (this.#isDisposed || !this.#advisors.hasInactiveNoModelAdvisor()) return;
-		await this.#modelRegistry.awaitInitialBackgroundRefresh(this.#modelDiscoveryAbortController.signal);
-		if (this.#isDisposed) return;
-		if (this.#advisors.retryAfterModelDiscovery()) this.#emit({ type: "model_changed" });
-	}
-
-	/**
 	 * Run the retry.fallbackChains validation a `deferRetryFallbackValidation`
 	 * session skipped at construction. Validation composes the catalog slice of
 	 * every provider a chain names, so interactive startup runs it after the
@@ -16428,79 +16379,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const warningCount = this.configWarnings.length;
 		this.#recovery.validateRetryFallbackChains();
 		if (this.configWarnings.length !== warningCount) this.#emit({ type: "config_warnings_changed" });
-		void this.#revalidateFallbackChainsAfterModelDiscovery();
-	}
-
-	/**
-	 * Re-run retry.fallbackChains validation once the initial background discovery
-	 * settles. Startup validation suppresses "unknown model" warnings for
-	 * config-declared discovery providers whose cold cache left the registry empty
-	 * (#10048); this retracts the ones discovery resolved and surfaces any that
-	 * stayed unknown. Uses {@link ModelRegistry.awaitInitialBackgroundRefresh}
-	 * because the CLI starts that refresh right after the session is built, so an
-	 * in-flight snapshot taken in the constructor would always miss it.
-	 */
-	async #revalidateFallbackChainsAfterModelDiscovery(): Promise<void> {
-		if (this.#isDisposed || !this.#recovery.hasPendingDiscoveryDeferredFallbackValidation()) return;
-		await this.#modelRegistry.awaitInitialBackgroundRefresh(this.#modelDiscoveryAbortController.signal);
-		if (this.#isDisposed) return;
-		if (this.#recovery.revalidateRetryFallbackChainsAfterDiscovery()) {
-			this.#emit({ type: "config_warnings_changed" });
-		}
-	}
-
-	/**
-	 * Move registry warnings produced by the initial background discovery into
-	 * {@link configWarnings} so the interactive header shows them. Startup drains
-	 * the registry before discovery runs, so a discovery-time warning (an
-	 * env-redirected built-in provider failing) would otherwise only be logged.
-	 */
-	async #surfaceModelRegistryWarningsAfterDiscovery(): Promise<void> {
-		if (this.#isDisposed || typeof this.#modelRegistry.awaitInitialBackgroundRefresh !== "function") return;
-		await this.#modelRegistry.awaitInitialBackgroundRefresh(this.#modelDiscoveryAbortController.signal);
-		if (this.#isDisposed) return;
-		const warnings = this.#modelRegistry.drainConfigWarnings();
-		if (warnings.length === 0) return;
-		this.configWarnings.push(...warnings);
-		this.#emit({ type: "config_warnings_changed" });
-	}
-
-	/**
-	 * Rebind the active model to its refreshed registry entry once the initial
-	 * background discovery settles.
-	 *
-	 * Startup resolves the active model from the pre-discovery catalog snapshot
-	 * (`main.ts` fires `refreshInBackground` only after the session is built), so
-	 * a discovery-backed provider that re-clamps or splits a selector after the
-	 * fact leaves the live model holding stale metadata. GitHub Copilot caps a
-	 * tiered base selector (e.g. `github-copilot/gpt-5.6-sol`) to its default-tier
-	 * context window and synthesizes a separate `-1m` sibling only during live
-	 * discovery; the bundled base entry still carries the full long-context
-	 * window, so a fresh session runs with the 1.05M window that contradicts the
-	 * 400K catalog value until the user re-selects the same model. Re-look-up the
-	 * active selector post-discovery and, when its context window changed, fold
-	 * the refreshed spec into the live model. Same selector, so this is a metadata
-	 * refresh with no provider-session reset; reconcile model-dependent tools and
-	 * append-only state before `model_changed` notifies the status line and RPC
-	 * subscribers. Issue #10488.
-	 */
-	async #rebindActiveModelAfterModelDiscovery(): Promise<void> {
-		const boundAtStartup = this.model;
-		if (this.#isDisposed || !boundAtStartup) return;
-		if (typeof this.#modelRegistry.awaitInitialBackgroundRefresh !== "function") return;
-		await this.#modelRegistry.awaitInitialBackgroundRefresh(this.#modelDiscoveryAbortController.signal);
-		if (this.#isDisposed) return;
-		// Only silently re-metadata the startup-bound selector: bail if the user
-		// switched models while discovery was in flight.
-		const current = this.model;
-		if (!current || !routedModelsAreEqual(current, boundAtStartup)) return;
-		const found = this.#modelRegistry.find(current.provider, current.id);
-		const refreshed = found && this.#modelRegistry.fitContextWindow(withUpstreamPinOf(found, current), this.settings);
-		if (!refreshed || refreshed.contextWindow === current.contextWindow) return;
-		this.agent.setModel(refreshed);
-		await this.#reconcileModelDependentState(refreshed);
-		if (this.#isDisposed) return;
-		this.#emit({ type: "model_changed" });
 	}
 
 	/**

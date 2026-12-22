@@ -121,7 +121,7 @@ export const signInScene: SetupScene = {
 					onPrompt: prompt => state.showPrompt(prompt),
 					onProgress: message => state.showProgress(message),
 				});
-				await host.refreshProvider?.(providerId);
+				await host.refreshScopedModels?.();
 				if (lifetime.signal.aborted) return;
 				batch(() => {
 					authRevision.set(untrack(authRevision) + 1);

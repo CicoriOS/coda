@@ -180,7 +180,7 @@ describe("setup wizard model selection", () => {
 	});
 
 	async function pickModelDuringSetup(settings: Settings): Promise<string> {
-		let available: Model[] = [];
+		const available = [CUSTOM_MODEL];
 		const setModel = mock(
 			async (
 				selected: Model,
@@ -193,7 +193,6 @@ describe("setup wizard model selection", () => {
 				return { switched: true };
 			},
 		);
-		const refreshed = Promise.withResolvers<void>();
 		const host = createSetupHost({
 			settings,
 			session: {
@@ -201,10 +200,6 @@ describe("setup wizard model selection", () => {
 				modelRegistry: {
 					getAvailable: () => available,
 					getAll: () => available,
-					refresh: async (strategy: string) => {
-						if (strategy === "online-if-uncached") available = [CUSTOM_MODEL];
-						refreshed.resolve();
-					},
 				},
 				setModel,
 				effectiveServiceTier: () => undefined,
@@ -217,10 +212,6 @@ describe("setup wizard model selection", () => {
 		const view = scene!.mount(context);
 		const term = mountScene(view);
 		try {
-			expect(term.text()).not.toContain("minimax-m3");
-			view.onMount?.();
-			await refreshed.promise;
-			await Promise.resolve();
 			expect(term.text()).toContain("minimax-m3");
 			term.handleInput("\r");
 			return await finished;
@@ -230,7 +221,7 @@ describe("setup wizard model selection", () => {
 		}
 	}
 
-	it("discovers and saves an uncached custom model as the global default", async () => {
+	it("saves a registered model as the global default", async () => {
 		const settings = Settings.isolated();
 
 		const result = await pickModelDuringSetup(settings);

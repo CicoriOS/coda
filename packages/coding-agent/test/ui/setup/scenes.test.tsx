@@ -125,10 +125,6 @@ const MODEL_HOSTS: Record<string, FakeHostOptions> = {
 	"listed-current-gpt-5-saving": { models: MODELS, current: MODELS[2], selectModel: never },
 	"save-fails": { models: MODELS, selectModel: fail },
 	"save-fails-small-budget": { models: MODELS, selectModel: fail },
-	"discovery-fails-empty": { models: [], refreshModels: fail },
-	"discovery-fails-models-listed": { models: MODELS, refreshModels: fail },
-	discovering: { models: [], refreshModels: never },
-	"retry-and-skip-after-failed-discovery": { models: [], refreshModels: fail },
 	"escape-skips": { models: MODELS },
 };
 
@@ -137,11 +133,7 @@ const action = (act: string) => (driver: Driver) => void driver.emit({ type: "ac
 corpusSuite({
 	dir: "setup/model",
 	mount: (name, corpusCase) => {
-		return mountScene(modelScene, corpusCase, MODEL_HOSTS[name], view => ({
-			"onMount (discovery starts)": () => view.onMount?.(),
-			"discovery settled": settle,
-			"discovery pending": settle,
-			"retry settled": settle,
+		return mountScene(modelScene, corpusCase, MODEL_HOSTS[name], () => ({
 			"save settled": settle,
 			"native picker clear": action("clear"),
 			"native picker select openai/gpt-5": driver =>
@@ -149,7 +141,6 @@ corpusSuite({
 			"native select on another key (ignored)": driver =>
 				void driver.emit({ type: "select", key: "other", item: "openai/gpt-5-mini" }),
 			"native picker save": action("save"),
-			"native picker retry": action("retry"),
 			"native picker skip": action("skip"),
 		}));
 	},

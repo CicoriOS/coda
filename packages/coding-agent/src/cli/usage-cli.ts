@@ -814,7 +814,6 @@ async function loadUsageSources(
 		additionalExtensionPaths: cmd.extensions,
 		disableExtensionDiscovery: cmd.noExtensions,
 		includeAmbientHooks: false,
-		discoverModels: false,
 	});
 	await authStorage.credentials.revalidate();
 	return modelRegistry;

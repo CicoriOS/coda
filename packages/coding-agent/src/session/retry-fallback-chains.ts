@@ -159,7 +159,7 @@ export function formatRetryFallbackBaseSelector(selector: RetryFallbackSelector)
 	return `${selector.provider}/${selector.id}`;
 }
 
-/** Whether a provider is registered or configured for discovery. */
+/** Whether a provider is registered. */
 export function isKnownProvider(
 	modelRegistry: Pick<RetryFallbackModelLookup, "hasProvider">,
 	provider: string,
@@ -255,27 +255,16 @@ function providerScopedPool(
 
 /**
  * Validates configured fallback chains and reports each warning via `warn`.
- *
- * `options.isDiscoveryPending` suppresses "unknown model" warnings for
- * selectors whose provider discovery has not settled yet: a cold discovery
- * cache after `omp update` bumps the cache namespace (#10048), or a startup
- * cache replay the pending online refresh may still extend. Such selectors
- * are re-checked once background discovery settles. Logging is the caller's
- * responsibility so a post-discovery re-run does not double-log persistent
- * warnings.
  */
 export function validateRetryFallbackChains(
 	settings: Settings,
 	modelRegistry: Pick<ModelRegistry, "getAll" | "find" | "hasProvider" | "getProviderModels">,
 	warn: (message: string) => void,
-	options: { isDiscoveryPending?: (provider: string) => boolean } = {},
 ): void {
 	const configuredChains = cfgRetryFallbackChains.get(settings);
 	if (configuredChains === undefined) return;
-	const report = warn;
-	const isDiscoveryPending = options.isDiscoveryPending ?? (() => false);
 	if (!configuredChains || typeof configuredChains !== "object" || Array.isArray(configuredChains)) {
-		report("retry.fallbackChains must be a mapping of role names or model selectors to selector arrays.");
+		warn("retry.fallbackChains must be a mapping of role names or model selectors to selector arrays.");
 		return;
 	}
 
@@ -288,22 +277,19 @@ export function validateRetryFallbackChains(
 					isKnownProvider(modelRegistry, candidate),
 				);
 				if (!isKnownProvider(modelRegistry, provider)) {
-					report(`retry.fallbackChains wildcard key references unknown provider: ${key}`);
+					warn(`retry.fallbackChains wildcard key references unknown provider: ${key}`);
 				}
 			} else {
 				const parsedKey = parseRetryFallbackSelector(key, modelRegistry);
 				if (!parsedKey) {
-					report(`Invalid model selector key in retry.fallbackChains: ${key}`);
-				} else if (
-					!resolveRoutedModelSelector(modelRegistry, parsedKey.raw) &&
-					!isDiscoveryPending(parsedKey.provider)
-				) {
-					report(`retry.fallbackChains key references unknown model: ${key}`);
+					warn(`Invalid model selector key in retry.fallbackChains: ${key}`);
+				} else if (!resolveRoutedModelSelector(modelRegistry, parsedKey.raw)) {
+					warn(`retry.fallbackChains key references unknown model: ${key}`);
 				}
 			}
 		}
 		if (!Array.isArray(chain)) {
-			report(`Fallback chain for ${keyKind} '${key}' must be an array of selector strings.`);
+			warn(`Fallback chain for ${keyKind} '${key}' must be an array of selector strings.`);
 			continue;
 		}
 		// Compatibility is a catalog property, independent of credentials and enabled providers.
@@ -318,7 +304,7 @@ export function validateRetryFallbackChains(
 			resolveModelRoleValue(selectorStr, pool.filter(kindRole.accepts), { settings }).model !== undefined;
 		for (const selectorStr of chain) {
 			if (typeof selectorStr !== "string") {
-				report(`Fallback chain for ${keyKind} '${key}' contains a non-string selector.`);
+				warn(`Fallback chain for ${keyKind} '${key}' contains a non-string selector.`);
 				continue;
 			}
 			if (kindRole) {
@@ -326,16 +312,7 @@ export function validateRetryFallbackChains(
 				if (resolvesForKindRole(selectorStr, providerScopedPool(modelRegistry, patterns))) continue;
 				kindRoleCatalog ??= modelRegistry.getAll("all");
 				if (resolvesForKindRole(selectorStr, kindRoleCatalog)) continue;
-
-				const pending =
-					patterns.length > 0 &&
-					patterns.every(pattern => {
-						const parsed = parseRetryFallbackSelector(pattern, modelRegistry);
-						return parsed ? isDiscoveryPending(parsed.provider) : false;
-					});
-				if (!pending) {
-					report(`Fallback chain for role '${key}' does not resolve to a compatible model: ${selectorStr}`);
-				}
+				warn(`Fallback chain for role '${key}' does not resolve to a compatible model: ${selectorStr}`);
 				continue;
 			}
 			if (isRetryFallbackWildcardKey(selectorStr)) {
@@ -343,17 +320,17 @@ export function validateRetryFallbackChains(
 					isKnownProvider(modelRegistry, candidate),
 				);
 				if (!isKnownProvider(modelRegistry, provider)) {
-					report(`Fallback chain for ${keyKind} '${key}' references unknown provider: ${selectorStr}`);
+					warn(`Fallback chain for ${keyKind} '${key}' references unknown provider: ${selectorStr}`);
 				}
 				continue;
 			}
 			const parsed = parseRetryFallbackSelector(selectorStr, modelRegistry);
 			if (!parsed) {
-				report(`Invalid fallback selector format in ${keyKind} '${key}': ${selectorStr}`);
+				warn(`Invalid fallback selector format in ${keyKind} '${key}': ${selectorStr}`);
 				continue;
 			}
-			if (!resolveRoutedModelSelector(modelRegistry, parsed.raw) && !isDiscoveryPending(parsed.provider)) {
-				report(`Fallback chain for ${keyKind} '${key}' references unknown model: ${selectorStr}`);
+			if (!resolveRoutedModelSelector(modelRegistry, parsed.raw)) {
+				warn(`Fallback chain for ${keyKind} '${key}' references unknown model: ${selectorStr}`);
 			}
 		}
 	}

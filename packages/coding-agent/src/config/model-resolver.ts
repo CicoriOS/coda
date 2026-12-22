@@ -2025,25 +2025,6 @@ export function resolveSessionModelSelector(
 }
 
 /**
- * Discovery-backed providers (models.yml `discovery:` or extension
- * `fetchDynamicModels`) that could still supply one of the saved selectors
- * after a provider-scoped refresh. Disabled providers are skipped.
- */
-export function sessionModelDiscoveryProviders(
-	modelRegistry: ModelRegistry,
-	selectors: readonly string[],
-	disabledProviders: ReadonlySet<string>,
-): Set<string> {
-	const providers = new Set<string>();
-	for (const selector of selectors) {
-		const parsed = parseSessionModelSelector(modelRegistry, selector);
-		const provider = parsed && modelRegistry.getDiscoveryProviderId(parsed.provider);
-		if (provider && !disabledProviders.has(provider)) providers.add(provider);
-	}
-	return providers;
-}
-
-/**
  * Resolve a list of override patterns to the first matching model, with an
  * auth-aware fallback to the parent session's active model.
  *

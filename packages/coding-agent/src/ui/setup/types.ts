@@ -59,9 +59,8 @@ export interface SetupHost {
 	/** Preferences the model list ranks and labels rows by (roles, recency, provider order). */
 	readonly modelSource: ModelBrowserSource;
 	getModels(): HostModels;
-	refreshModels(): Promise<void>;
 	selectModel(model: Model, selector: string): Promise<void>;
-	refreshProvider?(provider: string): Promise<void> | void;
+	refreshScopedModels?(): Promise<void> | void;
 	openInBrowser?(url: string): void;
 }
 

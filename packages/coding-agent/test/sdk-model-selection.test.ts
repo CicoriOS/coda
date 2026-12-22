@@ -2,14 +2,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Effort, type FetchImpl } from "@oh-my-pi/pi-ai";
+import { Effort } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel, getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
 import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models/descriptors";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { ModelRegistry, type ProviderConfigInput } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import {
 	formatModelStringWithRouting,
 	getModelMatchPreferences,
@@ -112,27 +110,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				},
 			],
 		});
-	};
-
-	const dynamicOnlyProviderConfig: ProviderConfigInput = {
-		baseUrl: "https://runtime.example.com/v1",
-		apiKey: "RUNTIME_KEY",
-		api: "openai-completions",
-		fetchDynamicModels: async () => [
-			{
-				id: "cached-runtime-model",
-				name: "Cached Runtime Model",
-				reasoning: false,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 128000,
-				maxTokens: 8192,
-			},
-		],
-	};
-
-	const dynamicOnlyProviderExtension: ExtensionFactory = pi => {
-		pi.registerProvider("runtime-provider", dynamicOnlyProviderConfig);
 	};
 
 	function buildSessionOptions(modelPattern: string | string[]) {
@@ -342,29 +319,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("fetches a mixed-case cold extension provider without probing unrelated providers", async () => {
-		const unrelatedFetch = vi.fn(async () => []);
-		const extension: ExtensionFactory = pi => {
-			pi.registerProvider("runtime-provider", dynamicOnlyProviderConfig);
-			pi.registerProvider("unrelated-provider", {
-				...dynamicOnlyProviderConfig,
-				fetchDynamicModels: unrelatedFetch,
-			});
-		};
-		const session = await startPrewalkSession("Runtime-Provider/cached-runtime-model", {
-			model: "anthropic/claude-sonnet-4-5",
-			authenticatedProvider: "anthropic",
-			extension,
-			hasUI: true,
-		});
-		try {
-			expect(session.getPrewalkState()?.target.id).toBe("cached-runtime-model");
-			expect(unrelatedFetch).not.toHaveBeenCalled();
-		} finally {
-			await session.dispose();
-		}
-	});
-
 	test("warns and continues when an extension prewalk target never registers", async () => {
 		const writes = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 		const warnings: string[] = [];
@@ -381,116 +335,11 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("resolves explicit dynamic-only modelPattern from fresh runtime cache", async () => {
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		const modelsPath = path.join(tempDir, "models.yml");
-		const primerRegistry = new ModelRegistry(authStorage, modelsPath);
-		primerRegistry.registerProvider("runtime-provider", dynamicOnlyProviderConfig, "ext://runtime");
-		await primerRegistry.refreshRuntimeProviders("online");
-		const modelRegistry = new ModelRegistry(authStorage, modelsPath);
-
-		const { session, modelFallbackMessage } = await createAgentSession({
-			cwd: tempDir,
-			agentDir: tempDir,
-			authStorage,
-			modelRegistry,
-			sessionManager: SessionManager.inMemory(),
-			disableExtensionDiscovery: true,
-			extensions: [dynamicOnlyProviderExtension],
-			skills: [],
-			contextFiles: [],
-			promptTemplates: [],
-			slashCommands: [],
-			enableMCP: false,
-			enableLsp: false,
-			skipPythonPreflight: true,
-			rules: [],
-			preloadedCustomToolPaths: [],
-			toolNames: ["read"],
-			modelPattern: "runtime-provider/cached-runtime-model",
-		});
-
-		try {
-			expect(session.model?.provider).toBe("runtime-provider");
-			expect(session.model?.id).toBe("cached-runtime-model");
-			expect(modelFallbackMessage).toBeUndefined();
-		} finally {
-			await session.dispose();
-		}
-	});
-
-	test("defers online runtime discovery until the UI starts it after first paint", async () => {
+	test("preserves explicit SDK model limits and endpoint over the registry", async () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStoragesToClose.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "anthropic-test-key");
 		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!model) throw new Error("missing bundled startup model");
-		let fetches = 0;
-		const extension: ExtensionFactory = pi => {
-			pi.registerProvider("deferred-runtime-provider", {
-				baseUrl: "https://runtime.example.com/v1",
-				apiKey: "RUNTIME_KEY",
-				api: "openai-completions",
-				fetchDynamicModels: async () => {
-					fetches += 1;
-					return [
-						{
-							id: "deferred-runtime-model",
-							name: "Deferred Runtime Model",
-							reasoning: false,
-							input: ["text"],
-							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-							contextWindow: 128_000,
-							maxTokens: 8192,
-						},
-					];
-				},
-			});
-		};
-
-		const result = await createAgentSession({
-			cwd: tempDir,
-			agentDir: tempDir,
-			authStorage,
-			modelRegistry,
-			model,
-			sessionManager: SessionManager.inMemory(),
-			disableExtensionDiscovery: true,
-			extensions: [extension],
-			skills: [],
-			contextFiles: [],
-			promptTemplates: [],
-			slashCommands: [],
-			enableMCP: false,
-			enableLsp: false,
-			skipPythonPreflight: true,
-			rules: [],
-			preloadedCustomToolPaths: [],
-			toolNames: ["read"],
-			hasUI: true,
-		});
-
-		try {
-			expect(fetches).toBe(0);
-			expect(result.startBackgroundModelDiscovery).toBeDefined();
-			await result.startBackgroundModelDiscovery?.();
-			expect(fetches).toBe(1);
-			expect(modelRegistry.find("deferred-runtime-provider", "deferred-runtime-model")).toBeDefined();
-		} finally {
-			await result.session.dispose();
-		}
-	});
-
-	test("preserves an explicit model when a reused registry already finished discovery", async () => {
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		authStorage.keys.setRuntime("anthropic", "anthropic-test-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-		modelRegistry.refreshInBackground("offline");
-		await modelRegistry.awaitInitialBackgroundRefresh();
-
 		const catalogModel = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!catalogModel) throw new Error("missing bundled registry model");
 		const explicitModel = buildModel({
@@ -527,135 +376,12 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		});
 
 		try {
-			// Flush a reconciler armed against the already-settled refresh; an
-			// incorrect explicit-model opt-in would replace the model here.
-			await Promise.resolve();
 			expect(session.model?.baseUrl).toBe("https://explicit-sdk-endpoint.example/v1");
 			expect(session.model?.contextWindow).toBe(321_000);
 			expect(session.model?.maxTokens).toBe(12_345);
 		} finally {
 			await session.dispose();
 		}
-	});
-
-	test("hydrates credential-scoped model caches before fallback validation", async () => {
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		const providers = [
-			{ id: "opencode-go", apiKey: "go-test-key", baseUrl: "https://opencode.ai/zen/go/v1" },
-			{ id: "opencode-zen", apiKey: "zen-test-key", baseUrl: "https://opencode.ai/zen/v1" },
-			{ id: "github-copilot", apiKey: "copilot-test-key", baseUrl: "https://api.githubcopilot.com" },
-		];
-		authStorage.keys.setRuntime("openai", "openai-test-key");
-		const modelsPath = path.join(tempDir, "models.yml");
-		const fallbackSelectors: string[] = [];
-		for (const provider of providers) {
-			authStorage.keys.setRuntime(provider.id, provider.apiKey);
-			const cachedModel = buildModel({
-				id: "discovered-only-model",
-				name: "Discovered Only Model",
-				api: "openai-responses",
-				provider: provider.id,
-				baseUrl: provider.baseUrl,
-				reasoning: false,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 128_000,
-				maxTokens: 16_384,
-			});
-			writeModelCache(
-				resolveModelCacheProviderId(provider.id, { apiKey: provider.apiKey }),
-				Date.now(),
-				[cachedModel],
-				true,
-				"",
-				path.join(tempDir, "models.db"),
-			);
-			fallbackSelectors.push(`${provider.id}/${cachedModel.id}`);
-		}
-		const modelRegistry = new ModelRegistry(authStorage, modelsPath);
-		const settings = Settings.isolated({ "tools.approvalMode": "yolo",
-			"retry.fallbackChains": { default: fallbackSelectors },
-		});
-
-		const { session } = await createAgentSession({
-			cwd: tempDir,
-			agentDir: tempDir,
-			authStorage,
-			modelRegistry,
-			settings,
-			sessionManager: SessionManager.inMemory(),
-			disableExtensionDiscovery: true,
-			extensions: [],
-			skills: [],
-			contextFiles: [],
-			promptTemplates: [],
-			slashCommands: [],
-			enableMCP: false,
-			enableLsp: false,
-			skipPythonPreflight: true,
-			rules: [],
-			preloadedCustomToolPaths: [],
-			toolNames: ["read"],
-			modelPattern: "openai/gpt-4o-mini",
-		});
-
-		try {
-			expect(session.configWarnings.filter(warning => warning.includes("discovered-only-model"))).toEqual([]);
-		} finally {
-			await session.dispose();
-		}
-	});
-
-	test("rehydrates credential-scoped caches after credentials change", async () => {
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		const provider = "opencode-go";
-		const baseUrl = "https://opencode.ai/zen/go/v1";
-		const cacheDbPath = path.join(tempDir, "models.db");
-		const firstModel = buildModel({
-			id: "first-credential-model",
-			name: "First Credential Model",
-			api: "openai-responses",
-			provider,
-			baseUrl,
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 128_000,
-			maxTokens: 16_384,
-		});
-		authStorage.keys.setRuntime(provider, "first-key");
-		writeModelCache(
-			resolveModelCacheProviderId(provider, { apiKey: "first-key" }),
-			Date.now(),
-			[firstModel],
-			true,
-			"",
-			cacheDbPath,
-		);
-		const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"));
-
-		await modelRegistry.hydrateCredentialScopedModelCaches();
-		expect(modelRegistry.find(provider, firstModel.id)).toBeDefined();
-
-		const secondModel = buildModel({
-			...firstModel,
-			id: "second-credential-model",
-			name: "Second Credential Model",
-		});
-		authStorage.keys.setRuntime(provider, "second-key");
-		writeModelCache(
-			resolveModelCacheProviderId(provider, { apiKey: "second-key" }),
-			Date.now(),
-			[secondModel],
-			true,
-			"",
-			cacheDbPath,
-		);
-
-		await modelRegistry.hydrateCredentialScopedModelCaches();
-		expect(modelRegistry.find(provider, secondModel.id)).toBeDefined();
 	});
 
 	test("does not silently fallback when explicit modelPattern is unresolved", async () => {
@@ -713,74 +439,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		try {
 			expect(session.model).toBeUndefined();
 			expect(modelFallbackMessage).toBe('Model "runtime-provider/runtime-model" not found');
-		} finally {
-			await session.dispose();
-		}
-	});
-
-	test("advances past a disabled first selector to an enabled discovery-backed model", async () => {
-		// A disabled provider's model already sits in the static catalog, so
-		// resolveCliModel resolves the first selector against the full registry. If
-		// that match short-circuited the deferred discovery refresh, the enabled
-		// second selector (only reachable after a models.yml discovery fetch) would
-		// never be discovered and dispatch would report it as not found.
-		const disabledModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!disabledModel) {
-			throw new Error("Expected bundled anthropic model");
-		}
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		const modelsPath = path.join(tempDir, "disabled-first-models.yml");
-		await Bun.write(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					gateway: {
-						baseUrl: "http://127.0.0.1:9995",
-						api: "openai-completions",
-						auth: "none",
-						discovery: { type: "openai-models-list" },
-					},
-				},
-			}),
-		);
-		let modelListCalls = 0;
-		const fetchMock: FetchImpl = async input => {
-			const url = String(input);
-			if (url === "http://127.0.0.1:9995/v1/models") {
-				modelListCalls++;
-				return Response.json({ data: [{ id: "dynamic-model", context_length: 65_536 }] });
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const modelRegistry = new ModelRegistry(authStorage, modelsPath, { fetch: fetchMock });
-
-		const { session, modelFallbackMessage } = await createAgentSession({
-			cwd: tempDir,
-			agentDir: tempDir,
-			authStorage,
-			modelRegistry,
-			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "tools.approvalMode": "yolo", disabledProviders: [disabledModel.provider] }),
-			disableExtensionDiscovery: true,
-			skills: [],
-			contextFiles: [],
-			promptTemplates: [],
-			slashCommands: [],
-			enableMCP: false,
-			enableLsp: false,
-			skipPythonPreflight: true,
-			rules: [],
-			preloadedCustomToolPaths: [],
-			toolNames: ["read"],
-			modelPattern: [`${disabledModel.provider}/${disabledModel.id}`, "gateway/dynamic-model"],
-		});
-
-		try {
-			expect(modelListCalls).toBeGreaterThan(0);
-			expect(session.model?.provider).toBe("gateway");
-			expect(session.model?.id).toBe("dynamic-model");
-			expect(modelFallbackMessage).toBeUndefined();
 		} finally {
 			await session.dispose();
 		}
@@ -1561,15 +1219,14 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test.each(["default role", "discovered default role", "default retry chain"] as const)(
+	test.each(["default role", "default retry chain"] as const)(
 		"honors enabledModels pins when selecting from the %s",
 		async source => {
 			const authStorage = createInMemoryAuthStorage();
 			authStoragesToClose.push(authStorage);
 			authStorage.keys.setRuntime("openrouter", "test-key");
 			const modelsPath = path.join(tempDir, "models.yml");
-			const discovery = source === "discovered default role";
-			const id = discovery ? "test/sdk-discovered-routing" : "z-ai/glm-4.7";
+			const id = "z-ai/glm-4.7";
 			const selectors = [`openrouter/${id}@sambanova`, `openrouter/${id}@cerebras`] as const;
 			const retry = source === "default retry chain";
 			const settings = Settings.isolated({ "tools.approvalMode": "yolo",
@@ -1578,29 +1235,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				"retry.modelFallback": retry,
 				"retry.fallbackChains": retry ? { default: [...selectors] } : {},
 			});
-			if (discovery) {
-				await Bun.write(
-					modelsPath,
-					JSON.stringify({
-						providers: {
-							openrouter: {
-								baseUrl: "http://127.0.0.1:9995",
-								api: "openai-completions",
-								auth: "none",
-								discovery: { type: "openai-models-list" },
-							},
-						},
-					}),
-				);
-			}
-			let modelListCalls = 0;
-			const modelRegistry = new ModelRegistry(authStorage, modelsPath, {
-				fetch: async input => {
-					if (String(input) !== "http://127.0.0.1:9995/v1/models") throw new Error(`Unexpected URL: ${input}`);
-					modelListCalls++;
-					return Response.json({ data: [{ id, context_length: 65_536 }] });
-				},
-			});
+			const modelRegistry = new ModelRegistry(authStorage, modelsPath);
 			const { session, modelFallbackMessage } = await createAgentSession({
 				...buildSessionOptions(""),
 				authStorage,
@@ -1609,7 +1244,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				extensions: [],
 			});
 			try {
-				if (discovery) expect(modelListCalls).toBeGreaterThan(0);
 				expect(session.model && formatModelStringWithRouting(session.model)).toBe(selectors[1]);
 				expect(modelFallbackMessage).toBeUndefined();
 			} finally {
@@ -1869,28 +1503,13 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("restores an extension-discovered session model before rejecting headless resume", async () => {
+	test("restores an extension model before rejecting headless resume", async () => {
 		const options = buildResumeOptions();
-		options.sessionManager.appendModelChange("runtime-provider/cached-runtime-model");
-		const discoveryStarted = Promise.withResolvers<void>();
-		const finishDiscovery = Promise.withResolvers<void>();
-		const extension: ExtensionFactory = pi => {
-			pi.registerProvider("runtime-provider", {
-				...dynamicOnlyProviderConfig,
-				fetchDynamicModels: async context => {
-					discoveryStarted.resolve();
-					await finishDiscovery.promise;
-					return dynamicOnlyProviderConfig.fetchDynamicModels!(context);
-				},
-			});
-		};
-		const startup = createAgentSession({ ...options, extensions: [extension] });
-		await discoveryStarted.promise;
-		finishDiscovery.resolve();
-		const { session, modelFallbackMessage } = await startup;
+		options.sessionManager.appendModelChange("runtime-provider/runtime-model");
+		const { session, modelFallbackMessage } = await createAgentSession({ ...options, extensions: [providerExtension] });
 		try {
 			expect(session.model?.provider).toBe("runtime-provider");
-			expect(session.model?.id).toBe("cached-runtime-model");
+			expect(session.model?.id).toBe("runtime-model");
 			expect(modelFallbackMessage).toBeUndefined();
 		} finally {
 			await session.dispose();
@@ -1982,19 +1601,17 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("restores an extension-discovered model when switching before discovery ran", async () => {
-		// UI startup defers runtime discovery until after the first paint, so
-		// `/resume` can run before the provider's models exist in the registry.
+	test("restores an extension model when switching sessions", async () => {
 		const { session } = await createAgentSession({
 			...buildSwitchOptions(),
 			hasUI: true,
-			extensions: [dynamicOnlyProviderExtension],
+			extensions: [providerExtension],
 		});
 		try {
-			const target = await writeSavedModelSession("runtime-provider/cached-runtime-model");
+			const target = await writeSavedModelSession("runtime-provider/runtime-model");
 			await expect(session.switchSession(target)).resolves.toBe(true);
 			expect(session.model?.provider).toBe("runtime-provider");
-			expect(session.model?.id).toBe("cached-runtime-model");
+			expect(session.model?.id).toBe("runtime-model");
 		} finally {
 			await session.dispose();
 		}
@@ -2027,117 +1644,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			await expect(session.switchSession(target, { keepModel: true })).resolves.toBe(true);
 			expect(session.sessionFile).toBe(target);
 			expect(session.model?.id).toBe("claude-sonnet-4-5");
-		} finally {
-			await session.dispose();
-		}
-	});
-
-	test("restores a discovery-backed session model instead of falling back to the default role", async () => {
-		// Regression: on `omp --resume`, the session-model restore probed
-		// candidates only against the static+cached catalog. A discovery-backed
-		// provider (models.yml `discovery:`) hasn't been fetched at that point, so
-		// the saved model failed to resolve and resume silently downgraded to
-		// modelRoles.default. The restore path now triggers a cache-aware
-		// discovery refresh when a saved candidate belongs to a discoverable
-		// provider.
-		const defaultModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!defaultModel) {
-			throw new Error("Expected bundled anthropic default model");
-		}
-
-		const authStorage = createInMemoryAuthStorage();
-		authStoragesToClose.push(authStorage);
-		// A resolvable default role gives the buggy path a concrete model to wrongly
-		// fall back to (mirrors a real config with Claude as the default role).
-		authStorage.keys.setRuntime(defaultModel.provider, "test-key");
-
-		const modelsPath = path.join(tempDir, "models.yml");
-		await Bun.write(
-			modelsPath,
-			JSON.stringify({
-				providers: {
-					gateway: {
-						baseUrl: "http://127.0.0.1:9994",
-						api: "openai-completions",
-						auth: "none",
-						discovery: { type: "openai-models-list" },
-					},
-					// An unrelated discovery provider: the saved model does not belong
-					// to it, so the scoped resume refresh must never fetch its endpoint.
-					"other-gateway": {
-						baseUrl: "http://127.0.0.1:9993",
-						api: "openai-completions",
-						auth: "none",
-						discovery: { type: "openai-models-list" },
-					},
-				},
-			}),
-		);
-
-		let modelListCalls = 0;
-		let otherListCalls = 0;
-		const fetchMock: FetchImpl = async input => {
-			const url = String(input);
-			if (url === "http://127.0.0.1:9994/v1/models") {
-				modelListCalls++;
-				return Response.json({ data: [{ id: "dynamic-model", context_length: 65_536 }] });
-			}
-			if (url === "http://127.0.0.1:9993/v1/models") {
-				otherListCalls++;
-				return Response.json({ data: [{ id: "other-model", context_length: 65_536 }] });
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const modelRegistry = new ModelRegistry(authStorage, modelsPath, { fetch: fetchMock });
-
-		const targetSessionFile = path.join(tempDir, "resume-discovery-model.jsonl");
-		const timestamp = "2026-06-01T00:00:00.000Z";
-		await Bun.write(
-			targetSessionFile,
-			`${[
-				{ type: "session", version: 3, id: "resume-discovery", timestamp, cwd: tempDir },
-				{
-					type: "model_change",
-					id: "dynamic-model-change",
-					parentId: null,
-					timestamp,
-					model: "gateway/dynamic-model",
-					role: "default",
-				},
-			]
-				.map(entry => JSON.stringify(entry))
-				.join("\n")}\n`,
-		);
-		const sessionManager = await SessionManager.open(
-			targetSessionFile,
-			path.join(tempDir, "resume-discovery-sessions"),
-		);
-
-		const { session } = await createAgentSession({
-			cwd: tempDir,
-			agentDir: tempDir,
-			authStorage,
-			modelRegistry,
-			sessionManager,
-			settings: Settings.isolated({ "tools.approvalMode": "yolo", modelRoles: { default: `${defaultModel.provider}/${defaultModel.id}` } }),
-			disableExtensionDiscovery: true,
-			skills: [],
-			contextFiles: [],
-			promptTemplates: [],
-			slashCommands: [],
-			enableMCP: false,
-			enableLsp: false,
-			skipPythonPreflight: true,
-			rules: [],
-			preloadedCustomToolPaths: [],
-			toolNames: ["read"],
-		});
-
-		try {
-			expect(modelListCalls).toBeGreaterThan(0);
-			expect(otherListCalls).toBe(0);
-			expect(session.model?.provider).toBe("gateway");
-			expect(session.model?.id).toBe("dynamic-model");
 		} finally {
 			await session.dispose();
 		}
@@ -2621,7 +2127,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test("adds extension models named by enabledModels to the session scope without waiting for background discovery (issue #6694)", async () => {
+	test("adds extension models named by enabledModels to the session scope (issue #6694)", async () => {
 		const configuredModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!configuredModel) {
 			throw new Error("Expected bundled anthropic configured model");
@@ -2673,9 +2179,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			// Ctrl+P cycle still hold the startup snapshot.
 			expect(scopeIds(session.scopedModels)).toEqual([configuredSelector]);
 
-			// A slow catalog refresh is still in flight; the extension models must
-			// not wait for it.
-			vi.spyOn(modelRegistry, "awaitBackgroundRefresh").mockReturnValue(Promise.withResolvers<void>().promise);
 			const rebuilt = await rebuildScopedModels(session, parsed, modelRegistry, settings);
 
 			const expected = [

@@ -45,7 +45,6 @@ export interface FakeHostOptions {
 	current?: Model;
 	composerShape?: string;
 	autoUpdate?: boolean;
-	refreshModels?: () => Promise<void>;
 	selectModel?: (model: Model, selector: string) => Promise<void>;
 	login?: (provider: string, callbacks: unknown) => Promise<void>;
 	previewSymbolPreset?: (preset: GlyphPreset | null) => void;
@@ -93,15 +92,11 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
 		listThemes: options.listThemes,
 		modelSource: MODEL_SOURCE,
 		getModels: () => ({ available: models, all: models, current: options.current }),
-		refreshModels: async () => {
-			events.push("refreshModels");
-			await (options.refreshModels ?? (async () => {}))();
-		},
 		selectModel: async (model, selector) => {
 			events.push(`selectModel ${selector}`);
 			await (options.selectModel ?? (async () => {}))(model, selector);
 		},
-		refreshProvider: async provider => void events.push(`refreshProvider ${provider}`),
+		refreshScopedModels: () => void events.push("refreshScopedModels"),
 		openInBrowser: url => void events.push(`openInBrowser ${url}`),
 	};
 }

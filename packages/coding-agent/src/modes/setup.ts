@@ -4,7 +4,6 @@
  * standalone startup splash as fullscreen apps, and binds the scenes to the
  * application's settings, theme service and model registry.
  */
-import { getOAuthCredentialProvider } from "@oh-my-pi/pi-ai/oauth";
 import { type JSXNode, jsx, type PageProps, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { terminalIdentity } from "@oh-my-pi/pi-tui/driver/session";
 import { getAgentDir, VERSION } from "@oh-my-pi/pi-utils";
@@ -140,18 +139,13 @@ export function createSetupHost(ctx: InteractiveModeContext): SetupHost {
 			all: ctx.session.modelRegistry.getAll("all"),
 			current: ctx.session.model,
 		}),
-		refreshModels: () => ctx.session.modelRegistry.refresh("online-if-uncached"),
 		selectModel: async (model, selector) => {
 			const projectScope = cfgModelRoleStorage.get(ctx.settings) === "project";
 			await ctx.session.setModel(model, "default", { selector, persist: !projectScope });
 			if (projectScope) ctx.settings.setProjectModelRole("default", selector);
 			await ctx.settings.flush();
 		},
-		refreshProvider: async provider => {
-			// An OAuth alias (`openai-codex-device`) stores its credential under the base provider.
-			await ctx.session.modelRegistry.refreshProvider(getOAuthCredentialProvider(provider), "online");
-			await ctx.session.refreshScopedModels();
-		},
+		refreshScopedModels: () => ctx.session.refreshScopedModels(),
 		openInBrowser: url => ctx.openInBrowser(url),
 	};
 }

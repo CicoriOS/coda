@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed startup and resume discovery, credential-scoped model cache hydration and background selector rebinding. Session selection uses models available after extension registration.
 - Removed local model metadata probes during startup, model switches and response handling.
 - Removed `models refresh` and online discovery from model listings. `models` and `models find` use registered models.
 - Removed the direct Codex realtime voice connection, `/live`, and its extension and RPC interfaces.

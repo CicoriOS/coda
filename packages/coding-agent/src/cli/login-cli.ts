@@ -14,7 +14,7 @@ export async function runLoginCommand(): Promise<void> {
 	const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
-		await loadCliExtensionProviders(modelRegistry, settings, cwd, { discoverModels: false });
+		await loadCliExtensionProviders(modelRegistry, settings, cwd);
 		const info = getOAuthProvider("cgs");
 		if (!info) throw new Error("Cicori Chorus login is unavailable");
 		const identity = await authStorage.oauth.login(info.id, {
