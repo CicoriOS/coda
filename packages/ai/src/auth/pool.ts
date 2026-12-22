@@ -5,7 +5,6 @@ import type { BlockStoreHealth } from "./blocks";
 import type { AuthCredentialStore } from "./store";
 import { REMOTE_REFRESH_SENTINEL } from "./types";
 import type {
-	ApiKeyCredential,
 	AuthCredential,
 	AuthCredentialEntry,
 	AuthCredentialSnapshot,
@@ -148,17 +147,6 @@ export class CredentialPool implements CredentialsApi {
 			rows.map(row => ({ id: row.id, credential: row.credential })),
 		);
 		return rows;
-	}
-
-	/** Persist a login-entered API key. */
-	async storeLoginApiKey(provider: string, key: string): Promise<void> {
-		const credential: ApiKeyCredential = { type: "api_key", key, source: "login" };
-		const stored = await this.#store.upsertAuthCredential(provider, credential);
-		this.replace(
-			provider,
-			stored.map(entry => ({ id: entry.id, credential: entry.credential })),
-		);
-		this.reset(provider);
 	}
 
 	/**
@@ -603,15 +591,6 @@ export class CredentialPool implements CredentialsApi {
 			}
 		}
 		return rows;
-	}
-
-	async upsertOAuth(provider: string, credential: OAuthCredential): Promise<void> {
-		const stored = await this.#store.upsertAuthCredential(provider, credential);
-		this.replace(
-			provider,
-			stored.map(entry => ({ id: entry.id, credential: entry.credential })),
-		);
-		this.reset(provider);
 	}
 
 	/**

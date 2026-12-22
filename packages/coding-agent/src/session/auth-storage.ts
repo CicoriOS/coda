@@ -12,7 +12,6 @@ export type {
 	CredentialOrigin,
 	CredentialOriginKind,
 	OAuthAccountIdentity,
-	OAuthAccountSummary,
 	OAuthCredential,
 	StoredAuthCredential,
 } from "@oh-my-pi/pi-ai";

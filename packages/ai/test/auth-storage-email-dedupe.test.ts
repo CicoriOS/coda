@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, type FetchImpl, type OAuthCredential, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
+import { AuthStorage, type OAuthCredential, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
 import { removeWithRetries } from "../../utils/src/temp";
 import { registerOAuthProvider, unregisterOAuthProviders } from "../src/registry/oauth";
 
@@ -711,12 +711,12 @@ describe("AuthStorage openai-codex email dedupe", () => {
 	});
 });
 
-describe("AuthStorage OAuth login upgrade and multi-account coexistence", () => {
+describe("AuthStorage login replacement", () => {
 	afterEach(() => {
 		unregisterOAuthProviders("auth-storage-login-upgrade-test");
 	});
 
-	it("allows multiple OAuth accounts to coexist and replaces legacy api_key rows on OAuth login", async () => {
+	it("replaces a legacy key and then replaces the previous OAuth login", async () => {
 		const db = new Database(":memory:");
 		const authStorage = new AuthStorage(new SqliteAuthCredentialStore(db));
 
@@ -759,11 +759,7 @@ describe("AuthStorage OAuth login upgrade and multi-account coexistence", () => 
 			// Legacy api_key should be gone/replaced, and first oauth account is active.
 			// getApiKey should now return the first OAuth access token (since the api_key is gone).
 			expect(await authStorage.keys.get("unit-login-upgrade")).toBe("access-token-1");
-			const firstRows = readStoredIdentityRows(db, "unit-login-upgrade");
-			expect(firstRows).toEqual([
-				{ identity_key: null, disabled_cause: "replaced by oauth login" },
-				{ identity_key: "email:user-1@example.com", disabled_cause: null },
-			]);
+			expect(authStorage.credentials.list("unit-login-upgrade")).toHaveLength(1);
 
 			// 4. Login second OAuth account
 			loginReturns = {
@@ -778,49 +774,30 @@ describe("AuthStorage OAuth login upgrade and multi-account coexistence", () => 
 				onPrompt: async () => "",
 			});
 
-			// Both OAuth accounts should coexist! No accounts should be disabled
-			const secondRows = readStoredIdentityRows(db, "unit-login-upgrade");
-			expect(secondRows).toEqual([
-				{ identity_key: null, disabled_cause: "replaced by oauth login" },
-				{ identity_key: "email:user-1@example.com", disabled_cause: null },
-				{ identity_key: "email:user-2@example.com", disabled_cause: null },
-			]);
+			expect(await authStorage.keys.get("unit-login-upgrade")).toBe("access-token-2");
+			expect(authStorage.credentials.list("unit-login-upgrade")).toHaveLength(1);
 		} finally {
 			authStorage.close();
 		}
 	});
 
-	it("keeps existing NVIDIA API keys active when login adds another key", async () => {
-		const authStorage = await AuthStorage.create(":memory:");
-		const prompts = ["nvapi-first", "nvapi-second"];
-		const fetchMock: FetchImpl = async () =>
-			new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-
+	it("an extension key login replaces the prior key across sessions", async () => {
+		const storage = await AuthStorage.create(":memory:");
+		const provider = "unit-login-key";
+		registerOAuthProvider({
+			id: provider,
+			name: "Test key",
+			sourceId: "auth-storage-login-upgrade-test",
+			login: async callbacks => callbacks.onPrompt({ message: "Key" }),
+		});
 		try {
-			await authStorage.oauth.login("nvidia", {
-				onAuth: () => {},
-				onPrompt: async () => prompts.shift() ?? "",
-				fetch: fetchMock,
-			});
-			await authStorage.oauth.login("nvidia", {
-				onAuth: () => {},
-				onPrompt: async () => prompts.shift() ?? "",
-				fetch: fetchMock,
-			});
-
-			expect(authStorage.credentials.list("nvidia").map(entry => entry.credential)).toEqual([
-				{ type: "api_key", key: "nvapi-first", source: "login" },
-				{ type: "api_key", key: "nvapi-second", source: "login" },
-			]);
-
-			const selectedKeys = new Set<string>();
-			for (let index = 0; index < 64; index += 1) {
-				const key = await authStorage.keys.get("nvidia", `session-${index}`);
-				if (key) selectedKeys.add(key);
+			for (const key of ["first", "second"]) {
+				await storage.oauth.login(provider, { onAuth: () => {}, onPrompt: async () => key });
 			}
-			expect(selectedKeys).toEqual(new Set(["nvapi-first", "nvapi-second"]));
+			expect(await storage.keys.get(provider, "another-session")).toBe("second");
+			expect(storage.credentials.list(provider)).toHaveLength(1);
 		} finally {
-			authStorage.close();
+			storage.close();
 		}
 	});
 });

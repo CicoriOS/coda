@@ -212,8 +212,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 
 		"oauth.login": (storage, provider, ctrl) => storage.oauth.login(provider, ctrl),
 		"oauth.access": (storage, provider, sessionId, options) => storage.oauth.access(provider, sessionId, options),
-		"oauth.accessAll": (storage, provider, options) => storage.oauth.accessAll(provider, options),
-		"oauth.accounts": (storage, provider, sessionId) => storage.oauth.accounts(provider, sessionId),
 		"oauth.identity": (storage, provider, sessionId) => storage.oauth.identity(provider, sessionId),
 		"oauth.refresh": (storage, id, signal, options) => storage.oauth.refresh(id, signal, options),
 

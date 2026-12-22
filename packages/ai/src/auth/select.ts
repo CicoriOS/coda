@@ -62,17 +62,8 @@ export class CredentialSelector {
 		await this.#deps.pool.adoptExternalChanges();
 		const row = this.#deps.pool.entries(provider).find(entry => entry.credential.type === "oauth");
 		if (!row || row.credential.type !== "oauth") return undefined;
-		return this.tryOAuth(provider, row.id, row.credential, sessionId, options);
-	}
-
-	/** Address every operation after an await by row id, never by a stale position. */
-	async tryOAuth(
-		provider: string,
-		credentialId: number,
-		observed: OAuthCredential,
-		sessionId: string | undefined,
-		options: AuthApiKeyOptions | undefined,
-	): Promise<OAuthResolutionResult | undefined> {
+		// After an await, identify the login by durable row id, not by a stale position.
+		const { id: credentialId, credential: observed } = row;
 		const { store, pool, blocks, refresher, affinity } = this.#deps;
 		if (store.prepareForRequest) await store.prepareForRequest(credentialId, { signal: options?.signal });
 		const rows = store.listAuthCredentials(provider);

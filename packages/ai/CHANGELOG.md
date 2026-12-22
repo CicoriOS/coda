@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Signing in replaces the previous login for that provider. Removed OAuth account listing and bulk access.
 - Removed gateway credential probes and account aggregation. Model health now reports the current login’s quota and reset time directly.
 - Removed credential pinning, persistent session routing, usage prefetch and ranking. A request refreshes only its own login.
 - Credential resolvers no longer switch accounts on rejection. Only bearer failures trigger a refresh.

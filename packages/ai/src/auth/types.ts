@@ -383,20 +383,6 @@ export interface OAuthLoginIdentity {
 	orgName?: string;
 }
 
-/** Failure while resolving access to one OAuth account. */
-export interface OAuthAccessFailure {
-	credentialId?: number;
-	accountId?: string;
-	email?: string;
-	projectId?: string;
-	enterpriseUrl?: string;
-	apiEndpoint?: string;
-	/** Organization/workspace the credential is scoped to (Anthropic/ChatGPT multi-subscription). */
-	orgId?: string;
-	orgName?: string;
-	error: string;
-}
-
 /**
  * Identity of the OAuth credential a session is currently routed to. Read-only
  * display/metadata shape: `accountId` is the provider's account UUID, `email`
@@ -412,32 +398,6 @@ export interface OAuthAccountIdentity {
 	orgName?: string;
 }
 
-/**
- * Successful OAuth access or account-specific failure. A success also carries
- * `apiKey`: the bytes the provider's transport sends for this account, which
- * differ from `accessToken` for providers whose API key is a structured
- * credential (`api-key-format "structured"`) or a provider `getApiKey` hook.
- */
-export type OAuthAccessResolution = ({ ok: true; apiKey: string } & OAuthAccess) | ({ ok: false } & OAuthAccessFailure);
-
-/**
- * Read-only identity of one stored OAuth account, in stable storage order.
- */
-export interface OAuthAccountSummary {
-	position: number;
-	credentialId: number;
-	accountId?: string;
-	email?: string;
-	projectId?: string;
-	enterpriseUrl?: string;
-	/** Organization/workspace the credential is scoped to (Anthropic/ChatGPT multi-subscription). */
-	orgId?: string;
-	orgName?: string;
-	/** True when this account is the session-sticky OAuth credential requested by `listOAuthAccounts`. */
-	active: boolean;
-	/** Last use recorded on the session sticky; set only on the `active` account. */
-	lastUsedAtMs?: number;
-}
 /** Scope a matching-key invalidation to a session or signal. */
 export interface InvalidateCredentialMatchingOptions {
 	signal?: AbortSignal;
@@ -479,12 +439,8 @@ export interface StoredOAuthRefreshResult<T extends OAuthCredential = OAuthCrede
 
 /** Options for {@link KeysApi.peek}. */
 export interface AuthPeekOptions {
-	/**
-	 * Fall back to an expired OAuth access token when no stored account holds an
-	 * unexpired one. Only for reads that never send the token, e.g. keying an
-	 * offline model-cache lookup on the account it names.
-	 */
-	includeExpired?: boolean;
+	/** Keep stored OAuth tokens out of model discovery. */
+	excludeOAuth?: boolean;
 }
 
 /** Where a provider's auth comes from ({@link CredentialOrigin}) plus whether any leg holds a concrete key. */
@@ -817,22 +773,6 @@ export interface OAuthApi {
 	 * refresh failure left no usable credential.
 	 */
 	access(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<OAuthAccess | undefined>;
-	/**
-	 * Resolve every stored OAuth credential for `provider` independently.
-	 *
-	 * Refreshes credentials through the same broker/local path as
-	 * {@link AuthStorage.oauth.access}, but does not rank or
-	 * stop after the first usable account. Intended for diagnostics that must
-	 * exercise each stored account exactly once.
-	 */
-	accessAll(provider: string, options?: AuthApiKeyOptions): Promise<OAuthAccessResolution[]>;
-	/**
-	 * Read-only list of stored OAuth accounts for `provider` in stable storage
-	 * order, without refreshing any token.
-	 *
-	 * When supplied, `sessionId` identifies the last row used in this process.
-	 */
-	accounts(provider: string, sessionId?: string): OAuthAccountSummary[];
 	/**
 	 * Get the OAuth account identity for a provider, preferring the credential that
 	 * is session-sticky for `sessionId`. This is a read-only lookup for display and

@@ -1,27 +1,22 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test, vi } from "bun:test";
-import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { FetchImpl, Model } from "@oh-my-pi/pi-ai";
 import { createNativeJudge } from "@oh-my-pi/pi-ai/judgment";
-import type { OAuthCredentials } from "@oh-my-pi/pi-ai/oauth/types";
 import { resolveOpenAIRequestSetup } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort, THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { fingerprintStaticModels } from "@oh-my-pi/pi-catalog/model-manager";
-import { getBundledModel, getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import {
-	cursorModelManagerOptions,
 	resolveModelCacheProviderId,
 	resolveOllamaModelCacheProviderId,
 } from "@oh-my-pi/pi-catalog/provider-models";
 import type { ModelKind, ModelSpec, OpenAICompat } from "@oh-my-pi/pi-catalog/types";
-import { CODEX_CLIENT_VERSION } from "@oh-my-pi/pi-catalog/wire/codex";
 import {
 	DISCOVERY_DEFAULT_CONTEXT_WINDOW,
 	type DiscoveryProviderConfig,
@@ -164,48 +159,6 @@ describe("ModelRegistry runtime discovery", () => {
 				return new Response(JSON.stringify(showPayload), {
 					status: 200,
 					headers: { "Content-Type": "application/json" },
-				});
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-	}
-
-	async function useAuthStorageWithRefreshTracker() {
-		authStorage.close();
-		const refreshCalls: string[] = [];
-		authStorage = await AuthStorage.create(":memory:", {
-			refreshOAuthCredential: async (provider, _credentialId, credential): Promise<OAuthCredentials> => {
-				refreshCalls.push(provider);
-				return {
-					...credential,
-					access: provider === "anthropic" ? "sk-ant-oat-fresh-anthropic" : `fresh-${provider}`,
-					expires: Date.now() + 3_600_000,
-				};
-			},
-		});
-		return { refreshCalls };
-	}
-
-	type AnthropicDiscoveryCapture = {
-		modelListAuthorization?: string | null;
-		modelListXApiKey?: string | null;
-		modelListCalls: number;
-	};
-
-	function mockAnthropicModelsDiscovery(capture: AnthropicDiscoveryCapture): FetchImpl {
-		const endpointPrefix = "https://api.anthropic.com/";
-		return async (input, init) => {
-			const url = String(input);
-			if (url === "https://catalog.stencil.so/models.json.zstd") {
-				return Response.json({});
-			}
-			if (url.startsWith(endpointPrefix) && url.endsWith("/models")) {
-				const headers = new Headers(init?.headers);
-				capture.modelListAuthorization = headers.get("authorization");
-				capture.modelListXApiKey = headers.get("x-api-key");
-				capture.modelListCalls++;
-				return Response.json({
-					data: [{ id: "claude-regression-4893", display_name: "Claude Regression 4893" }],
 				});
 			}
 			throw new Error(`Unexpected URL: ${url}`);
@@ -361,382 +314,23 @@ describe("ModelRegistry runtime discovery", () => {
 		}
 	});
 
-	test("refreshProvider online refreshes expired anthropic OAuth before model discovery", async () => {
-		const { refreshCalls } = await useAuthStorageWithRefreshTracker();
+	test("model discovery never forwards the stored OAuth token to a provider", async () => {
 		await authStorage.credentials.set("anthropic", {
 			type: "oauth",
-			access: "sk-ant-oat-expired-anthropic",
-			refresh: "refresh-anthropic",
-			expires: Date.now() - 60_000,
+			access: "login-only",
+			refresh: "refresh-only",
+			expires: Date.now() + 3_600_000,
 		});
-		const capture: AnthropicDiscoveryCapture = { modelListCalls: 0 };
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, {
-			fetch: mockAnthropicModelsDiscovery(capture),
-		});
-
-		await registry.refreshProvider("anthropic", "online");
-
-		expect(refreshCalls).toEqual(["anthropic"]);
-		expect(capture.modelListCalls).toBe(1);
-		expect(capture.modelListAuthorization).toBe("Bearer sk-ant-oat-fresh-anthropic");
-		expect(capture.modelListXApiKey).toBeNull();
-		expect(registry.find("anthropic", "claude-regression-4893")).toBeDefined();
-	});
-
-	test("refreshProvider online does not refresh unrelated expired OAuth credentials", async () => {
-		const { refreshCalls } = await useAuthStorageWithRefreshTracker();
-		await authStorage.credentials.set("anthropic", {
-			type: "oauth",
-			access: "sk-ant-oat-expired-anthropic",
-			refresh: "refresh-anthropic",
-			expires: Date.now() - 60_000,
-		});
-		await authStorage.credentials.set("openai", {
-			type: "oauth",
-			access: "expired-openai",
-			refresh: "refresh-openai",
-			expires: Date.now() - 60_000,
-		});
-		const capture: AnthropicDiscoveryCapture = { modelListCalls: 0 };
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, {
-			fetch: mockAnthropicModelsDiscovery(capture),
-		});
-
-		await registry.refreshProvider("anthropic", "online");
-
-		expect(refreshCalls).toEqual(["anthropic"]);
-		expect(authStorage.credentials.getOAuth("openai")?.access).toBe("expired-openai");
-		expect(capture.modelListCalls).toBe(1);
-	});
-
-	test("refreshProvider offline does not touch expired OAuth credentials", async () => {
-		const { refreshCalls } = await useAuthStorageWithRefreshTracker();
-		await authStorage.credentials.set("anthropic", {
-			type: "oauth",
-			access: "sk-ant-oat-expired-anthropic",
-			refresh: "refresh-anthropic",
-			expires: Date.now() - 60_000,
-		});
+		const requests: string[] = [];
 		const registry = new ModelRegistry(authStorage, modelsJsonPath, {
 			fetch: async input => {
-				throw new Error(`Offline discovery should not fetch ${String(input)}`);
+				requests.push(String(input));
+				return Response.json({});
 			},
 		});
-
-		await registry.refreshProvider("anthropic", "offline");
-
-		expect(refreshCalls).toEqual([]);
-		expect(authStorage.credentials.getOAuth("anthropic")?.access).toBe("sk-ant-oat-expired-anthropic");
-	});
-	test("online-if-uncached refreshes expired OAuth when the discovery cache is stale for the model manager", async () => {
-		const { refreshCalls } = await useAuthStorageWithRefreshTracker();
-		await authStorage.credentials.set("anthropic", {
-			type: "oauth",
-			access: "sk-ant-oat-expired-anthropic",
-			refresh: "refresh-anthropic",
-			expires: Date.now() - 60_000,
-		});
-		// Older than the model manager's 2h default TTL: the manager WILL fetch,
-		// so the preflight must mint a fresh bearer first.
-		writeModelCache("anthropic", Date.now() - 3 * 60 * 60 * 1000, [], true, "", cacheDbPath);
-		const capture: AnthropicDiscoveryCapture = { modelListCalls: 0 };
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, {
-			fetch: mockAnthropicModelsDiscovery(capture),
-		});
-
-		await registry.refreshProvider("anthropic", "online-if-uncached");
-
-		expect(refreshCalls).toEqual(["anthropic"]);
-		expect(capture.modelListCalls).toBe(1);
-		expect(capture.modelListAuthorization).toBe("Bearer sk-ant-oat-fresh-anthropic");
-	});
-
-	test("online-if-uncached leaves expired OAuth untouched when the discovery cache is fresh", async () => {
-		const { refreshCalls } = await useAuthStorageWithRefreshTracker();
-		await authStorage.credentials.set("anthropic", {
-			type: "oauth",
-			access: "sk-ant-oat-expired-anthropic",
-			refresh: "refresh-anthropic",
-			expires: Date.now() - 60_000,
-		});
-		// Fresh authoritative cache: the manager will not fetch, so opening a
-		// cached model selector must not rotate (or risk disabling) credentials.
-		writeModelCache("anthropic", Date.now() - 60_000, [], true, "", cacheDbPath);
-		const capture: AnthropicDiscoveryCapture = { modelListCalls: 0 };
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, {
-			fetch: mockAnthropicModelsDiscovery(capture),
-		});
-
-		await registry.refreshProvider("anthropic", "online-if-uncached");
-
-		expect(refreshCalls).toEqual([]);
-		expect(capture.modelListCalls).toBe(0);
-		expect(authStorage.credentials.getOAuth("anthropic")?.access).toBe("sk-ant-oat-expired-anthropic");
-	});
-
-	test("online-if-uncached refreshes expired OAuth for authoritative providers even when the cache is fresh", async () => {
-		// Regression for #5364: openai-codex is authoritative, so its bundled
-		// models are pruned only when the manager is actually constructed — which
-		// needs an authenticated key. With an expired OAuth token peekApiKey
-		// returns undefined; the fresh-cache shortcut must NOT skip the refresh, or
-		// the manager is never added and unsupported bundled ids (gpt-5.4-nano)
-		// remain selectable for the whole cache TTL.
-		const { refreshCalls } = await useAuthStorageWithRefreshTracker();
-		await authStorage.credentials.set("openai-codex", {
-			type: "oauth",
-			access: "expired-openai-codex",
-			refresh: "refresh-openai-codex",
-			expires: Date.now() - 60_000,
-		});
-		// Fresh + authoritative, but written against no static fingerprint so the
-		// constructed manager still performs the account-scoped fetch.
-		writeModelCache("openai-codex", Date.now() - 60_000, [], true, "", cacheDbPath);
-		let modelListCalls = 0;
-		const fetchMock: FetchImpl = async (input, init) => {
-			const url = String(input);
-			if (url.startsWith("https://chatgpt.com/backend-api") && url.includes("/models")) {
-				modelListCalls++;
-				expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer fresh-openai-codex");
-				return Response.json({
-					models: [
-						{
-							slug: "gpt-5.6-terra",
-							display_name: "GPT-5.6 Terra",
-							context_window: 372_000,
-							supported_in_api: true,
-							input_modalities: ["text", "image"],
-						},
-					],
-				});
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-
-		await registry.refreshProvider("openai-codex", "online-if-uncached");
-
-		expect(refreshCalls).toEqual(["openai-codex"]);
-		expect(modelListCalls).toBe(1);
-		expect(registry.find("openai-codex", "gpt-5.6-terra")).toBeDefined();
-		expect(registry.find("openai-codex", "gpt-5.4-nano")).toBeUndefined();
-	});
-
-	test("Codex discovery falls back to a resolved non-OAuth token when no OAuth accounts exist", async () => {
-		authStorage.keys.setRuntime("openai-codex", "runtime-openai-codex");
-		let modelListCalls = 0;
-		const fetchMock: FetchImpl = async (input, init) => {
-			const url = String(input);
-			if (url.startsWith("https://chatgpt.com/backend-api") && url.includes("/models")) {
-				modelListCalls++;
-				expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer runtime-openai-codex");
-				return Response.json({
-					models: [
-						{
-							slug: "runtime-codex-model",
-							display_name: "Runtime Codex Model",
-							context_window: 128_000,
-							supported_in_api: true,
-							input_modalities: ["text"],
-						},
-					],
-				});
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-
-		await registry.refreshProvider("openai-codex", "online");
-
-		expect(modelListCalls).toBe(1);
-		expect(registry.find("openai-codex", "runtime-codex-model")).toBeDefined();
-	});
-
-	test("Codex discovery follows a configured baseUrl and sends only the configured key there (#13830)", async () => {
-		writeRawModelsJson({
-			"openai-codex": { baseUrl: "https://codex-proxy.example/backend-api/", apiKey: "sk-gateway" },
-		});
-		await authStorage.credentials.set("openai-codex", {
-			type: "oauth",
-			access: "chatgpt-oauth-token",
-			refresh: "chatgpt-refresh",
-			expires: Date.now() + 3_600_000,
-		});
-		const requests: { url: string; authorization: string | null }[] = [];
-		const fetchMock: FetchImpl = async (input, init) => {
-			const url = String(input);
-			requests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
-			if (url.startsWith("https://codex-proxy.example/backend-api/codex/models")) {
-				return Response.json({
-					models: [
-						{
-							slug: "gpt-6.1-sol",
-							display_name: "GPT-6.1 Sol",
-							context_window: 272_000,
-							supported_in_api: true,
-							input_modalities: ["text", "image"],
-						},
-					],
-				});
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-
-		await registry.refreshProvider("openai-codex", "online");
-
-		expect(requests).toEqual([
-			{
-				url: `https://codex-proxy.example/backend-api/codex/models?client_version=${CODEX_CLIENT_VERSION}`,
-				authorization: "Bearer sk-gateway",
-			},
-		]);
-		expect(registry.find("openai-codex", "gpt-6.1-sol")?.baseUrl).toBe("https://codex-proxy.example/backend-api/");
-	});
-
-	/** Serve an official Codex roster; any other URL fails the test. */
-	function mockOfficialCodexRoster(requests: { url: string; authorization: string | null }[]): FetchImpl {
-		return async (input, init) => {
-			const url = String(input);
-			requests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
-			if (url.startsWith("https://chatgpt.com/backend-api/codex/models")) {
-				return Response.json({
-					models: [
-						{
-							slug: "official-live-model",
-							display_name: "Official Live Model",
-							context_window: 272_000,
-							supported_in_api: true,
-							input_modalities: ["text"],
-						},
-					],
-				});
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-	}
-
-	const officialOAuthDiscovery = {
-		url: `https://chatgpt.com/backend-api/codex/models?client_version=${CODEX_CLIENT_VERSION}`,
-		authorization: "Bearer chatgpt-oauth-token",
-	};
-
-	test("Codex discovery keeps stored ChatGPT OAuth on chatgpt.com when a relay baseUrl is configured", async () => {
-		writeRawModelsJson({ "openai-codex": { baseUrl: "https://codex-proxy.example/backend-api" } });
-		await authStorage.credentials.set("openai-codex", {
-			type: "oauth",
-			access: "chatgpt-oauth-token",
-			refresh: "chatgpt-refresh",
-			expires: Date.now() + 3_600_000,
-		});
-		const requests: { url: string; authorization: string | null }[] = [];
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: mockOfficialCodexRoster(requests) });
-
-		await registry.refreshProvider("openai-codex", "online");
-
-		expect(requests).toEqual([officialOAuthDiscovery]);
-		expect(registry.find("openai-codex", "official-live-model")).toBeDefined();
-	});
-
-	test("Codex discovery keeps a live OAuth token off a runtime provider's custom baseUrl despite a command key", async () => {
-		// An extension provider that owns /login installs its command apiKey as a
-		// fallback, so `peek` still returns the unexpired ChatGPT OAuth token.
-		await authStorage.credentials.set("openai-codex", {
-			type: "oauth",
-			access: "chatgpt-oauth-token",
-			refresh: "chatgpt-refresh",
-			expires: Date.now() + 3_600_000,
-		});
-		const requests: { url: string; authorization: string | null }[] = [];
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: mockOfficialCodexRoster(requests) });
-		const sourceId = "ext://codex-proxy";
-		try {
-			registry.registerProvider(
-				"openai-codex",
-				{
-					baseUrl: "https://codex-proxy.example/backend-api",
-					apiKey: "!printf sk-proxy-command",
-					oauth: { name: "Codex Proxy", login: async () => "proxy-login-token" },
-				},
-				sourceId,
-			);
-
-			await registry.refreshProvider("openai-codex", "online");
-
-			expect(requests).toEqual([officialOAuthDiscovery]);
-		} finally {
-			registry.clearSourceRegistrations(sourceId);
-		}
-	});
-
-	test("Codex discovery aborts (keeps bundled models) when any account credential fails to refresh", async () => {
-		// Two configured Codex accounts: the fresh one resolves, the expired one's
-		// refresh throws so getOAuthAccesses reports ok:false. A partial union would
-		// be cached as the authoritative catalog and hide the failed account's
-		// models, so discovery must abort and keep bundled models.
-		authStorage.close();
-		authStorage = await AuthStorage.create(":memory:", {
-			refreshOAuthCredential: async (_provider, _credentialId, credential): Promise<OAuthCredentials> => {
-				if (credential.access.includes("expired")) {
-					throw new Error("simulated transient refresh failure");
-				}
-				return { ...credential, expires: Date.now() + 3_600_000 };
-			},
-		});
-		await authStorage.credentials.set("openai-codex", [
-			{ type: "oauth", access: "fresh-codex", refresh: "refresh-fresh", expires: Date.now() + 3_600_000 },
-			{ type: "oauth", access: "expired-codex", refresh: "refresh-expired", expires: Date.now() - 60_000 },
-		]);
-		let modelListCalls = 0;
-		const fetchMock: FetchImpl = async input => {
-			const url = String(input);
-			if (url.startsWith("https://chatgpt.com/backend-api") && url.includes("/models")) {
-				modelListCalls++;
-				return Response.json({ models: [] });
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-
-		await registry.refreshProvider("openai-codex", "online");
-
-		expect(modelListCalls).toBe(0);
-		expect(getModelsForProvider(registry, "openai-codex").length).toBeGreaterThan(0);
-	});
-
-	test("configured discovery suppresses built-in special OAuth discovery", async () => {
-		await authStorage.credentials.set("google-antigravity", {
-			type: "oauth",
-			access: "fresh-google-antigravity",
-			refresh: "refresh-google-antigravity",
-			expires: Date.now() + 3_600_000,
-		});
-		writeRawModelsJson({
-			"google-antigravity": {
-				baseUrl: "http://127.0.0.1:4893",
-				api: "openai-completions",
-				auth: "none",
-				discovery: { type: "openai-models-list" },
-			},
-		});
-		const unexpectedUrls: string[] = [];
-		const fetchMock: FetchImpl = async input => {
-			const url = String(input);
-			if (url === "http://127.0.0.1:4893/v1/models") {
-				return Response.json({
-					data: [{ id: "configured-antigravity-model", context_length: 65_536 }],
-				});
-			}
-			unexpectedUrls.push(url);
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: fetchMock });
-
-		await registry.refreshProvider("google-antigravity", "online");
-
-		expect(unexpectedUrls).toEqual([]);
-		const configuredModel = registry.find("google-antigravity", "configured-antigravity-model");
-		expect(configuredModel?.baseUrl).toBe("http://127.0.0.1:4893");
-		expect(configuredModel?.contextWindow).toBe(65_536);
+		await registry.refreshProvider("anthropic", "online");
+		expect(requests.filter(url => url.startsWith("https://api.anthropic.com/"))).toEqual([]);
+		expect(await authStorage.keys.peek("anthropic")).toBe("login-only");
 	});
 
 	test("auto-discovers ollama models without provider config", async () => {
@@ -4797,77 +4391,6 @@ describe("ModelRegistry runtime discovery", () => {
 
 		const restored = registry.find("github-copilot", "gpt-5.6-sol-1m");
 		expect(restored?.headers).toEqual(bundledBase.headers);
-	});
-
-	test("repeated Copilot cache hydration keeps the cached catalog with two signed-in accounts", async () => {
-		// Startup hydrates credential-scoped caches twice (CLI, then session
-		// creation). Discovery keys the Copilot cache on the account it peeks; a
-		// rotating pick read account A's row first, then account B's empty
-		// namespace, whose bundled fallback replaced A's cached `-1m` variants.
-		const bundledBase = getBundledModel("github-copilot", "gpt-5.6-sol");
-		if (!bundledBase?.headers) {
-			throw new Error("Expected bundled Copilot base to carry transport headers");
-		}
-		const cachedVariant = buildModel({
-			...(bundledBase as ModelSpec<"openai-responses">),
-			id: "gpt-5.6-sol-1m",
-			name: "GPT-5.6 Sol (1M)",
-			requestModelId: "gpt-5.6-sol",
-			contextWindow: 1_050_000,
-		});
-		const expires = Date.now() + 3_600_000;
-		await authStorage.credentials.set("github-copilot", [
-			{ type: "oauth", access: "gho_account_a", refresh: "refresh-a", expires },
-			{ type: "oauth", access: "gho_account_b", refresh: "refresh-b", expires },
-		]);
-		// Discovery's Copilot key is the structured peek of account A.
-		const accountACacheId = resolveModelCacheProviderId("github-copilot", {
-			apiKey: JSON.stringify({ token: "gho_account_a" }),
-		});
-		writeModelCache(accountACacheId, Date.now(), [cachedVariant], true, "", cacheDbPath, [bundledBase]);
-
-		const registry = new ModelRegistry(authStorage, modelsJsonPath);
-		await registry.hydrateCredentialScopedModelCaches();
-		await registry.hydrateCredentialScopedModelCaches();
-
-		expect(registry.find("github-copilot", "gpt-5.6-sol-1m")?.headers).toEqual(bundledBase.headers);
-	});
-
-	test("Cursor startup hydration reads the row discovery wrote after the access token expired", async () => {
-		// Cursor rows are keyed on the token's account subject, so a rotated token
-		// keys the same row. Startup hydration reads offline, where peek drops an
-		// expired token; without the credential the read could not key that row and
-		// discovery-only Cursor models stayed missing until a refresh minted a token.
-		const jwt = (claims: Record<string, unknown>) =>
-			`${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
-		const bundledBase = getBundledModel("cursor", "claude-opus-5-5");
-		if (!bundledBase) {
-			throw new Error("Expected bundled Cursor claude-opus-5-5 model to exist");
-		}
-		const discovered = buildModel({
-			...(bundledBase as ModelSpec<"cursor-agent">),
-			id: "claude-opus-5-5-1m",
-			name: "Claude Opus 5.5 (1M)",
-			contextWindow: 1_000_000,
-		});
-		const tokenAtWrite = jwt({ sub: "auth0|user_a", iat: 1_800_000_000, exp: 1_800_003_600 });
-		const expiredStoredToken = jwt({ sub: "auth0|user_a", iat: 1_800_086_400, exp: 1_800_090_000 });
-		const writeKey = cursorModelManagerOptions({ apiKey: tokenAtWrite }).cacheProviderId;
-		if (!writeKey) throw new Error("Expected Cursor manager options to name a cache namespace");
-		// Cursor discovery is authoritative: the row carries the manager's static fingerprint.
-		const fingerprint = fingerprintStaticModels(getBundledModels("cursor"), { authoritative: true });
-		writeModelCache(writeKey, Date.now(), [discovered], true, fingerprint, cacheDbPath);
-		await authStorage.credentials.set("cursor", {
-			type: "oauth",
-			access: expiredStoredToken,
-			refresh: "cursor-refresh",
-			expires: Date.now() - 60_000,
-		});
-
-		const registry = new ModelRegistry(authStorage, modelsJsonPath);
-		await registry.hydrateCredentialScopedModelCaches();
-
-		expect(registry.find("cursor", "claude-opus-5-5-1m")?.contextWindow).toBe(1_000_000);
 	});
 
 	test("startup drops a current Copilot alias whose headers differ from its bundled base", () => {

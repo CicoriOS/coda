@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed OAuth model discovery and the extension hook that exposed signed-in accounts.
 - Removed the Muse Code response-storage setting and its environment override.
 - Usage preflight and low-priority mode no longer check other logins before acting.
 - Removed startup quota probes and account selection by model discovery.

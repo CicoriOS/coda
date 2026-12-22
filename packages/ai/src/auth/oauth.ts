@@ -10,9 +10,7 @@ import type {
 	AuthApiKeyOptions,
 	AuthCredentialSnapshotEntry,
 	OAuthAccess,
-	OAuthAccessResolution,
 	OAuthAccountIdentity,
-	OAuthAccountSummary,
 	OAuthApi,
 	OAuthCredential,
 	OAuthLoginController,
@@ -21,11 +19,6 @@ import type {
 	StoredOAuthRefreshOptions,
 	StoredOAuthRefreshResult,
 } from "./types";
-
-type StoredOAuthSelection = {
-	credentialId: number;
-	credential: OAuthCredential;
-};
 
 /** Dependencies used by the OAuth account operations. */
 export interface OAuthAccountsDeps {
@@ -36,7 +29,7 @@ export interface OAuthAccountsDeps {
 	refresher: OAuthRefresher;
 }
 
-/** OAuth login, per-account access resolution, and account listings. */
+/** Login and access for the current OAuth credential. */
 export class OAuthAccounts implements OAuthApi {
 	#deps: OAuthAccountsDeps;
 
@@ -68,21 +61,15 @@ export class OAuthAccounts implements OAuthApi {
 			if (!result) {
 				return undefined;
 			}
-			await this.#deps.pool.storeLoginApiKey(def.storeCredentialsAs ?? provider, result);
+			await this.#deps.pool.set(def.storeCredentialsAs ?? provider, { type: "api_key", key: result, source: "login" });
 			return { type: "api_key" };
 		}
-		// Stamp the interactive-login instant: providers with an absolute grant
-		// lifetime (Anthropic) need it to surface re-login deadlines, and token
-		// refreshes only ever merge over this credential without clearing it.
 		const newCredential: OAuthCredential = {
 			type: "oauth",
 			...result,
 			authorizedAt: Date.now(),
 		};
-		// Use pool.upsertOAuth to upsert the new credential.
-		// Any legacy api_key rows from older versions will be cleaned up so they do not
-		// shadow the new OAuth row, while preserving other active OAuth credentials.
-		await this.#deps.pool.upsertOAuth(def.storeCredentialsAs ?? provider, newCredential);
+		await this.#deps.pool.set(def.storeCredentialsAs ?? provider, newCredential);
 		return {
 			type: "oauth",
 			email: newCredential.email,
@@ -127,114 +114,6 @@ export class OAuthAccounts implements OAuthApi {
 			region: credential.region,
 			inferenceRegion: credential.inferenceRegion,
 		};
-	}
-
-	/** Stored OAuth rows for read-only account listings and diagnostics. */
-	#getStoredOAuthSelections(provider: string): StoredOAuthSelection[] {
-		return this.#deps.pool
-			.entries(provider)
-			.map(entry => ({
-				credentialId: entry.id,
-				credential: entry.credential,
-			}))
-			.filter((entry): entry is StoredOAuthSelection => entry.credential.type === "oauth");
-	}
-
-	/** Refresh one stored OAuth selection and shape it as an {@link OAuthAccessResolution}. */
-	async #resolveStoredOAuthAccess(
-		provider: string,
-		selection: StoredOAuthSelection,
-		options: AuthApiKeyOptions | undefined,
-	): Promise<OAuthAccessResolution> {
-		try {
-			const resolved = await this.#deps.selector.tryOAuth(
-				provider, selection.credentialId, selection.credential, undefined, options,
-			);
-			if (!resolved) {
-				return {
-					ok: false,
-					credentialId: selection.credentialId,
-					accountId: selection.credential.accountId,
-					email: selection.credential.email,
-					projectId: selection.credential.projectId,
-					enterpriseUrl: selection.credential.enterpriseUrl,
-					orgId: selection.credential.orgId,
-					orgName: selection.credential.orgName,
-					error: "OAuth access unavailable",
-				};
-			}
-			const { credential, apiKey } = resolved;
-			return {
-				ok: true,
-				credentialId: selection.credentialId,
-				accessToken: credential.access,
-				apiKey,
-				accountId: credential.accountId,
-				email: credential.email,
-				projectId: credential.projectId,
-				enterpriseUrl: credential.enterpriseUrl,
-				orgId: credential.orgId,
-				orgName: credential.orgName,
-				region: credential.region,
-				inferenceRegion: credential.inferenceRegion,
-			};
-		} catch (error) {
-			return {
-				ok: false,
-				credentialId: selection.credentialId,
-				accountId: selection.credential.accountId,
-				email: selection.credential.email,
-				projectId: selection.credential.projectId,
-				enterpriseUrl: selection.credential.enterpriseUrl,
-				orgId: selection.credential.orgId,
-				orgName: selection.credential.orgName,
-				error: error instanceof Error ? error.message : String(error),
-			};
-		}
-	}
-
-	/**
-	 * List stored OAuth identities without refreshing them. Active means last used in this process.
-	 */
-	accounts(provider: string, sessionId?: string): OAuthAccountSummary[] {
-		if (this.#deps.overrides.has(provider)) return [];
-		const sessionCredential = this.#deps.affinity.get(provider, sessionId);
-		const activeCredentialId =
-			sessionCredential?.type === "oauth"
-				? this.#deps.pool.entries(provider)[sessionCredential.index]?.id
-				: undefined;
-		const activeLastUsedAtMs = activeCredentialId !== undefined ? sessionCredential?.lastUsedAtMs : undefined;
-		return this.#getStoredOAuthSelections(provider).map((selection, position) => {
-			const active = selection.credentialId === activeCredentialId;
-			return {
-				position,
-				credentialId: selection.credentialId,
-				accountId: selection.credential.accountId,
-				email: selection.credential.email,
-				projectId: selection.credential.projectId,
-				enterpriseUrl: selection.credential.enterpriseUrl,
-				orgId: selection.credential.orgId,
-				orgName: selection.credential.orgName,
-				active,
-				...(active && activeLastUsedAtMs !== undefined ? { lastUsedAtMs: activeLastUsedAtMs } : {}),
-			};
-		});
-	}
-
-	/**
-	 * Resolve every stored OAuth credential for `provider` independently.
-	 *
-	 * For diagnostics only; request resolution never tries the other stored rows.
-	 */
-	async accessAll(provider: string, options?: AuthApiKeyOptions): Promise<OAuthAccessResolution[]> {
-		if (this.#deps.overrides.has(provider)) {
-			return [];
-		}
-		return Promise.all(
-			this.#getStoredOAuthSelections(provider).map(selection =>
-				this.#resolveStoredOAuthAccess(provider, selection, options),
-			),
-		);
 	}
 
 	/**

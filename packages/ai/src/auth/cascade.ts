@@ -225,8 +225,8 @@ export class KeyCascade implements KeysApi {
 
 		await this.#deps.pool.adoptExternalChanges();
 
-		const oauth = this.#deps.pool.getOAuth(provider);
-		if (oauth && (options?.includeExpired || (Number.isFinite(oauth.expires) && oauth.expires > Date.now()))) {
+		const oauth = options?.excludeOAuth ? undefined : this.#deps.pool.getOAuth(provider);
+		if (oauth && Number.isFinite(oauth.expires) && oauth.expires > Date.now()) {
 			const encode = getOAuthProvider(provider)?.getApiKey;
 			return encode ? this.#encodeOAuthKey(encode, oauth) : oauth.access;
 		}

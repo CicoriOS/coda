@@ -19,6 +19,5 @@ describe("AuthStorage keys.peek", () => {
 		]);
 
 		expect(await storage.keys.peek("cursor")).toBeUndefined();
-		expect(await storage.keys.peek("cursor", { includeExpired: true })).toBe("expired-a");
 	});
 });

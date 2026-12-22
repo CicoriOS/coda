@@ -38,9 +38,7 @@ import type {
 	ModelUsageHealth,
 	ModelUsageHealthOptions,
 	OAuthAccess,
-	OAuthAccessResolution,
 	OAuthAccountIdentity,
-	OAuthAccountSummary,
 	OAuthCredential,
 	OAuthLoginController,
 	OAuthLoginIdentity,
@@ -174,8 +172,6 @@ export type AuthStorageProtocol = {
 		[provider: string, sessionId?: string, options?: AuthApiKeyOptions],
 		OAuthAccess | undefined
 	>;
-	"oauth.accessAll": RpcMethod<[provider: string, options?: AuthApiKeyOptions], OAuthAccessResolution[]>;
-	"oauth.accounts": RpcMethod<[provider: string, sessionId?: string], OAuthAccountSummary[]>;
 	"oauth.identity": RpcMethod<[provider: string, sessionId?: string], OAuthAccountIdentity | undefined>;
 	"oauth.refresh": RpcMethod<
 		[id: number, signal?: AbortSignal, options?: OAuthRefreshByIdOptions],
@@ -249,7 +245,7 @@ export type MainStreamSimple = (
  */
 export interface WireProviderConfig extends Omit<
 	ProviderConfigInput,
-	"streamSimple" | "stream" | "generateImage" | "webSearch" | "discoverModels" | "usage"
+	"streamSimple" | "stream" | "generateImage" | "webSearch" | "usage"
 > {
 	streamOnMain?: MainStreamSimple;
 	/** The provider `stream` hook, run on main like {@link streamOnMain}. */

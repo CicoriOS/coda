@@ -39,9 +39,7 @@ import type {
 	ModelUsageHealth,
 	ModelUsageHealthOptions,
 	OAuthAccess,
-	OAuthAccessResolution,
 	OAuthAccountIdentity,
-	OAuthAccountSummary,
 	OAuthApi,
 	OAuthCredential,
 	OAuthLoginController,
@@ -335,12 +333,6 @@ class RemoteOAuth implements OAuthApi {
 	}
 	access(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<OAuthAccess | undefined> {
 		return this.#remote.call("oauth.access", provider, sessionId, options);
-	}
-	accessAll(provider: string, options?: AuthApiKeyOptions): Promise<OAuthAccessResolution[]> {
-		return this.#remote.call("oauth.accessAll", provider, options);
-	}
-	accounts(provider: string, sessionId?: string): OAuthAccountSummary[] {
-		return this.#remote.callSync("oauth.accounts", provider, sessionId);
 	}
 	identity(provider: string, sessionId?: string): OAuthAccountIdentity | undefined {
 		// Read once per assistant turn; without a stored OAuth credential main answers `undefined`.
