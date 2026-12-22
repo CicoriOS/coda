@@ -39,17 +39,15 @@ export class CredentialHealth implements HealthApi {
 			return { state: "unknown" };
 		}
 
-		const stored = this.#deps.pool.entries(provider);
-		const index = stored.findIndex(({ credential }) =>
-			credential.type === origin.kind && (credential.type === "oauth" || credential.source === "login"),
-		);
-		const entry = stored[index];
-		if (!entry) return { state: "unknown" };
+		const entry = this.#deps.pool.entry(provider);
+		if (entry?.credential.type !== origin.kind || (entry.credential.type === "api_key" && entry.credential.source !== "login")) {
+			return { state: "unknown" };
+		}
 		const context = { modelId: options.modelId };
 		const providerKey = providerTypeKey(provider, entry.credential.type);
 		const scopes = credentialBlockScopesForRequest(strategy, context, strategy?.blockScope?.(context));
-		let blockedUntil = this.#deps.blocks.blockedUntil(provider, providerKey, index, scopes);
-		if (blockedUntil !== undefined && !this.#deps.blocks.canHeal(provider, providerKey, index, scopes)) {
+		let blockedUntil = this.#deps.blocks.blockedUntil(providerKey, entry.id, scopes);
+		if (blockedUntil !== undefined && !this.#deps.blocks.canHeal(provider, providerKey, entry.id, scopes)) {
 			return { state: "depleted", resetsAt: blockedUntil };
 		}
 
@@ -69,9 +67,9 @@ export class CredentialHealth implements HealthApi {
 			report = null;
 		}
 		// A refresh can remove a login, and a fresh usage report may lift a stale block.
-		if (this.#deps.pool.entries(provider)[index]?.id !== entry.id) return { state: "unknown" };
+		if (!this.#deps.pool.entry(provider, entry.id)) return { state: "unknown" };
 		if (this.#deps.blocks.supportsHealing(provider)) {
-			blockedUntil = this.#deps.blocks.blockedUntil(provider, providerKey, index, scopes);
+			blockedUntil = this.#deps.blocks.blockedUntil(providerKey, entry.id, scopes);
 		}
 		if (blockedUntil !== undefined) return { state: "depleted", resetsAt: blockedUntil };
 		if (!report) return { state: "unknown" };

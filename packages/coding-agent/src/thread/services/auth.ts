@@ -197,7 +197,7 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"keys.peek": (storage, provider, options) => storage.keys.peek(provider, options),
 		"keys.availability": (storage, providers) => authAvailability(storage, providers),
 		"keys.availabilityOf": (storage, provider) => providerAvailability(storage, provider),
-		"keys.describe": (storage, provider, sessionId) => storage.keys.describe(provider, sessionId),
+		"keys.describe": (storage, provider) => storage.keys.describe(provider),
 		"keys.setRuntime": (storage, provider, apiKey) => storage.keys.setRuntime(provider, apiKey),
 		"keys.removeRuntime": (storage, provider) => storage.keys.removeRuntime(provider),
 		"keys.setConfig": (storage, provider, config, options) => storage.keys.setConfig(provider, config, options),
@@ -208,7 +208,7 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 
 		"oauth.login": (storage, provider, ctrl) => storage.oauth.login(provider, ctrl),
 		"oauth.access": (storage, provider, sessionId, options) => storage.oauth.access(provider, sessionId, options),
-		"oauth.identity": (storage, provider, sessionId) => storage.oauth.identity(provider, sessionId),
+		"oauth.identity": (storage, provider) => storage.oauth.identity(provider),
 		"oauth.refresh": (storage, id, signal, options) => storage.oauth.refresh(id, signal, options),
 
 		"usage.reports": (storage, options) =>

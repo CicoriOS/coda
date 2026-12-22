@@ -224,7 +224,7 @@ export class UsageService implements UsageApi {
 		credentialId = this.#deps.pool.findIdForUsageCredential(provider, previous),
 	): void {
 		if (credentialId === undefined) return;
-		const entry = this.#deps.pool.entries(provider).find(candidate => candidate.id === credentialId);
+		const entry = this.#deps.pool.entry(provider, credentialId);
 		if (entry?.credential.type !== "oauth") return;
 		this.#deps.pool.replaceById(provider, credentialId, {
 			...entry.credential,
@@ -540,12 +540,12 @@ export class UsageService implements UsageApi {
 	ingestHeaders(
 		provider: Provider,
 		headers: Record<string, string>,
-		options?: { sessionId?: string; baseUrl?: string; responseStatus?: number },
+		options?: { baseUrl?: string; responseStatus?: number },
 	): boolean {
 		const parseHeaders = this.providerFor(provider)?.parseRateLimitHeaders;
 		if (!parseHeaders) return false;
 
-		const credential = this.#deps.affinity.activeOAuth(provider, options?.sessionId);
+		const credential = this.#deps.affinity.activeOAuth(provider);
 		if (!credential) return false;
 
 		const cacheKey = this.#deps.cache.reportKey(oauthUsageRequest(provider, credential, options?.baseUrl));
@@ -639,7 +639,7 @@ export class UsageService implements UsageApi {
 				}
 				if (!apiKey) continue;
 				const request = usageRequest(provider, { type: "api_key", apiKey }, baseUrl);
-				const entry = this.#deps.pool.entries(providerId)[0];
+				const entry = this.#deps.pool.entry(providerId);
 				if (entry?.credential.type === "api_key") {
 					const key = entry.credential.key;
 					if (key === apiKey || (await this.#deps.overrides.resolve(key)) === apiKey) request.credentialId = entry.id;
@@ -647,7 +647,7 @@ export class UsageService implements UsageApi {
 				if (!providerImpl.supports || providerImpl.supports(request)) requests.push(request);
 				continue;
 			}
-			const entry = this.#deps.pool.entries(providerId)[0];
+			const entry = this.#deps.pool.entry(providerId);
 			if (!entry) {
 				const runtimeKey = this.#deps.overrides.runtimeKey(providerId);
 				const keyConfig = this.#runtimeUsageProviderOverrides.get(provider)?.apiKey;
@@ -679,24 +679,6 @@ export class UsageService implements UsageApi {
 		}
 
 		return requests;
-	}
-
-	/**
-	 * Re-check a blocked credential against live usage when a healthy report
-	 * could lift its block; the fetch reconciles the block. Returns the report,
-	 * or `undefined` when nothing was probed: the credential is not blocked
-	 * under `blockScopes`, or no usage report can lift what blocks it.
-	 */
-	async probeBlocked(
-		provider: Provider,
-		providerKey: string,
-		credentialIndex: number,
-		credential: AuthCredential,
-		blockScopes: string | readonly string[] | undefined,
-		options?: { baseUrl?: string; signal?: AbortSignal },
-	): Promise<UsageReport | null | undefined> {
-		if (!this.#deps.blocks.canHeal(provider, providerKey, credentialIndex, blockScopes)) return undefined;
-		return this.report(provider, credential, { ...options, timeoutMs: this.requestTimeoutMs });
 	}
 
 	/** Fetch the best available report for one stored credential. */

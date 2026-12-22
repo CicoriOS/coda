@@ -49,41 +49,17 @@ export class RateLimits implements LimitsApi {
 		provider: string,
 		sessionId: string | undefined,
 		options?: MarkUsageLimitOptions,
-	): Promise<{ type: AuthCredential["type"]; index: number } | undefined> {
-		const explicit = options?.credentialId !== undefined || options?.apiKey !== undefined;
-		if (explicit) {
-			const latestRows = this.#deps.store.listAuthCredentials(provider);
-			this.#deps.pool.replace(
-				provider,
-				latestRows.map(row => ({ id: row.id, credential: row.credential })),
-			);
+	): Promise<number | undefined> {
+		if (options?.credentialId === undefined && options?.apiKey === undefined) {
+			return this.#deps.affinity.get(provider, sessionId)?.credentialId;
 		}
-		if (options?.credentialId !== undefined) {
-			const stored = this.#deps.pool.entries(provider);
-			const index = stored.findIndex(entry => entry.id === options.credentialId);
-			const entry = index === -1 ? undefined : stored[index];
-			if (entry) return { type: entry.credential.type, index };
-		}
-		if (options?.apiKey !== undefined) {
-			const stored = this.#deps.pool.entries(provider);
-			for (let index = 0; index < stored.length; index++) {
-				const entry = stored[index];
-				if (entry && (await this.#credentialMatchesApiKey(entry.credential, options.apiKey))) {
-					return { type: entry.credential.type, index };
-				}
-			}
-			// Quota limits survive a token refresh.
-			if (options.credentialId === undefined) {
-				const credentialId = this.#deps.pool.idForBearer(provider, options.apiKey);
-				const index =
-					credentialId === undefined
-						? -1
-						: stored.findIndex(entry => entry.id === credentialId && entry.credential.type === "oauth");
-				if (index >= 0) return { type: "oauth", index };
-			}
-		}
-		if (explicit) return undefined;
-		return this.#deps.affinity.get(provider, sessionId);
+		const row = this.#deps.pool.reloadProvider(provider);
+		if (!row) return undefined;
+		if (options.credentialId !== undefined) return row.id === options.credentialId ? row.id : undefined;
+		const key = options.apiKey;
+		if (key === undefined) return undefined;
+		if (await this.#credentialMatchesApiKey(row.credential, key)) return row.id;
+		return this.#deps.pool.idForBearer(provider, key);
 	}
 
 	async markReached(
@@ -92,12 +68,11 @@ export class RateLimits implements LimitsApi {
 		options?: MarkUsageLimitOptions,
 	): Promise<UsageLimitMarkResult> {
 		await this.#deps.pool.adoptExternalChanges();
-		const sessionCredential = await this.#resolveCredentialTarget(provider, sessionId, options);
-		if (!sessionCredential) return {};
-		const target = this.#deps.pool.entries(provider)[sessionCredential.index];
-		if (!target || target.credential.type !== sessionCredential.type) return {};
-		const credentialType = sessionCredential.type;
-		const targetCredentialId = target.id;
+		const targetCredentialId = await this.#resolveCredentialTarget(provider, sessionId, options);
+		if (targetCredentialId === undefined) return {};
+		const target = this.#deps.pool.entry(provider, targetCredentialId);
+		if (!target) return {};
+		const credentialType = target.credential.type;
 
 		const providerKey = providerTypeKey(provider, credentialType);
 		const strategy = this.#deps.strategies?.(provider);
@@ -144,18 +119,13 @@ export class RateLimits implements LimitsApi {
 		}
 		options?.signal?.throwIfAborted();
 
-		// Usage lookup may refresh, disable, or remove a row. Re-resolve its
-		// durable id before applying positional in-memory and persisted blocks.
-		const targetIndex = this.#deps.pool
-			.entries(provider)
-			.findIndex(entry => entry.id === targetCredentialId && entry.credential.type === credentialType);
-		if (targetIndex < 0) return {};
-		const priorBlockedUntilMs = this.#deps.blocks.blockedUntil(provider, providerKey, targetIndex, blockScope);
+		if (!this.#deps.pool.entry(provider, targetCredentialId)) return {};
+		const priorBlockedUntilMs = this.#deps.blocks.blockedUntil(providerKey, targetCredentialId, blockScope);
 		const priorBlockedUntilTimed = priorBlockedUntilMs !== undefined &&
 			this.#deps.blocks.isTimed(providerKey, blockScope, targetCredentialId, priorBlockedUntilMs);
-		this.#deps.blocks.mark(provider, providerKey, targetIndex, blockedUntil, blockScope, providerTimed);
+		this.#deps.blocks.mark(provider, providerKey, targetCredentialId, blockedUntil, blockScope, providerTimed);
 		return {
-			blockedUntilMs: this.#deps.blocks.blockedUntil(provider, providerKey, targetIndex, blockScope) ?? blockedUntil,
+			blockedUntilMs: this.#deps.blocks.blockedUntil(providerKey, targetCredentialId, blockScope) ?? blockedUntil,
 			priorBlockedUntilMs,
 			priorBlockedUntilTimed,
 			requestedBlockedUntilMs,
@@ -175,16 +145,14 @@ export class RateLimits implements LimitsApi {
 			return true;
 		}
 		await this.#deps.pool.adoptExternalChanges();
-		const entries = this.#deps.pool.entries(provider);
-		const index = entries.findIndex(entry => entry.id === options.credentialId);
-		const entry = entries[index];
+		const entry = this.#deps.pool.entry(provider, options.credentialId);
 		if (!entry) return false;
 		const providerKey = providerTypeKey(provider, entry.credential.type);
-		if (this.#deps.blocks.isScopeBlocked(provider, providerKey, index, blockScope)) return false;
+		if (this.#deps.blocks.isScopeBlocked(providerKey, entry.id, blockScope)) return false;
 		this.#deps.blocks.mark(
 			provider,
 			providerKey,
-			index,
+			entry.id,
 			blockedUntilMs,
 			blockScope,
 			options.retryAfterMs !== undefined,
@@ -223,17 +191,8 @@ export class RateLimits implements LimitsApi {
 	): Promise<boolean> {
 		const signal = options?.signal;
 		const sessionId = options?.sessionId;
-		const stored = this.#deps.pool.entries(provider);
-		let matched: { id: number; type: AuthCredential["type"]; index: number } | undefined;
-		for (let index = 0; index < stored.length; index++) {
-			const entry = stored[index];
-			if (entry && (await this.#credentialMatchesApiKey(entry.credential, apiKey))) {
-				matched = { id: entry.id, type: entry.credential.type, index };
-				break;
-			}
-		}
-
-		if (!matched) {
+		const matched = this.#deps.pool.entry(provider);
+		if (!matched || !(await this.#credentialMatchesApiKey(matched.credential, apiKey)) || !this.#deps.pool.entry(provider, matched.id)) {
 			await this.#deps.pool.reload();
 			return false;
 		}
@@ -241,24 +200,15 @@ export class RateLimits implements LimitsApi {
 		this.#deps.affinity.clear(provider, sessionId);
 		this.#deps.blocks.mark(
 			provider,
-			providerTypeKey(provider, matched.type),
-			matched.index,
+			providerTypeKey(provider, matched.credential.type),
+			matched.id,
 			Date.now() + DEFAULT_BLOCK_MS,
 			AUTH_BLOCK_SCOPE,
 		);
 
 		const markSuspect = this.#deps.store.markCredentialSuspect?.bind(this.#deps.store);
-		if (markSuspect) {
-			await markSuspect(matched.id, { signal });
-		} else {
-			await this.#deps.pool.reload();
-		}
-
-		const latestRows = this.#deps.store.listAuthCredentials(provider);
-		this.#deps.pool.replace(
-			provider,
-			latestRows.map(row => ({ id: row.id, credential: row.credential })),
-		);
+		if (markSuspect) await markSuspect(matched.id, { signal });
+		this.#deps.pool.reloadProvider(provider);
 		return true;
 	}
 }

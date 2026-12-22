@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Usage and rate limits identify the login by its durable ID, not a position in an account list.
 - Removed per-account logout. Use `credentials.remove(provider)` to sign out.
 - Credential storage accepts one login per provider. Existing databases keep the first active login and mark additional rows inactive.
 - Quota polling now checks only the current login per provider. Removed broker usage aggregation and credential snapshots.

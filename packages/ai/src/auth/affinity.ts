@@ -6,7 +6,6 @@ import type { AuthCredential, OAuthCredential, SessionsApi } from "./types";
 /** Last served row, for usage attribution only. Never persisted or used for selection. */
 export type SessionCredential = {
 	type: AuthCredential["type"];
-	index: number;
 	credentialId: number;
 	lastUsedAtMs: number;
 };
@@ -29,28 +28,25 @@ export class SessionAffinity implements SessionsApi {
 		if (sessionId) this.#sessions.get(provider)?.delete(sessionId);
 	}
 
-	record(provider: string, sessionId: string | undefined, type: AuthCredential["type"], index: number): void {
+	record(provider: string, sessionId: string | undefined, type: AuthCredential["type"], credentialId: number): void {
 		if (!sessionId) return;
-		const row = this.#pool.entries(provider)[index];
-		if (row?.credential.type !== type) return;
+		if (this.#pool.entry(provider, credentialId)?.credential.type !== type) return;
 		let sessions = this.#sessions.get(provider);
 		if (!sessions) {
 			sessions = new LRUCache<string, SessionCredential>({ max: 256 });
 			this.#sessions.set(provider, sessions);
 		}
-		sessions.set(sessionId, { type, index, credentialId: row.id, lastUsedAtMs: Date.now() });
+		sessions.set(sessionId, { type, credentialId, lastUsedAtMs: Date.now() });
 	}
 
 	get(provider: string, sessionId: string | undefined): SessionCredential | undefined {
 		if (!sessionId) return undefined;
 		const session = this.#sessions.get(provider)?.get(sessionId);
 		if (!session) return undefined;
-		const index = this.#pool.entries(provider).findIndex(row => row.id === session.credentialId && row.credential.type === session.type);
-		if (index === -1) {
+		if (this.#pool.entry(provider, session.credentialId)?.credential.type !== session.type) {
 			this.clear(provider, sessionId);
 			return undefined;
 		}
-		session.index = index;
 		return session;
 	}
 
@@ -58,11 +54,7 @@ export class SessionAffinity implements SessionsApi {
 		return this.#overrides.has(provider) ? undefined : this.get(provider, sessionId);
 	}
 
-	activeOAuth(provider: string, sessionId?: string): OAuthCredential | undefined {
-		if (this.#overrides.has(provider)) return undefined;
-		const session = this.get(provider, sessionId);
-		if (!session) return this.#pool.getOAuth(provider);
-		const selected = this.#pool.entries(provider)[session.index]?.credential;
-		return selected?.type === "oauth" ? selected : undefined;
+	activeOAuth(provider: string): OAuthCredential | undefined {
+		return this.#overrides.has(provider) ? undefined : this.#pool.getOAuth(provider);
 	}
 }

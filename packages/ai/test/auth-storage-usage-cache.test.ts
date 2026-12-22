@@ -712,9 +712,9 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		});
 
 		await storage.keys.get("anthropic", "s");
-		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"), { sessionId: "s" })).toBe(true);
+		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"))).toBe(true);
 		now.mockReturnValue(start + 60_001);
-		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6"), { sessionId: "s" })).toBe(true);
+		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6"))).toBe(true);
 
 		const report = requireAnthropicReport(await storage.usage.reports());
 		expect(calls).toBe(1);
@@ -731,7 +731,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		const fetchSpy = vi.spyOn(testProvider, "fetchUsage").mockResolvedValue(null);
 		await storage.keys.get("anthropic", "legacy-session");
 		expect(
-			storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"), { sessionId: "legacy-session" }),
+			storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3")),
 		).toBe(true);
 
 		for (const [key, entry] of store.cache) {
@@ -743,7 +743,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 
 		now.mockReturnValue(start + 60_001);
 		expect(
-			storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6"), { sessionId: "legacy-session" }),
+			storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6")),
 		).toBe(true);
 
 		const report = requireAnthropicReport(await storage.usage.reports());
@@ -758,8 +758,8 @@ describe("AuthStorage usage cache: header ingestion", () => {
 
 	it("throttles repeated header ingestion for the same credential cache key", async () => {
 		await storage.keys.get("anthropic", "s");
-		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"), { sessionId: "s" })).toBe(true);
-		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6"), { sessionId: "s" })).toBe(false);
+		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"))).toBe(true);
+		expect(storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6"))).toBe(false);
 	});
 
 	it("preserves a failed fetch cooldown across exhausted header ingestion, then retries after expiry", async () => {
@@ -774,7 +774,6 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		await storage.keys.get("anthropic", "cooldown-session");
 		expect(
 			storage.usage.ingestHeaders("anthropic", usageHeaders("0.02", "0.3"), {
-				sessionId: "cooldown-session",
 			}),
 		).toBe(true);
 		expect(await storage.usage.reports()).toHaveLength(1);
@@ -783,7 +782,6 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		now.mockReturnValue(start + 1_000);
 		expect(
 			storage.usage.ingestHeaders("anthropic", usageHeaders("1", "0.3"), {
-				sessionId: "cooldown-session",
 			}),
 		).toBe(true);
 		expect(await storage.usage.reports()).toHaveLength(1);
@@ -835,19 +833,16 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		now.mockReturnValue(start + 60_000);
 		expect(
 			storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.6"), {
-				sessionId: "sliding-session",
 			}),
 		).toBe(true);
 		now.mockReturnValue(start + 120_000);
 		expect(
 			storage.usage.ingestHeaders("anthropic", usageHeaders("0.06", "0.61"), {
-				sessionId: "sliding-session",
 			}),
 		).toBe(true);
 		now.mockReturnValue(start + 240_000);
 		expect(
 			storage.usage.ingestHeaders("anthropic", usageHeaders("0.07", "0.62"), {
-				sessionId: "sliding-session",
 			}),
 		).toBe(true);
 
@@ -877,7 +872,7 @@ describe("AuthStorage usage cache: header ingestion", () => {
 		await storage.keys.get("anthropic", "merge-session");
 		const beforeIngest = Date.now();
 		expect(
-			storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.9"), { sessionId: "merge-session" }),
+			storage.usage.ingestHeaders("anthropic", usageHeaders("0.05", "0.9")),
 		).toBe(true);
 
 		const mergedReport = requireAnthropicReport(await storage.usage.reports());

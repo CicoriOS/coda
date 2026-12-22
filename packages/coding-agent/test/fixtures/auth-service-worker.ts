@@ -12,7 +12,7 @@ import { RemoteSlowModeLane } from "../../src/thread/services/auth-remote";
 export interface AuthProbe {
 	key(provider: string, sessionId: string): Promise<string | undefined>;
 	keyError(provider: string, sessionId: string): Promise<{ missingApiKey: boolean; message: string }>;
-	accountId(provider: string, sessionId: string): Promise<string | undefined>;
+	accountId(provider: string): Promise<string | undefined>;
 	sameStorage(storage: AuthStorage): Promise<boolean>;
 	watchGenerations(): Promise<void>;
 	generations(): Promise<number[]>;
@@ -61,7 +61,7 @@ function buildProbe(storage: AuthStorage): AuthProbe {
 				};
 			}
 		},
-		accountId: async (provider, sessionId) => storage.oauth.identity(provider, sessionId)?.accountId,
+		accountId: async (provider) => storage.oauth.identity(provider)?.accountId,
 		sameStorage: async other => other === storage,
 		watchGenerations: async () => {
 			unwatch = storage.credentials.onGeneration(generation => {

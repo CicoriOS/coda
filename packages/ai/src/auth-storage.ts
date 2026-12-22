@@ -6,7 +6,7 @@
  * - `credentials` — stored rows, reload/poll, change and disable events
  * - `keys` — the provider auth cascade (runtime → config → OAuth → login key → env → stored key)
  * - `oauth` — login, per-account access resolution, account listings, refresh
- * - `sessions` — session → account pins
+ * - `sessions` — last served login for usage attribution
  * - `usage` — usage reports, header ingestion, history
  * - `health` — model pool health and per-credential auth probes
  * - `limits` — usage-limit marking and credential invalidation

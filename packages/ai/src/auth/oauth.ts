@@ -116,13 +116,9 @@ export class OAuthAccounts implements OAuthApi {
 		};
 	}
 
-	/**
-	 * Get the OAuth account identity for a provider, preferring the credential that
-	 * is session-sticky for `sessionId`. This is a read-only lookup for display and
-	 * metadata paths; it does not refresh tokens, rank usage, or advance selection.
-	 */
-	identity(provider: string, sessionId?: string): OAuthAccountIdentity | undefined {
-		const preferred = this.#deps.affinity.activeOAuth(provider, sessionId);
+	/** Read-only identity for the current login. */
+	identity(provider: string): OAuthAccountIdentity | undefined {
+		const preferred = this.#deps.affinity.activeOAuth(provider);
 		if (!preferred) return undefined;
 		const identity: OAuthAccountIdentity = {};
 		if (typeof preferred.accountId === "string" && preferred.accountId.length > 0) {

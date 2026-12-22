@@ -365,7 +365,7 @@ export async function searchAnthropic(params: SearchParams): Promise<SearchRespo
 				return (await registryResolver(context)) ?? searchApiKey;
 			}
 		: registryResolver;
-	const accountId = params.authStorage.oauth.identity(params.model.provider, params.sessionId)?.accountId;
+	const accountId = params.authStorage.oauth.identity(params.model.provider)?.accountId;
 	const parsed = params.parsedQuery ?? parseSearchQuery(params.query);
 	const plan = planQuery(params.query, parsed);
 	const response = await withAuth(

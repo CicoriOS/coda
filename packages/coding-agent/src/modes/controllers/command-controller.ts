@@ -545,10 +545,7 @@ export class CommandController {
 			info += `${currentTheme().fg("dim", "No model selected")}\n`;
 		} else {
 			const authMode = resolveProviderAuthMode(this.ctx.session.modelRegistry.authStorage, model.provider);
-			const credentialSource = this.ctx.session.modelRegistry.authStorage.keys.describe(
-				model.provider,
-				stats.sessionId,
-			);
+		const credentialSource = this.ctx.session.modelRegistry.authStorage.keys.describe(model.provider);
 			const providerDetails = getProviderDetails({
 				model,
 				sessionId: stats.sessionId,
@@ -695,10 +692,8 @@ export class CommandController {
 		// Warm the snapshot for the next invocation. The fetch logs its own
 		// failures, and a missing quota line is non-fatal by design.
 		void usageProvider.fetchUsageReports?.().catch(() => {});
-		// Resolve the active OAuth identity for each advisor's provider so quota
-		// filtering matches the credential actually in use (not sibling accounts).
-		const resolveActiveAdvisorAccount = (provider: string, sessionId?: string): OAuthAccountIdentity | undefined =>
-			this.ctx.session.modelRegistry.authStorage.oauth.identity(provider, sessionId ?? this.ctx.session.sessionId);
+		const resolveActiveAdvisorAccount = (provider: string): OAuthAccountIdentity | undefined =>
+			this.ctx.session.modelRegistry.authStorage.oauth.identity(provider);
 		const nowMs = Date.now();
 		// Roster view: show every configured advisor with its status, even when
 		// none are live (all paused/no-model). The old code returned a generic
@@ -719,7 +714,7 @@ export class CommandController {
 					info += `${currentTheme().fg("dim", "Model:")} ${a.model.provider}/${a.model.id}\n`;
 				}
 				if (a.model && usageReports) {
-					const identity = resolveActiveAdvisorAccount(a.model.provider, a.sessionId);
+					const identity = resolveActiveAdvisorAccount(a.model.provider);
 					const quota = formatCompactQuota(
 						a.model.provider,
 						collapseSharedUsageReports(usageReports),
@@ -765,7 +760,7 @@ export class CommandController {
 			info += `${currentTheme().fg("dim", "Model:")} ${model.provider}/${model.id}\n`;
 		}
 		if (model && usageReports) {
-			const identity = resolveActiveAdvisorAccount(model.provider, stats.advisors[0]?.sessionId);
+			const identity = resolveActiveAdvisorAccount(model.provider);
 			const quota = formatCompactQuota(
 				model.provider,
 				collapseSharedUsageReports(usageReports),

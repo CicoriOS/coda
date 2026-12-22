@@ -85,7 +85,7 @@ describe("AuthStorage.oauth.identity", () => {
 		});
 
 		const firstKey = await storage.keys.get(PROVIDER, sessionId);
-		const firstIdentity = storage.oauth.identity(PROVIDER, sessionId);
+		const firstIdentity = storage.oauth.identity(PROVIDER);
 		expect(firstKey).toBe("access-a");
 		expect(firstIdentity?.accountId).toBe("acc-a");
 
@@ -93,7 +93,7 @@ describe("AuthStorage.oauth.identity", () => {
 		expect(invalidated).toBe(true);
 		const retryKey = await storage.keys.get(PROVIDER, sessionId);
 		expect(retryKey).toBe(firstKey);
-		expect(storage.oauth.identity(PROVIDER, sessionId)).toEqual(firstIdentity);
+		expect(storage.oauth.identity(PROVIDER)).toEqual(firstIdentity);
 	});
 
 	test("config override suppresses OAuth identity attribution", async () => {

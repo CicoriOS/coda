@@ -198,7 +198,7 @@ export class OAuthRefresher {
 			this.#recentMints.delete(id);
 			return undefined;
 		}
-		const credential = this.#deps.pool.entries(mint.provider).find(entry => entry.id === id)?.credential;
+		const credential = this.#deps.pool.entry(mint.provider, id)?.credential;
 		if (
 			credential?.type !== "oauth" ||
 			credential.access !== mint.access ||
@@ -462,17 +462,8 @@ export class OAuthRefresher {
 		while (leaseStore) {
 			if (this.#shuttingDown) throw new AIError.AbortError("OAuth refresh stopped during shutdown");
 			if (options.signal?.aborted) throw new AIError.AbortError("OAuth refresh ownership aborted by caller");
-			const rows = this.#deps.store.listAuthCredentials(provider);
-			this.#deps.pool.replace(
-				provider,
-				rows.map(row => ({ id: row.id, credential: row.credential })),
-			);
-			const row = rows.find(
-				entry =>
-					entry.credential.type === "oauth" &&
-					(options.credentialId === undefined || entry.id === options.credentialId),
-			);
-			if (row?.credential.type !== "oauth") {
+			const row = this.#deps.pool.reloadProvider(provider);
+			if (row?.credential.type !== "oauth" || (options.credentialId !== undefined && row.id !== options.credentialId)) {
 				return { credential: undefined, refreshed: false, removed: false };
 			}
 			const current = options.credentialFromRow(row.credential);
@@ -545,17 +536,8 @@ export class OAuthRefresher {
 		}
 
 		try {
-			const rows = this.#deps.store.listAuthCredentials(provider);
-			this.#deps.pool.replace(
-				provider,
-				rows.map(row => ({ id: row.id, credential: row.credential })),
-			);
-			const row = rows.find(
-				entry =>
-					entry.credential.type === "oauth" &&
-					(options.credentialId === undefined || entry.id === options.credentialId),
-			);
-			if (row?.credential.type !== "oauth") {
+			const row = this.#deps.pool.reloadProvider(provider);
+			if (row?.credential.type !== "oauth" || (options.credentialId !== undefined && row.id !== options.credentialId)) {
 				return { credential: undefined, refreshed: false, removed: false };
 			}
 			const current = options.credentialFromRow(row.credential);
@@ -784,20 +766,13 @@ export class OAuthRefresher {
 					leasedCredentialId !== undefined ? { owner, nowMs: Date.now() } : undefined,
 				);
 				if (disabled) {
-					// Re-read: siblings may have been removed while the exchange ran.
-					this.#deps.pool.replace(
-						provider,
-						this.#deps.store
-							.listAuthCredentials(provider)
-							.filter(entry => entry.id !== row.id)
-							.map(entry => ({ id: entry.id, credential: entry.credential })),
-					);
+					this.#deps.pool.reloadProvider(provider);
 					this.#deps.pool.reset(provider);
 					this.#deps.pool.emitDisabled(credentialDisabledEvent(provider, row, disabledCause));
 					return { result: { credential: undefined, refreshed: false, removed: true } };
 				}
 				await this.#deps.pool.reload();
-				const latest = this.#deps.pool.entries(provider).find(entry => entry.id === row.id)?.credential;
+				const latest = this.#deps.pool.entry(provider, row.id)?.credential;
 				return {
 					result: {
 						credential: latest?.type === "oauth" ? options.credentialFromRow(latest) : undefined,
@@ -841,7 +816,7 @@ export class OAuthRefresher {
 				) {
 					logger.warn("OAuth refresh lost its compare-and-set; exchanged token not saved", fingerprints);
 					await this.#deps.pool.reload();
-					const latest = this.#deps.pool.entries(provider).find(entry => entry.id === row.id)?.credential;
+					const latest = this.#deps.pool.entry(provider, row.id)?.credential;
 					return {
 						result: {
 							credential: latest?.type === "oauth" ? options.credentialFromRow(latest) : undefined,
@@ -858,13 +833,7 @@ export class OAuthRefresher {
 			if (this.#mintsLocally()) {
 				this.#rememberMint(provider, row.id, merged);
 			}
-			// Re-read rather than reuse `rows`: siblings may have been removed while the exchange ran.
-			this.#deps.pool.replace(
-				provider,
-				this.#deps.store
-					.listAuthCredentials(provider)
-					.map(entry => ({ id: entry.id, credential: entry.credential })),
-			);
+			this.#deps.pool.reloadProvider(provider);
 			return { result: { credential: merged, refreshed: true, removed: false } };
 		} finally {
 			if (leasedCredentialId !== undefined && leaseStore && !keepLease) {
@@ -891,10 +860,9 @@ export class OAuthRefresher {
 		provider: string,
 		credentialId: number | undefined,
 		attemptedCredential: OAuthCredential,
-		index: number,
 		errorMsg: string,
 	): Promise<"disabled" | "peer-rotated" | "cas-lost"> {
-		// The credential at this index may have been rotated by another process between
+		// The credential with this id may have been rotated by another process between
 		// our in-memory snapshot and the refresh attempt: Anthropic rotates refresh
 		// tokens on every use, so the peer's success leaves our stored token invalid.
 		// Re-read the row from disk before marking it disabled — if the persisted
@@ -907,7 +875,6 @@ export class OAuthRefresher {
 			if (latestCredential?.type === "oauth" && latestCredential.refresh !== attemptedCredential.refresh) {
 				logger.debug("OAuth refresh race detected; another process rotated token first", {
 					provider,
-					index,
 					credentialId,
 				});
 				await this.#deps.pool.reload();
@@ -929,7 +896,7 @@ export class OAuthRefresher {
 			`oauth refresh failed: ${errorMsg}`,
 		);
 		if (!disabled) {
-			logger.debug("OAuth refresh disable lost CAS; reloading after peer rotation", { provider, index });
+			logger.debug("OAuth refresh disable lost CAS; reloading after peer rotation", { provider, credentialId });
 			await this.#deps.pool.reload();
 			return "cas-lost";
 		}
@@ -988,7 +955,7 @@ export class OAuthRefresher {
 	 * holds it.
 	 */
 	#keepUnexpired(provider: Provider, current: OAuthCredential, credentialId: number, error: unknown): OAuthCredential {
-		const stored = this.#deps.pool.entries(provider).find(entry => entry.id === credentialId)?.credential;
+		const stored = this.#deps.pool.entry(provider, credentialId)?.credential;
 		if (
 			(error instanceof Error && error.name === "AbortError") ||
 			AIError.isDefinitiveOAuthFailure(error) ||
@@ -1238,10 +1205,8 @@ export class OAuthRefresher {
 		rejectedAccess?: string,
 	): Promise<AuthCredentialSnapshotEntry> {
 		for (const provider of this.#deps.pool.providers()) {
-			const entries = this.#deps.pool.entries(provider);
-			const index = entries.findIndex(entry => entry.id === id);
-			if (index === -1) continue;
-			const target = entries[index];
+			const target = this.#deps.pool.entry(provider, id);
+			if (!target) continue;
 			if (target.credential.type !== "oauth") {
 				throw new AIError.ValidationError(
 					`Credential ${id} is not OAuth (provider=${provider}, type=${target.credential.type})`,
@@ -1285,11 +1250,7 @@ export class OAuthRefresher {
 			// Preserve credential-subtype metadata, such as MCP token endpoints,
 			// that the provider's bare OAuth response cannot reproduce.
 			const updated = mergeRefreshedCredential(attempted, refreshed);
-			// Persist by id: the array may have been reordered/shrunk while the
-			// refresh was in flight, so the pre-await positional index is unsafe. A
-			// -1 means the row was disabled/removed mid-refresh — surface that as a
-			// miss rather than implying a live row the snapshot won't contain.
-			if (this.#deps.pool.replaceById(provider, id, updated) === -1) {
+			if (!this.#deps.pool.replaceById(provider, id, updated)) {
 				throw new AIError.ValidationError(`No credential with id=${id}`);
 			}
 			return snapshotEntry(id, provider, updated);

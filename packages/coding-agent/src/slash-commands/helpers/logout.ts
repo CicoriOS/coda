@@ -14,5 +14,5 @@ export async function logoutCredential(
 	if (!credentials.has(provider)) return { removed: false };
 	await credentials.remove(provider);
 	await session.refreshScopedModels();
-	return { removed: true, remainingSource: keys.describe(provider, session.sessionId) };
+	return { removed: true, remainingSource: keys.describe(provider) };
 }

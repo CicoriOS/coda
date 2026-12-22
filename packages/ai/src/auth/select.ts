@@ -43,15 +43,11 @@ export class CredentialSelector {
 		provider: string,
 		type: T,
 		filter?: (credential: Extract<AuthCredential, { type: T }>) => boolean,
-	): { credential: Extract<AuthCredential, { type: T }>; index: number } | undefined {
-		const rows = this.#deps.pool.entries(provider);
-		for (let index = 0; index < rows.length; index++) {
-			const row = rows[index]!;
-			if (row.credential.type !== type) continue;
-			const credential = row.credential as Extract<AuthCredential, { type: T }>;
-			if (!filter || filter(credential)) return { credential, index };
-		}
-		return undefined;
+	): { credential: Extract<AuthCredential, { type: T }>; id: number } | undefined {
+		const row = this.#deps.pool.entry(provider);
+		if (row?.credential.type !== type) return undefined;
+		const credential = row.credential as Extract<AuthCredential, { type: T }>;
+		return !filter || filter(credential) ? { credential, id: row.id } : undefined;
 	}
 
 	async resolveOAuth(
@@ -60,19 +56,17 @@ export class CredentialSelector {
 		options?: AuthApiKeyOptions,
 	): Promise<OAuthResolutionResult | undefined> {
 		await this.#deps.pool.adoptExternalChanges();
-		const row = this.#deps.pool.entries(provider).find(entry => entry.credential.type === "oauth");
+		const row = this.#deps.pool.entry(provider);
 		if (!row || row.credential.type !== "oauth") return undefined;
 		// After an await, identify the login by durable row id, not by a stale position.
 		const { id: credentialId, credential: observed } = row;
 		const { store, pool, blocks, refresher, affinity } = this.#deps;
 		if (store.prepareForRequest) await store.prepareForRequest(credentialId, { signal: options?.signal });
-		const rows = store.listAuthCredentials(provider);
-		pool.replace(provider, rows);
-		const index = rows.findIndex(row => row.id === credentialId);
-		const current = rows[index]?.credential;
+		const latest = pool.reloadProvider(provider);
+		const current = latest?.id === credentialId ? latest.credential : undefined;
 		if (current?.type !== "oauth") return undefined;
 		const providerKey = providerTypeKey(provider, "oauth");
-		if (blocks.isScopeBlocked(provider, providerKey, index, OAUTH_ORG_POLICY_BLOCK_SCOPE)) return undefined;
+		if (blocks.isScopeBlocked(providerKey, credentialId, OAUTH_ORG_POLICY_BLOCK_SCOPE)) return undefined;
 
 		const rejected = options?.rejectedAccessToken;
 		const peerRefreshed = !authCredentialEquals(observed, current) && current.access !== rejected &&
@@ -89,18 +83,17 @@ export class CredentialSelector {
 		} catch (error) {
 			if (error instanceof Error && error.name === "AbortError") return undefined;
 			if (!AIError.isDefinitiveOAuthFailure(error)) {
-				const failed = pool.entries(provider).findIndex(row => row.id === credentialId);
-				if (failed !== -1) {
-					blocks.mark(provider, providerKey, failed, Date.now() + OAUTH_REFRESH_FAILURE_BACKOFF_MS,
+				if (pool.entry(provider, credentialId)) {
+					blocks.mark(provider, providerKey, credentialId, Date.now() + OAUTH_REFRESH_FAILURE_BACKOFF_MS,
 						OAUTH_REFRESH_FAILURE_BLOCK_SCOPE);
 				}
 				if (AIError.retriable(AIError.classify(error))) throw new AIError.OAuthRefreshUnavailableError(provider, error);
 				logger.warn("OAuth refresh failed", { provider, credentialId, error: String(error) });
 				return undefined;
 			}
-			const outcome = await refresher.disableDefinitiveFailure(provider, credentialId, current, index, String(error));
+			const outcome = await refresher.disableDefinitiveFailure(provider, credentialId, current, String(error));
 			if (outcome === "disabled") return undefined;
-			const peer = pool.entries(provider).find(row => row.id === credentialId)?.credential;
+			const peer = pool.entry(provider, credentialId)?.credential;
 			if (peer?.type !== "oauth" || peer.access === current.access || peer.access === rejected || peer.expires <= Date.now()) {
 				return undefined;
 			}
@@ -109,12 +102,11 @@ export class CredentialSelector {
 
 		const result = await getOAuthApiKey(provider, { [provider]: credential });
 		if (!result) return undefined;
-		const active = pool.entries(provider).findIndex(row => row.id === credentialId && row.credential.type === "oauth");
-		if (active === -1) return undefined;
-		pool.noteBearer(provider, result.apiKey, credentialId);
-		if (options?.recordAffinity !== false) affinity.record(provider, sessionId, "oauth", active);
+		if (pool.entry(provider, credentialId)?.credential.type !== "oauth") return undefined;
+		pool.noteBearer(provider, result.apiKey);
+		if (options?.recordAffinity !== false) affinity.record(provider, sessionId, "oauth", credentialId);
 		const scope = serviceTierBlockScope(options?.serviceTier, options?.modelId);
-		const serviceTierUnavailable = scope !== undefined && blocks.isScopeBlocked(provider, providerKey, active, scope);
+		const serviceTierUnavailable = scope !== undefined && blocks.isScopeBlocked(providerKey, credentialId, scope);
 		return { apiKey: result.apiKey, credential, credentialId, serviceTierUnavailable };
 	}
 }

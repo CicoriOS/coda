@@ -301,13 +301,10 @@ export class CredentialBlocks implements BlocksApi {
 
 	/** Returns block expiry timestamp for a credential, checking unscoped and scoped blocks. */
 	blockedUntil(
-		provider: string,
 		providerKey: string,
-		credentialIndex: number,
+		credentialId: number,
 		blockScopeOrScopes: string | readonly string[] | undefined = undefined,
 	): number | undefined {
-		const credentialId = this.#deps.pool.entries(provider)[credentialIndex]?.id;
-		if (credentialId === undefined) return undefined;
 		return this.#blockedUntilById(
 			credentialId,
 			providerKey,
@@ -371,23 +368,12 @@ export class CredentialBlocks implements BlocksApi {
 		return blockedUntil;
 	}
 
-	/** Checks if a credential is temporarily blocked due to usage limits. */
-	isBlocked(
-		provider: string,
-		providerKey: string,
-		credentialIndex: number,
-		blockScope: string | readonly string[] | undefined = undefined,
-	): boolean {
-		return this.blockedUntil(provider, providerKey, credentialIndex, blockScope) !== undefined;
-	}
-
 	/**
 	 * Whether exactly `blockScope` holds a live block for a credential, without
 	 * the protected and unscoped blocks {@link CredentialBlocks.blockedUntil} merges in.
 	 */
-	isScopeBlocked(provider: string, providerKey: string, credentialIndex: number, blockScope: string): boolean {
-		const credentialId = this.#deps.pool.entries(provider)[credentialIndex]?.id;
-		return credentialId !== undefined && this.#exactBlockedUntil(credentialId, providerKey, blockScope) !== undefined;
+	isScopeBlocked(providerKey: string, credentialId: number, blockScope: string): boolean {
+		return this.#exactBlockedUntil(credentialId, providerKey, blockScope) !== undefined;
 	}
 
 	/**
@@ -428,13 +414,12 @@ export class CredentialBlocks implements BlocksApi {
 	mark(
 		provider: string,
 		providerKey: string,
-		credentialIndex: number,
+		credentialId: number,
 		blockedUntilMs: number,
 		blockScope: string | undefined = undefined,
 		providerTimed = false,
 	): void {
-		const credentialId = this.#deps.pool.entries(provider)[credentialIndex]?.id;
-		if (credentialId === undefined) return;
+		if (!this.#deps.pool.entry(provider, credentialId)) return;
 		const backoffKey = scopedBackoffKey(providerKey, blockScope);
 		// Adopt externally deleted rows before longest-wins merging a new failure.
 		this.#getCredentialBlockedUntilForKey(backoffKey, credentialId, Date.now());
@@ -555,10 +540,12 @@ export class CredentialBlocks implements BlocksApi {
 	 */
 	clearServiceTierRefusals(provider: string, blockScope: string): void {
 		this.#unstoredKeyRefusals.delete(`${provider}\0${blockScope}`);
-		for (const entry of this.#deps.pool.entries(provider)) {
+		const entry = this.#deps.pool.entry(provider);
+		if (entry) {
 			const providerKey = providerTypeKey(provider, entry.credential.type);
-			if (this.#exactBlockedUntil(entry.id, providerKey, blockScope) === undefined) continue;
-			this.clearScope(provider, entry.id, providerKey, blockScope);
+			if (this.#exactBlockedUntil(entry.id, providerKey, blockScope) !== undefined) {
+				this.clearScope(provider, entry.id, providerKey, blockScope);
+			}
 		}
 		this.#deps.usageCache.invalidate(provider);
 	}
@@ -585,12 +572,10 @@ export class CredentialBlocks implements BlocksApi {
 	canHeal(
 		provider: Provider,
 		providerKey: string,
-		credentialIndex: number,
+		credentialId: number,
 		blockScopeOrScopes: string | readonly string[] | undefined,
 	): boolean {
 		if (!this.supportsHealing(provider)) return false;
-		const credentialId = this.#deps.pool.entries(provider)[credentialIndex]?.id;
-		if (credentialId === undefined) return false;
 		// One persisted read serves the protected-scope, global, and requested checks.
 		const persistedScopes = this.#readPersistedCredentialBlockScopes(credentialId, providerKey);
 		if (
@@ -616,8 +601,7 @@ export class CredentialBlocks implements BlocksApi {
 	 */
 	reconcile(provider: Provider, credentialId: number, report: UsageReport): void {
 		const providerKey = providerTypeKey(provider, "oauth");
-		const credentialIndex = this.#deps.pool.entries(provider).findIndex(entry => entry.id === credentialId);
-		if (credentialIndex < 0) return;
+		if (!this.#deps.pool.entry(provider, credentialId)) return;
 		const strategy = this.#deps.strategies?.(provider);
 		// Only a live report proves recovery. A broker can serve its retained
 		// last-good report for hours after `/usage` starts failing, and those

@@ -405,7 +405,7 @@ export class SelectorController {
 		}));
 		const currentProvider = this.ctx.session.model?.provider;
 		const activeAccount = currentProvider
-			? this.ctx.session.modelRegistry.authStorage.oauth.identity(currentProvider, this.ctx.session.sessionId)
+			? this.ctx.session.modelRegistry.authStorage.oauth.identity(currentProvider)
 			: undefined;
 		const usageModelSelectors = this.ctx.session.getUsageReportingModelSelectors(reports);
 		const menu = this.#claimMenu(kind);
@@ -531,11 +531,8 @@ export class SelectorController {
 					const reports = await this.ctx.session.fetchUsageReports?.();
 					return reports ? collapseSharedUsageReports(reports) : null;
 				},
-				getQuotaLimitFilter: (provider, sessionId) => {
-					const identity = this.ctx.session.modelRegistry.authStorage.oauth.identity(
-						provider,
-						sessionId ?? this.ctx.session.sessionId,
-					);
+			getQuotaLimitFilter: provider => {
+				const identity = this.ctx.session.modelRegistry.authStorage.oauth.identity(provider);
 					return identity ? (report, limit) => limitMatchesActiveAccount(report, limit, identity) : undefined;
 				},
 			};

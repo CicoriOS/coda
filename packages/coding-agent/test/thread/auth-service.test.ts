@@ -118,7 +118,7 @@ describe("auth thread service", () => {
 		expect(await probe.sameStorage(storage)).toBe(true);
 
 		expect(await probe.key(PROVIDER, "worker-session")).toBe("access-b");
-		expect(await probe.accountId(PROVIDER, "worker-session")).toBe("acc-b");
+		expect(await probe.accountId(PROVIDER)).toBe("acc-b");
 	});
 
 	it("rebuilds main-thread auth errors by class in the worker", async () => {
@@ -163,11 +163,11 @@ describe("auth thread service", () => {
 	});
 
 	it("resolves a worker's OAuth identity from main once main stores an account after the worker saw none", async () => {
-		expect(await probe.accountId(PROVIDER, "worker-session")).toBeUndefined();
+		expect(await probe.accountId(PROVIDER)).toBeUndefined();
 
 		await storeAccount();
 		expect(await probe.key(PROVIDER, "worker-session")).toBe("access-b");
-		expect(await probe.accountId(PROVIDER, "worker-session")).toBe("acc-b");
+		expect(await probe.accountId(PROVIDER)).toBe("acc-b");
 	});
 
 	it("mirrors the main ModelRegistry locally over the shared AuthStorage", async () => {

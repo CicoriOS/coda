@@ -21,7 +21,7 @@ import type {
 type OAuthKeyEncoder = NonNullable<OAuthProviderInterface["getApiKey"]>;
 
 /** A stored API key chosen for a request, and whether it leaves the request's service tier unserved. */
-type StoredApiKeyChoice = { selection: { credential: ApiKeyCredential; index: number }; serviceTierUnavailable: boolean };
+type StoredApiKeyChoice = { selection: { credential: ApiKeyCredential; id: number }; serviceTierUnavailable: boolean };
 
 /**
  * Default config value resolver that checks env vars and treats as literal.
@@ -182,11 +182,6 @@ export class KeyCascade implements KeysApi {
 		return fallback !== undefined && fallback !== "" && credential.key === fallback;
 	}
 
-	/** Stored credentials that carry real auth — keyless-fallback markers excluded. */
-	#getAuthBearingCredentials(provider: string): AuthCredential[] {
-		return this.#deps.pool.credentials(provider).filter(credential => !this.isKeylessFallback(provider, credential));
-	}
-
 	/**
 	 * True when the provider has stored credentials but none of them carries
 	 * auth — i.e. its only credential is the KDL `empty-fallback` keyless-mode
@@ -195,20 +190,19 @@ export class KeyCascade implements KeysApi {
 	 * `auth: none` endpoint instead of locking it out (issue #12281).
 	 */
 	keyless(provider: string): boolean {
-		const stored = this.#deps.pool.credentials(provider);
-		return stored.length > 0 && stored.every(credential => this.isKeylessFallback(provider, credential));
+		const stored = this.#deps.pool.get(provider);
+		return stored !== undefined && this.isKeylessFallback(provider, stored);
 	}
 
 	source(provider: string): AuthSource | undefined {
 		if (this.#deps.overrides.runtimeKey(provider) !== undefined) return { kind: "runtime", concrete: true };
 		if (this.#deps.overrides.configKey(provider) !== undefined) return { kind: "config", concrete: true };
-		const bearing = this.#getAuthBearingCredentials(provider);
-		if (bearing.some(credential => credential.type === "oauth")) return { kind: "oauth", concrete: true };
-		if (bearing.some(credential => credential.type === "api_key" && credential.source === "login")) {
-			return { kind: "api_key", concrete: true };
-		}
+		const stored = this.#deps.pool.get(provider);
+		if (stored?.type === "oauth") return { kind: "oauth", concrete: true };
+		const key = stored && !this.isKeylessFallback(provider, stored);
+		if (key && stored.source === "login") return { kind: "api_key", concrete: true };
 		if (this.#deps.overrides.fallbackKey(provider) !== undefined) return { kind: "config", concrete: true };
-		if (bearing.some(credential => credential.type === "api_key")) return { kind: "api_key", concrete: true };
+		if (key) return { kind: "api_key", concrete: true };
 		return undefined;
 	}
 
@@ -299,9 +293,8 @@ export class KeyCascade implements KeysApi {
 				serviceTierUnavailable:
 					tierScope !== undefined &&
 					this.#deps.blocks.isScopeBlocked(
-						provider,
 						providerTypeKey(provider, "api_key"),
-						selection.index,
+						selection.id,
 						tierScope,
 					),
 			}
@@ -328,12 +321,11 @@ export class KeyCascade implements KeysApi {
 		options: AuthApiKeyOptions | undefined,
 		{ selection, serviceTierUnavailable }: StoredApiKeyChoice,
 	): Promise<ResolvedApiKey | undefined> {
-		const credentialId = this.#deps.pool.entries(provider)[selection.index]?.id;
+		const credentialId = selection.id;
 		const apiKey = await this.#deps.overrides.resolve(selection.credential.key);
-		if (apiKey === undefined) return undefined;
+		if (apiKey === undefined || !this.#deps.pool.entry(provider, credentialId)) return undefined;
 		if (options?.recordAffinity !== false && sessionId) {
-			const index = this.#deps.pool.entries(provider).findIndex(row => row.id === credentialId);
-			if (index !== -1) this.#deps.affinity.record(provider, sessionId, "api_key", index);
+			this.#deps.affinity.record(provider, sessionId, "api_key", credentialId);
 		}
 		return { apiKey, credentialId, ...(serviceTierUnavailable ? { serviceTierUnavailable: true } : {}) };
 	}
@@ -423,7 +415,7 @@ export class KeyCascade implements KeysApi {
 	 *
 	 * The string is purely informational; consumers must not parse it.
 	 */
-	describe(provider: string, sessionId?: string): string | undefined {
+	describe(provider: string): string | undefined {
 		if (this.#deps.overrides.runtimeKey(provider) !== undefined) {
 			return "runtime override (--api-key)";
 		}
@@ -432,43 +424,14 @@ export class KeyCascade implements KeysApi {
 		}
 
 		const baseLabel = this.#deps.sourceLabel ?? "local store";
-		const stored = this.#deps.pool.entries(provider);
-		const session = this.#deps.affinity.get(provider, sessionId);
-		const describeStored = (
-			type: AuthCredential["type"],
-			filter?: (credential: AuthCredential) => boolean,
-		): string | undefined => {
-			const typed = stored
-				.map((entry, index) => ({ entry, index }))
-				.filter(({ entry }) => entry.credential.type === type && (filter?.(entry.credential) ?? true));
-			if (typed.length === 0) return undefined;
-			const sticky = session?.type === type ? typed.find(entry => entry.index === session.index) : undefined;
-			const chosen = sticky?.entry ?? typed[0].entry;
-			const credential = chosen.credential;
-			const identity =
-				credential.type === "oauth"
-					? (credential.email ?? credential.accountId ?? credential.projectId ?? `cred ${chosen.id}`)
-					: `cred ${chosen.id}`;
-			return `${baseLabel} · ${type} #${chosen.id} (${identity})`;
-		};
-
-		const oauthSource = describeStored("oauth");
-		if (oauthSource) return oauthSource;
-		const loginApiKeySource = describeStored(
-			"api_key",
-			credential =>
-				credential.type === "api_key" &&
-				credential.source === "login" &&
-				!this.isKeylessFallback(provider, credential),
-		);
-		if (loginApiKeySource) return loginApiKeySource;
-		if (this.#deps.overrides.fallbackKey(provider) !== undefined) return "provider config (fallback)";
-		const apiKeySource = describeStored(
-			"api_key",
-			credential => credential.type !== "api_key" || credential.source !== "login",
-		);
-		if (apiKeySource) return apiKeySource;
-		return undefined;
+		const stored = this.#deps.pool.entry(provider);
+		if (this.source(provider)?.kind === "config") return "provider config (fallback)";
+		if (!stored || this.isKeylessFallback(provider, stored.credential)) return undefined;
+		const { credential, id } = stored;
+		const identity = credential.type === "oauth"
+			? (credential.email ?? credential.accountId ?? credential.projectId ?? `cred ${id}`)
+			: `cred ${id}`;
+		return `${baseLabel} · ${credential.type} #${id} (${identity})`;
 	}
 
 	setRuntime(provider: string, apiKey: string): void {

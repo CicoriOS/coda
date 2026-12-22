@@ -269,12 +269,11 @@ export class UsageCache {
 	invalidate(provider: string): void {
 		this.#epoch += 1;
 		const expired = Date.now() - 1;
-		for (const entry of this.#pool.entries(provider)) {
-			if (entry.credential.type !== "oauth") continue;
-			const cacheKey = this.reportKey(oauthUsageRequest(provider, entry.credential));
-			const value = this.getStale<UsageReport | null>(cacheKey)?.value ?? null;
-			this.set(cacheKey, { value, expiresAt: expired });
-		}
+		const oauth = this.#pool.getOAuth(provider);
+		if (!oauth) return;
+		const cacheKey = this.reportKey(oauthUsageRequest(provider, oauth));
+		const value = this.getStale<UsageReport | null>(cacheKey)?.value ?? null;
+		this.set(cacheKey, { value, expiresAt: expired });
 	}
 
 	/**
@@ -288,14 +287,8 @@ export class UsageCache {
 		const prefix = `${USAGE_REPORT_KEY_PREFIX}${this.#usageCacheProviderKey(provider)}:`;
 		if (this.deletePrefix(prefix)) return;
 		const cacheKeys = new Set(this.#usageReportCacheKeysByProvider.get(provider));
-		for (const entry of this.#pool.entries(provider)) {
-			cacheKeys.add(
-				this.reportKey({
-					provider,
-					credential: buildUsageCredential(entry.credential),
-				}),
-			);
-		}
+		const stored = this.#pool.get(provider);
+		if (stored) cacheKeys.add(this.reportKey({ provider, credential: buildUsageCredential(stored) }));
 		for (const cacheKey of cacheKeys) {
 			this.set(cacheKey, { value: null, expiresAt: expired });
 		}

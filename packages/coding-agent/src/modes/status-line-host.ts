@@ -52,7 +52,7 @@ export const statusLineHost: StatusLineHost<StatusLineHostSession> = {
 	goalStatusInFooter: session => cfgGoalStatusInFooter.get(session.settings ?? settings),
 	activeAccount: (session, provider) => {
 		const authStorage = session.modelRegistry?.authStorage;
-		const oauthIdentity = authStorage?.oauth?.identity(provider, session.sessionId);
+		const oauthIdentity = authStorage?.oauth?.identity(provider);
 		if (oauthIdentity) return oauthIdentity;
 		// API-key credentials have no OAuth identity (resolveCredentialIdentityKey
 		// is OAuth-only), so nothing above can attribute the session's usage.

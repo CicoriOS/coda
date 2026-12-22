@@ -271,8 +271,8 @@ class RemoteKeys implements KeysApi {
 	keyless(provider: string): boolean {
 		return this.#availability.of(provider).keyless;
 	}
-	describe(provider: string, sessionId?: string): string | undefined {
-		return this.#remote.callSync("keys.describe", provider, sessionId);
+	describe(provider: string): string | undefined {
+		return this.#remote.callSync("keys.describe", provider);
 	}
 	setRuntime(provider: string, apiKey: string): void {
 		this.invalidate();
@@ -319,10 +319,10 @@ class RemoteOAuth implements OAuthApi {
 	access(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<OAuthAccess | undefined> {
 		return this.#remote.call("oauth.access", provider, sessionId, options);
 	}
-	identity(provider: string, sessionId?: string): OAuthAccountIdentity | undefined {
+	identity(provider: string): OAuthAccountIdentity | undefined {
 		// Read once per assistant turn; without a stored OAuth credential main answers `undefined`.
 		if (!this.#availability.of(provider).oauth) return undefined;
-		return this.#remote.callSync("oauth.identity", provider, sessionId);
+		return this.#remote.callSync("oauth.identity", provider);
 	}
 	refresh(id: number, signal?: AbortSignal, options?: OAuthRefreshByIdOptions): Promise<AuthCredentialSnapshotEntry> {
 		return this.#remote.call("oauth.refresh", id, signal, options);
@@ -365,7 +365,7 @@ class RemoteUsage implements UsageApi {
 	ingestHeaders(
 		provider: Provider,
 		headers: Record<string, string>,
-		options?: { sessionId?: string; baseUrl?: string; responseStatus?: number },
+		options?: { baseUrl?: string; responseStatus?: number },
 	): boolean {
 		// Once per response; without a stored OAuth credential main ingests nothing.
 		if (!this.#availability.of(provider).oauth) return false;

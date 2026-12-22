@@ -633,12 +633,11 @@ export interface KeysApi {
 	 *   2. Config override (`models.yml` `providers.<name>.apiKey`).
 	 *   3. Stored OAuth credential.
 	 *   4. API key persisted by a successful `/login`.
-	 *   5. Env var — overrides a stored static api_key (e.g. a stale broker copy).
-	 *   6. Stored api_key credential.
+	 *   5. Config fallback, then a stored API key.
 	 *
 	 * The string is purely informational; consumers must not parse it.
 	 */
-	describe(provider: string, sessionId?: string): string | undefined;
+	describe(provider: string): string | undefined;
 	/**
 	 * Set a runtime API key override (not persisted to disk).
 	 * Used for CLI --api-key flag.
@@ -729,12 +728,8 @@ export interface OAuthApi {
 	 * refresh failure left no usable credential.
 	 */
 	access(provider: string, sessionId?: string, options?: AuthApiKeyOptions): Promise<OAuthAccess | undefined>;
-	/**
-	 * Get the OAuth account identity for a provider, preferring the credential that
-	 * is session-sticky for `sessionId`. This is a read-only lookup for display and
-	 * metadata paths; it does not refresh tokens, rank usage, or advance selection.
-	 */
-	identity(provider: string, sessionId?: string): OAuthAccountIdentity | undefined;
+	/** Read the current login identity without refreshing credentials. */
+	identity(provider: string): OAuthAccountIdentity | undefined;
 	/**
 	 * Refresh the OAuth credential with the given id through a per-credential
 	 * single-flight. Concurrent callers for the same row await the same upstream
@@ -770,7 +765,7 @@ export interface UsageApi {
 	ingestHeaders(
 		provider: Provider,
 		headers: Record<string, string>,
-		options?: { sessionId?: string; baseUrl?: string; responseStatus?: number },
+		options?: { baseUrl?: string; responseStatus?: number },
 	): boolean;
 	/**
 	 * Discard cached usage reports before a user-requested refresh. The next
