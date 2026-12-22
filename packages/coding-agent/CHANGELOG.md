@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed Apple on-device model detection and the Kimi protocol setting.
 - `/logout` removes the selected provider login without a second picker. RPC `logout` takes only `providerId`; `get_logout_accounts` was removed.
 - Removed OAuth model discovery and the extension hook that exposed signed-in accounts.
 - Removed the Muse Code response-storage setting and its environment override.

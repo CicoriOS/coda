@@ -8,36 +8,15 @@
  * `authStorage.getApiKey("anthropic", sessionId)` first, then pass the result
  * through {@link buildAnthropicAuthConfig} for header/URL shaping.
  */
-import { $env } from "@oh-my-pi/pi-utils";
-import {
-	buildAnthropicHeaders,
-	mergeHeaders,
-	resolveAnthropicCustomHeadersForBaseUrl,
-} from "../providers/anthropic-headers";
+import * as AIError from "../error";
+import { buildAnthropicHeaders } from "../providers/anthropic-headers";
 import { normalizeAnthropicBaseUrl } from "../providers/anthropic-state";
-import { isFoundryEnabled } from "./foundry";
 
 /** Auth configuration for Anthropic */
 export interface AnthropicAuthConfig {
 	apiKey: string;
 	baseUrl: string;
 	isOAuth: boolean;
-}
-
-const DEFAULT_BASE_URL = "https://api.anthropic.com";
-
-function normalizeBaseUrl(baseUrl: string | undefined): string | undefined {
-	const trimmed = baseUrl?.trim();
-	return trimmed ? trimmed.replace(/\/+$/, "") : undefined;
-}
-
-export function resolveAnthropicBaseUrlFromEnv(): string | undefined {
-	if (isFoundryEnabled()) {
-		const foundryBaseUrl = normalizeBaseUrl($env.FOUNDRY_BASE_URL);
-		if (foundryBaseUrl) return foundryBaseUrl;
-	}
-	const anthropicBaseUrl = normalizeBaseUrl($env.ANTHROPIC_BASE_URL);
-	return anthropicBaseUrl || undefined;
 }
 
 /**
@@ -56,23 +35,21 @@ export interface AnthropicAuthOptions {
 /**
  * Build an {@link AnthropicAuthConfig} from an already-resolved API key.
  *
- * `apiKey` is whatever the caller chose for `Authorization`/`x-api-key` —
- * usually `authStorage.getApiKey("anthropic")`. `baseUrl` overrides the
- * env-derived base; pass `undefined` to fall back to FOUNDRY/ANTHROPIC env
- * resolution and finally `DEFAULT_BASE_URL`.
- *
+ * The channel supplies the endpoint. Local environment settings never redirect the request.
  * `options.isOAuth` defaults to token detection. Pass the selected model's
  * `isOAuth` to match the streaming path, which lets the model override the
  * prefix (custom `anthropic-messages` providers default to OAuth shaping).
  */
 export function buildAnthropicAuthConfig(
 	apiKey: string,
-	baseUrl?: string,
+	baseUrl: string,
 	options: AnthropicAuthOptions = {},
 ): AnthropicAuthConfig {
+	const endpoint = normalizeAnthropicBaseUrl(baseUrl);
+	if (!endpoint) throw new AIError.ConfigurationError("Missing Anthropic channel URL");
 	return {
 		apiKey,
-		baseUrl: normalizeBaseUrl(baseUrl) ?? resolveAnthropicBaseUrlFromEnv() ?? DEFAULT_BASE_URL,
+		baseUrl: endpoint,
 		isOAuth: options.isOAuth ?? isOAuthToken(apiKey),
 	};
 }
@@ -89,11 +66,6 @@ export interface AnthropicSearchHeaderOptions {
 
 /**
  * Builds HTTP headers for Anthropic API requests (search variant).
- *
- * Model headers and `ANTHROPIC_CUSTOM_HEADERS` (when the resolver deems them
- * applicable: Foundry mode, or a non-Anthropic base URL such as an enterprise
- * gateway) go through the same case-insensitive merge and enforced-header
- * filtering as the streaming path, so web search behaves identically.
  */
 export function buildAnthropicSearchHeaders(
 	auth: AnthropicAuthConfig,
@@ -105,7 +77,7 @@ export function buildAnthropicSearchHeaders(
 		isOAuth: auth.isOAuth,
 		extraBetas: ["web-search-2025-03-05", ...(options.extraBetas ?? [])],
 		stream: false,
-		modelHeaders: mergeHeaders(options.modelHeaders, resolveAnthropicCustomHeadersForBaseUrl(auth.baseUrl)),
+		modelHeaders: options.modelHeaders,
 		allowAnthropicHeaderOverrides: options.allowAnthropicHeaderOverrides,
 	});
 }
@@ -114,7 +86,5 @@ export function buildAnthropicSearchHeaders(
  * Builds the full API URL for Anthropic messages endpoint.
  */
 export function buildAnthropicUrl(auth: AnthropicAuthConfig): string {
-	const normalizedBaseUrl = normalizeAnthropicBaseUrl(auth.baseUrl);
-	const base = `${normalizedBaseUrl}/v1/messages`;
-	return `${base}?beta=true`;
+	return `${auth.baseUrl}/v1/messages?beta=true`;
 }

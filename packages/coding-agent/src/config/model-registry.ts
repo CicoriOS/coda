@@ -514,7 +514,7 @@ export class ModelRegistry {
 	#discoverableProviders: DiscoveryProviderConfig[] = [];
 	/**
 	 * Local providers registered without a models.yml entry (ollama, llama.cpp,
-	 * lm-studio, apple). Their models sort after every other provider's, so a
+	 * lm-studio). Their models sort after every other provider's, so a
 	 * bare id the user also defined in models.yml resolves to the configured one.
 	 */
 	#implicitLocalProviders: Set<string> = new Set();
@@ -2605,22 +2605,6 @@ export class ModelRegistry {
 			}
 			this.#implicitLocalProviders.add("llama.cpp");
 			if (Bun.env.LLAMA_CPP_BASE_URL) this.#implicitProviderEndpointEnv.set("llama.cpp", "LLAMA_CPP_BASE_URL");
-		}
-		if (
-			process.platform === "darwin" &&
-			process.arch === "arm64" &&
-			!configuredProviders.has("apple") &&
-			!disabledProviders.has("apple")
-		) {
-			this.#discoverableProviders.push({
-				provider: "apple",
-				api: "apple-foundation-models",
-				baseUrl: "local://apple-foundation-models",
-				discovery: { type: "apple-foundation-models" },
-				optional: true,
-			});
-			this.#keylessProviders.add("apple");
-			this.#implicitLocalProviders.add("apple");
 		}
 		if (!configuredProviders.has("lm-studio") && !disabledProviders.has("lm-studio")) {
 			this.#discoverableProviders.push({

@@ -246,9 +246,9 @@ describe("Anthropic on-demand compaction requests", () => {
 		await withEnv({ ANTHROPIC_BASE_URL: vertexUrl }, async () => {
 			const rerouted = await captureRequest(model, { thinkingEnabled: true, anthropicCompaction: {} });
 			expect(rerouted.payload.compaction).toEqual({ type: "summarize" });
-			expect(rerouted.payload.anthropic_beta).toContain("compact-2026-09-04");
+			expect(rerouted.payload.anthropic_beta).toBeUndefined();
 			expect(rerouted.payload.context_management).toBeUndefined();
-			expect(rerouted.beta).not.toContain("compact-2026-09-04");
+			expect(rerouted.beta).toContain("compact-2026-09-04");
 		});
 	});
 
@@ -272,7 +272,7 @@ describe("Anthropic on-demand compaction requests", () => {
 		expect(supportsAnthropicCompaction(optedIn, "https://bedrock-mantle.us-west-2.api.aws")).toBe(false);
 		await withEnv({ ANTHROPIC_BASE_URL: "https://gateway.example.test" }, async () => {
 			const response = await captureRequest(model, { anthropicCompaction: {} });
-			expect(response.payload.compaction).toBeUndefined();
+			expect(response.payload.compaction).toEqual({ type: "summarize" });
 		});
 	});
 

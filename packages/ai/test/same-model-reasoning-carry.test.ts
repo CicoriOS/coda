@@ -11,19 +11,11 @@
  * Models are built from specs so the KDL rules, not baked rows, decide.
  */
 import { describe, expect, it } from "bun:test";
-import { gunzipSync } from "node:zlib";
-import { streamDevin } from "@oh-my-pi/pi-ai/providers/devin";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { stream } from "@oh-my-pi/pi-ai/stream";
 import type { Api, AssistantMessage, Message, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import {
-	GetChatMessageRequestSchema,
-	GetChatMessageResponseSchema,
-	GetUserJwtResponseSchema,
-} from "@oh-my-pi/pi-catalog/discovery/devin-proto";
-import { create, fromBinary, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
 
 const TRACE = "Earlier reasoning: read foo.ts, then patch bar().";
 const THINK = `<think>\n${TRACE}\n</think>`;
@@ -111,7 +103,6 @@ async function responsesAssistantItems(
 			apiKey: "test-key",
 			signal: controller.signal,
 			providerSessionState: new Map(),
-			reasoning: "low",
 			...options,
 			onPayload: payload => resolve(payload),
 		},
@@ -125,23 +116,6 @@ async function responsesAssistantItems(
 			item !== null &&
 			(("type" in item && item.type === "reasoning") || ("role" in item && item.role === "assistant")),
 	);
-}
-
-/** Captures the Cascade request omp's Devin provider sends, without a model call. */
-async function devinRequest(model: Model<"devin-agent">, messages: Message[]) {
-	const authPayload = toBinary(GetUserJwtResponseSchema, create(GetUserJwtResponseSchema, { userJwt: "jwt" }));
-	let requestPayload: Uint8Array | undefined;
-	const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-		if (String(input).includes("GetUserJwt")) return new Response(authPayload);
-		requestPayload = new Uint8Array(init?.body as ArrayBuffer);
-		return new Response(new Uint8Array());
-	}) as typeof fetch;
-	await streamDevin(model, { messages }, { apiKey: "token", fetch: fetchImpl }).result();
-	if (!requestPayload) throw new Error("Devin chat request was not captured");
-	const view = new DataView(requestPayload.buffer, requestPayload.byteOffset, requestPayload.byteLength);
-	// Connect envelope: flag byte (bit 0 = gzip; small bodies go uncompressed), u32 length, message.
-	const body = requestPayload.subarray(5, 5 + view.getUint32(1, false));
-	return fromBinary(GetChatMessageRequestSchema, (requestPayload[0] & 1) !== 0 ? gunzipSync(body) : body);
 }
 
 const moonshotK3 = () => target("openai-completions", "moonshot", "kimi-k3");
@@ -196,15 +170,6 @@ describe("same-model reasoning carry", () => {
 		});
 
 		expect(JSON.stringify(items)).toContain(`"text":${JSON.stringify(THINK)}`);
-	});
-
-	it("sends carried reasoning in Devin's thinking field", async () => {
-		const request = await devinRequest(
-			target("devin-agent", "devin", "kimi-k3"),
-			history(priorTurn(factoryK3, fieldSignature)),
-		);
-
-		expect(request.chatMessagePrompts[1]).toMatchObject({ prompt: "Patched.", thinking: TRACE, signature: "" });
 	});
 
 	it("still demotes on a host whose encoder drops its own reasoning", () => {
@@ -364,7 +329,6 @@ describe("same-model reasoning carry", () => {
 });
 
 describe("Responses reasoning provenance is recorded at parse time", () => {
-	/** A turn streamed from OpenRouter's Responses wire through the public `stream()` path. */
 	async function parseTurn(events: Record<string, unknown>[]): Promise<AssistantMessage> {
 		const all = [
 			{ type: "response.created", response: { id: "resp_1", status: "in_progress" } },
@@ -394,7 +358,7 @@ describe("Responses reasoning provenance is recorded at parse time", () => {
 			async () => new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }),
 			{ preconnect: fetch.preconnect },
 		);
-		return stream(openRouterK3(), { messages: [] }, { apiKey: "test-key", fetch: fetchImpl }).result();
+		return streamOpenAIResponses(openRouterK3() as unknown as Model<"openai-responses">, { messages: [] }, { apiKey: "test-key", fetch: fetchImpl }).result();
 	}
 	const parseReasoning = async (events: Record<string, unknown>[]) => (await parseTurn(events)).content[0];
 	const done = (item: Record<string, unknown>) => ({
@@ -459,7 +423,7 @@ describe("Responses reasoning provenance is recorded at parse time", () => {
 	});
 });
 
-describe("chat-completions and Devin parsers confirm their reasoning as the trace", () => {
+describe("chat-completions parser confirms its reasoning as the trace", () => {
 	it("carries a Moonshot reasoning_content turn to OpenRouter", async () => {
 		const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
 			`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 0, model: "kimi-k3", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -478,30 +442,5 @@ describe("chat-completions and Devin parsers confirm their reasoning as the trac
 		expect(prior.content[0]).toMatchObject({ type: "thinking", thinking: TRACE, summary: false });
 		const items = await responsesAssistantItems(openRouterK3(), history(prior));
 		expect(items[0]).toEqual({ type: "reasoning", summary: [], content: [{ type: "reasoning_text", text: TRACE }] });
-	});
-
-	it("carries a Devin thinking turn to Moonshot", async () => {
-		const authPayload = toBinary(GetUserJwtResponseSchema, create(GetUserJwtResponseSchema, { userJwt: "jwt" }));
-		const frame = (fields: { deltaThinking?: string; deltaText?: string }) => {
-			const payload = toBinary(
-				GetChatMessageResponseSchema,
-				create(GetChatMessageResponseSchema, { messageId: "m1", ...fields }),
-			);
-			const out = new Uint8Array(5 + payload.length);
-			new DataView(out.buffer).setUint32(1, payload.length, false);
-			out.set(payload, 5);
-			return out;
-		};
-		const body = new Uint8Array([...frame({ deltaThinking: TRACE }), ...frame({ deltaText: "Patched." })]);
-		const fetchImpl = (async (input: string | URL | Request) =>
-			new Response(String(input).includes("GetUserJwt") ? authPayload : body)) as typeof fetch;
-		const prior = await streamDevin(
-			target("devin-agent", "devin", "kimi-k3"),
-			{ messages: [{ role: "user", content: "fix the bug", timestamp: 0 }] },
-			{ apiKey: "token", fetch: fetchImpl },
-		).result();
-
-		expect(prior.content[0]).toMatchObject({ type: "thinking", thinking: TRACE, summary: false });
-		expect(completionsAssistant(moonshotK3(), history(prior)).reasoning_content).toBe(TRACE);
 	});
 });

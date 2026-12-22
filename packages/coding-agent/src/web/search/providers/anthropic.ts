@@ -8,7 +8,6 @@ import {
 	type AnthropicAuthConfig,
 	type AnthropicSystemBlock,
 	type Api,
-	type ApiKey,
 	type AuthStorage,
 	buildAnthropicAuthConfig,
 	buildAnthropicSearchHeaders,
@@ -26,7 +25,6 @@ import {
 	resolveAnthropicApiVersion,
 } from "@oh-my-pi/pi-catalog/compat/anthropic";
 import { fallbackCreditTargets } from "@oh-my-pi/pi-catalog/compat/fallback-credit";
-import { $env } from "@oh-my-pi/pi-utils";
 // The model decides whether to search and answers from its weights when a query
 // reads as stable knowledge; a search backend must always search.
 import searchInstruction from "../../../prompts/system/web-search-anthropic.md" with { type: "text" };
@@ -358,18 +356,11 @@ function parseResponse(response: AnthropicApiResponse): SearchResponse {
  */
 export async function searchAnthropic(params: SearchParams): Promise<SearchResponse> {
 	const registryResolver = params.modelRegistry.resolver(params.model, params.sessionId);
-	const searchApiKey = params.model.provider === "anthropic" ? $env.ANTHROPIC_SEARCH_API_KEY : undefined;
-	const keyOrResolver: ApiKey = searchApiKey
-		? async context => {
-				if (context.error === undefined) return searchApiKey;
-				return (await registryResolver(context)) ?? searchApiKey;
-			}
-		: registryResolver;
 	const accountId = params.authStorage.oauth.identity(params.model.provider)?.accountId;
 	const parsed = params.parsedQuery ?? parseSearchQuery(params.query);
 	const plan = planQuery(params.query, parsed);
 	const response = await withAuth(
-		keyOrResolver,
+		registryResolver,
 		async key => {
 			const auth = buildAnthropicAuthConfig(key, params.model.baseUrl, { isOAuth: params.model.isOAuth });
 			const configuredHeaders = await params.modelRegistry.resolveModelHeaders(params.model, params.signal);
@@ -421,13 +412,7 @@ export class AnthropicProvider extends SearchProvider {
 	readonly label = "Anthropic";
 
 	isAvailable(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> | boolean {
-		if (model) {
-			return (
-				authStorage.keys.source(model.provider) !== undefined ||
-				(model.provider === "anthropic" && Boolean($env.ANTHROPIC_SEARCH_API_KEY))
-			);
-		}
-		return Boolean($env.ANTHROPIC_SEARCH_API_KEY) || authStorage.keys.source("anthropic") !== undefined;
+		return model !== undefined && authStorage.keys.source(model.provider) !== undefined;
 	}
 
 	search(params: SearchParams): Promise<SearchResponse> {
