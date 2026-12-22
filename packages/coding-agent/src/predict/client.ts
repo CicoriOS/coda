@@ -22,7 +22,6 @@ import {
 	type TextPredictReply,
 	textPredictKey,
 } from "./protocol";
-import { getSmolLmModelDir, prefetchSmolLmWeights } from "./smollm-weights";
 
 /** A first `complete` may wait for its engine to open and ingest history. */
 const COMPLETE_TIMEOUT_MS = 30_000;
@@ -30,10 +29,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /** After the unit could not be opened, stay quiet this long before trying again. */
 const RETRY_AFTER_MS = 30_000;
 
-/**
- * Engine serving a configured method. `auto` is ngram, so it never downloads
- * SmolLM's weights; `apple` falls back to ngram off macOS.
- */
+/** `auto` uses ngram; the system dictionary is only available on macOS. */
 export function resolveTextPredictMethod(method: WordCompletionEngine): TextPredictMethod {
 	if (method === "auto" || (method === "apple" && process.platform !== "darwin")) return "ngram";
 	return method;
@@ -119,9 +115,6 @@ class TextPredictionClient {
 	 * (e.g. it failed to load).
 	 */
 	async complete(engine: TextPredictMethod, before: string, prefix: string): Promise<TextPrediction> {
-		// SmolLM's weights download here, in the interactive process (shown in the
-		// download HUD), only once the user has chosen SmolLM.
-		if (engine === "smollm") prefetchSmolLmWeights();
 		const suggestion = await this.#call("complete", { method: engine, before, prefix }, COMPLETE_TIMEOUT_MS);
 		return { engine, suggestion };
 	}
@@ -202,7 +195,6 @@ async function openPredictUnit(agentDir: string): Promise<PredictSession> {
 	const params: TextPredictOpenParams = {
 		agentDir,
 		historyDbPath: getHistoryDbPath(agentDir),
-		modelDir: getSmolLmModelDir(),
 		stateDirs,
 	};
 	const { unit, lease } = await daemon.open({

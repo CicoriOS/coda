@@ -1179,11 +1179,6 @@ export const cfgSpellingAutocomplete = register({
 				description: "N-gram (nothing to download)",
 			},
 			{ value: "ngram", label: "N-gram", description: "Learns your vocabulary from prompt history" },
-			{
-				value: "smollm",
-				label: "SmolLM",
-				description: "Small on-device language model blended with N-gram (downloads weights on first use)",
-			},
 			...(process.platform === "darwin"
 				? [{ value: "apple" as const, label: "Apple", description: "macOS dictionary completions" }]
 				: []),

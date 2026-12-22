@@ -6,16 +6,13 @@
  * engine current with `history.db` (rows past a persisted row-id cursor, on
  * open and on every `sync`), and persists on a 5-minute debounce and on
  * flush/stop. A learning engine that starts from empty state first learns the
- * Claude Code and Codex prompt histories (`foreign-history.ts`). `smollm`
- * requests are answered by SmolLM and ngram together (`blend.ts`). Engine
- * state that fails to load is wiped and rebuilt the same way.
+ * Claude Code and Codex prompt histories. Unreadable state is rebuilt the same way.
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Database } from "bun:sqlite";
-import { type PredictedWord, TextPredictor } from "@oh-my-pi/pi-natives";
+import { TextPredictor } from "@oh-my-pi/pi-natives";
 import { isEnoent, isRecord, logger } from "@oh-my-pi/pi-utils";
-import { blendPredictions } from "../../predict/blend";
 import { readForeignPrompts } from "../../predict/foreign-history";
 import {
 	TEXT_PREDICT_KIND,
@@ -26,7 +23,6 @@ import {
 	type TextPredictOpenParams,
 	type TextPredictReply,
 } from "../../predict/protocol";
-import { smolLmWeightsReady } from "../../predict/smollm-weights";
 import { openSqliteReadConnection } from "../../tools/sqlite-reader";
 import type { DaemonModule, ModuleUnit } from "../module";
 import type { UnitPolicy } from "../protocol";
@@ -35,7 +31,7 @@ import type { UnitPolicy } from "../protocol";
  * Bumped on incompatible changes to {@link TextPredictOpenParams},
  * {@link TextPredictCalls}, or {@link TextPredictReply}.
  */
-const PREDICT_MODULE_VERSION = 2;
+const PREDICT_MODULE_VERSION = 3;
 /** Idle window after the last lease and call before the unit flushes and stops. */
 const IDLE_MS = 15 * 60_000;
 /**
@@ -53,8 +49,6 @@ const PERSIST_MAX_DIRTY_MS = 15 * 60_000;
 const INGEST_BATCH = 1_000;
 /** After an engine fails to open, requests for it fail fast for this long before a retry. */
 const OPEN_RETRY_MS = 60_000;
-/** While SmolLM weights are missing (composer still fetching), recheck the marker at most this often. */
-const WEIGHTS_RECHECK_MS = 5_000;
 const CURSOR_FILE = "cursor.json";
 
 const POLICY: UnitPolicy = {
@@ -70,7 +64,6 @@ function parseOpenParams(params: unknown): TextPredictOpenParams {
 		isRecord(params) &&
 		typeof params.agentDir === "string" &&
 		typeof params.historyDbPath === "string" &&
-		typeof params.modelDir === "string" &&
 		isRecord(params.stateDirs)
 	) {
 		const stateDirs = params.stateDirs;
@@ -78,7 +71,7 @@ function parseOpenParams(params: unknown): TextPredictOpenParams {
 			return params as unknown as TextPredictOpenParams;
 		}
 	}
-	throw new Error("predict: open params need agentDir, historyDbPath, modelDir, and stateDirs");
+	throw new Error("predict: open params need agentDir, historyDbPath, and stateDirs");
 }
 
 function requireString(params: Record<string, unknown>, field: string): string {
@@ -105,15 +98,6 @@ async function readCursor(stateDir: string): Promise<number | undefined> {
 		if (isEnoent(error)) return undefined;
 		logger.warn("text-predict: unreadable history cursor; re-ingesting", { stateDir, error: String(error) });
 		return 0;
-	}
-}
-
-/** SmolLM was requested before its weights exist; not a load failure, so no retry backoff. */
-class SmolLmWeightsMissingError extends Error {
-	constructor() {
-		super(
-			"SmolLM weights are not downloaded yet (the editor fetches them on first use, or run `coda tiny-models download smollm`)",
-		);
 	}
 }
 
@@ -259,8 +243,6 @@ class PredictUnit implements ModuleUnit {
 	readonly #params: TextPredictOpenParams;
 	readonly #engines = new Map<TextPredictMethod, Promise<Engine>>();
 	readonly #failedAt = new Map<TextPredictMethod, number>();
-	/** Engines whose weights were missing, keyed to when that was observed. */
-	readonly #missingAt = new Map<TextPredictMethod, number>();
 	readonly #persistCadence = new PersistCadence(
 		PERSIST_DEBOUNCE_MS,
 		PERSIST_MAX_DIRTY_MS,
@@ -332,7 +314,6 @@ class PredictUnit implements ModuleUnit {
 				const engine = requireMethod(params);
 				const before = requireString(params, "before");
 				const prefix = requireString(params, "prefix");
-				if (engine === "smollm") return this.#blend(before, prefix);
 				return (await this.#engine(engine)).predictor.complete(before, prefix);
 			}
 			case "feedback": {
@@ -362,22 +343,6 @@ class PredictUnit implements ModuleUnit {
 		}
 	}
 
-	/**
-	 * The `smollm` setting: SmolLM's and ngram's answers blended
-	 * ({@link blendPredictions}). Until SmolLM loads (weights still
-	 * downloading) or while it cannot, ngram answers alone through the blend.
-	 */
-	async #blend(before: string, prefix: string): Promise<PredictedWord | null> {
-		const [ngram, smollm] = await Promise.all([
-			this.#engine("ngram").then(engine => engine.predictor.complete(before, prefix)),
-			this.#engine("smollm").then(
-				engine => engine.predictor.complete(before, prefix),
-				() => null,
-			),
-		]);
-		return blendPredictions(ngram, smollm);
-	}
-
 	#engine(method: TextPredictMethod): Promise<Engine> {
 		const now = Date.now();
 		const failedAt = this.#failedAt.get(method);
@@ -385,21 +350,11 @@ class PredictUnit implements ModuleUnit {
 			this.#failedAt.delete(method);
 			this.#engines.delete(method);
 		}
-		const missingAt = this.#missingAt.get(method);
-		if (missingAt !== undefined && now - missingAt >= WEIGHTS_RECHECK_MS) {
-			this.#missingAt.delete(method);
-			this.#engines.delete(method);
-		}
 		let pending = this.#engines.get(method);
 		if (!pending) {
 			pending = this.#open(method);
 			this.#engines.set(method, pending);
 			pending.catch(error => {
-				if (error instanceof SmolLmWeightsMissingError) {
-					// Rechecked after WEIGHTS_RECHECK_MS: the composer is fetching them.
-					this.#missingAt.set(method, Date.now());
-					return;
-				}
 				this.#failedAt.set(method, Date.now());
 				logger.warn("text-predict: engine unavailable", { method, error: String(error) });
 			});
@@ -408,17 +363,10 @@ class PredictUnit implements ModuleUnit {
 	}
 
 	async #open(method: TextPredictMethod): Promise<Engine> {
-		let modelDir: string | undefined;
-		if (method === "smollm") {
-			if (!(await smolLmWeightsReady(this.#params.modelDir))) throw new SmolLmWeightsMissingError();
-			modelDir = this.#params.modelDir;
-		}
 		const stateDir = this.#params.stateDirs[method];
 		await fs.mkdir(stateDir, { recursive: true });
 		const startedAt = performance.now();
-		// SmolLM only serves the blend, which gates on its own score.
-		const showThreshold = method === "smollm" ? 0 : undefined;
-		let predictor = new TextPredictor({ method, stateDir, modelDir, showThreshold });
+		let predictor = new TextPredictor({ method, stateDir });
 		let cursor: number | undefined;
 		try {
 			await predictor.ready();
@@ -429,7 +377,7 @@ class PredictUnit implements ModuleUnit {
 			logger.warn("text-predict: engine state failed to load; rebuilding", { method, error: String(error) });
 			await fs.rm(stateDir, { recursive: true, force: true });
 			await fs.mkdir(stateDir, { recursive: true });
-			predictor = new TextPredictor({ method, stateDir, modelDir, showThreshold });
+			predictor = new TextPredictor({ method, stateDir });
 			await predictor.ready();
 			cursor = undefined;
 		}

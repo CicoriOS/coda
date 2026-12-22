@@ -41,10 +41,8 @@ function paramsFor(agentDir: string): TextPredictOpenParams {
 	return {
 		agentDir,
 		historyDbPath: path.join(agentDir, "history.db"),
-		modelDir: path.join(agentDir, "models", "smollm"),
 		stateDirs: {
 			ngram: path.join(agentDir, "predict", "ngram"),
-			smollm: path.join(agentDir, "predict", "smollm"),
 			apple: path.join(agentDir, "predict", "apple"),
 		},
 	};

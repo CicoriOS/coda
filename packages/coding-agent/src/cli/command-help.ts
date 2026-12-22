@@ -150,10 +150,6 @@ export const streamHelp = {
 	description: "Broadcast local omp session screens and chat to your public live channel",
 } satisfies CommandMetadata;
 
-export const tinyModelsHelp = {
-	description: "Download tiny local models (session titles, memory, word completion)",
-} satisfies CommandMetadata;
-
 export const tokenHelp = { description: "Get the API key or OAuth token for a provider" } satisfies CommandMetadata;
 
 export const toksHelp = {

@@ -4,7 +4,7 @@ import { maskNonProse } from "./markdown-prose";
 import { isProseWord, lineContext, ProseSource } from "./prose-gate";
 
 /** Values of the `spelling.autocomplete` setting. */
-export const WORD_COMPLETION_METHODS = ["off", "auto", "ngram", "smollm", "apple"] as const;
+export const WORD_COMPLETION_METHODS = ["off", "auto", "ngram", "apple"] as const;
 
 /** Configured word-completion engine; `off` disables ghost text. */
 export type WordCompletionMethod = (typeof WORD_COMPLETION_METHODS)[number];

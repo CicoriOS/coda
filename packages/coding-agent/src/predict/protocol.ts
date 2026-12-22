@@ -12,10 +12,10 @@ import type { PredictedWord } from "@oh-my-pi/pi-natives";
 export const TEXT_PREDICT_KIND = "predict";
 
 /** Engines the module can open (`TextPredictor` methods); clients resolve `auto` before asking. */
-export type TextPredictMethod = "ngram" | "smollm" | "apple";
+export type TextPredictMethod = "ngram" | "apple";
 
 /** Every engine, for per-method parameters. */
-export const TEXT_PREDICT_METHODS: readonly TextPredictMethod[] = ["ngram", "smollm", "apple"];
+export const TEXT_PREDICT_METHODS: readonly TextPredictMethod[] = ["ngram", "apple"];
 
 /**
  * Unit key for one agent directory. Different agent directories (profiles,
@@ -33,8 +33,6 @@ export interface TextPredictOpenParams {
 	agentDir: string;
 	/** `history.db` whose prompts the learning engines ingest. */
 	historyDbPath: string;
-	/** SmolLM weights directory. */
-	modelDir: string;
 	/** Persisted learned state per engine. */
 	stateDirs: Record<TextPredictMethod, string>;
 }

@@ -39,7 +39,7 @@ import { replaceTabs } from "../utils/text-width";
 
 /** Settings compared on this platform, in display order (`apple` needs macOS). */
 const ENGINES: readonly WordCompletionEngine[] =
-	process.platform === "darwin" ? ["auto", "ngram", "smollm", "apple"] : ["auto", "ngram", "smollm"];
+	process.platform === "darwin" ? ["auto", "ngram", "apple"] : ["auto", "ngram"];
 
 /** The latest daemon answer a lane received. */
 interface Answer {

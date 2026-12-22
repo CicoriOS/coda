@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed `tiny-models`, local inference API registration and SmolLM word completion. N-gram and macOS dictionary completion remain available.
 - Removed native and on-device judges. Semantic find, judged rules and recall filtering require opt-in; table charts use the built-in guess unless Smart is selected.
 - Removed native-judge automatic prewalk and parallel task splitting. Explicit prewalk, configured handoffs and manual delegation remain available.
 - Removed the standard Responses WebSocket setting. Codex keeps its own transport preference.
