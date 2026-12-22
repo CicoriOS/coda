@@ -88,11 +88,6 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.configHelp,
 	},
 	{
-		name: "dry-balance",
-		load: () => import("./commands/dry-balance").then(m => m.default),
-		help: commandHelp.dryBalanceHelp,
-	},
-	{
 		name: "find",
 		load: () => import("./commands/find").then(m => m.default),
 		help: commandHelp.findHelp,

@@ -43,10 +43,6 @@ export const compressHelp = {
 
 export const configHelp = { description: "Manage configuration settings" } satisfies CommandMetadata;
 
-export const dryBalanceHelp = {
-	description: "Dry-run OAuth account balancing across random session ids",
-} satisfies CommandMetadata;
-
 export const galleryHelp = {
 	description: "Preview tool, composer, and status-line renderers in a deterministic visual gallery",
 } satisfies CommandMetadata;

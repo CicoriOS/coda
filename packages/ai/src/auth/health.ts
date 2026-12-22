@@ -14,8 +14,7 @@ import type { SessionAffinity } from "./affinity";
 import { credentialBlockScopesForRequest, providerTypeKey } from "./blocks";
 import type { CredentialBlocks } from "./blocks";
 import type { KeyCascade, KeyOverrides } from "./cascade";
-import type { AccountPolicies } from "./policy";
-import type { CredentialPool, StoredCredential } from "./pool";
+import type { CredentialPool } from "./pool";
 import { mergeRefreshedCredential, type OAuthRefresher } from "./refresh";
 import type { AuthCredentialStore } from "./store";
 import type {
@@ -29,7 +28,7 @@ import type {
 } from "./types";
 import { buildRefreshableOauthCredential, mergeRefreshedUsageCredential } from "./usage";
 import type { UsageService } from "./usage";
-import { REMOTE_REFRESH_SENTINEL } from "./types";
+import { DEFAULT_USAGE_RESERVE_PCT, REMOTE_REFRESH_SENTINEL } from "./types";
 import { oauthUsageRequest, usageCacheIdentity, usageRequest } from "./usage-cache";
 import type { UsageRequestDescriptor } from "./usage-cache";
 import { isUsageLimitExhausted, reserveUsageLimits, usageReportMetadataValue } from "./usage-report";
@@ -39,7 +38,6 @@ export interface CredentialHealthDeps {
 	store: AuthCredentialStore;
 	pool: CredentialPool;
 	keys: KeyCascade;
-	policies: AccountPolicies;
 	blocks: CredentialBlocks;
 	affinity: SessionAffinity;
 	usage: UsageService;
@@ -133,15 +131,7 @@ export class CredentialHealth implements HealthApi {
 		const blockScopes = credentialBlockScopesForRequest(strategy, rankingContext, blockScope);
 		const reserveFraction = Number.isFinite(options.reserveFraction)
 			? Math.max(0, Math.min(1, options.reserveFraction))
-			: this.#deps.policies.defaultReservePct / 100;
-
-		const resolveReserveFraction = (entry: StoredCredential): number => {
-			const policy = this.#deps.policies.forCredential(provider, entry.credential);
-			const configured = policy?.reservePct;
-			return configured === undefined || !Number.isFinite(configured)
-				? reserveFraction
-				: Math.max(0, Math.min(1, configured / 100));
-		};
+			: DEFAULT_USAGE_RESERVE_PCT / 100;
 		const nowMs = Date.now();
 		let accounts = await Promise.all(
 			pool.map(async ({ entry, index }): Promise<ModelUsageAccountHealth> => {
@@ -226,7 +216,7 @@ export class CredentialHealth implements HealthApi {
 				return {
 					credentialId: entry.id,
 					credentialType,
-					state: isWithinUsageReserve(remainingFraction, resolveReserveFraction(entry)) ? "reserve" : "healthy",
+					state: isWithinUsageReserve(remainingFraction, reserveFraction) ? "reserve" : "healthy",
 					remainingFraction,
 				};
 			}),

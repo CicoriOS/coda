@@ -147,7 +147,7 @@ export default class Say extends Command {
 	}
 
 	async #resolveDefaultModel(settings: Settings): Promise<string> {
-		const authStorage = await discoverAuthStorage(undefined, { settings });
+		const authStorage = await discoverAuthStorage();
 		try {
 			const registry = new ModelRegistry(authStorage, undefined, { settings });
 			return resolveLocalSpeechModelId({ settings, registry });

@@ -1,17 +1,16 @@
 import * as readline from "node:readline/promises";
 import { getOAuthProvider } from "@oh-my-pi/pi-ai";
-import { getProjectDir } from "@oh-my-pi/pi-utils";
+import { getAgentDbPath, getProjectDir } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { discoverAuthStorage, loadCliExtensionProviders } from "../sdk";
-import { credentialStoreLabel } from "../session/auth-broker-config";
 import { openPath } from "../utils/open";
 
 export async function runLoginCommand(): Promise<void> {
 	const cwd = getProjectDir();
 	const settings = await Settings.init({ cwd });
-	const authStorage = await discoverAuthStorage(undefined, { settings });
+	const authStorage = await discoverAuthStorage();
 	const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -33,7 +32,7 @@ export async function runLoginCommand(): Promise<void> {
 		}
 		const who = identity.email ?? identity.accountId;
 		process.stdout.write(chalk.green(`\nLogged in to ${info.name}${who ? ` as ${who}` : ""}\n`));
-		const destination = await credentialStoreLabel(info.storeCredentialsAs ?? info.id);
+		const destination = getAgentDbPath();
 		process.stdout.write(chalk.dim(`Credentials saved to ${destination}\n`));
 	} catch (error) {
 		process.stderr.write(chalk.red(`Login failed: ${error instanceof Error ? error.message : String(error)}\n`));

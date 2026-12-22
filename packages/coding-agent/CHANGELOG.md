@@ -8,6 +8,7 @@
 - Removed upstream login presets, provider pause settings and saved quota redemption from `/usage`.
 - Removed `/session pin`, credential pin history and `task.agentAccountPools` restrictions.
 - Removed `token --list`, `token --account` and `bench --account`. Title requests no longer copy account pins.
+- Removed `dry-balance` and `auth.accountPolicies`; retry reserve settings still apply to model fallback.
 
 ## [19.2.1] - 2026-11-25
 

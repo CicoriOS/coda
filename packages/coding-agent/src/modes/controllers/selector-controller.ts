@@ -1,13 +1,13 @@
 import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@oh-my-pi/pi-ai";
-import { getOAuthCredentialProvider, getOAuthProviders, type OAuthProvider } from "@oh-my-pi/pi-ai/oauth";
+import { getOAuthProviders, type OAuthProvider } from "@oh-my-pi/pi-ai/oauth";
 import * as path from "node:path";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { actionKey, formatKeyHint } from "../../ui/keys/hints";
-import { getAgentDir, getProjectDir, logger, normalizePathForComparison } from "@oh-my-pi/pi-utils";
+import { getAgentDbPath, getAgentDir, getProjectDir, logger, normalizePathForComparison } from "@oh-my-pi/pi-utils";
 import { ADVISOR_DEFAULT_TOOL_NAMES } from "../../advisor/advise-tool";
 import {
 	discoverAdvisorConfigs,
@@ -48,7 +48,6 @@ import type {
 	ResumeSessionOptions,
 	SubmittedUserInput,
 } from "../../modes/types";
-import { credentialStoreLabel } from "../../session/auth-broker-config";
 import {
 	createForeignSessionStore,
 	foreignSessionInfoToSessionInfo,
@@ -2281,7 +2280,7 @@ export class SelectorController {
 			if (!identity) return false;
 			await this.ctx.session.refreshScopedModels();
 			const who = identity.email ?? identity.accountId;
-			const destination = await credentialStoreLabel(getOAuthCredentialProvider(providerId));
+			const destination = shortenPath(getAgentDbPath());
 			this.ctx.present(() =>
 				outcomeLinesView([
 					["success", successText(`Successfully logged in to ${providerId}${who ? ` as ${who}` : ""}`)],
@@ -2304,7 +2303,7 @@ export class SelectorController {
 
 	async #handleCredentialLogout(providerId: string, account: LogoutAccount): Promise<void> {
 		try {
-			const source = await credentialStoreLabel(providerId);
+			const source = shortenPath(getAgentDbPath());
 			const { removed, remainingSource } = await logoutCredential(
 				this.ctx.session,
 				providerId,

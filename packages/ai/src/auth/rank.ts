@@ -16,19 +16,11 @@ export type UsageCandidate<T extends AuthCredential> = {
 	selection: CredentialSelection<T>;
 	usage: UsageReport | null;
 	usageChecked: boolean;
-	/** Present after policy-aware ranking; used to decide whether a warm automatic pin may be evicted. */
-	inReserve?: boolean;
-	/** True only when reserve ranking had a usable remaining-fraction measurement. */
-	reserveMeasured?: boolean;
 	/**
 	 * Present after ranking: the account's renewable allowance for this request is
 	 * spent, so if it still serves it draws on paid overage such as Codex credits.
 	 */
 	allowanceSpent?: boolean;
-	/** Present after policy-aware ranking: the account's configured `priority` (0 when unset). */
-	accountPriority?: number;
-	/** Present after policy-aware ranking: unblocked and measured at or above its `reclaimAbovePct`. */
-	reclaimReady?: boolean;
 	/**
 	 * Whether this credential offers the request's service tier: `false` when
 	 * discovery, its usage report, or a recent refusal says it does not. Absent
@@ -46,13 +38,10 @@ export type UsageRankingResult<T extends AuthCredential> = UsageCandidate<T> & {
 	blockedUntil: number | undefined;
 };
 
-/** Candidate with all account-policy and usage ranking metrics. */
+/** Candidate with usage ranking metrics. */
 export type UsageRankedCandidate<T extends AuthCredential> = UsageCandidate<T> & {
 	blocked: boolean;
 	blockedUntil?: number;
-	inReserve: boolean;
-	reserveMeasured?: boolean;
-	accountPriority: number;
 	hasPriorityBoost: boolean;
 	allowanceSpent: boolean;
 	usageMeasured: boolean;
@@ -108,14 +97,13 @@ function compareUsageRankedCandidatePriority(
 	}
 	// A requested service tier was asked for explicitly and only the accounts
 	// confirmed to offer it can deliver it, so they keep serving past their
-	// allowance and reserve, on paid overage if need be, until they are blocked.
+	// allowance, on paid overage if need be, until they are blocked.
 	const leftOffersTier = left.serviceTierOffered === true;
 	const rightOffersTier = right.serviceTierOffered === true;
 	if (leftOffersTier !== rightOffersTier) return leftOffersTier ? -1 : 1;
 	// Paid overage (Codex credits) never renews, so an account serving past its
 	// allowance yields to any sibling whose renewable allowance is left (#13889).
 	if (left.allowanceSpent !== right.allowanceSpent) return left.allowanceSpent ? 1 : -1;
-	if (left.inReserve !== right.inReserve) return left.inReserve ? 1 : -1;
 	// Neither is confirmed to offer the tier: one that may precedes one known not to.
 	if (left.serviceTierOffered !== right.serviceTierOffered) return left.serviceTierOffered === false ? 1 : -1;
 	if (left.hasPriorityBoost !== right.hasPriorityBoost) return left.hasPriorityBoost ? -1 : 1;
@@ -125,10 +113,7 @@ function compareUsageRankedCandidatePriority(
 	const leftHot = left.primaryUsed >= PRIMARY_WINDOW_HOT_FRACTION;
 	const rightHot = right.primaryUsed >= PRIMARY_WINDOW_HOT_FRACTION;
 	if (leftHot !== rightHot) return leftHot ? 1 : -1;
-	// Configured priority is the user's order; a failed usage fetch says nothing
-	// about it, so it ranks ahead of measurement.
-	if (left.accountPriority !== right.accountPriority) return right.accountPriority - left.accountPriority;
-	// Within a priority, usage-backed candidates outrank unmeasured ones:
+	// Usage-backed candidates outrank unmeasured ones:
 	// required-drain scores are only comparable between measured windows, and
 	// the clockless headroom fallback (0..1) must not let an account whose
 	// usage fetch failed shadow a measured sibling.
@@ -159,7 +144,7 @@ function compareUsageRankedCandidates(
 	return priority !== 0 ? priority : left.orderPos - right.orderPos;
 }
 
-/** Sort ranked candidates by blocks, plan, service tier, spent allowance, reserve, boost, hot window, usage and drain. */
+/** Sort ranked candidates by blocks, plan, service tier, spent allowance, boost, hot window, usage and drain. */
 export function orderUsageRankedCandidates<T extends AuthCredential>(
 	candidates: UsageRankedCandidate<T>[],
 	planGated: boolean,
@@ -169,11 +154,7 @@ export function orderUsageRankedCandidates<T extends AuthCredential>(
 		selection: candidate.selection,
 		usage: candidate.usage,
 		usageChecked: candidate.usageChecked,
-		inReserve: candidate.inReserve,
-		reserveMeasured: candidate.reserveMeasured,
 		allowanceSpent: candidate.allowanceSpent,
-		accountPriority: candidate.accountPriority,
-		reclaimReady: candidate.reclaimReady,
 		serviceTierOffered: candidate.serviceTierOffered,
 	}));
 }

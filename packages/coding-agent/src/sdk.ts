@@ -214,11 +214,7 @@ import type { DesktopAutoLayoutTemplate } from "./session/desktop-auto";
 import type { AgentSessionDisposeOptions } from "./session/agent-session-types";
 import { isLegacyImageDescription } from "./session/queued-messages";
 import type { AdvisorToolFactory } from "./session/session-advisors";
-import {
-	createAuthStorageSettingsSync,
-	discoverSessionAuthStorage as discoverAuthStorage,
-} from "./session/auth-broker-config";
-import type { AuthStorage } from "./session/auth-storage";
+import { type AuthStorage, discoverAuthStorage } from "./session/auth-storage";
 import { withTaskReminderTransform } from "./session/codex-task-reminder";
 import { CostCapError, type CostGateApi, guardStreamFn } from "./session/cost-gate";
 import {
@@ -1249,7 +1245,7 @@ export async function loadSessionExtensions(
 /**
  * Load discovered/configured extensions and register their providers into
  * `modelRegistry`, then discover the dynamic provider catalogs. One-shot CLIs
- * (`omp bench`, dry-balance) build a bare {@link ModelRegistry} that only knows
+ * such as `coda bench` build a bare {@link ModelRegistry} that only knows
  * built-in catalog providers; without this, providers contributed by an
  * extension (e.g. a custom OpenAI-compatible provider under
  * `~/.omp/agent/extensions/`) never reach model resolution. Mirrors the
@@ -2036,7 +2032,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	const modelRegistry =
 		options.modelRegistry ??
 		new ModelRegistry(
-			options.authStorage ?? (await logger.time("discoverModels", discoverAuthStorage, agentDir, { settings, cwd })),
+			options.authStorage ?? (await logger.time("discoverAuthStorage", discoverAuthStorage, agentDir)),
 			path.join(agentDir, "models.yml"),
 			{
 				settings,
@@ -5668,8 +5664,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				() => void skillDescriptions.waitForPending().finally(() => ownedSkillDescriptionStore.close()),
 			);
 		}
-		// A caller-supplied store belongs to the caller (the CLI keeps it in sync itself).
-		if (ownsAuthStorage) createAuthStorageSettingsSync(session, authStorage, modelRegistry);
 		// One coalesced prompt rebuild for every prompt input (rule bucketing, the
 		// `tools.format` catalog dialect, personality, …), so a bulk change rebuilds once.
 		// Hide Secrets first switches outbound obfuscation on the live obfuscator (earlier

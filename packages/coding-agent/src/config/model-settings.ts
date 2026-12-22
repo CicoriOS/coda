@@ -3,7 +3,6 @@
  * settings-panel order; `config/all-settings.ts` registers every domain.
  */
 import { register, type SettingValueOf } from "./registry";
-import type { AuthAccountPolicies } from "@oh-my-pi/pi-ai/auth-storage";
 import type { cfgDefaultThinkingLevel } from "../session/settings";
 
 /** Display metadata for one model tag. */
@@ -32,13 +31,6 @@ const EMPTY_STRING_RECORD: Record<string, string> = {};
 const DEFAULT_CYCLE_ORDER: string[] = ["smol", "default", "slow"];
 const EMPTY_MODEL_TAGS_RECORD: ModelTagsSettings = {};
 const EMPTY_MODEL_PRESETS_RECORD: Record<string, ModelPreset> = {};
-const EMPTY_AUTH_ACCOUNT_POLICIES: AuthAccountPolicies = [];
-
-export const cfgAuthAccountPolicies = register({
-	id: "auth.accountPolicies",
-	type: "array",
-	default: EMPTY_AUTH_ACCOUNT_POLICIES,
-});
 
 export const cfgEnabledModels = register({
 	id: "enabledModels",

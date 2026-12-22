@@ -218,7 +218,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"oauth.accessAll": (storage, provider, options) => storage.oauth.accessAll(provider, options),
 		"oauth.accounts": (storage, provider, sessionId) => storage.oauth.accounts(provider, sessionId),
 		"oauth.identity": (storage, provider, sessionId) => storage.oauth.identity(provider, sessionId),
-		"oauth.policy": (storage, provider, identity) => storage.oauth.policy(provider, identity),
 		"oauth.refresh": (storage, id, signal, options) => storage.oauth.refresh(id, signal, options),
 
 		"sessions.pin": (storage, provider, sessionId, credentialId, options) =>
@@ -273,7 +272,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 			storage.blocks.delete(credentialId, providerKey, blockScope),
 		"blocks.deleteAll": (storage, credentialId) => storage.blocks.deleteAll(credentialId),
 
-		setAccountPolicies: (storage, config) => storage.setAccountPolicies(config),
 	};
 }
 

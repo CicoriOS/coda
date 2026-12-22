@@ -12,7 +12,7 @@ import { ModelRegistry } from "../config/model-registry";
 import { resolveRoleChain } from "../config/model-resolver";
 import { roleCandidatePool } from "../config/model-roles";
 import { checkPythonKernelAvailability } from "../eval/py/kernel";
-import { discoverSessionAuthStorage as discoverAuthStorage } from "../session/auth-broker-config";
+import { discoverAuthStorage } from "../session/auth-storage";
 import { downloadSttModel, isSttModelCached } from "../stt/downloader";
 import { isSttModelKey, STT_MODEL_OPTIONS } from "../stt/models";
 import { downloadTtsModel, isTtsLocalModelKey, isTtsModelCached, TTS_LOCAL_MODELS } from "../tts";
@@ -250,7 +250,7 @@ function buildSpeechComponents(settings: Settings, registry: ModelRegistry): Spe
  */
 async function handleSpeechSetup(flags: { json?: boolean; check?: boolean }): Promise<void> {
 	const settings = await Settings.init({ cwd: getProjectDir() });
-	const authStorage = await discoverAuthStorage(undefined, { settings });
+	const authStorage = await discoverAuthStorage();
 	const registry = new ModelRegistry(authStorage, undefined, { settings });
 	const components = buildSpeechComponents(settings, registry);
 

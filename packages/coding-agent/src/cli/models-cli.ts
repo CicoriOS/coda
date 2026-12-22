@@ -22,7 +22,7 @@ import type { ConfigError } from "../config/config-file";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { discoverAndLoadExtensions, ExtensionRunner, emitSessionShutdownEvent } from "../extensibility/extensions";
-import { discoverSessionAuthStorage as discoverAuthStorage } from "../session/auth-broker-config";
+import { discoverAuthStorage } from "../session/auth-storage";
 import { SessionManager } from "../session/session-manager";
 import { EventBus } from "../utils/event-bus";
 
@@ -401,7 +401,7 @@ export async function runModelsCommand(command: ModelsCommandArgs): Promise<void
 
 	const cwd = getProjectDir();
 	const settings = await Settings.init({ cwd, configFiles: command.flags.config });
-	const authStorage = await discoverAuthStorage(undefined, { settings });
+	const authStorage = await discoverAuthStorage();
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
 

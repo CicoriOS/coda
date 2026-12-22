@@ -44,30 +44,6 @@ export type AuthCredentialEntry = AuthCredential | AuthCredential[];
 /** Provider-to-credential snapshot returned by the storage facade. */
 export type AuthStorageData = Record<string, AuthCredentialEntry>;
 
-/** Identity fields matched by an account routing policy. */
-export interface AuthAccountSelector {
-	readonly email?: string;
-	readonly accountId?: string;
-	readonly projectId?: string;
-	/** Optional organization/workspace qualifier; not a base identity by itself. */
-	readonly orgId?: string;
-}
-
-/** Priority and reserve policy for a provider account. */
-export interface AuthAccountPolicy {
-	readonly provider: string;
-	readonly account: AuthAccountSelector;
-	/** Higher values win after hard, plan, reserve and hot-window safety checks, and ahead of a missing usage report. */
-	readonly priority?: number;
-	/** Protected remaining quota percentage for this account. */
-	readonly reservePct?: number;
-	/** Remaining quota percentage, above the reserve, at which this account takes back lower-priority warm pins. */
-	readonly reclaimAbovePct?: number;
-}
-
-/** Read-only set of per-account routing policies. */
-export type AuthAccountPolicies = readonly AuthAccountPolicy[];
-
 /**
  * Cascade leg that supplies a provider's active credential, highest precedence
  * first — mirrors {@link AuthStorage.keys.get}'s resolution order.
@@ -343,9 +319,6 @@ export type OAuthRefreshReason = "auth-recovery" | "usage-probe";
 export type AuthStorageOptions = {
 	usageProviderResolver?: (provider: Provider) => UsageProvider | undefined;
 	rankingStrategyResolver?: (provider: Provider) => CredentialRankingStrategy | undefined;
-	accountPolicies?: AuthAccountPolicies;
-	/** Global reserve fallback for accounts without a matching reservePct policy. */
-	defaultReservePct?: number;
 	usageFetch?: typeof fetch;
 	usageRequestTimeoutMs?: number;
 	usageLogger?: UsageLogger;
@@ -1104,13 +1077,6 @@ export interface OAuthApi {
 	 */
 	identity(provider: string, sessionId?: string): OAuthAccountIdentity | undefined;
 	/**
-	 * Return the configured account policy matching an OAuth identity.
-	 *
-	 * This is a read-only diagnostics surface: it performs the same conjunctive
-	 * selector match as routing and never refreshes, ranks, or mutates credentials.
-	 */
-	policy(provider: string, identity: OAuthAccountIdentity): AuthAccountPolicy | undefined;
-	/**
 	 * Refresh the OAuth credential with the given id through a per-credential
 	 * single-flight. Concurrent callers for the same row await the same upstream
 	 * refresh attempt, which is required for providers that rotate refresh tokens
@@ -1356,10 +1322,4 @@ export interface BlocksApi {
 	delete(credentialId: number, providerKey: string, blockScope: string): void;
 	/** Delete all persisted blocks for a credential. */
 	deleteAll(credentialId: number): void;
-}
-
-/** Validated account-selection policy configuration. */
-export interface AuthAccountPolicyConfig {
-	accountPolicies: AuthAccountPolicies;
-	defaultReservePct: number;
 }

@@ -60,7 +60,7 @@ export interface BenchTarget {
 export async function createDefaultBenchRuntime(): Promise<BenchRuntime> {
 	const cwd = getProjectDir();
 	const settings = await Settings.init({ cwd });
-	const authStorage = await discoverAuthStorage(undefined, { settings });
+	const authStorage = await discoverAuthStorage();
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
 		await loadCliExtensionProviders(modelRegistry, settings, cwd);

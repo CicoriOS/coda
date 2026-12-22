@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
 import { resolveAgentModelSelection } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgEditMode } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import { createAuthStorageSettingsSync } from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
 import { getRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import { cfgRetryUsageReservePct } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
@@ -14,11 +12,10 @@ import { logger, TempDir } from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 
-const routing = (model: string, reservePct = 10, priority = 1) => ({
+const routing = (model: string, reservePct = 10) => ({
 	modelRoles: { smol: `anthropic/${model}`, slow: "anthropic/strong" },
 	retry: { fallbackChains: { smol: [`anthropic/${model}-fallback`] }, usageReservePct: reservePct },
 	task: { agentModelOverrides: { worker: "@smol" } },
-	auth: { accountPolicies: [{ provider: "live-routing-test", account: { accountId: "routing-test" }, priority }] },
 });
 
 // Stat polls run on real timers outside fake ones; wait for observed
@@ -54,7 +51,6 @@ describe("live routing config files", () => {
 	let state: SettingsTestState | undefined;
 	let tempDir: TempDir;
 	let settings: Settings;
-	const cleanups: Array<() => void> = [];
 
 	beforeEach(() => {
 		state = beginSettingsTest();
@@ -64,7 +60,6 @@ describe("live routing config files", () => {
 
 	afterEach(async () => {
 		settings?.cancelPendingSaves();
-		for (const cleanup of cleanups.splice(0)) cleanup();
 		AgentStorage.close();
 		restoreSettingsTestState(state);
 		await tempDir.remove();
@@ -76,56 +71,22 @@ describe("live routing config files", () => {
 		return settings;
 	}
 
-	it("applies atomic overlay edits to subsequent model selection, fallbacks and account health", async () => {
+	it("applies atomic overlay edits to model selection, fallbacks and the retry reserve", async () => {
 		const file = tempDir.join("routing.yml");
 		await Bun.write(file, YAML.stringify(routing("first")));
 		await start(file);
-		const storage = new AuthStorage(await SqliteAuthCredentialStore.open(tempDir.join("auth.db")), {
-			defaultReservePct: cfgRetryUsageReservePct.get(settings),
-			usageProviderResolver: () => ({
-				id: "live-routing-test",
-				fetchUsage: async () => ({
-					provider: "live-routing-test",
-					fetchedAt: Date.now(),
-					limits: [
-						{
-							id: "quota",
-							label: "Quota",
-							scope: { provider: "live-routing-test" },
-							amount: { usedFraction: 0.8, unit: "percent" },
-							status: "ok",
-						},
-					],
-				}),
-			}),
-		});
-		await storage.credentials.set("live-routing-test", {
-			type: "oauth",
-			access: "test-access",
-			refresh: "test-refresh",
-			expires: Date.now() + 3600000,
-			accountId: "routing-test",
-		});
-		const sync = createAuthStorageSettingsSync(settings, storage);
-		cleanups.push(
-			() => sync.stop(),
-			() => storage.close(),
-		);
 		expect(selection(settings).patterns).toEqual(["anthropic/first"]);
-		// A non-finite per-call threshold uses the storage's configured reserve.
-		expect((await storage.health.model("live-routing-test", { reserveFraction: Number.NaN })).state).toBe("healthy");
+		expect(cfgRetryUsageReservePct.get(settings)).toBe(10);
 
-		const next = routing("second", 30, 7);
+		const next = routing("second", 30);
 		next.task.agentModelOverrides.worker = "@slow";
 		await Bun.write(`${file}.next`, YAML.stringify(next));
 		await fs.rename(`${file}.next`, file);
 		await waitFor(() => settings.getModelRole("smol") === "anthropic/second");
-		await sync.settled();
 
 		expect(selection(settings).patterns).toEqual(["anthropic/strong"]);
 		expect(getRetryFallbackChains(settings).smol).toEqual(["anthropic/second-fallback"]);
-		expect(storage.oauth.policy("live-routing-test", { accountId: "routing-test" })?.priority).toBe(7);
-		expect((await storage.health.model("live-routing-test", { reserveFraction: Number.NaN })).state).toBe("reserve");
+		expect(cfgRetryUsageReservePct.get(settings)).toBe(30);
 	});
 
 	it("applies an edit that landed before the watch was armed", async () => {

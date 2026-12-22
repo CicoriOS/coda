@@ -29,7 +29,6 @@ import { BlockStoreHealth, CredentialBlocks } from "./auth/blocks";
 import { KeyCascade, KeyOverrides } from "./auth/cascade";
 import { CredentialHealth } from "./auth/health";
 import { OAuthAccounts } from "./auth/oauth";
-import { AccountPolicies } from "./auth/policy";
 import { CredentialPool } from "./auth/pool";
 import { OAuthRefresher } from "./auth/refresh";
 import { RateLimits } from "./auth/rotation";
@@ -37,9 +36,7 @@ import { CredentialSelector } from "./auth/select";
 import { SqliteAuthCredentialStore } from "./auth/sqlite-credential-store";
 import type { AuthCredentialStore } from "./auth/store";
 import type {
-	AuthAccountPolicyConfig,
 	AuthApiKeyOptions,
-	AuthCredential,
 	AuthStorageOptions,
 	BlocksApi,
 	CredentialsApi,
@@ -106,8 +103,6 @@ export interface AuthStorageBackend {
 	readonly limits: LimitsApi;
 	/** Persisted rate-limit blocks (auth-broker server seam). */
 	readonly blocks: BlocksApi;
-	/** See {@link AuthStorage.setAccountPolicies}. */
-	setAccountPolicies(config: AuthAccountPolicyConfig): void;
 	/** See {@link AuthStorage.replaceStore}. */
 	replaceStore(store: AuthCredentialStore, options?: { sourceLabel?: string }): Promise<void>;
 	/** See {@link AuthStorage.close}. */
@@ -116,10 +111,7 @@ export interface AuthStorageBackend {
 
 /** A backend has lifecycle methods no credential store declares. */
 function isAuthStorageBackend(source: AuthCredentialStore | AuthStorageBackend): source is AuthStorageBackend {
-	return (
-		typeof Reflect.get(source, "setAccountPolicies") === "function" &&
-		typeof Reflect.get(source, "replaceStore") === "function"
-	);
+	return typeof Reflect.get(source, "replaceStore") === "function";
 }
 
 /**
@@ -175,21 +167,10 @@ export class AuthStorage {
 	}
 
 	/**
-	 * Apply new account routing policy (live `auth.accountPolicies` /
-	 * `retry.usageReservePct` change). Throws a configuration error, leaving the
-	 * active policy untouched, when a policy is malformed, a selector matches
-	 * several stored OAuth accounts, or two policies claim the same account; a
-	 * policy naming an absent account stays inactive and logs a warning.
-	 */
-	setAccountPolicies(config: AuthAccountPolicyConfig): void {
-		this.#backend.setAccountPolicies(config);
-	}
-
-	/**
 	 * Swap the backing credential store in place.
 	 * Loads `store` into fresh store-bound state — pins, blocks, and usage caches are
 	 * keyed by the old store's row ids — then retires the previous store like
-	 * {@link AuthStorage.close}. Runtime key overrides, account policies, usage-provider overrides, and credential event
+	 * {@link AuthStorage.close}. Runtime key overrides, usage-provider overrides, and credential event
 	 * subscribers carry over. On a load failure
 	 * `store` is closed and the current store stays active.
 	 */
@@ -233,13 +214,11 @@ export class AuthStorage {
 class LocalAuthStorageBackend implements AuthStorageBackend {
 	readonly #options: AuthStorageOptions;
 	readonly #overrides: KeyOverrides;
-	readonly #policies: AccountPolicies;
 	#modules: AuthStorageModules;
 
 	constructor(store: AuthCredentialStore, options: AuthStorageOptions) {
 		this.#options = options;
 		this.#overrides = new KeyOverrides(options.configValueResolver);
-		this.#policies = new AccountPolicies(options.accountPolicies ?? [], options.defaultReservePct);
 		this.#modules = this.#compose(store, options.sourceLabel);
 		if (options.onCredentialDisabled) this.#modules.pool.onDisabled(options.onCredentialDisabled);
 	}
@@ -269,13 +248,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 		return this.#modules.blocks;
 	}
 
-	setAccountPolicies(config: AuthAccountPolicyConfig): void {
-		const pool = this.#modules.pool;
-		const stored = new Map<string, AuthCredential[]>();
-		for (const provider of pool.providers()) stored.set(provider, pool.credentials(provider));
-		this.#policies.replace(config.accountPolicies, config.defaultReservePct, stored);
-	}
-
 	async replaceStore(store: AuthCredentialStore, options: { sourceLabel?: string } = {}): Promise<void> {
 		const next = this.#compose(store, options.sourceLabel ?? this.#options.sourceLabel);
 		try {
@@ -295,11 +267,9 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 	#compose(store: AuthCredentialStore, sourceLabel: string | undefined): AuthStorageModules {
 		const options = this.#options;
 		const overrides = this.#overrides;
-		const policies = this.#policies;
 		const blockHealth = new BlockStoreHealth(sourceLabel);
 		const strategies = options.rankingStrategyResolver;
 		const pool = new CredentialPool(store, {
-			policies,
 			blockHealth,
 		onReset: provider => affinity.clearProvider(provider),
 		});
@@ -338,7 +308,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 		const selector = new CredentialSelector({
 			store,
 			pool,
-			policies,
 			blocks,
 			affinity,
 			usage,
@@ -355,7 +324,7 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 			rotate: (provider, sessionId, rotateOptions) => limits.rotate(provider, sessionId, rotateOptions),
 			sourceLabel,
 		});
-		const oauth = new OAuthAccounts({ pool, overrides, policies, selector, affinity, refresher });
+		const oauth = new OAuthAccounts({ pool, overrides, selector, affinity, refresher });
 
 		return {
 			pool,
@@ -368,7 +337,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 				store,
 				pool,
 				keys,
-				policies,
 				blocks,
 				affinity,
 				usage,

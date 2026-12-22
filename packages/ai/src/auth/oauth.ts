@@ -4,12 +4,10 @@ import type { OAuthProviderId } from "../registry/oauth/types";
 import { providerTypeKey } from "./blocks";
 import type { SessionAffinity } from "./affinity";
 import type { KeyOverrides } from "./cascade";
-import type { AccountPolicies } from "./policy";
 import type { CredentialPool } from "./pool";
 import type { OAuthRefresher } from "./refresh";
 import type { CredentialSelector } from "./select";
 import type {
-	AuthAccountPolicy,
 	AuthApiKeyOptions,
 	AuthCredentialSnapshotEntry,
 	OAuthAccess,
@@ -35,7 +33,6 @@ type StoredOAuthSelection = {
 export interface OAuthAccountsDeps {
 	pool: CredentialPool;
 	overrides: KeyOverrides;
-	policies: AccountPolicies;
 	selector: CredentialSelector;
 	affinity: SessionAffinity;
 	refresher: OAuthRefresher;
@@ -297,16 +294,6 @@ export class OAuthAccounts implements OAuthApi {
 		}
 		if (!identity.accountId && !identity.email && !identity.projectId && !identity.orgId) return undefined;
 		return identity;
-	}
-
-	/**
-	 * Return the configured account policy matching an OAuth identity.
-	 *
-	 * This is a read-only diagnostics surface: it performs the same conjunctive
-	 * selector match as routing and never refreshes, ranks, or mutates credentials.
-	 */
-	policy(provider: string, identity: OAuthAccountIdentity): AuthAccountPolicy | undefined {
-		return this.#deps.policies.find(provider, identity);
 	}
 
 	/** Force-refresh one stored credential by its durable row id. */

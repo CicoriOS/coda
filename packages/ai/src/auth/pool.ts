@@ -2,7 +2,6 @@ import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { logger } from "@oh-my-pi/pi-utils";
 import { resolveCredentialIdentityKey, serializeCredential } from "./sqlite-credential-store";
 import type { BlockStoreHealth } from "./blocks";
-import type { AccountPolicies } from "./policy";
 import type { AuthCredentialStore } from "./store";
 import { REMOTE_REFRESH_SENTINEL } from "./types";
 import type {
@@ -89,9 +88,8 @@ function storedCredentialArraysEqual(left: StoredCredential[], right: StoredCred
 	return true;
 }
 
-/** Dependencies for credential validation, corruption handling, and assignment reset. */
+/** Dependencies for corruption handling and assignment reset. */
 export interface CredentialPoolOptions {
-	policies: AccountPolicies;
 	blockHealth: BlockStoreHealth;
 	/** Called whenever a provider's credential set changed locally. */
 	onReset: (provider: string) => void;
@@ -309,10 +307,6 @@ export class CredentialPool implements CredentialsApi {
 		const dedupedGrouped = new Map<string, StoredCredential[]>();
 		for (const [provider, entries] of grouped.entries()) {
 			const deduped = await this.pruneDuplicates(provider, entries);
-			this.#options.policies.validateFor(
-				provider,
-				deduped.map(entry => entry.credential),
-			);
 			if (deduped.length > 0) {
 				dedupedGrouped.set(provider, deduped);
 			}
@@ -574,7 +568,6 @@ export class CredentialPool implements CredentialsApi {
 	async set(provider: string, credential: AuthCredentialEntry): Promise<void> {
 		const normalized = Array.isArray(credential) ? credential : [credential];
 		const deduped = this.dedupe(normalized);
-		this.#options.policies.validateFor(provider, deduped);
 		const stored = await this.#store.replaceAuthCredentials(provider, deduped);
 		this.replace(
 			provider,
@@ -613,16 +606,7 @@ export class CredentialPool implements CredentialsApi {
 	}
 
 	async upsertOAuth(provider: string, credential: OAuthCredential): Promise<void> {
-		const prospectiveCredentials = this.dedupe([
-			...this.#store.listAuthCredentials(provider).map(entry => entry.credential),
-			credential,
-		]);
-		this.#options.policies.validateFor(provider, prospectiveCredentials);
 		const stored = await this.#store.upsertAuthCredential(provider, credential);
-		this.#options.policies.validateFor(
-			provider,
-			stored.map(entry => entry.credential),
-		);
 		this.replace(
 			provider,
 			stored.map(entry => ({ id: entry.id, credential: entry.credential })),

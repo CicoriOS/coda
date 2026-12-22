@@ -13,8 +13,6 @@ import type {
 	AnthropicSlowModeRetry,
 	AnthropicSlowModeSignal,
 	ApiKeyResolver,
-	AuthAccountPolicy,
-	AuthAccountPolicyConfig,
 	AuthApiKeyOptions,
 	AuthCredential,
 	AuthCredentialEntry,
@@ -357,9 +355,6 @@ class RemoteOAuth implements OAuthApi {
 		if (!this.#availability.of(provider).oauth) return undefined;
 		return this.#remote.callSync("oauth.identity", provider, sessionId);
 	}
-	policy(provider: string, identity: OAuthAccountIdentity): AuthAccountPolicy | undefined {
-		return this.#remote.callSync("oauth.policy", provider, identity);
-	}
 	refresh(id: number, signal?: AbortSignal, options?: OAuthRefreshByIdOptions): Promise<AuthCredentialSnapshotEntry> {
 		return this.#remote.call("oauth.refresh", id, signal, options);
 	}
@@ -572,10 +567,6 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 		this.health = new RemoteHealth(remote, availability);
 		this.limits = new RemoteLimits(remote);
 		this.blocks = new RemoteBlocks(remote);
-	}
-
-	setAccountPolicies(config: AuthAccountPolicyConfig): void {
-		this.#remote.callSync("setAccountPolicies", config);
 	}
 
 	async replaceStore(store: AuthCredentialStore): Promise<void> {

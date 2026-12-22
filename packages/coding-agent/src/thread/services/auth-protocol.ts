@@ -17,8 +17,6 @@ import type {
 	ApiKeyResolver,
 	AssistantMessage,
 	AssistantMessageEvent,
-	AuthAccountPolicy,
-	AuthAccountPolicyConfig,
 	AuthApiKeyOptions,
 	AuthCredential,
 	AuthCredentialEntry,
@@ -189,7 +187,6 @@ export type AuthStorageProtocol = {
 	"oauth.accessAll": RpcMethod<[provider: string, options?: AuthApiKeyOptions], OAuthAccessResolution[]>;
 	"oauth.accounts": RpcMethod<[provider: string, sessionId?: string], OAuthAccountSummary[]>;
 	"oauth.identity": RpcMethod<[provider: string, sessionId?: string], OAuthAccountIdentity | undefined>;
-	"oauth.policy": RpcMethod<[provider: string, identity: OAuthAccountIdentity], AuthAccountPolicy | undefined>;
 	"oauth.refresh": RpcMethod<
 		[id: number, signal?: AbortSignal, options?: OAuthRefreshByIdOptions],
 		AuthCredentialSnapshotEntry
@@ -251,8 +248,6 @@ export type AuthStorageProtocol = {
 	"blocks.upsert": RpcMethod<[block: StoredCredentialBlock], void>;
 	"blocks.delete": RpcMethod<[credentialId: number, providerKey: string, blockScope: string], void>;
 	"blocks.deleteAll": RpcMethod<[credentialId: number], void>;
-
-	setAccountPolicies: RpcMethod<[config: AuthAccountPolicyConfig], void>;
 };
 
 /**

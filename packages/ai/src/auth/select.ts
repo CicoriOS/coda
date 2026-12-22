@@ -4,7 +4,6 @@ import { getOAuthApiKey, getOAuthProvider } from "../registry/oauth";
 import type { OAuthProvider } from "../registry/oauth/types";
 import type { Provider } from "../types";
 import type { CredentialRankingContext, CredentialRankingStrategy, PlanGate, UsageReport } from "../usage";
-import { isWithinUsageReserve } from "../usage";
 import type { RankingStrategyResolver } from "../usage/registry";
 import type { SessionAffinity } from "./affinity";
 import { raceSignal } from "./abort";
@@ -17,7 +16,6 @@ import {
 	serviceTierBlockScope,
 	type CredentialBlocks,
 } from "./blocks";
-import type { AccountPolicies } from "./policy";
 import { authCredentialEquals, type CredentialPool } from "./pool";
 import {
 	orderUsageRankedCandidates,
@@ -98,11 +96,10 @@ export type TryOAuthOptions = {
 	onTransientRefreshFailure?: (error: unknown) => void;
 };
 
-/** Services consulted by CredentialSelector for policy, usage, blocks, refresh, and session affinity. */
+/** Services consulted for usage, blocks, refresh, and session affinity. */
 export interface CredentialSelectorDeps {
 	store: AuthCredentialStore;
 	pool: CredentialPool;
-	policies: AccountPolicies;
 	blocks: CredentialBlocks;
 	affinity: SessionAffinity;
 	usage: UsageService;
@@ -232,8 +229,6 @@ export class CredentialSelector {
 				usageChecked,
 				blocked,
 				blockedUntil,
-				inReserve: false,
-				accountPriority: 0,
 				allowanceSpent: remainingUsageFraction(strategy, usage, args.rankingContext, nowMs) === 0,
 				usageMeasured,
 				hasPriorityBoost: strategy.hasPriorityBoost?.(primary, primaryUncapped, args.rankingContext) ?? false,
@@ -348,25 +343,6 @@ export class CredentialSelector {
 		return verdict ?? tier.gate?.(usage);
 	}
 
-	#oauthUsagePolicy(
-		provider: string,
-		credentials: readonly OAuthSelection[],
-		strategy: CredentialRankingStrategy | undefined,
-		/** A plan or service-tier gate reads each account's report, so even a lone account is checked. */
-		gatesOnAccountReport: boolean,
-	): { policyReserveEnabled: boolean; checkUsage: boolean } {
-		const hasAccountPolicy = credentials.some(
-			({ credential }) => this.#deps.policies.forCredential(provider, credential) !== undefined,
-		);
-		const canFetchPolicyUsage = strategy !== undefined || this.#deps.usage.canFetchOAuthUsage(provider);
-		const policyReserveEnabled = hasAccountPolicy && canFetchPolicyUsage;
-		return {
-			policyReserveEnabled,
-			checkUsage:
-				(strategy !== undefined || policyReserveEnabled) && (credentials.length > 1 || gatesOnAccountReport),
-		};
-	}
-
 	async #fetchOAuthSelectionUsage(
 		provider: string,
 		providerKey: string,
@@ -419,7 +395,7 @@ export class CredentialSelector {
 		const gatesOnAccountReport =
 			strategy?.planGate?.(rankingContext) !== undefined ||
 			this.#serviceTierPreference(strategy, rankingContext, options)?.gate !== undefined;
-		if (!this.#oauthUsagePolicy(provider, credentials, strategy, gatesOnAccountReport).checkUsage) return;
+		if (!strategy || (credentials.length <= 1 && !gatesOnAccountReport)) return;
 		const blockScope = strategy?.blockScope?.(rankingContext);
 		const blockScopes = credentialBlockScopesForRequest(strategy, rankingContext, blockScope);
 		const providerKey = providerTypeKey(provider, "oauth");
@@ -443,7 +419,6 @@ export class CredentialSelector {
 		credentials: OAuthSelection[];
 		options?: AuthApiKeyOptions;
 		strategy?: CredentialRankingStrategy;
-		defaultReservePct?: number;
 		rankingContext: CredentialRankingContext;
 		blockScope?: string;
 		/** Scopes a block may live under for this request; reads honour all of them. */
@@ -523,12 +498,6 @@ export class CredentialSelector {
 			const usageMeasured =
 				strategy === undefined ? remainingFraction !== undefined : primary !== undefined || secondary !== undefined;
 			const primaryUncapped = primary === undefined && secondary !== undefined;
-			const policy = this.#deps.policies.forCredential(args.provider, selection.credential);
-			const reservePct = policy?.reservePct ?? args.defaultReservePct;
-			const reserveFraction =
-				reservePct === undefined || !Number.isFinite(reservePct)
-					? undefined
-					: Math.max(0, Math.min(1, reservePct / 100));
 			const serviceTierOffered = args.tier
 				? this.#offersServiceTier(args.provider, args.providerKey, selection, usage, args.tier)
 				: undefined;
@@ -538,18 +507,7 @@ export class CredentialSelector {
 				usageChecked,
 				blocked,
 				blockedUntil,
-				inReserve:
-					reserveFraction !== undefined &&
-					remainingFraction !== undefined &&
-					isWithinUsageReserve(remainingFraction, reserveFraction),
-				reserveMeasured: reserveFraction !== undefined && remainingFraction !== undefined,
-				accountPriority: policy?.priority === undefined || !Number.isFinite(policy.priority) ? 0 : policy.priority,
 				allowanceSpent: remainingFraction === 0,
-				reclaimReady:
-					!blocked &&
-					policy?.reclaimAbovePct !== undefined &&
-					remainingFraction !== undefined &&
-					remainingFraction * 100 >= policy.reclaimAbovePct,
 				usageMeasured,
 				hasPriorityBoost: strategy?.hasPriorityBoost?.(primary, primaryUncapped, args.rankingContext) ?? false,
 				planPriority: planPriority(args.planGate, usage),
@@ -594,16 +552,10 @@ export class CredentialSelector {
 			.credentials(provider)
 			.map((credential, index) => ({ credential, index }))
 			.filter((entry): entry is { credential: OAuthCredential; index: number } => entry.credential.type === "oauth");
-		this.#deps.policies.validateFor(
-			provider,
-			credentials.map(entry => entry.credential),
-		);
-
 		if (credentials.length === 0) return undefined;
 		// Ranking and preflight both await provider work; preserve the row each
 		// selection started with even if a peer reorders the live pool.
 		const credentialIds = this.#deps.pool.entries(provider).map(entry => entry.id);
-		this.#deps.policies.validateUsageCapability(provider, this.#deps.usage.canFetchOAuthUsage(provider));
 
 		const providerKey = providerTypeKey(provider, "oauth");
 		const strategy = this.#deps.strategies?.(provider);
@@ -632,15 +584,7 @@ export class CredentialSelector {
 				const accountKey = oauthAccountKey(credential);
 				return accountKey !== undefined && accountIds.has(accountKey);
 			});
-		const hasPriorityPolicy = credentials.some(
-			({ credential }) => this.#deps.policies.forCredential(provider, credential)?.priority !== undefined,
-		);
-		const { policyReserveEnabled, checkUsage } = this.#oauthUsagePolicy(
-			provider,
-			credentials,
-			strategy,
-			hasPlanRequirement || tier?.gate !== undefined,
-		);
+		const checkUsage = strategy !== undefined && (credentials.length > 1 || hasPlanRequirement || tier?.gate !== undefined);
 		const sessionCredential = this.#deps.affinity.get(provider, sessionId);
 		const sessionPreferredIndex = sessionCredential?.type === "oauth" ? sessionCredential.index : undefined;
 		const sessionPreferredCredential =
@@ -671,7 +615,7 @@ export class CredentialSelector {
 			!sessionPreferredIsAvailable ||
 			!sessionPreferredIsWarm ||
 			hasPlanRequirement ||
-			((policyReserveEnabled || tierDiscriminates) && !sessionPinIsExplicit);
+			(tierDiscriminates && !sessionPinIsExplicit);
 		// A warm automatic pin whose allowance is spent keeps serving on paid overage
 		// (Codex credits) and is never blocked, so check it and rank when spent: a
 		// sibling with renewable allowance left must take over (#13889). tryOAuth
@@ -692,17 +636,7 @@ export class CredentialSelector {
 		// ties (the ranked comparator falls back to `orderPos`) without overriding a strictly-better
 		// sibling — this respects the residual value of a same-account shared static prefix that other
 		// workspace traffic may have kept warm, while still rotating away from a clearly-worse account.
-		const baseRankingOrder = credentials.map((_credential, index) => index);
-		const policyOrder = hasPriorityPolicy
-			? [...baseRankingOrder].sort((leftIndex, rightIndex) => {
-					const leftPriority =
-						this.#deps.policies.forCredential(provider, credentials[leftIndex]!.credential)?.priority ?? 0;
-					const rightPriority =
-						this.#deps.policies.forCredential(provider, credentials[rightIndex]!.credential)?.priority ?? 0;
-					return rightPriority - leftPriority || leftIndex - rightIndex;
-				})
-			: baseRankingOrder;
-		let rankingOrder = shouldRank && sessionId ? baseRankingOrder : policyOrder;
+		let rankingOrder = credentials.map((_credential, index) => index);
 		const sessionPreferredRankingPos =
 			shouldRank && sessionId && sessionPreferredIndex !== undefined && !hasPlanRequirement
 				? credentials.findIndex(entry => entry.index === sessionPreferredIndex)
@@ -710,7 +644,7 @@ export class CredentialSelector {
 		if (sessionPreferredRankingPos > 0) {
 			rankingOrder = [
 				sessionPreferredRankingPos,
-				...baseRankingOrder.filter(index => index !== sessionPreferredRankingPos),
+				...rankingOrder.filter(index => index !== sessionPreferredRankingPos),
 			];
 		}
 		const candidates: OAuthCandidate[] = shouldRank
@@ -723,25 +657,21 @@ export class CredentialSelector {
 					credentials,
 					options,
 					strategy,
-					defaultReservePct: policyReserveEnabled ? this.#deps.policies.defaultReservePct : undefined,
 					rankingContext,
 					blockScope,
 					blockScopes,
 				})
-			: policyOrder
-					.map(idx => credentials[idx])
-					.filter((selection): selection is { credential: OAuthCredential; index: number } => Boolean(selection))
-					.map((selection): OAuthCandidate => {
-						const usage = selection.index === sessionPreferredIndex ? (sessionPreferredUsage ?? null) : null;
-						return {
-							selection,
-							usage,
-							usageChecked: selection.index === sessionPreferredIndex && sessionPreferredUsage !== undefined,
-							serviceTierOffered: tier
-								? this.#offersServiceTier(provider, providerKey, selection, usage, tier)
-								: undefined,
-						};
-					});
+			: credentials.map((selection): OAuthCandidate => {
+					const usage = selection.index === sessionPreferredIndex ? (sessionPreferredUsage ?? null) : null;
+					return {
+						selection,
+						usage,
+						usageChecked: selection.index === sessionPreferredIndex && sessionPreferredUsage !== undefined,
+						serviceTierOffered: tier
+							? this.#offersServiceTier(provider, providerKey, selection, usage, tier)
+							: undefined,
+					};
+				});
 		// Keep the candidate object: preflight may rebind its positional index
 		// after a peer changes the credential pool.
 		const explicitPin = sessionPinIsExplicit
@@ -763,30 +693,10 @@ export class CredentialSelector {
 				candidate.selection.index === sessionPreferredIndex,
 		);
 		const preferredCandidate = sessionPreferredCandidate === -1 ? undefined : candidates[sessionPreferredCandidate];
-		// A warm automatic pin normally wins. Four policies may evict it, each only
-		// while a sibling is confirmed better: service tier (unblocked sibling
-		// confirmed to offer the requested tier while the pin is not), reserve
-		// (sibling measured outside reserve), spent allowance (unblocked sibling with
-		// allowance left), and opt-in reclaim (the sibling ranking picks next has
-		// higher priority and is measured at or above its `reclaimAbovePct`). The
-		// tier outranks the rest: a pin confirmed to offer it holds against siblings
-		// that are not, since only it can serve what the request asked for.
+		// A warm pin yields only for a better service tier or remaining allowance.
 		const automaticPinWouldBeEvicted = (excludePreflightFailures: boolean): boolean => {
 			if (sessionPinIsExplicit || preferredCandidate === undefined) return false;
-			const rankedWinner = candidates.find(
-				candidate =>
-					candidate !== preferredCandidate &&
-					!(excludePreflightFailures && preflightFailures.has(candidate)) &&
-					!this.#deps.blocks.isBlocked(provider, providerKey, candidate.selection.index, blockScopes),
-			);
 			const pinOffersTier = preferredCandidate.serviceTierOffered === true;
-			if (
-				rankedWinner?.reclaimReady === true &&
-				(rankedWinner.accountPriority ?? 0) > (preferredCandidate.accountPriority ?? 0) &&
-				!(pinOffersTier && rankedWinner.serviceTierOffered !== true)
-			) {
-				return true;
-			}
 			return candidates.some(candidate => {
 				if (candidate === preferredCandidate) return false;
 				if (excludePreflightFailures && preflightFailures.has(candidate)) return false;
@@ -795,13 +705,6 @@ export class CredentialSelector {
 				} else if (
 					!pinOffersTier &&
 					!this.#deps.blocks.isBlocked(provider, providerKey, candidate.selection.index, blockScopes)
-				) {
-					return true;
-				}
-				if (
-					preferredCandidate.inReserve === true &&
-					candidate.reserveMeasured === true &&
-					candidate.inReserve === false
 				) {
 					return true;
 				}

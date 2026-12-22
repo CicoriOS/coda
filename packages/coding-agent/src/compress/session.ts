@@ -30,7 +30,7 @@ export async function createCompressSession(options: {
 }): Promise<CompressSession> {
 	const cwd = options.cwd ?? getProjectDir();
 	const settings = await Settings.init({ cwd });
-	const authStorage = await discoverAuthStorage(undefined, { settings });
+	const authStorage = await discoverAuthStorage();
 	const modelRegistry = new ModelRegistry(authStorage);
 	await modelRegistry.refresh();
 	// An absent selector means "whatever the session is configured to use", which
