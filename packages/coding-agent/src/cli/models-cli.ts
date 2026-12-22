@@ -1,16 +1,4 @@
-/**
- * `omp models` — list, search, and refresh available models.
- *
- * Subcommands:
- * - `ls` (default): list available chat models grouped by provider.
- * - `find <substring>`: list models of the selected kind whose provider, id, or name contains the substring.
- * - `refresh`: force an online catalog re-fetch (ignoring the model cache TTL),
- *   then list. This is the supported replacement for `rm -rf ~/.omp/models.db`
- *   when a provider ships a new model that the 24h cache has not picked up yet.
- *
- * `ls`/`find` use the cache when fresh (`online-if-uncached`); only `refresh`
- * forces the network (`online`).
- */
+/** `coda models` lists or filters the registered catalog. */
 import type { Api, Effort, Model } from "@oh-my-pi/pi-ai";
 import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import { getEffectiveTokenCost, getModelPricingStatus } from "@oh-my-pi/pi-catalog/models";
@@ -28,7 +16,7 @@ import { EventBus } from "../utils/event-bus";
 
 import { cfgDisabledExtensions, cfgExtensions } from "../extensibility/settings";
 
-export type ModelsAction = "ls" | "find" | "refresh";
+export type ModelsAction = "ls" | "find";
 
 export interface ModelsCommandArgs {
 	action: ModelsAction;
@@ -48,7 +36,7 @@ export interface ModelsCommandArgs {
 }
 
 /**
- * Known action keywords. Any other first token (e.g. `openai-codex`) is treated
+ * Known action keywords. Any other first token is treated
  * as a provider/substring filter for the default `ls` view, so every provider
  * name doubles as an `omp models <provider>` shortcut.
  */
@@ -56,7 +44,6 @@ const KNOWN_ACTIONS: Record<string, ModelsAction> = {
 	ls: "ls",
 	list: "ls",
 	find: "find",
-	refresh: "refresh",
 };
 
 /** Resolve the two positional args into an action + filter (provider names fall through to `ls`). */
@@ -242,7 +229,7 @@ export function renderProviderModels(
 	}
 
 	if (available.length === 0) {
-		writeLine("No models available. Set API keys in environment variables.");
+		writeLine("No models available.");
 		return;
 	}
 	if (filtered.length === 0) {
@@ -293,8 +280,7 @@ export function renderProviderModels(
 /**
  * Options for {@link runModelsListing}: render the catalog from a caller-supplied
  * registry. Loads extensions (CLI `-e` paths and configured `settings.extensions`)
- * and discovers their providers before rendering so extension-contributed models
- * appear (issue #905). The caller is responsible for refreshing built-in providers.
+ * and registers their models before rendering (issue #905).
  */
 export interface RunModelsListingOptions {
 	modelRegistry: ModelRegistry;
@@ -363,19 +349,9 @@ export async function runModelsListing(options: RunModelsListingOptions): Promis
 			modelRegistry.registerProvider(name, config, sourceId);
 		}
 		extensionsResult.runtime.pendingProviderRegistrations = [];
-		// Discover runtime (extension) provider catalogs now that they are registered.
-		await modelRegistry.refreshRuntimeProviders(action === "refresh" ? "online" : "online-if-uncached");
 
 		for (const warning of modelRegistry.drainConfigWarnings()) {
 			process.stderr.write(`${chalk.yellow(`Warning: ${warning}`)}\n`);
-		}
-		// A failed fetch otherwise looks identical to a provider with no models.
-		const failures = modelRegistry.getDiscoveryFailures({ runtimeOnly: action !== "refresh" });
-		for (const { provider, status, error } of failures) {
-			const detail = error?.replace(/\s+/g, " ").trim();
-			process.stderr.write(
-				`${chalk.yellow(`Warning: ${provider} model discovery failed (${status}): ${detail}`)}\n`,
-			);
 		}
 		renderProviderModels(modelRegistry, action, pattern, json, kind);
 	} finally {
@@ -383,11 +359,7 @@ export async function runModelsListing(options: RunModelsListingOptions): Promis
 	}
 }
 
-/**
- * Entry point for the standalone `omp models` command: bootstraps auth storage,
- * settings, and the model registry, force/cache-refreshes built-in providers per
- * the chosen action, then delegates to {@link runModelsListing}.
- */
+/** Bootstrap the registry and delegate to {@link runModelsListing}. */
 export async function runModelsCommand(command: ModelsCommandArgs): Promise<void> {
 	const { action, pattern } = command;
 	const json = command.flags.json ?? false;
@@ -404,14 +376,6 @@ export async function runModelsCommand(command: ModelsCommandArgs): Promise<void
 	const authStorage = await discoverAuthStorage();
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
-
-		if (action === "refresh" && !json && process.stderr.isTTY) {
-			process.stderr.write("Refreshing models from all providers…\n");
-		}
-		await modelRegistry.refresh(
-			action === "refresh" ? "online" : "online-if-uncached",
-			action === "refresh" ? { refreshCommandCredentials: true } : undefined,
-		);
 
 		const cliExtensionPaths = command.flags.extensions ?? [];
 		await runModelsListing({

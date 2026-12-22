@@ -1,5 +1,5 @@
 /**
- * List, search, and refresh available models.
+ * List and search available models.
  */
 
 import { MODEL_KINDS, type ModelKind } from "@oh-my-pi/pi-catalog/types";
@@ -14,7 +14,7 @@ export default class Models extends Command {
 	static description = commandHelp.description;
 	static args = {
 		action: Args.string({
-			description: "ls (default) | find | refresh | <provider>",
+			description: "ls (default) | find | <provider>",
 			required: false,
 		}),
 		pattern: Args.string({
@@ -47,9 +47,7 @@ export default class Models extends Command {
 	static examples = [
 		`# List available chat models, grouped by provider\n  ${APP_NAME} models`,
 		`# List models of every catalog kind\n  ${APP_NAME} models --kind all`,
-		`# List one provider's models (any provider name works)\n  ${APP_NAME} models openai-codex`,
 		`# Find models by substring\n  ${APP_NAME} models find minimax`,
-		`# Force a fresh catalog fetch (replaces rm -rf ~/.omp/models.db)\n  ${APP_NAME} models refresh`,
 		`# Machine-readable output\n  ${APP_NAME} models --json`,
 	];
 
