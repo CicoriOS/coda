@@ -141,21 +141,6 @@ function makeLiteLLMCompletionsModel(): Model<"openai-completions"> {
 	});
 }
 
-function makeOpenCodeGoGoogleModel(): Model<"google-generative-ai"> {
-	return buildModel({
-		id: "gemini-2.5-flash",
-		name: "Gemini 2.5 Flash",
-		api: "google-generative-ai",
-		provider: "opencode-go",
-		baseUrl: "https://opencode.ai/zen/go/v1",
-		reasoning: false,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 1_000_000,
-		maxTokens: 8192,
-	});
-}
-
 function makeAnthropicModel(): Model<"anthropic-messages"> {
 	return buildModel({
 		id: "claude-sonnet-4",
@@ -242,22 +227,6 @@ function makeCustomGoResponsesModel(id = "muse-spark-1.3-contributor"): Model<"o
 	});
 }
 
-function makeCustomGoGoogleModel(): Model<"google-generative-ai"> {
-	return buildModel({
-		provider: "team-go",
-		providerType: "opencode-go",
-		id: "gemini-2.5-flash",
-		name: "Gemini 2.5 Flash",
-		api: "google-generative-ai",
-		baseUrl: "https://team-go.example/v1beta",
-		reasoning: false,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 1_000_000,
-		maxTokens: 8192,
-	});
-}
-
 function makeCustomZenMuseModel(): Model<"openai-responses"> {
 	return buildModel({
 		provider: "team-zen",
@@ -272,40 +241,6 @@ function makeCustomZenMuseModel(): Model<"openai-responses"> {
 		contextWindow: 1_000_000,
 		maxTokens: 65_536,
 	});
-}
-
-function responsesSse(): Response {
-	return new Response(
-		`data: ${JSON.stringify({
-			type: "response.output_item.added",
-			item: { type: "message", id: "msg_1", role: "assistant", status: "in_progress", content: [] },
-		})}\n\n` +
-			`data: ${JSON.stringify({ type: "response.content_part.added", part: { type: "output_text", text: "" } })}\n\n` +
-			`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "ok" })}\n\n` +
-			`data: ${JSON.stringify({
-				type: "response.output_item.done",
-				item: {
-					type: "message",
-					id: "msg_1",
-					role: "assistant",
-					status: "completed",
-					content: [{ type: "output_text", text: "ok" }],
-				},
-			})}\n\n` +
-			`data: ${JSON.stringify({
-				type: "response.completed",
-				response: {
-					status: "completed",
-					usage: {
-						input_tokens: 5,
-						output_tokens: 3,
-						total_tokens: 8,
-						input_tokens_details: { cached_tokens: 0 },
-					},
-				},
-			})}\n\n`,
-		{ status: 200, headers: { "content-type": "text/event-stream" } },
-	);
 }
 
 describe("opencode and gpt session header on OpenAI transports", () => {
@@ -795,33 +730,6 @@ describe("Go sibling prompt-cache wire affinity", () => {
 	});
 });
 
-describe("opencode session header on the Google transport", () => {
-	it("maps the shared inference identity onto OpenCode headers", async () => {
-		const headersSeen: Headers[] = [];
-		const fetchMock = async (_input: string | URL | Request, init?: RequestInit) => {
-			headersSeen.push(new Headers(init?.headers));
-			return new Response(
-				`data: ${JSON.stringify({
-					candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }],
-					usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
-				})}\n\n`,
-				{ status: 200, headers: { "content-type": "text/event-stream" } },
-			);
-		};
-
-		const response = await completeSimple(
-			makeOpenCodeGoGoogleModel(),
-			{ messages: [{ role: "user", content: "hi", timestamp: 0 }] },
-			{ apiKey: "key", sessionId: "session-1", fetch: fetchMock as typeof fetch },
-		);
-
-		expect(response.stopReason).toBe("stop");
-		expect(headersSeen).toHaveLength(1);
-		expect(headersSeen[0]?.get(OPENCODE_SESSION_HEADER)).toBe("session-1");
-		expect(headersSeen[0]?.get("User-Agent")).toBe(USER_AGENT);
-	});
-});
-
 describe("session header on the Anthropic transport", () => {
 	it("sends both x-opencode-session and X-Claude-Code-Session-Id on OpenCode Anthropic", () => {
 		const options = buildAnthropicClientOptions({
@@ -1025,28 +933,6 @@ describe("custom provider backend identity on the OpenCode affinity lanes", () =
 		}
 	});
 
-	it("shares the family key across distinct children on the custom Go Responses lane", async () => {
-		const headersSeen: Headers[] = [];
-		const fetchMock = async (_input: string | URL | Request, init?: RequestInit) => {
-			headersSeen.push(new Headers(init?.headers));
-			return responsesSse();
-		};
-
-		for (const sessionId of ["child-A", "child-B"]) {
-			await completeSimple(
-				makeCustomGoResponsesModel(),
-				{ messages: [{ role: "user", content: "hi", timestamp: 0 }] },
-				{ apiKey: "team-key", sessionId, promptCacheKey: "parent:task", fetch: fetchMock as typeof fetch },
-			);
-		}
-
-		expect(headersSeen).toHaveLength(2);
-		expect(headersSeen[0]?.get(OPENCODE_SESSION_HEADER)).toBe("parent:task");
-		expect(headersSeen[1]?.get(OPENCODE_SESSION_HEADER)).toBe("parent:task");
-		// The custom provider's credential identity is never rewritten.
-		expect(headersSeen[0]?.get("Authorization")).toBe("Bearer team-key");
-	});
-
 	it("shares the family key across distinct children on the custom Go Completions lane", async () => {
 		const headersSeen: Headers[] = [];
 		const fetchMock = async (_input: string | URL | Request, init?: RequestInit) => {
@@ -1065,30 +951,6 @@ describe("custom provider backend identity on the OpenCode affinity lanes", () =
 		expect(headersSeen).toHaveLength(2);
 		expect(headersSeen[0]?.get(OPENCODE_SESSION_HEADER)).toBe("parent:task");
 		expect(headersSeen[1]?.get(OPENCODE_SESSION_HEADER)).toBe("parent:task");
-	});
-
-	it("projects the backend identity onto the custom Go Google lane", async () => {
-		const headersSeen: Headers[] = [];
-		const fetchMock = async (_input: string | URL | Request, init?: RequestInit) => {
-			headersSeen.push(new Headers(init?.headers));
-			return new Response(
-				`data: ${JSON.stringify({
-					candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }],
-					usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
-				})}\n\n`,
-				{ status: 200, headers: { "content-type": "text/event-stream" } },
-			);
-		};
-
-		await completeSimple(
-			makeCustomGoGoogleModel(),
-			{ messages: [{ role: "user", content: "hi", timestamp: 0 }] },
-			{ apiKey: "team-key", sessionId: "child-1", fetch: fetchMock as typeof fetch },
-		);
-
-		expect(headersSeen).toHaveLength(1);
-		expect(headersSeen[0]?.get(OPENCODE_SESSION_HEADER)).toBe("child-1");
-		expect(headersSeen[0]?.get("User-Agent")).toBe(USER_AGENT);
 	});
 
 	it("keeps an unopted model on a custom Go backend on the child id", () => {

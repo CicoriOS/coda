@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Removed the upstream gateway attribution URL (`APP_URL`).
+
 ## [19.2.1] - 2026-11-25
 
 ### Added

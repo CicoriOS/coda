@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
-import { type ApiKey, getOpenRouterHeaders, withAuth } from "@oh-my-pi/pi-ai";
+import { type ApiKey, withAuth } from "@oh-my-pi/pi-ai";
 import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import { hostMatchesUrl } from "@oh-my-pi/pi-catalog/hosts";
 import {
@@ -11,6 +11,7 @@ import {
 	fetchWithRetry,
 	getFastembedCacheDir,
 	logger,
+	USER_AGENT,
 	withLoopPhase,
 } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
@@ -460,7 +461,7 @@ async function embedApiBatch(texts: readonly string[], role: EmbeddingRole): Pro
 		const response = await withAuth(apiKey, async key => {
 			const headers: Record<string, string> = {
 				"Content-Type": "application/json",
-				...getOpenRouterHeaders(),
+				"User-Agent": USER_AGENT,
 			};
 			if (key !== "") {
 				headers.Authorization = `Bearer ${key}`;

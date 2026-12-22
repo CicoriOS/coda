@@ -3,7 +3,7 @@
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import type { CatalogPolicyInputs } from "@oh-my-pi/pi-catalog/types";
 import { OPENAI_HEADERS } from "@oh-my-pi/pi-catalog/wire/codex";
-import { APP_NAME, APP_URL, USER_AGENT } from "@oh-my-pi/pi-utils";
+import { USER_AGENT } from "@oh-my-pi/pi-utils";
 
 /** Options controlling provider and protocol inference headers. */
 export interface InferenceHeaderOptions {
@@ -116,20 +116,13 @@ function setHeader(headers: Record<string, string>, name: string, value: string)
 }
 
 /**
- * Project omp's identity and authoritative conversation id onto the headers
- * understood by the active inference protocol and host.
+ * Project the conversation id onto the headers understood by the active protocol and host.
  */
 export function applyInferenceHeaders(headers: Record<string, string>, options: InferenceHeaderOptions): void {
 	// Wire identity: what the endpoint is, not which credential reaches it.
 	// A custom provider declaring `providerType` is that backend on the wire
 	// while its provider id stays authoritative for auth and the registry.
 	const backend = options.providerType ?? options.provider;
-	if (backend === "vercel-ai-gateway") {
-		// Vercel AI Gateway app attribution; caller/config headers take precedence.
-		setHeaderIfAbsent(headers, "http-referer", APP_URL);
-		setHeaderIfAbsent(headers, "x-title", APP_NAME);
-	}
-
 	const isOpenCode = backend === "opencode-go" || backend === "opencode-zen";
 	const sessionId = options.sessionId;
 	// The conversation id and the explicit cache key are independently

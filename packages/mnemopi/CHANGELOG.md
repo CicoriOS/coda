@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Embedding requests no longer send OpenRouter attribution or cache headers to custom endpoints.
+
 ## [19.1.0] - 2026-11-21
 
 ### Fixed

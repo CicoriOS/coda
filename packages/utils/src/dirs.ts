@@ -22,9 +22,6 @@ import { isBunTestRuntime } from "./test-runtime";
 /** The command name users type (the CGS build installs as `coda`); every hint that names the command prints it. */
 export const APP_NAME: string = "coda";
 
-/** Public homepage that inference gateways (OpenRouter, Vercel AI Gateway) credit omp traffic to. */
-export const APP_URL: string = "https://omp.sh/";
-
 /** Config directory name (e.g. ".omp") */
 export const CONFIG_DIR_NAME: string = ".omp";
 
