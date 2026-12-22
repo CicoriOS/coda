@@ -3,10 +3,8 @@
  *
  * An interactive launch hands its update check to {@link runAutoUpdate}. When
  * the check finds a newer release, the launch spawns a detached worker
- * (`__omp_worker_auto_update`) that installs it exactly as `omp update` would,
- * through whatever owns the install (build-service binary, bun, npm, Homebrew,
- * mise), while the launch shows the progress after the welcome banner's version
- * label. The worker outlives the session, so quitting mid-download never
+ * (`__omp_worker_auto_update`) that installs the Coda package as `coda update`
+ * would. The worker outlives the session, so quitting mid-install never
  * strands a half-run package manager; the next launch simply starts the new
  * build.
  *
@@ -17,12 +15,6 @@
  * is free. A finished attempt at a version holds off the next attempt at it for
  * {@link RETRY_AFTER_MS}; meanwhile a failed one falls back to the startup
  * notice.
- *
- * Running sessions keep their files: a binary install renames the running
- * `omp.exe` aside (Windows permits that for a mapped image, not an overwrite)
- * and leaves the backup to a later sweep, and the natives loader runs each
- * release's `.node` from a per-version copy under `~/.omp/natives/`, so bun and
- * npm can replace the `node_modules` copy an old session would otherwise lock.
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -57,22 +49,17 @@ const TARGET_ENV = "OMP_AUTO_UPDATE_TARGET";
 /** How often a launch re-reads the status file while a worker runs. */
 const POLL_MS = 250;
 
-/** Least time between two progress writes in the same phase. */
-const PROGRESS_WRITE_MS = 200;
-
 /** A finished attempt at a version holds off the next attempt at that version this long. */
 export const RETRY_AFTER_MS = 6 * 60 * 60_000;
 
-/** Hard stop for a worker; a binary download alone gives up after 15 minutes. */
 const WORKER_DEADLINE_MS = 30 * 60_000;
 
 /** Worker phases; `done`, `current`, and `failed` end a run. */
-export type AutoUpdatePhase = "checking" | "downloading" | "installing" | "done" | "current" | "failed";
+export type AutoUpdatePhase = "checking" | "installing" | "done" | "current" | "failed";
 
 /** Every worker phase, mapped to whether it ends a run. */
 const PHASE_IS_FINAL: Record<AutoUpdatePhase, boolean> = {
 	checking: false,
-	downloading: false,
 	installing: false,
 	done: true,
 	current: true,
@@ -86,9 +73,6 @@ export interface AutoUpdateState {
 	target?: string;
 	/** Version being installed, or (`done`) the version the PATH launcher now reports. */
 	version?: string;
-	/** Bytes downloaded so far of `total` (`downloading`). */
-	received?: number;
-	total?: number;
 	/** Why the run failed. */
 	error?: string;
 	/** `Date.now()` at the write. */
@@ -135,8 +119,6 @@ function parseState(text: string): AutoUpdateState | undefined {
 		phase: value.phase,
 		target: optionalString(value.target),
 		version: optionalString(value.version),
-		received: typeof value.received === "number" ? value.received : undefined,
-		total: typeof value.total === "number" ? value.total : undefined,
 		error: optionalString(value.error),
 		at: value.at,
 	};
@@ -161,12 +143,6 @@ export function describeAutoUpdate(state: AutoUpdateState): VersionUpdate | null
 		case "checking":
 		case "installing":
 			return { phase: "updating", version };
-		case "downloading":
-			return {
-				phase: "updating",
-				version,
-				fraction: state.total ? (state.received ?? 0) / state.total : undefined,
-			};
 		case "done":
 			return compareVersions(version, VERSION) > 0 ? { phase: "ready", version } : null;
 		case "failed":
@@ -282,11 +258,8 @@ async function follow(file: string, sinks: AutoUpdateSinks, spawned?: SpawnedWor
 	if (outcome?.phase === "failed") sinks.notify(outcome.version);
 }
 
-/** Serialized status writes with download progress throttled; only the lock holder makes them. */
 class StatusWriter {
 	#queue: Promise<void> = Promise.resolve();
-	#phase: AutoUpdatePhase | undefined;
-	#writtenAt = 0;
 	/** Version the install reported last, kept for a failure that names none. */
 	version: string | undefined;
 
@@ -297,8 +270,6 @@ class StatusWriter {
 
 	put(update: StateUpdate): Promise<void> {
 		const state: AutoUpdateState = { ...update, target: this.target, at: Date.now() };
-		this.#phase = state.phase;
-		this.#writtenAt = state.at;
 		const text = JSON.stringify(state);
 		this.#queue = this.#queue
 			.then(() => Bun.write(this.file, text))
@@ -311,8 +282,6 @@ class StatusWriter {
 
 	progress(progress: UpdateProgress): void {
 		this.version = progress.version;
-		const complete = progress.phase === "downloading" && progress.received >= progress.total;
-		if (progress.phase === this.#phase && !complete && Date.now() - this.#writtenAt < PROGRESS_WRITE_MS) return;
 		void this.put(progress);
 	}
 }
@@ -323,8 +292,6 @@ async function settle(outcome: UpdateOutcome): Promise<StateUpdate> {
 		case "current":
 		case "available":
 			return { phase: "current" };
-		case "unsupported":
-			return { phase: "failed", error: outcome.reason };
 		case "installed": {
 			const { actual, path: launcher } = await verifyInstalledVersion(outcome.version);
 			if (actual !== undefined && compareVersions(actual, VERSION) > 0) {

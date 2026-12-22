@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Updates now use only `@cicori/coda`. Removed upstream channels, binary installers and automatic WebKit downloads; installed WebKit engines remain usable.
 - Removed vendor priority lists for model roles and commit generation. Role aliases and explicit retry chains still work.
 - Model selectors resolve slash-containing ids from registrations rather than a local vendor catalog.
 - Removed direct provider Files API uploads, credentials and remote deletion from the image broker and `images` command. URL destinations and inline fallback remain available.

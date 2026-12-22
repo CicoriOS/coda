@@ -31,11 +31,6 @@ describe("auto-update banner status", () => {
 			phase: "updating",
 			version: NEWER,
 		});
-		expect(describeAutoUpdate({ phase: "downloading", version: NEWER, received: 25, total: 100, at })).toEqual({
-			phase: "updating",
-			version: NEWER,
-			fraction: 0.25,
-		});
 		expect(describeAutoUpdate({ phase: "failed", target: NEWER, at })).toEqual({ phase: "failed", version: NEWER });
 		expect(describeAutoUpdate({ phase: "current", target: NEWER, at })).toBeNull();
 	});
