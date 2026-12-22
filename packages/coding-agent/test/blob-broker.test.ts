@@ -332,20 +332,13 @@ describe("ImageUrlService", () => {
 });
 
 describe("supportsRemoteImageUrls", () => {
-	it("admits verified url-fetching surfaces and refuses shared-API lookalikes", () => {
-		expect(supportsRemoteImageUrls(anthropicModel)).toBe(true);
-		expect(supportsRemoteImageUrls(makeModel("openai-codex-responses", "openai-codex"))).toBe(true);
-		expect(supportsRemoteImageUrls(makeModel("openai-responses", "xai"))).toBe(true);
-		expect(supportsRemoteImageUrls(makeModel("google-gemini-cli", "google-antigravity"))).toBe(true);
-		// Same API shape, backend that cannot fetch arbitrary URLs.
-		expect(supportsRemoteImageUrls(makeModel("anthropic-messages", "opencode"))).toBe(false);
-		// Moonshot-native hosts reject remote image URLs on both transports
-		// ("unsupported image url" 400) despite the openai-completions catalog api.
-		expect(supportsRemoteImageUrls(makeModel("openai-completions", "kimi-code"))).toBe(false);
-		expect(supportsRemoteImageUrls(makeModel("anthropic-messages", "kimi-code"))).toBe(false);
-		expect(supportsRemoteImageUrls(makeModel("openai-completions", "moonshot"))).toBe(false);
-		expect(supportsRemoteImageUrls(makeModel("google-gemini-cli", "google-gemini-cli"))).toBe(false);
-		expect(supportsRemoteImageUrls(makeModel("bedrock-converse-stream", "amazon-bedrock"))).toBe(false);
+	it("gates URL mirrors on channel API and image input", () => {
+		expect(supportsRemoteImageUrls(makeModel("anthropic-messages", "cgs-claude"))).toBe(true);
+		expect(supportsRemoteImageUrls(makeModel("openai-codex-responses", "cgs-codex"))).toBe(true);
+		expect(supportsRemoteImageUrls(makeModel("openai-completions", "cgs-openai"))).toBe(true);
+		expect(supportsRemoteImageUrls(makeModel("google-gemini-cli", "cgs-antigravity"))).toBe(true);
+		expect(supportsRemoteImageUrls({ ...anthropicModel, input: ["text"] })).toBe(false);
+		expect(supportsRemoteImageUrls(makeModel("openai-responses", "custom"))).toBe(false);
 	});
 });
 

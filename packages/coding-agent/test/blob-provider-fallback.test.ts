@@ -11,8 +11,8 @@ import { wrapStreamFnWithBlobUrlFallback } from "@oh-my-pi/pi-coding-agent/blob-
 const model: Model = buildModel({
 	id: "gpt-4.1",
 	name: "GPT 4.1",
-	api: "openai-responses",
-	provider: "openai",
+	api: "openai-completions",
+	provider: "cgs-openai",
 	baseUrl: "https://api.openai.com/v1",
 	reasoning: false,
 	input: ["text", "image"],
@@ -42,7 +42,7 @@ function message(text: string, stopReason: "stop" | "error" = "stop"): Assistant
 	};
 }
 
-function imageContext(channel: "native" | "url" | "inline"): Context {
+function imageContext(channel: "url" | "inline"): Context {
 	return {
 		messages: [
 			{
@@ -53,7 +53,6 @@ function imageContext(channel: "native" | "url" | "inline"): Context {
 						data: "aW1hZ2U=",
 						mimeType: "image/png",
 						...(channel !== "inline" ? { url: "https://images.test/blob" } : {}),
-						...(channel === "native" ? { providerFile: { provider: "openai" as const, id: "file_bad" } } : {}),
 					},
 				],
 				timestamp: 0,
@@ -62,12 +61,11 @@ function imageContext(channel: "native" | "url" | "inline"): Context {
 	};
 }
 
-function channelOf(context: Context): "native" | "url" | "inline" {
+function channelOf(context: Context): "url" | "inline" {
 	const first = context.messages[0];
 	if (!first || !Array.isArray(first.content)) throw new Error("missing image message");
 	const image = first.content.find(part => part.type === "image");
 	if (image?.type !== "image") throw new Error("missing image");
-	if (image.providerFile) return "native";
 	return image.url ? "url" : "inline";
 }
 
@@ -81,7 +79,6 @@ class FakeFallbackService extends ImageUrlService {
 	override async fallbackContext(context: Context, _model: Model): Promise<Context> {
 		const channel = channelOf(context);
 		this.fallbacks.push(channel);
-		if (channel === "native") return imageContext("url");
 		return imageContext("inline");
 	}
 }
@@ -109,8 +106,8 @@ async function eventTypes(stream: AssistantMessageEventStream): Promise<string[]
 	return events;
 }
 
-describe("provider-file stream fallback", () => {
-	it("recovers native to URL to inline without duplicate start events", async () => {
+describe("image URL stream fallback", () => {
+	it("recovers inline without duplicate start events", async () => {
 		const calls: string[] = [];
 		const base: StreamFn = (_model, context) => {
 			const channel = channelOf(context);
@@ -120,25 +117,11 @@ describe("provider-file stream fallback", () => {
 		const service = new FakeFallbackService();
 		const wrapped = wrapStreamFnWithBlobUrlFallback(base, () => service);
 
-		const events = await eventTypes(await wrapped(model, imageContext("native")));
+		const events = await eventTypes(await wrapped(model, imageContext("url")));
 
-		expect(calls).toEqual(["native", "url", "inline"]);
-		expect(service.fallbacks).toEqual(["native", "url"]);
+		expect(calls).toEqual(["url", "inline"]);
+		expect(service.fallbacks).toEqual(["url"]);
 		expect(events).toEqual(["start", "done"]);
-	});
-
-	it("removes a rejected native handle and stops after URL succeeds", async () => {
-		const seen: Context[] = [];
-		const base: StreamFn = (_model, context) => {
-			seen.push(context);
-			return scriptedStream(seen.length === 1 ? "error" : "success");
-		};
-		const service = new FakeFallbackService();
-		const wrapped = wrapStreamFnWithBlobUrlFallback(base, () => service);
-
-		expect(await eventTypes(await wrapped(model, imageContext("native")))).toEqual(["start", "done"]);
-		expect(seen.map(channelOf)).toEqual(["native", "url"]);
-		expect(service.fallbacks).toEqual(["native"]);
 	});
 
 	it("limits restored inline screenshot bytes before retrying a failed URL request", async () => {
@@ -201,9 +184,9 @@ describe("provider-file stream fallback", () => {
 		const service = new FakeFallbackService();
 		const wrapped = wrapStreamFnWithBlobUrlFallback(base, () => service);
 
-		const events = await eventTypes(await wrapped(model, imageContext("native")));
+		const events = await eventTypes(await wrapped(model, imageContext("url")));
 
-		expect(calls).toEqual(["native"]);
+		expect(calls).toEqual(["url"]);
 		expect(service.fallbacks).toEqual([]);
 		expect(events).toEqual(["start", "text_start", "text_delta", "error"]);
 	});

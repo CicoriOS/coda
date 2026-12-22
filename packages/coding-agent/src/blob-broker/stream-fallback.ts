@@ -1,5 +1,5 @@
 /**
- * Transparent provider-file to URL to inline recovery for image requests.
+ * Transparent URL to inline recovery for image requests.
  * Retries are allowed only before the provider emits content, keeping the
  * consumer-facing stream single and ordered.
  */
@@ -9,18 +9,17 @@ import type { Context } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { logger } from "@oh-my-pi/pi-utils";
 import { clampProviderContextImageBytes } from "../session/provider-image-budget";
-import { contextHasImageUrls, contextHasProviderFiles } from "./context-images";
+import { contextHasImageUrls } from "./context-images";
 import type { ImageUrlService } from "./service";
 
-type ImageSource = "provider-file" | "url" | "inline";
+type ImageSource = "url" | "inline";
 
 function imageSource(context: Context): ImageSource {
-	if (contextHasProviderFiles(context)) return "provider-file";
 	return contextHasImageUrls(context) ? "url" : "inline";
 }
 
 /**
- * Wrap `base` with provider-file then URL then inline recovery. `resolveBroker`
+ * Wrap `base` with URL then inline recovery. `resolveBroker`
  * is consulted per request so live settings changes swap the service.
  */
 export function wrapStreamFnWithBlobUrlFallback(
@@ -28,7 +27,7 @@ export function wrapStreamFnWithBlobUrlFallback(
 	resolveBroker: () => ImageUrlService | undefined,
 ): StreamFn {
 	return (model, context, options) => {
-		if (!contextHasProviderFiles(context) && !contextHasImageUrls(context)) return base(model, context, options);
+		if (!contextHasImageUrls(context)) return base(model, context, options);
 		const broker = resolveBroker();
 		if (!broker) return base(model, context, options);
 

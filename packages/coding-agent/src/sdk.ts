@@ -90,7 +90,6 @@ import { bindEffects, combine } from "./config/registry";
 import { Settings } from "./config/settings";
 import { daemonMutex } from "./daemon/modules/mutex";
 import "./discovery";
-import { resolveProviderFileCredential } from "./blob-broker/provider-files";
 import { LiveImageUrlService } from "./blob-broker/service";
 import { wrapStreamFnWithBlobUrlFallback } from "./blob-broker/stream-fallback";
 import { initializeWithSettings } from "./discovery";
@@ -4566,11 +4565,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// instead of inline base64. Decoration runs LAST among image transforms so
 		// the served bytes are exactly the bytes that would have shipped inline.
 		// Live-bound: `images.urls.*` changes rebuild the service between requests.
-		const blobBroker = new LiveImageUrlService(
-			settings,
-			() => sessionManager.getCwd(),
-			model => resolveProviderFileCredential(modelRegistry, model, providerSessionId),
-		);
+		const blobBroker = new LiveImageUrlService(settings, () => sessionManager.getCwd());
 		disposeCallbacks.add(() => blobBroker.dispose());
 		// Always installed; the getter-backed options are snapshotted per request,
 		// so `snapcompact.*` changes apply on the next call (a no-op while both are off).

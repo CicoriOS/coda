@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed direct provider Files API uploads, credentials and remote deletion from the image broker and `images` command. URL destinations and inline fallback remain available.
 - Removed bundled model suggestions from shell completion and legacy extension exports for the model catalog and standard Responses.
 - Removed vendor default model selection and unlisted Bedrock inference profiles. Automatic selection follows registered model order.
 - Removed built-in model catalogs, models.yml providers, endpoint discovery and model-list caches. The registry and its worker mirrors use explicit model registrations only.
