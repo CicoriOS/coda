@@ -31,7 +31,6 @@ function captureBase(): { fn: StreamFn; calls: Array<{ options?: SimpleStreamOpt
 
 const stubModel = {} as unknown as Model;
 const stubCodexModel = { api: "openai-codex-responses" } as unknown as Model;
-const stubResponsesModel = { api: "openai-responses" } as unknown as Model;
 const stubContext = { messages: [], tools: [], systemPrompt: [] } as unknown as Context;
 
 /** Base64 PNG whose IHDR declares `width`x`height`; the pixel data is irrelevant to sizing. */
@@ -96,18 +95,8 @@ describe("createSettingsAwareStreamFn", () => {
 			for (const api of ["openrouter", "anthropic-messages"] as const) {
 				expect(resolveWebsocketPreference(settings, { api } as Model)).toBeUndefined();
 			}
-			expect(resolveWebsocketPreference(settings, stubResponsesModel)).toBe(false);
 			expect(resolveWebsocketPreference(settings, undefined)).toBeUndefined();
 		}
-	});
-
-	it("treats standard Responses settings, model and request false as independent vetoes", () => {
-		const enabled = Settings.isolated({ "providers.openaiResponsesWebsockets": true });
-		const disabled = Settings.isolated({ "providers.openaiResponsesWebsockets": false });
-		expect(resolveWebsocketPreference(disabled, { ...stubResponsesModel, preferWebsockets: true }, true)).toBe(false);
-		expect(resolveWebsocketPreference(enabled, { ...stubResponsesModel, preferWebsockets: false }, true)).toBe(false);
-		expect(resolveWebsocketPreference(enabled, { ...stubResponsesModel, preferWebsockets: true }, false)).toBe(false);
-		expect(resolveWebsocketPreference(enabled, stubResponsesModel)).toBe(true);
 	});
 
 	it("applies provider settings to the forwarded options when caller omits them", () => {
@@ -140,15 +129,13 @@ describe("createSettingsAwareStreamFn", () => {
 		expect(calls[0]?.options?.hideThinkingSummary).toBe(true);
 	});
 
-	it("sends low text verbosity to Codex and Responses unless the setting or caller overrides it", () => {
+	it("sends low text verbosity to Codex unless the setting or caller overrides it", () => {
 		const { fn: defaultBase, calls: defaultCalls } = captureBase();
 		const defaultWrapped = createSettingsAwareStreamFn(Settings.isolated({}), defaultBase);
 
 		defaultWrapped(stubCodexModel, stubContext, undefined);
-		defaultWrapped(stubResponsesModel, stubContext, undefined);
 
 		expect(defaultCalls[0]?.options?.textVerbosity).toBe("low");
-		expect(defaultCalls[1]?.options?.textVerbosity).toBe("low");
 
 		const { fn: base, calls } = captureBase();
 		const wrapped = createSettingsAwareStreamFn(Settings.isolated({ textVerbosity: "medium" }), base);
@@ -304,56 +291,6 @@ describe("createSettingsAwareStreamFn", () => {
 		expect(calls[0]?.options?.maxTokens).toBeLessThan(9_000);
 		// The other model's prompt is a few tokens, so it keeps the transport default.
 		expect(calls[1]?.options?.maxTokens).toBeUndefined();
-	});
-
-	it("does not fit the output cap over reasoning a cold Responses session leaves out", () => {
-		const copilot: Model = {
-			...getBundledModel("github-copilot", "gpt-5.4"),
-			contextWindow: 10_000,
-			maxTokens: 9_000,
-		};
-		const context = replayedReasoningContext(copilot);
-		const { fn: base, calls } = captureBase();
-		const wrapped = createSettingsAwareStreamFn(Settings.isolated({}), base);
-
-		// Fresh session state on a connection-bound host: the first request rebuilds
-		// the turn from its text, so its prompt is a few tokens.
-		wrapped(copilot, context, { apiKey: "k", providerSessionState: new Map() });
-		// Without session state the request replays the reasoning.
-		wrapped(copilot, context, { apiKey: "k" });
-
-		expect(calls[0]?.options?.maxTokens).toBeUndefined();
-		expect(calls[1]?.options?.maxTokens).toBeLessThan(9_000);
-	});
-
-	it("fits a cold request that may wait for a provider slot as replaying", () => {
-		const copilot: Model = {
-			...getBundledModel("github-copilot", "gpt-5.4"),
-			contextWindow: 10_000,
-			maxTokens: 9_000,
-		};
-		const context = replayedReasoningContext(copilot);
-		const { fn: base, calls } = captureBase();
-		const queued = createSettingsAwareStreamFn(
-			Settings.isolated({ "providers.maxInFlightRequests": { "github-copilot": 1 } }),
-			base,
-		);
-
-		// The request is built when it gets a slot, after a concurrent response may
-		// have warmed the session, so the cap leaves room for the replayed reasoning.
-		queued(copilot, context, { apiKey: "k", providerSessionState: new Map() });
-		// Control: a limit on another provider does not hold this request back.
-		const elsewhere = createSettingsAwareStreamFn(
-			Settings.isolated({ "providers.maxInFlightRequests": { openrouter: 1 } }),
-			base,
-		);
-		elsewhere(copilot, context, { apiKey: "k", providerSessionState: new Map() });
-		// Explicit transport preference cannot change native-history accounting.
-		queued(copilot, context, { apiKey: "k", providerSessionState: new Map(), preferWebsockets: true });
-
-		expect(calls[0]?.options?.maxTokens).toBeLessThan(9_000);
-		expect(calls[1]?.options?.maxTokens).toBeUndefined();
-		expect(calls[2]?.options?.maxTokens).toBeLessThan(9_000);
 	});
 
 	describe("providers.anthropic.serverSideFallback (opt-in)", () => {

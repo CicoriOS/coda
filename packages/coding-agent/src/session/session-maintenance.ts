@@ -67,7 +67,6 @@ import type {
 import { completeSimple } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { replaysNativeResponsesHistory } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import { resolvePromptCacheLookback } from "@oh-my-pi/pi-catalog/compat/prompt-cache-lookback";
 import { modelsAreEqual } from "@oh-my-pi/pi-catalog/models";
@@ -1070,16 +1069,6 @@ export class SessionMaintenance {
 	}
 
 	/**
-	 * Whether the next request replays this turn's native Responses payload, so
-	 * its reasoning travels on the wire regardless of what `content` holds. The
-	 * same decision the tokenizer counts with, resolved from the live provider
-	 * session state exactly as the request resolves it.
-	 */
-	#replaysNativeHistory(message: AssistantMessage, nativeHistoryReplay: boolean): boolean {
-		return replaysNativeResponsesHistory(message, this.#model, { nativeHistoryReplay });
-	}
-
-	/**
 	 * Surgically reduce context by dropping heavy content ("shake").
 	 *
 	 * - `images` delegates to {@link dropImages}.
@@ -1127,7 +1116,6 @@ export class SessionMaintenance {
 			let anchoredTokensRemoved = 0;
 			const countOptions = { excludeEncryptedReasoning: true } as const;
 			const model = this.#host.model();
-			const nativeHistoryReplay = openAIResponsesReplaysNativeHistory(model, this.#host.providerSessionState);
 			for (const [index, entry] of branchEntries.entries()) {
 				let saved: number;
 				if (entry.type === "message" && entry.message.role === "assistant") {
@@ -1139,7 +1127,7 @@ export class SessionMaintenance {
 					if (dropped === 0) continue;
 					// The native payload still supplies this turn; removing its typed
 					// blocks would not change what the provider receives.
-					if (this.#replaysNativeHistory(message, nativeHistoryReplay)) {
+					if (replaysNativeResponsesHistory(message, model)) {
 						replayedBlocks += dropped;
 						continue;
 					}
@@ -4932,15 +4920,10 @@ export class SessionMaintenance {
 		// Provider usage describes the active model's last request, so the failed
 		// turn comes off it at the active model's count. The local floor counts
 		// what `model` itself would be sent: another reader drops the active
-		// model's natively replayed reasoning, a cold session drops its own, and
+		// model's natively replayed reasoning, and
 		// a reader without image input gets each archive as text.
 		const providerExcludedTokens = activeExcludedMessage ? this.#tokenizer.countMessage(activeExcludedMessage) : 0;
-		const tokenizerOptions = {
-			nativeHistoryReplay: openAIResponsesReplaysNativeHistory(model, this.#host.providerSessionState),
-		};
-		const tokenizer = this.#tokenizer.countsAlike(model, tokenizerOptions)
-			? this.#tokenizer
-			: new Tokenizer(model, tokenizerOptions);
+		const tokenizer = this.#tokenizer.countsAlike(model) ? this.#tokenizer : new Tokenizer(model);
 		const storedExcludedTokens = activeExcludedMessage
 			? tokenizer.countMessage(activeExcludedMessage, { excludeEncryptedReasoning: true })
 			: 0;

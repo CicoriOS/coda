@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the standard Responses WebSocket setting. Codex keeps its own transport preference.
 - `web_search` and `q` use only the Chorus web model. Removed local search providers, fallback chains, the `--model` override, and the Grok X reader.
 - Removed Apple on-device model detection and the Kimi protocol setting.
 - `/logout` removes the selected provider login without a second picker. RPC `logout` takes only `providerId`; `get_logout_accounts` was removed.

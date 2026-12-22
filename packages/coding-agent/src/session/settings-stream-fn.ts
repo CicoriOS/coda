@@ -12,7 +12,6 @@
  */
 import { fitOutputTokensToContextWindow, type StreamFn, Tokenizer } from "@oh-my-pi/pi-agent-core";
 import { type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
-import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import { serverSideFallbackModels } from "@oh-my-pi/pi-catalog/compat/server-side-fallback";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { Settings } from "../config/settings";
@@ -28,7 +27,6 @@ import {
 	cfgProvidersMaxInFlightRequests,
 	cfgProvidersOpenaiCodexDaybreak,
 	cfgProvidersOpenaiLiveSteering,
-	cfgProvidersOpenaiResponsesWebsockets,
 	cfgProvidersOpenaiWebsockets,
 	cfgProvidersOpenrouterVariant,
 	cfgProvidersStreamFirstEventTimeoutSeconds,
@@ -38,19 +36,11 @@ import {
 	validateProviderMaxInFlightRequests,
 } from "./settings";
 
-/** Apply each API's setting once; standard Responses preferences can only narrow it. */
 export function resolveWebsocketPreference(
 	settings: Settings,
 	model: Model | undefined,
 	requestPreference?: boolean,
 ): boolean | undefined {
-	if (model?.api === "openai-responses") {
-		return (
-			cfgProvidersOpenaiResponsesWebsockets.get(settings) &&
-			model.preferWebsockets !== false &&
-			requestPreference !== false
-		);
-	}
 	if (model?.api !== "openai-codex-responses") return requestPreference;
 	const setting = cfgProvidersOpenaiWebsockets.get(settings);
 	return requestPreference ?? (setting === "on" ? true : setting === "off" ? false : undefined);
@@ -78,8 +68,7 @@ export interface SettingsStreamSlowModeContext {
  * Build a {@link StreamFn} that reads provider routing/guard settings from
  * `settings` per call and forwards to `base` (defaults to `streamSimple`).
  *
- * Caller-supplied `streamOptions` normally win. Standard Responses WS requires
- * its opt-in setting and honors either explicit false; the output cap is lowered
+ * Caller-supplied `streamOptions` normally win. The output cap is lowered
  * when prompt plus cap would exceed the model's context window (see
  * {@link fitOutputTokensToContextWindow}); every request this session drives,
  * including side turns like `/btw`, goes through here.
@@ -89,18 +78,13 @@ export function createSettingsAwareStreamFn(
 	base: StreamFn = streamSimple,
 	slowModeContext?: SettingsStreamSlowModeContext,
 ): StreamFn {
-	// One tokenizer per reading model and native-history replay state, so
-	// per-message counts are reused across requests: its prices (images,
-	// replayed thinking and reasoning) belong to that model and request state.
+	// Reuse message counts only for the model whose pricing and replay rules produced them.
 	const tokenizers = new Map<string, Tokenizer>();
 	return (model, context, streamOptions) => {
 		const openrouterRoutingPreset = cfgProvidersOpenrouterVariant.get(settings);
 		const openrouterVariant =
 			openrouterRoutingPreset && openrouterRoutingPreset !== "default" ? openrouterRoutingPreset : undefined;
-		const textVerbosity =
-			model.api === "openai-codex-responses" || model.api === "openai-responses"
-				? cfgTextVerbosity.get(settings)
-				: undefined;
+		const textVerbosity = model.api === "openai-codex-responses" ? cfgTextVerbosity.get(settings) : undefined;
 		// "auto" leaves the option unset so provider defaults and the
 		// PI_CACHE_RETENTION env override keep working; anything else is an
 		// explicit per-request retention (long restores 1h Anthropic TTLs and
@@ -142,17 +126,10 @@ export function createSettingsAwareStreamFn(
 		const maxInFlightRequests = validateProviderMaxInFlightRequests(
 			streamOptions?.maxInFlightRequests ?? cfgProvidersMaxInFlightRequests.get(settings),
 		);
-		// A cold Responses session rebuilds turns without their encrypted reasoning.
-		// A request that may wait for a provider slot is built when it gets one,
-		// after a concurrent response may have warmed the session, so it is
-		// fitted as replaying.
-		const nativeHistoryReplay =
-			Object.hasOwn(maxInFlightRequests, model.provider) ||
-			openAIResponsesReplaysNativeHistory(model, streamOptions?.providerSessionState);
-		const tokenizerKey = `${model.provider}\0${model.api}\0${model.id}\0${nativeHistoryReplay}`;
+		const tokenizerKey = `${model.provider}\0${model.api}\0${model.id}`;
 		let tokenizer = tokenizers.get(tokenizerKey);
 		if (!tokenizer) {
-			tokenizer = new Tokenizer(model, { nativeHistoryReplay });
+			tokenizer = new Tokenizer(model);
 			tokenizers.set(tokenizerKey, tokenizer);
 		}
 		const maxTokens = fitOutputTokensToContextWindow(model, context, streamOptions?.maxTokens, tokenizer);

@@ -2063,15 +2063,6 @@ export function getReplayableNativeResponsesHistoryItems(
 }
 
 /**
- * Whether a request puts those items on the wire: a warm provider session
- * always does, a cold one (`nativeHistoryReplay` false) only when nothing in
- * them is bound to one connection ({@link isColdReplayableResponsesTurn}).
- */
-export function replaysNativeResponsesTurn(replay: ResponseInput, nativeHistoryReplay: boolean): boolean {
-	return nativeHistoryReplay || isColdReplayableResponsesTurn(replay);
-}
-
-/**
  * Whether a request for `model` replays this assistant turn's native Responses
  * history, so the turn reaches the wire as `providerPayload` items and its
  * `content` blocks are not sent at all. The one replay decision shared by
@@ -2089,10 +2080,8 @@ export function replaysNativeResponsesTurn(replay: ResponseInput, nativeHistoryR
 export function replaysNativeResponsesHistory(
 	message: AssistantMessage,
 	model: Pick<Model, "api" | "provider" | "id"> | null | undefined,
-	options: { nativeHistoryReplay?: boolean } = {},
 ): boolean {
-	const replay = getReplayableNativeResponsesHistoryItems(message, model);
-	return replay !== undefined && replaysNativeResponsesTurn(replay, options.nativeHistoryReplay ?? true);
+	return getReplayableNativeResponsesHistoryItems(message, model) !== undefined;
 }
 
 export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInputOptions<TApi>): ResponseInput {

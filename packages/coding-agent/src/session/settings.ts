@@ -1201,18 +1201,6 @@ export const cfgProvidersOpenaiWebsockets = register({
 	},
 });
 
-export const cfgProvidersOpenaiResponsesWebsockets = register({
-	id: "providers.openaiResponsesWebsockets",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "providers",
-		group: "Protocol",
-		label: "OpenAI Responses WebSockets",
-		description: "Opt in for catalog-supported standard Responses models; model or request false disables it",
-	},
-});
-
 export const cfgProvidersOpenaiLiveSteering = register({
 	id: "providers.openaiLiveSteering",
 	type: "boolean",

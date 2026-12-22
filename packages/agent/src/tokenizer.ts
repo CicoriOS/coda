@@ -4,7 +4,6 @@ import { completionsDropsOwnThinking, isLiteLLMThinkingSignature } from "@oh-my-
 import {
 	getNativeResponsesHistoryItems,
 	getReplayableNativeResponsesHistoryItems,
-	replaysNativeResponsesTurn,
 } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import {
 	dropsForeignReasoningPayload,
@@ -119,17 +118,6 @@ function reasoningReplayReader(model: TokenizerModel | null | undefined): ModelI
 export function reasoningReplayKey(model: TokenizerModel | null | undefined): string {
 	const reader = reasoningReplayReader(model);
 	return reader ? `${reader.api}\0${reader.provider}\0${reader.id}` : "";
-}
-
-/** Request state a {@link Tokenizer} counts for, beyond its model. */
-export interface TokenizerOptions {
-	/**
-	 * Whether the request replays native Responses history (pi-ai's
-	 * `openAIResponsesReplaysNativeHistory`). A cold session rebuilds a turn
-	 * holding encrypted reasoning from its text and tool calls, without the
-	 * reasoning or its signature. Default: true.
-	 */
-	nativeHistoryReplay?: boolean;
 }
 
 /**
@@ -280,8 +268,6 @@ export class Tokenizer {
 	readonly reasoningReplayKey: string;
 	/** How the reader bills replayed signed thinking (catalog `thinking-replay-tokens`). */
 	readonly thinkingReplayTokens: ThinkingReplayTokens;
-	/** Whether the counted request replays native Responses history; see {@link TokenizerOptions}. */
-	readonly nativeHistoryReplay: boolean;
 
 	/** Exact counts only; byte fallbacks remain mode-dependent and uncached. */
 	readonly #nativeCounts = new LRUCache<string, number>({
@@ -299,15 +285,7 @@ export class Tokenizer {
 	 * count.
 	 */
 	#estimates = new WeakMap<AgentMessage, MessageEstimate>();
-
-	/**
-	 * Counts what `streamSimple` sends `model`. Its catalog compat decides
-	 * whether Responses reasoning history is filtered: `streamOpenAIResponses`'
-	 * per-request `filterReasoningHistory` override is a debugging hook
-	 * `streamSimple` never forwards, so a caller using it passes `model` with
-	 * that compat set.
-	 */
-	constructor(model?: TokenizerModel | null, options?: TokenizerOptions) {
+	constructor(model?: TokenizerModel | null) {
 		this.#encoding = tokenizerEncodingForModel(model);
 		this.#frameBilling = snapcompact.frameBilling(model ?? undefined);
 		this.frameBillingKey = snapcompact.frameBillingKey(this.#frameBilling);
@@ -323,7 +301,6 @@ export class Tokenizer {
 				model.thinking?.prefixBinding === true);
 		this.reasoningReplayKey = reasoningReplayKey(model);
 		this.thinkingReplayTokens = resolveThinkingReplayTokens(model ?? {});
-		this.nativeHistoryReplay = options?.nativeHistoryReplay ?? true;
 	}
 
 	get encoding(): natives.Encoding | null {
@@ -675,7 +652,7 @@ export class Tokenizer {
 		// The request decides whether the payload goes on the wire; `/shake` reads
 		// that same decision, so a kept turn and a billed turn always agree.
 		const replay = getReplayableNativeResponsesHistoryItems(message, this.#reasoningReader);
-		if (!replay || !replaysNativeResponsesTurn(replay, this.nativeHistoryReplay)) return 0;
+		if (!replay) return 0;
 		// Then the amount: nothing reasoning-shaped survives to price, or the turn is
 		// dropped whole as truncated thinking, so it sends no reasoning and no
 		// signature either. An answer-only payload replays with neither.
@@ -685,8 +662,8 @@ export class Tokenizer {
 		return message.usage?.reasoningTokens ?? null;
 	}
 
-	/** Whether a Tokenizer built for `model` with `options` would count every message as this one does. */
-	countsAlike(model: TokenizerModel | null | undefined, options?: TokenizerOptions): boolean {
+	/** Whether a Tokenizer built for `model` would count every message as this one does. */
+	countsAlike(model: TokenizerModel | null | undefined): boolean {
 		return (
 			tokenizerEncodingForModel(model) === this.#encoding &&
 			snapcompact.frameBillingKey(snapcompact.frameBilling(model ?? undefined)) === this.frameBillingKey &&
@@ -694,8 +671,7 @@ export class Tokenizer {
 			filtersReasoningHistory(model) === this.#filtersReasoningHistory &&
 			rebuiltThinkingTurns(model) === this.#rebuiltThinkingTurns &&
 			resolveThinkingReplayTokens(model ?? {}) === this.thinkingReplayTokens &&
-			completionsDropsOwnThinking(model) === this.#dropsCompletionsThinking &&
-			(options?.nativeHistoryReplay ?? true) === this.nativeHistoryReplay
+			completionsDropsOwnThinking(model) === this.#dropsCompletionsThinking
 		);
 	}
 

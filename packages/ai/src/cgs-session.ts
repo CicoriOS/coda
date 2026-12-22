@@ -6,8 +6,8 @@
 // import of omp internals; the resolver maps (provider, session id) to the id to put on the wire for the current
 // epoch. Every model call funnels through `streamDispatch`, so the main agent, subagents, compaction and side
 // requests all follow the same switch, each with its own `providerSessionState`.
+import { clearAnthropicFastModeFallback, resetAnthropicThreads } from "./providers/anthropic-state";
 import { getAntigravityProviderSessionState } from "./providers/google-gemini-cli";
-import { resetAccountScopedProviderSessionState } from "./provider-session-state";
 import type { ProviderSessionState } from "./types";
 
 const IDENTITY_HOOK = Symbol.for("cgscli.sessionIdentity");
@@ -24,13 +24,10 @@ interface IdentityOptions {
 	providerSessionState?: Map<string, ProviderSessionState>;
 }
 
-/**
- * What a channel remembers about the previous identity and must not carry into the next one: Claude's message-thread
- * chains and the other account-scoped records omp itself forgets on an account switch, and the Antigravity
- * agent/trajectory/session ids (conversation-scoped to omp, identity to the relay).
- */
+/** Drop Claude threads, fast-mode fallback and Antigravity trajectory IDs on a relay identity switch. */
 function forgetPreviousIdentity(states: Map<string, ProviderSessionState>): void {
-	resetAccountScopedProviderSessionState(states);
+	clearAnthropicFastModeFallback(states);
+	resetAnthropicThreads(states);
 	const agy = getAntigravityProviderSessionState(states);
 	if (agy) {
 		agy.agentId = undefined;
