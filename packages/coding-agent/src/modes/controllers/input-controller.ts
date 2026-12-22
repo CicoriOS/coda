@@ -12,8 +12,6 @@ import { createModelMentionSource } from "../../autocomplete/model-mention";
 import { createPromptActionAutocompleteProvider } from "../../autocomplete/prompt-actions";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { canonicalKeyId } from "../../config/keybindings/key-id";
-import { resolveModelRoleValue } from "../../config/model-resolver";
-import { formatModelRoleAlias, roleCandidatePool } from "../../config/model-roles";
 import { cfgCycleOrder } from "../../config/model-settings";
 import { isSettingsInitialized, settings } from "../../config/settings";
 import { parseFileSlashInvocation, renderFileSlashCommand } from "../../extensibility/slash-commands";
@@ -28,8 +26,6 @@ import { isStandbyAllowedCommandText, standbyAllowsKey } from "./standby-control
 import { restoreDetachedDraft } from "../../slash-commands/helpers/draft";
 import { parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers/parse";
 import { parseConfiguredThinkingLevel } from "../../thinking/levels";
-import { isTinyLocalModelKey } from "../../tiny/models";
-import { tinyTitleClient } from "../../tiny/title-client";
 import { resolveReadPath } from "../../tools/path-utils";
 import { vocalizer } from "../../tts/vocalizer";
 import { collapsesPaste } from "../../ui/composer/attachments";
@@ -271,22 +267,6 @@ export class InputController {
 			isTerminalLocal: isClipboardTerminalLocal,
 		},
 	) {}
-
-	/** Resolve the current tiny role at use time so project/session reloads cannot leave a stale model. */
-	#resolveTinyTitleLocalModelKey(): string | undefined {
-		const model = resolveModelRoleValue(
-			formatModelRoleAlias("tiny"),
-			roleCandidatePool("tiny", this.ctx.settings, this.ctx.session.modelRegistry),
-			{ settings: this.ctx.settings },
-		).model;
-		return model?.api === "local-inference" && isTinyLocalModelKey(model.id) ? model.id : undefined;
-	}
-
-	/** Prewarm only the local worker selected by the current tiny role. */
-	prewarmTinyTitleModel(): void {
-		const modelKey = this.#resolveTinyTitleLocalModelKey();
-		if (modelKey) tinyTitleClient.prewarm(modelKey);
-	}
 
 	#enhancedPaste?: EnhancedPasteController;
 	/** Apple's spelling service behind the composer's typo marks, autocorrect and suggestions. */

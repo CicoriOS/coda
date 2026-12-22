@@ -13,8 +13,7 @@ import { MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-
 import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
-import { DEFAULT_TINY_TITLE_LOCAL_MODEL_KEY } from "@oh-my-pi/pi-coding-agent/tiny/models";
-import { tinyTitleClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
+import * as ai from "@oh-my-pi/pi-ai";
 import { cfgTitleIcons } from "@oh-my-pi/pi-coding-agent/utils/title-settings";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
@@ -33,7 +32,7 @@ function createRuntime(
 	const settings = Settings.isolated({
 		"compaction.enabled": false,
 		"title.icons": "boring",
-		modelRoles: { tiny: `local/${DEFAULT_TINY_TITLE_LOCAL_MODEL_KEY}` },
+		modelRoles: { title: "anthropic/claude-sonnet-4-5" },
 	});
 	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
@@ -83,18 +82,31 @@ function createRuntime(
 	};
 }
 
+function titleReply(text: string | null): ai.AssistantMessage {
+	return {
+		role: "assistant",
+		content: [{ type: "text", text: text ?? "<title/>" }],
+		api: "anthropic-messages",
+		provider: "anthropic",
+		model: "claude-sonnet-4-5",
+		usage: ai.tokenUsage(8, 3),
+		stopReason: "stop",
+		timestamp: Date.now(),
+	};
+}
+
 function deferTitle() {
 	const started = Promise.withResolvers<void>();
 	const response = Promise.withResolvers<string | null>();
-	const generate = vi.spyOn(tinyTitleClient, "generate").mockImplementation(() => {
+	const generate = vi.spyOn(ai, "completeSimple").mockImplementation(async () => {
 		started.resolve();
-		return response.promise;
+		return titleReply(await response.promise);
 	});
 	return { started, response, generate };
 }
 
 /**
- * A discarded title still ran on the local title model, so the request is journaled as its
+ * A discarded title still ran on the title model, so the request is journaled as its
  * session's `model_usage`; nothing else is written, so the stale title never renames the session.
  */
 function expectOnlyTitleUsageJournaled(sessionManager: SessionManager, before: SessionEntry[], reply: string) {
@@ -147,13 +159,13 @@ for (const mode of ["TUI", "headless"] as const) {
 		it("replaces a manual title from conversation context and protects the result from automatic titles", async () => {
 			const { session, sessionManager, execute } = createRuntime(mode);
 			await sessionManager.setSessionName("Old manually chosen title", "user");
-			const generate = vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Cache invalidation repair");
+			const generate = vi.spyOn(ai, "completeSimple").mockResolvedValue(titleReply("Cache invalidation repair"));
 
 			await execute("/rename   ");
 
 			expect(session.sessionName).toBe("Cache invalidation repair");
 			expect(generate).toHaveBeenCalledTimes(1);
-			const context = generate.mock.calls[0]?.[1];
+			const context = generate.mock.calls[0]?.[1].messages[0]?.content;
 			expect(context).toContain("Repair cache invalidation after writes");
 			await sessionManager.setSessionName("Later automatic title", "auto");
 			expect(session.sessionName).toBe("Cache invalidation repair");
@@ -163,7 +175,7 @@ for (const mode of ["TUI", "headless"] as const) {
 			const { session, sessionManager, runtime, execute } = createRuntime(mode);
 			cfgTitleIcons.override(runtime.settings, "emoji");
 			await sessionManager.setSessionName("🧪 CACHE: Fix cache writes", "auto");
-			const generate = vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Cache invalidation repair");
+			const generate = vi.spyOn(ai, "completeSimple").mockResolvedValue(titleReply("Cache invalidation repair"));
 
 			await execute("/rename");
 
@@ -175,17 +187,16 @@ for (const mode of ["TUI", "headless"] as const) {
 			const { session, runtime, execute } = createRuntime(mode);
 			cfgTitleIcons.override(runtime.settings, "emoji");
 			const generate = vi
-				.spyOn(tinyTitleClient, "generate")
-				.mockImplementation(async (_model, _message, options) =>
-					options && "systemPrompt" in options ? "🗄 CACHE" : "Cache invalidation repair",
-				);
+				.spyOn(ai, "completeSimple")
+				.mockResolvedValueOnce(titleReply("Cache invalidation repair"))
+				.mockResolvedValue(titleReply("🗄 CACHE"));
 
 			await execute("/rename");
 			expect(session.sessionName).toBe("🗄️ CACHE: Cache invalidation repair");
 
 			await execute("/rename Cache ownership");
 			expect(session.sessionName).toBe("🗄️ CACHE: Cache ownership");
-			expect(generate.mock.calls.at(-1)?.[1]).toBe("Cache ownership");
+			expect(generate.mock.calls.at(-1)?.[1].messages[0]?.content).toContain("Cache ownership");
 
 			await execute("/rename 🐳 DOCKER: Docker builds");
 			expect(session.sessionName).toBe("🐳 DOCKER: Docker builds");
@@ -211,7 +222,7 @@ for (const mode of ["TUI", "headless"] as const) {
 
 		it("persists an explicit title without asking the model", async () => {
 			const { session, execute } = createRuntime(mode);
-			const generate = vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Unrequested generated title");
+			const generate = vi.spyOn(ai, "completeSimple").mockResolvedValue(titleReply("Unrequested generated title"));
 
 			await execute("/rename   Cache ownership   ");
 
@@ -223,7 +234,7 @@ for (const mode of ["TUI", "headless"] as const) {
 			const { session, sessionManager, execute } = createRuntime(mode, null);
 			await sessionManager.setSessionName("Keep this title", "user");
 			const entries = sessionManager.getEntries();
-			const generate = vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Invented topic");
+			const generate = vi.spyOn(ai, "completeSimple").mockResolvedValue(titleReply("Invented topic"));
 
 			await execute("/rename");
 
@@ -244,7 +255,6 @@ for (const mode of ["TUI", "headless"] as const) {
 					session.agent.replaceMessages(
 						context === "empty" ? [] : [{ role: "user", content: "hello", timestamp: 2 }],
 					);
-					generate.mockResolvedValueOnce(null);
 					await execute("/rename");
 					expect(generate).toHaveBeenCalledTimes(1);
 
@@ -265,15 +275,16 @@ for (const mode of ["TUI", "headless"] as const) {
 				const { session, sessionManager, execute } = createRuntime(mode);
 				await sessionManager.setSessionName("Keep this title", "user");
 				const entries = sessionManager.getEntries();
-				const generate = vi.spyOn(tinyTitleClient, "generate");
+				const generate = vi.spyOn(ai, "completeSimple");
 				if (outcome === "failure") generate.mockRejectedValue(new Error("Title model unavailable"));
-				else generate.mockResolvedValue(null);
+				else generate.mockResolvedValue(titleReply(null));
 
 				await execute("/rename");
 
 				expect(generate).toHaveBeenCalledTimes(1);
 				expect(session.sessionName).toBe("Keep this title");
-				expect(sessionManager.getEntries()).toEqual(entries);
+				if (outcome === "failure") expect(sessionManager.getEntries()).toEqual(entries);
+				else expectOnlyTitleUsageJournaled(sessionManager, entries, "<title/>");
 			});
 		}
 
@@ -284,7 +295,7 @@ for (const mode of ["TUI", "headless"] as const) {
 				const output = mode === "TUI" ? vi.spyOn(ctx, "showStatus") : vi.spyOn(runtime, "output");
 				const notify = vi.fn();
 				runtime.notifyTitleChanged = notify;
-				vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Generated title");
+				vi.spyOn(ai, "completeSimple").mockResolvedValue(titleReply("Generated title"));
 				const started = Promise.withResolvers<void>();
 				const persisted = Promise.withResolvers<void>();
 				const store = sessionManager.setSessionName.bind(sessionManager);
@@ -403,7 +414,7 @@ it("suppresses confirmation when the prompt is cancelled during title notificati
 		started.resolve();
 		return notified.promise;
 	};
-	vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Generated title");
+	vi.spyOn(ai, "completeSimple").mockResolvedValue(titleReply("Generated title"));
 	const pending = execute("/rename");
 	try {
 		await Promise.race([started.promise, pending]);
@@ -464,7 +475,7 @@ it("aborts a background RPC rename silently and allows a later rename", async ()
 		expect(session.sessionName).toBeUndefined();
 		expect(output).not.toHaveBeenCalled();
 
-		generate.mockResolvedValue("Fresh RPC title");
+		generate.mockResolvedValue(titleReply("Fresh RPC title"));
 		await executeAcpBuiltinSlashCommand("/rename", runtime);
 		await backgroundTask;
 		expect(session.sessionName).toBe("Fresh RPC title");
@@ -478,18 +489,26 @@ it.each([true, false])("keeps the latest RPC rename request when older finishes 
 	const { session, sessionManager, runtime } = createRuntime("headless");
 	await sessionManager.setSessionName("Original title", "user");
 	const responses = [Promise.withResolvers<string | null>(), Promise.withResolvers<string | null>()];
-	const generate = vi
-		.spyOn(tinyTitleClient, "generate")
-		.mockImplementationOnce(() => responses[0].promise)
-		.mockImplementationOnce(() => responses[1].promise);
+		const firstStarted = Promise.withResolvers<void>();
+		const secondStarted = Promise.withResolvers<void>();
+		vi.spyOn(ai, "completeSimple")
+			.mockImplementationOnce(async () => {
+				firstStarted.resolve();
+				return titleReply(await responses[0].promise);
+			})
+			.mockImplementationOnce(async () => {
+				secondStarted.resolve();
+				return titleReply(await responses[1].promise);
+			});
 	const pending: Promise<void>[] = [];
 	runtime.runCommandInBackground = task => {
 		pending.push(task());
 	};
 	try {
 		await executeAcpBuiltinSlashCommand("/rename", runtime);
+		await firstStarted.promise;
 		await executeAcpBuiltinSlashCommand("/rename", runtime);
-		expect(generate).toHaveBeenCalledTimes(2);
+		await secondStarted.promise;
 		const first = olderFirst ? 0 : 1;
 		const titles = ["Stale generated title", "Latest generated title"];
 		responses[first].resolve(titles[first]);
@@ -514,18 +533,26 @@ it.each(["TUI", "headless"] as const)(
 		const manual = Promise.withResolvers<string | null>();
 		const applied = Promise.withResolvers<void>();
 		const unsubscribe = sessionManager.onSessionNameChanged(() => applied.resolve());
-		const generate = vi
-			.spyOn(tinyTitleClient, "generate")
-			.mockImplementationOnce(() => automatic.promise)
-			.mockImplementationOnce(() => manual.promise);
+			const firstStarted = Promise.withResolvers<void>();
+			const secondStarted = Promise.withResolvers<void>();
+			vi.spyOn(ai, "completeSimple")
+				.mockImplementationOnce(async () => {
+					firstStarted.resolve();
+					return titleReply(await automatic.promise);
+				})
+				.mockImplementationOnce(async () => {
+					secondStarted.resolve();
+					return titleReply(await manual.promise);
+				});
 		let pending: Promise<unknown> | undefined;
 		try {
 			// A TITLE_SYSTEM.md override keeps the automatic title on the title model
 			// (no reply fork), so both titles race through `generate`.
 			session.setTitleSystemPrompt("Name the session in 3-6 words.");
 			await session.prompt("Repair cache invalidation after writes");
+			await firstStarted.promise;
 			pending = execute("/rename");
-			expect(generate).toHaveBeenCalledTimes(2);
+			await secondStarted.promise;
 			automatic.resolve("Initial automatic title");
 			await applied.promise;
 			manual.resolve("Requested manual title");

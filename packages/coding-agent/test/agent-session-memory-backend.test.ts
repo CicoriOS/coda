@@ -21,7 +21,6 @@ import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import { BUILTIN_TOOLS, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { tinyModelClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 import { resetMemoryForTests } from "@oh-my-pi/pi-mnemopi";
 import { getProjectAgentDir, getProjectDir, setProjectDir, TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
@@ -259,35 +258,6 @@ describe("AgentSession memory backend lifecycle", () => {
 			{ model: model.id, reasoning: undefined, disableReasoning: true },
 			{ model: backup.id, reasoning: "high", disableReasoning: undefined },
 		]);
-	});
-
-	it("journals a local-inference memory completion once, with zero usage", async () => {
-		const model = getBundledModel("local", "qwen2.5-1.5b")!;
-		spyOn(tinyModelClient, "complete").mockResolvedValue("Sam works at Globex.");
-		const { current, complete } = await startMemoryCompletion([model]);
-
-		expect(await complete("Where does Sam work?")).toBe("Sam works at Globex.");
-
-		const usage = current.sessionManager.getBranch().filter(entry => entry.type === "model_usage");
-		expect(usage).toHaveLength(1);
-		expect(usage[0]).toMatchObject({
-			purpose: "memory",
-			role: "memory",
-			provider: model.provider,
-			model: model.id,
-			usage: { input: 0, output: 0, totalTokens: 0, cost: { total: 0 } },
-			stopReason: "stop",
-			completion: { prompt: "Where does Sam work?", reply: "Sam works at Globex." },
-		});
-	});
-
-	it("journals nothing when the local memory worker produces no output", async () => {
-		const model = getBundledModel("local", "qwen2.5-1.5b")!;
-		spyOn(tinyModelClient, "complete").mockResolvedValue(null);
-		const { current, complete } = await startMemoryCompletion([model]);
-
-		expect(await complete("Where does Sam work?")).toBeNull();
-		expect(current.sessionManager.getBranch().filter(entry => entry.type === "model_usage")).toEqual([]);
 	});
 
 	it("drops a late memory usage entry after the session changes", async () => {

@@ -38,11 +38,6 @@ function acceptsChat(model: Model): boolean {
 	return modelKind(model) === "chat";
 }
 
-function acceptsTinyOrChat(model: Model): boolean {
-	const kind = modelKind(model);
-	return kind === "tiny" || kind === "chat";
-}
-
 function acceptsWeb(model: Model): boolean {
 	const kind = modelKind(model);
 	return kind === "search" || (kind === "chat" && model.webSearch !== undefined);
@@ -55,8 +50,8 @@ export const MODEL_ROLES: Record<ModelRole, ModelRoleInfo> = {
 	vision: { tag: "VISION", name: "Vision", color: "error", section: "chat", accepts: acceptsChat },
 	plan: { tag: "PLAN", name: "Architect", color: "muted", section: "chat", accepts: acceptsChat },
 	commit: { tag: "COMMIT", name: "Commit", color: "dim", section: "chat", accepts: acceptsChat },
-	tiny: { tag: "TINY", name: "Tiny", color: "dim", section: "chat", accepts: acceptsTinyOrChat },
-	memory: { tag: "MEMORY", name: "Memory", color: "dim", section: "chat", accepts: acceptsTinyOrChat },
+	tiny: { tag: "TINY", name: "Tiny", color: "dim", section: "chat", accepts: acceptsChat },
+	memory: { tag: "MEMORY", name: "Memory", color: "dim", section: "chat", accepts: acceptsChat },
 	task: { tag: "TASK", name: "Subtask", color: "muted", section: "chat", accepts: acceptsChat },
 	advisor: { tag: "ADVISOR", name: "Advisor", color: "accent", section: "chat", accepts: acceptsChat },
 	widget: { tag: "WIDGET", name: "Job widgets", color: "dim", section: "chat", accepts: acceptsChat },

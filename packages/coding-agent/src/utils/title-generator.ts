@@ -26,7 +26,6 @@ import titleMarkerInstruction from "../prompts/system/title-marker-instruction.m
 import titleSystemPromptTemplate from "../prompts/system/title-system.md" with { type: "text" };
 import { cfgRetryModelFallback } from "../session/settings";
 import { isLowSignalTitleInput, isNoTitleSentinel, normalizeGeneratedTitle } from "../tiny/text";
-import { tinyTitleClient } from "../tiny/title-client";
 import { DEFAULT_TITLE_SPINNER_INTERVAL_MS, SPINNER_INTERVAL_STATIC } from "../config/spinner-interval";
 import { createRoot, effect, nativeRendering, untrack } from "@oh-my-pi/pi-tui";
 import { writeTerminalSequence } from "@oh-my-pi/pi-tui/driver/session";
@@ -131,14 +130,7 @@ function disposeWindowsConsoleTitleApi(): void {
 	windowsConsoleTitleApi = undefined;
 }
 
-// Cover the "backend ignores `disableReasoning`" case unconditionally: the
-// static `model.reasoning` catalog flag can't distinguish a thinking model that
-// was declared with `reasoning: false` (e.g. Qwen3 served locally via llama.cpp,
-// whose bundled jinja chat template forces `enable_thinking: true`) from one
-// that never emits thinking. `maxTokens` is a hard cap, not a target — the
-// happy-path completion still returns in a handful of tokens, so raising the
-// ceiling costs nothing when thinking is genuinely suppressed and keeps the
-// `<title>` marker output reachable when it isn't (issue #4355).
+// Keep the title marker reachable even when the backend ignores disableReasoning.
 const TITLE_MAX_TOKENS = 1024;
 
 /** Matches the title the model wraps in `<title>...</title>`. */
@@ -200,7 +192,7 @@ function getTitleModels(registry: ModelRegistry, settings: Settings, currentMode
 
 /**
  * Receives each title request that ran, with the user-turn text it was sent, for the caller's
- * usage ledger: every attempt a provider billed, and a local model's title, which bills nothing.
+ * usage ledger, including billed failures.
  * Must not throw: accounting never fails a title.
  */
 export type TitleUsageReporter = (message: AssistantMessage, prompt: string) => void;
@@ -222,8 +214,8 @@ function reportTitleAttempt(
 	}
 }
 
-/** An assistant message for `model` that no provider metered: an assistant prefill, or a local worker's reply. */
-export function unmeteredMessage(model: Model<Api>, text: string): AssistantMessage {
+/** Prefill the assistant turn on models that support continuation. */
+function unmeteredMessage(model: Model<Api>, text: string): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [{ type: "text", text }],
@@ -258,8 +250,6 @@ export function unmeteredMessage(model: Model<Api>, text: string): AssistantMess
  * @param customSystemPrompt Optional title-specific system prompt override
  * @param signal Session-lifecycle cancellation for background title requests
  * @param onUsage Optional reporter for every title attempt the provider billed
- *   and for a local model's title, so the caller can journal the request on
- *   the session's cost ledger.
  * @param titleLanguage Optional language for the generated title text; null or English keeps the default.
  */
 export async function generateSessionTitle(
@@ -275,131 +265,19 @@ export async function generateSessionTitle(
 	titleLanguage?: string | null,
 	headers?: Record<string, string>,
 ): Promise<string | null> {
-	// Defer titling for greetings / acknowledgements / empty input. The default
-	// tiny title model can't reliably decline trivial input, so this happens
-	// deterministically before any model is invoked; the caller retries on the
-	// next user message while the session stays unnamed.
+	// The caller retries on the next user turn while the session stays unnamed.
 	if (isLowSignalTitleInput(firstMessage)) {
 		logger.debug("title-generator: skipped low-signal input", { titleSessionId: sessionId, reason: "low-signal" });
 		return null;
 	}
 
 	const models = getTitleModels(registry, settings, currentModel);
-	const firstModel = models[0];
-	if (!firstModel) {
-		logger.warn("title-generator: no title model found", { titleSessionId: sessionId, reason: "no-title-model" });
-		return null;
-	}
-
-	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
-	const language = titleLanguage && titleLanguage.toLowerCase() !== "english" ? titleLanguage : undefined;
-	if (firstModel.api !== "local-inference") {
-		return generateTitleOnlineWithModels(
-			firstMessage,
-			models,
-			registry,
-			sessionId,
-			metadataResolver,
-			signal,
-			titleSystemPrompt,
-			onUsage,
-			language,
-			headers,
-		);
-	}
-
-	// A local role selection is an explicit no-billing boundary. If the worker
-	// fails (download missing, runtime crash, abort, or no output), leave the
-	// session untitled rather than advancing into a paid fallback candidate.
-	try {
-		let localSystemPrompt = titleSystemPrompt;
-		if (language) {
-			localSystemPrompt = titleSystemPrompt
-				? [titleSystemPrompt, prompt.render(titleMarkerInstruction, { language })].join("\n\n")
-				: prompt.render(titleSystemPromptTemplate, { language });
-		}
-		const started = performance.now();
-		let localTitle: string | null;
-		if (signal) {
-			localTitle = await tinyTitleClient.generate(
-				firstModel.id,
-				firstMessage,
-				localSystemPrompt ? { signal, systemPrompt: localSystemPrompt } : { signal },
-			);
-		} else if (localSystemPrompt) {
-			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage, {
-				systemPrompt: localSystemPrompt,
-			});
-		} else {
-			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage);
-		}
-		if (!localTitle) {
-			logger.warn("title-generator: local tiny model produced no title; skipping (no online fallback)", {
-				titleSessionId: sessionId,
-				model: firstModel.id,
-				reason: "local-no-output",
-			});
-			return null;
-		}
-		// A null result may never have reached the worker (failed model, abort), so only a
-		// produced title is journaled.
-		reportTitleAttempt(
-			onUsage,
-			{ ...unmeteredMessage(firstModel, localTitle), duration: Math.round(performance.now() - started) },
-			formatTitleUserMessage(firstMessage),
-			{ titleSessionId: sessionId, model: firstModel.id },
-		);
-		return localTitle;
-	} catch (err) {
-		logger.warn("title-generator: local tiny model errored; skipping (no online fallback)", {
-			titleSessionId: sessionId,
-			model: firstModel.id,
-			error: err instanceof Error ? err.message : String(err),
-		});
-		return null;
-	}
-}
-
-export async function generateTitleOnline(
-	firstMessage: string,
-	registry: ModelRegistry,
-	settings: Settings,
-	sessionId?: string,
-	currentModel?: Model<Api>,
-	metadataResolver?: (provider: string) => Record<string, unknown> | undefined,
-	signal?: AbortSignal,
-	customSystemPrompt?: string,
-	onUsage?: TitleUsageReporter,
-): Promise<string | null> {
-	const models = getTitleModels(registry, settings, currentModel);
 	if (models.length === 0) {
 		logger.warn("title-generator: no title model found", { titleSessionId: sessionId, reason: "no-title-model" });
 		return null;
 	}
-	return generateTitleOnlineWithModels(
-		firstMessage,
-		models,
-		registry,
-		sessionId,
-		metadataResolver,
-		signal,
-		customSystemPrompt,
-		onUsage,
-	);
-}
 
-async function generateTitleOnlineWithModels(
-	firstMessage: string,
-	models: Model<Api>[],
-	registry: ModelRegistry,
-	sessionId?: string,
-	metadataResolver?: (provider: string) => Record<string, unknown> | undefined,
-	signal?: AbortSignal,
-	customSystemPrompt?: string,
-	onUsage?: TitleUsageReporter,
-	language?: string,
-	headers?: Record<string, string>,
-): Promise<string | null> {
+	const language = titleLanguage && titleLanguage.toLowerCase() !== "english" ? titleLanguage : undefined;
 	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
 	// The model is always asked to wrap the title in `<title>...</title>` and
 	// the title is parsed from text. A forced `set_title` tool call was the old
@@ -442,9 +320,6 @@ async function generateTitleOnlineWithModels(
 				});
 				return null;
 			}
-			// Resolve metadata after getApiKey so the session-sticky credential for this
-			// request is already recorded; metadataResolver can then return the correct
-			// account_uuid rather than the snapshot-at-call-site value.
 			const metadata = metadataResolver?.(model.provider);
 
 			// Title generation is a 3-7 word task, but the ceiling has to survive
@@ -453,10 +328,6 @@ async function generateTitleOnlineWithModels(
 			logger.debug("title-generator: request", { ...modelContext, maxTokens });
 
 			const messages: Message[] = [{ role: "user", content: userMessage, timestamp: Date.now() }];
-			// Open the `<title>` marker as a trailing assistant turn on hosts that continue it
-			// verbatim. Some Ollama chat templates (LFM2.5) open a reasoning channel regardless
-			// of the disable flag, burning the whole output budget on thinking and never emitting
-			// a title. Committing the marker first skips the reasoning channel entirely.
 			if (model.supportsAssistantPrefill) messages.push(unmeteredMessage(model, "<title>"));
 
 			const response = await retryTransientCompletion(
@@ -473,10 +344,7 @@ async function generateTitleOnlineWithModels(
 							headers,
 							maxTokens,
 							disableReasoning: true,
-							// Greedy decode: titling is extraction, not generation. Backends that
-							// default temperature high (e.g. Ollama's 0.8) otherwise garble names
-							// from the message ("hashline" → "HasHroshi"). Providers whose models
-							// reject sampling params drop this via `supportsSamplingParams`.
+							// Keep names from the source message intact.
 							temperature: 0,
 							metadata,
 							signal,

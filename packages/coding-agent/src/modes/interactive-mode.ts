@@ -2215,9 +2215,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			// and pay the cost lazily on the first highlight, if any.
 			// Open the model API connection while the user reads the first frame.
 			this.session.prewarmModelConnection();
-			if (!$env.PI_NO_TITLE && !this.sessionManager.getSessionName()) {
-				this.#inputController.prewarmTinyTitleModel();
-			}
 		});
 
 		// Host the session before extension hooks run: a dialog raised from a

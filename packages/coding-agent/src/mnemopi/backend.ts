@@ -21,12 +21,9 @@ import type {
 	MemoryBackendStatus,
 	MemoryPromptPreparation,
 } from "../memory-backend/types";
-import memoryConsolidationPrompt from "../prompts/system/memory-consolidation-system.md" with { type: "text" };
 import memoryExtractionPrompt from "../prompts/system/memory-extraction-system.md" with { type: "text" };
 import mnemopiInstructions from "../prompts/system/mnemopi-instructions.md" with { type: "text" };
 import type { AgentSession } from "../session/agent-session";
-import { tinyModelClient } from "../tiny/title-client";
-import { unmeteredMessage } from "../utils/title-generator";
 import { shortenPath } from "../utils/render-utils";
 import { concreteThinkingLevel, shouldDisableReasoning, toReasoningEffort } from "../thinking/levels";
 import {
@@ -536,7 +533,7 @@ async function resolveMnemopiProviderOptions(
 		embeddings: {
 			...(config.providerOptions.embeddings || undefined),
 			onRequestFailed: embeddingFailureNotifier(session),
-			allowLocal: () => !cfgOffline.get(settings) || session.model?.api === "local-inference",
+			allowLocal: () => !cfgOffline.get(settings),
 			// Initializing fastembed can download missing or corrupt files, even when
 			// the cache initially appears complete. Reuse only an already loaded model.
 			allowLocalLoad: () => !cfgOffline.get(settings),
@@ -598,8 +595,7 @@ async function resolveMnemopiProviderOptions(
 					)
 				: [];
 		};
-		const primary = resolveCandidates()[0]?.model;
-		if (!primary) {
+		if (!resolveCandidates().length) {
 			logger.warn("Mnemopi: llmMode=smol but no memory model resolved; continuing without LLM.");
 			return base;
 		}
@@ -621,33 +617,6 @@ async function resolveMnemopiProviderOptions(
 				if (signal?.aborted) return null;
 				if (cfgOffline.get(settings) && session.model?.provider !== model.provider) continue;
 				try {
-					if (model.api === "local-inference") {
-						// The tiny worker may download its runtime or model on first use.
-						if (cfgOffline.get(settings)) continue;
-						const started = performance.now();
-						const result = await tinyModelClient.complete(model.id, request.prompt, {
-							maxTokens: opts?.maxTokens,
-							systemPrompt: request.systemPrompt,
-							signal,
-						});
-						if (result !== null) {
-							// A null result may never have reached the worker, so only produced output is journaled.
-							if (result) {
-								journal?.(
-									{ ...unmeteredMessage(model, result), duration: Math.round(performance.now() - started) },
-									request.prompt,
-								);
-							}
-							return result;
-						}
-						if (signal?.aborted) return null;
-						logger.warn("Mnemopi: local memory completion failed; trying the next configured fallback.", {
-							provider: model.provider,
-							model: model.id,
-						});
-						continue;
-					}
-
 					const hasApiKey = await modelRegistry.getApiKey(model, sessionId);
 					if (cfgOffline.get(settings) && session.model?.provider !== model.provider) continue;
 					if (!hasApiKey) {
@@ -715,19 +684,7 @@ async function resolveMnemopiProviderOptions(
 			return null;
 		};
 
-		return {
-			...base,
-			llm:
-				primary.api === "local-inference"
-					? {
-							complete,
-							// No `extractionPrompt`: resolveMemoryCompletionInput supplies the
-							// instructions as a system turn for every extraction call, so anything
-							// rendered here would be built in code and then discarded.
-							consolidationPrompt: memoryConsolidationPrompt,
-						}
-					: complete,
-		};
+		return { ...base, llm: complete };
 	} catch (error) {
 		logger.warn("Mnemopi: memory LLM resolution failed; continuing without LLM.", { error: String(error) });
 		return base;

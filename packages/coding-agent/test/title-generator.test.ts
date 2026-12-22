@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { Api, Model } from "@oh-my-pi/pi-ai";
 import * as ai from "@oh-my-pi/pi-ai";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { formatModelStringWithRouting, resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { DEFAULT_TITLE_SPINNER_INTERVAL_MS } from "@oh-my-pi/pi-coding-agent/config/spinner-interval";
-import { tinyTitleClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 import {
 	disposeTerminalTitleState,
 	generateSessionTitle,
@@ -122,100 +120,16 @@ describe("title generator", () => {
 		expect(String(complete.mock.calls[0]?.[1].systemPrompt)).toContain("Write the title text in Chinese (Simplified)");
 	});
 
-	it("selects an available local-inference model from the tiny role", async () => {
-		const localModel = getBundledModel("local", "lfm2.5-230m");
-		if (!localModel) throw new Error("Expected bundled local tiny model");
-		const paidModel = getModelOrThrow("claude-haiku-4-5");
-		const settings = createSettings(localModel);
-		const registry = createRegistry(localModel, [localModel, paidModel]);
-		const generateMock = vi.spyOn(tinyTitleClient, "generate").mockResolvedValue("Local Title");
-		const completeSimpleMock = vi.spyOn(ai, "completeSimple").mockResolvedValue({
-			stopReason: "error",
-			errorMessage: "unexpected remote fallback",
-			content: [],
-		} as never);
-
-		const title = await generateSessionTitle("Investigate the resolver", registry, settings);
-
-		expect(title).toBe("Local Title");
-		expect(generateMock).toHaveBeenCalledWith(localModel.id, "Investigate the resolver");
-		expect(completeSimpleMock).not.toHaveBeenCalled();
+	it("does not send an unavailable local title selection to a paid model", async () => {
+		const paid = getModelOrThrow("claude-haiku-4-5");
+		const settings = Settings.isolated({ modelRoles: { title: "local/unavailable" } });
+		const complete = vi.spyOn(ai, "completeSimple");
+		expect(await generateSessionTitle("Investigate the resolver", createRegistry(paid), settings, undefined, paid)).toBeNull();
+		expect(complete).not.toHaveBeenCalled();
 	});
 
-	it("reports a produced local title as an unmetered request, and a null result as nothing", async () => {
-		const localModel = getBundledModel("local", "lfm2.5-230m");
-		if (!localModel) throw new Error("Expected bundled local tiny model");
-		const settings = createSettings(localModel);
-		const registry = createRegistry(localModel);
-		// A null result may be an abort or a failed model that never reached the worker.
-		vi.spyOn(tinyTitleClient, "generate").mockResolvedValueOnce("Local Title").mockResolvedValueOnce(null);
-		const reports: Array<{ message: ai.AssistantMessage; prompt: string }> = [];
-		const run = () =>
-			generateSessionTitle(
-				"Investigate the resolver",
-				registry,
-				settings,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				(message, prompt) => {
-					reports.push({ message, prompt });
-				},
-			);
-
-		expect(await run()).toBe("Local Title");
-		expect(await run()).toBeNull();
-
-		expect(reports).toHaveLength(1);
-		expect(reports[0]?.prompt).toContain("Investigate the resolver");
-		expect(reports[0]?.message).toMatchObject({
-			api: "local-inference",
-			provider: localModel.provider,
-			model: localModel.id,
-			stopReason: "stop",
-			content: [{ type: "text", text: "Local Title" }],
-		});
-		expect(reports[0]?.message.usage.totalTokens).toBe(0);
-	});
-
-	it("never falls back to a paid title model when local inference fails", async () => {
-		const localModel = getBundledModel("local", "lfm2.5-230m");
-		if (!localModel) throw new Error("Expected bundled local tiny model");
-		const paidModel = getModelOrThrow("claude-haiku-4-5");
-		const settings = createSettings(localModel);
-		const registry = createRegistry(localModel, [localModel, paidModel]);
-		vi.spyOn(tinyTitleClient, "generate").mockResolvedValue(null);
-		const completeSimpleMock = vi.spyOn(ai, "completeSimple").mockResolvedValue({
-			stopReason: "error",
-			errorMessage: "unexpected remote fallback",
-			content: [],
-		} as never);
-
-		const title = await generateSessionTitle("Investigate the resolver", registry, settings);
-
-		expect(title).toBeNull();
-		expect(completeSimpleMock).not.toHaveBeenCalled();
-	});
-
-	it("prefills the title marker as a trailing assistant turn for Ollama-hosted models", async () => {
-		// LFM2.5's Ollama template opens a reasoning channel regardless of the
-		// disable flag; without the prefill the whole budget is spent thinking.
-		// Local Ollama discovery serves models over the OpenAI Responses API, so
-		// the gate must come from the rule-owned host flag, not the API.
-		const model = buildModel({
-			id: "lfm2.5:2.6b",
-			name: "LFM2.5 2.6B",
-			api: "openai-responses",
-			provider: "ollama",
-			baseUrl: "http://127.0.0.1:11434/v1",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 32_768,
-			maxTokens: 8_192,
-		});
+	it("prefills the title marker when the model supports assistant continuation", async () => {
+		const model = { ...getModelOrThrow("claude-haiku-4-5"), supportsAssistantPrefill: true };
 		const completeSimpleMock = vi.spyOn(ai, "completeSimple").mockResolvedValue({
 			stopReason: "stop",
 			content: [{ type: "text", text: "<title>Fix login button</title>" }],
