@@ -41,10 +41,11 @@ describe("issue #986 compaction auth fallback", () => {
 		);
 		const currentModel = {
 			...bundledCurrentModel,
+			baseUrl: "https://compact.example",
 			remoteCompaction: {
 				...bundledCurrentModel.remoteCompaction,
 				enabled: true,
-				endpoint: "https://compact.example/v1/responses/compact",
+				endpoint: "https://compact.example/codex/responses/compact",
 			},
 		};
 		const fallbackModel = getTestModel(
@@ -102,9 +103,9 @@ describe("issue #986 compaction auth fallback", () => {
 		includeSoftFallback?: boolean;
 	}) {
 		const currentModel = getTestModel(
-			"openai",
+			"openai-codex",
 			model =>
-				model.api === "openai-responses" &&
+				model.api === "openai-codex-responses" &&
 				model.input.includes("text") &&
 				(model.contextWindow ?? 0) > 0 &&
 				compactionModule.shouldUseProviderNativeCompaction(model, {
@@ -113,10 +114,10 @@ describe("issue #986 compaction auth fallback", () => {
 				}),
 		);
 		const sameProviderBase = getTestModel(
-			"openai",
+			"openai-codex",
 			model =>
 				model.id !== currentModel.id &&
-				model.api === "openai-responses" &&
+				model.api === "openai-codex-responses" &&
 				(model.requestModelId ?? model.id) !== (currentModel.requestModelId ?? currentModel.id) &&
 				model.input.includes("text") &&
 				compactionModule.shouldUseProviderNativeCompaction(model, {

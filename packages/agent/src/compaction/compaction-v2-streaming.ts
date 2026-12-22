@@ -13,29 +13,13 @@ import { createOpenAICodexCompactionRequestContext } from "@oh-my-pi/pi-ai/provi
 import {
 	applyCodexResponsesLiteShape,
 	moveCodexInstructionsToInput,
-	withCodexRoutingFieldsFirst,
 } from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
-import type {
-	OpenAICodexCompactionBody,
-	OpenAICodexCompatibilityMetadata,
-} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import {
-	getOpenAIPromptCacheKey,
-	getOpenAIResponsesRoutingSessionId,
-	resolveOpenAIRequestSetup,
-} from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { captureOpenAIHttpError } from "@oh-my-pi/pi-ai/utils/openai-http";
+import { openCodexCompactionEventStream, type OpenAICodexCompactionBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { withResolvedHeaders } from "@oh-my-pi/pi-ai/utils/model-headers";
 import type { CatalogPolicyInputs } from "@oh-my-pi/pi-catalog/types";
-import {
-	applyCodexResidencyHeader,
-	CODEX_BASE_URL,
-	codexRoutingHint,
-	getCodexAccountId,
-	OPENAI_HEADER_VALUES,
-	OPENAI_HEADERS,
-} from "@oh-my-pi/pi-catalog/wire/codex";
-import { isUnexpectedSocketCloseMessage, logger, ptree, stringifyJson, toError } from "@oh-my-pi/pi-utils";
+import { OPENAI_HEADERS, OPENAI_HEADER_VALUES } from "@oh-my-pi/pi-catalog/wire/codex";
+import { isUnexpectedSocketCloseMessage, logger, ptree, toError } from "@oh-my-pi/pi-utils";
 
 // ============================================================================
 // Types & Configuration
@@ -99,76 +83,28 @@ export interface CompactionV2Response {
 // Endpoint Resolution
 // ============================================================================
 
-/** Resolve the streaming Responses endpoint for a V2-capable model. */
-export function getCompactionV2Endpoint(model: Model): string | undefined {
-	if (model.remoteCompaction?.enabled === false) return undefined;
-	if (!isOpenAiRemoteCompactionApi(compactionV2Api(model))) return undefined;
-
-	const configuredEndpoint = model.remoteCompaction?.v2Endpoint ?? model.remoteCompaction?.streamingEndpoint;
-	if (configuredEndpoint && configuredEndpoint.length > 0) return configuredEndpoint;
-
-	const api = compactionV2Api(model);
-	if (api === "openai-codex-responses" || model.provider === "openai-codex") {
-		return resolveOpenAiCodexResponsesEndpoint(model.baseUrl);
-	}
-	return resolveOpenAiResponsesEndpoint(model.baseUrl);
-}
-
-/** Check whether a model can use streaming V2 compaction. */
-export function shouldUseCompactionV2Streaming(
-	model: Model,
-): model is Model<"openai-responses" | "openai-codex-responses"> {
-	return model.remoteCompaction?.v2StreamingEnabled === true && getCompactionV2Endpoint(model) !== undefined;
-}
-
-/** Effective compaction request adapter: the `remoteCompaction.api` override, else the model's own API. Always defined — `Model.api` is required. */
-function compactionV2Api(model: Model): Api {
-	return model.remoteCompaction?.api ?? model.api;
-}
-
-/** APIs that speak the OpenAI Responses compaction protocol (V1 `/responses/compact` and V2 streaming). */
-export function isOpenAiRemoteCompactionApi(api: Api | undefined): boolean {
-	return api === "openai-responses" || api === "openai-codex-responses";
-}
-
-function shouldUseCodexProviderTransport(model: Model): model is Model<"openai-codex-responses"> {
+/** Only the normal Codex channel can send a streaming compaction request. */
+export function shouldUseCompactionV2Streaming(model: Model): model is Model<"openai-codex-responses"> {
 	return (
-		model.api === "openai-codex-responses" &&
-		model.remoteCompaction?.v2Endpoint === undefined &&
-		model.remoteCompaction?.streamingEndpoint === undefined
+		isOpenAiRemoteCompactionApi(model.api) &&
+		isOpenAiRemoteCompactionApi(model.remoteCompaction?.api ?? model.api) &&
+		!!model.baseUrl?.trim() &&
+		model.remoteCompaction?.enabled !== false &&
+		model.remoteCompaction?.v2StreamingEnabled === true
 	);
 }
 
-function resolveOpenAiResponsesEndpoint(baseUrl: string | undefined): string {
-	const rawBase = baseUrl && baseUrl.length > 0 ? baseUrl : "https://api.openai.com/v1";
-	const normalizedBase = rawBase.replace(/\/+$/, "");
-	if (normalizedBase.endsWith("/responses")) return normalizedBase;
-	if (normalizedBase.endsWith("/v1")) return `${normalizedBase}/responses`;
-	return `${normalizedBase}/v1/responses`;
-}
-
-function resolveOpenAiCodexResponsesEndpoint(baseUrl: string | undefined): string {
-	const rawBase = baseUrl && baseUrl.trim().length > 0 ? baseUrl : CODEX_BASE_URL;
-	const normalizedBase = rawBase.replace(/\/+$/, "");
-	if (normalizedBase.endsWith("/codex/responses")) return normalizedBase;
-	if (normalizedBase.endsWith("/codex")) return `${normalizedBase}/responses`;
-	return `${normalizedBase}/codex/responses`;
+export function isOpenAiRemoteCompactionApi(api: Api | undefined): boolean {
+	return api === "openai-codex-responses";
 }
 
 function resolveCompactionV2Model(model: Model): string {
 	return model.remoteCompaction?.model ?? model.requestModelId ?? model.id;
 }
 
-/**
- * Catalog-policy view of a remote compaction request (V1 and V2): the
- * effective adapter (`remoteCompaction.api`) and the wire id the body sends
- * (`remoteCompaction.model`). Under a model override the active lane's
- * `requestModelId` and thinking classification describe a model that never
- * reaches the wire, so they are dropped; `reasoning` stays because the
- * compaction body derives its reasoning config from the active model.
- */
+/** Price the wire model sent by the channel, not the active model when overridden. */
 export function remoteCompactionPolicyModel(model: Model): CatalogPolicyInputs {
-	const api = compactionV2Api(model);
+	const api = model.api;
 	const overrideId = model.remoteCompaction?.model;
 	const base = { provider: model.provider, providerType: model.providerType, api, reasoning: model.reasoning };
 	return overrideId == null
@@ -267,37 +203,19 @@ export async function requestCompactionV2Streaming(
 		codexAccessPrograms?: boolean;
 	},
 ): Promise<CompactionV2Response> {
-	model = await withResolvedHeaders(model, signal);
-	const fetchImpl: FetchImpl = options?.fetch ?? globalThis.fetch;
-	const endpoint = getCompactionV2Endpoint(model);
-	if (!endpoint) {
+	if (!shouldUseCompactionV2Streaming(model)) {
 		throw new Error(`Model ${model.id} does not support V2 streaming compaction`);
 	}
+	const channel = await withResolvedHeaders(model, signal);
+	const fetchImpl: FetchImpl = options?.fetch ?? globalThis.fetch;
 
 	const retryWait = options?.retryWait ?? ((delayMs: number) => Bun.sleep(delayMs));
-	const isCodexResponses = compactionV2Api(model) === "openai-codex-responses" || model.provider === "openai-codex";
-	let codexMetadata: OpenAICodexCompatibilityMetadata | undefined;
-	if (isCodexResponses && !shouldUseCodexProviderTransport(model)) {
-		// Metadata generation is request work; importing compaction policy must not load the Codex transport.
-		const { createOpenAICodexCompatibilityMetadata } =
-			await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
-		codexMetadata = createOpenAICodexCompatibilityMetadata({
-			sessionId: request.sessionId,
-			providerSessionState: options?.providerSessionState,
-			requestKind: "compaction",
-			compaction: createOpenAICodexCompactionRequestContext({
-				context: options?.codexCompaction,
-				implementation: "responses_compaction_v2",
-			}),
-		});
-	}
 	let lastError: Error | undefined;
 
 	for (let attempt = 0; attempt <= V2_COMPACTION_MAX_RETRIES; attempt++) {
 		const timeoutSignal = ptree.combineSignals(signal, options?.timeoutMs ?? V2_COMPACTION_TIMEOUT_MS);
 		try {
-			return await attemptCompactionV2Streaming(endpoint, apiKey, model, request, fetchImpl, timeoutSignal, {
-				codexMetadata,
+			return await attemptCompactionV2Streaming(apiKey, channel, request, fetchImpl, timeoutSignal, {
 				providerSessionState: options?.providerSessionState,
 				codexCompaction: options?.codexCompaction,
 				preferWebsockets: options?.preferWebsockets,
@@ -327,14 +245,12 @@ export async function requestCompactionV2Streaming(
 }
 
 async function attemptCompactionV2Streaming(
-	endpoint: string,
 	apiKey: string,
-	model: Model,
+	model: Model<"openai-codex-responses">,
 	request: CompactionV2Request,
 	fetchImpl: FetchImpl,
 	signal: AbortSignal | undefined,
 	options: {
-		codexMetadata?: OpenAICodexCompatibilityMetadata;
 		providerSessionState?: Map<string, ProviderSessionState>;
 		codexCompaction?: CodexCompactionContext;
 		preferWebsockets?: boolean;
@@ -350,114 +266,24 @@ async function attemptCompactionV2Streaming(
 		store: false,
 		stream: true,
 	};
-	if (options.codexMetadata) {
-		body.client_metadata = options.codexMetadata.clientMetadata;
-	}
-
-	if (shouldUseCodexProviderTransport(model)) {
-		// The native transport is only needed when sending a Codex compaction request.
-		const { openCodexCompactionEventStream } = await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
-		const eventStream = await openCodexCompactionEventStream(model, body, {
-			apiKey,
-			signal,
-			fetch: fetchImpl,
-			sessionId: request.sessionId,
-			providerSessionState: options.providerSessionState,
-			preferWebsockets: options.preferWebsockets,
-			codexAccessPrograms: options.codexAccessPrograms,
-			responsesLite: model.useResponsesLite,
-			codexCompaction: createOpenAICodexCompactionRequestContext({
-				context: options.codexCompaction,
-				implementation: "responses_compaction_v2",
-			}),
-		});
-		return collectCompactionV2Events(eventStream, request);
-	}
-
-	const response = await fetchImpl(endpoint, {
-		method: "POST",
-		headers: buildCompactionV2Headers(model, apiKey, request, options.codexMetadata),
-		body: stringifyJson(withCodexRoutingFieldsFirst(body)),
+	const eventStream = await openCodexCompactionEventStream(model, body, {
+		apiKey,
 		signal,
+		fetch: fetchImpl,
+		// The compaction loop owns retries and must classify auth failures first.
+		codexSseMaxAttempts: 1,
+		headers: { [OPENAI_HEADERS.CODEX_BETA_FEATURES]: OPENAI_HEADER_VALUES.REMOTE_COMPACTION_V2 },
+		sessionId: request.sessionId,
+		providerSessionState: options.providerSessionState,
+		preferWebsockets: options.preferWebsockets,
+		codexAccessPrograms: options.codexAccessPrograms,
+		responsesLite: model.useResponsesLite,
+		codexCompaction: createOpenAICodexCompactionRequestContext({
+			context: options.codexCompaction,
+			implementation: "responses_compaction_v2",
+		}),
 	});
-
-	if (!response.ok) {
-		const cause = await captureOpenAIHttpError(response);
-		logger.warn("V2 remote compaction failed", {
-			endpoint,
-			status: response.status,
-			statusText: response.statusText,
-			errorText: cause.captured.bodyText ?? "",
-		});
-		throw new AIError.ProviderHttpError(
-			`V2 remote compaction failed (${response.status} ${response.statusText})`,
-			response.status,
-			{
-				headers: response.headers,
-				cause,
-			},
-		);
-	}
-
-	return collectCompactionV2Output(response, request);
-}
-
-function buildCompactionV2Headers(
-	model: Model,
-	apiKey: string,
-	request: CompactionV2Request,
-	codexMetadata?: OpenAICodexCompatibilityMetadata,
-): Record<string, string> {
-	const api = compactionV2Api(model);
-	const cacheOptions = { sessionId: request.sessionId, promptCacheKey: request.promptCacheKey };
-	const routingSessionId = getOpenAIResponsesRoutingSessionId(cacheOptions);
-	const promptCacheSessionId = getOpenAIPromptCacheKey(cacheOptions);
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-		...resolveOpenAIRequestSetup(
-			{
-				// `on-api` scoped cache policy must see the request this
-				// compaction actually sends, not the active lane.
-				...remoteCompactionPolicyModel(model),
-				baseUrl: model.baseUrl,
-				headers: model.headers,
-				compat: {
-					sessionHeader:
-						model.compat && "sessionHeader" in model.compat ? model.compat.sessionHeader : undefined,
-				},
-			},
-			{
-				apiKey,
-				messages: [],
-				sessionId: request.sessionId ?? routingSessionId,
-				promptCacheSessionId,
-				// The family affinity key rides only an explicit
-				// prompt-cache identity; the sessionId-derived cache-id
-				// fallback never does.
-				promptCacheAffinityKey: request.promptCacheKey ? promptCacheSessionId : undefined,
-			},
-		).headers,
-	};
-	if (api === "openai-codex-responses" || model.provider === "openai-codex") {
-		const accountId = getCodexAccountId(apiKey);
-		if (accountId) {
-			headers[OPENAI_HEADERS.ACCOUNT_ID] = accountId;
-		}
-		applyCodexResidencyHeader(headers, apiKey);
-		if (routingSessionId) {
-			headers[OPENAI_HEADERS.SESSION_ID] = routingSessionId;
-			headers["x-client-request-id"] = routingSessionId;
-		}
-		headers[OPENAI_HEADERS.ORIGINATOR] = OPENAI_HEADER_VALUES.ORIGINATOR_CODEX;
-		headers[OPENAI_HEADERS.CODEX_BETA_FEATURES] = OPENAI_HEADER_VALUES.REMOTE_COMPACTION_V2;
-		headers[OPENAI_HEADERS.ROUTING_HINT] = codexRoutingHint(request.body.model, undefined);
-		if (model.useResponsesLite) {
-			headers[OPENAI_HEADERS.RESPONSES_LITE] = "true";
-		}
-	}
-	if (codexMetadata) Object.assign(headers, codexMetadata.headers);
-
-	return headers;
+	return collectCompactionV2Events(eventStream, request);
 }
 
 interface CompactionV2CollectionState {
@@ -482,67 +308,8 @@ async function collectCompactionV2Events(
 ): Promise<CompactionV2Response> {
 	const state = createCompactionV2CollectionState();
 	for await (const event of events) {
-		handleCompactionV2Event(event, undefined, state);
+		handleCompactionV2Event(event, state);
 	}
-	return finishCompactionV2Collection(state, request);
-}
-
-async function collectCompactionV2Output(
-	response: Response,
-	request: CompactionV2Request,
-): Promise<CompactionV2Response> {
-	const reader = response.body?.getReader();
-	if (!reader) {
-		throw new Error("No response body for V2 compaction streaming");
-	}
-
-	const state = createCompactionV2CollectionState();
-	try {
-		const decoder = new TextDecoder();
-		let buffer = "";
-		let eventName: string | undefined;
-		let dataLines: string[] = [];
-
-		const dispatch = (): void => {
-			if (dataLines.length === 0) {
-				eventName = undefined;
-				return;
-			}
-			handleCompactionV2SseEvent(dataLines.join("\n"), eventName, state);
-			eventName = undefined;
-			dataLines = [];
-		};
-
-		while (true) {
-			const { done, value } = await reader.read();
-			buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-			let lineEnd = buffer.indexOf("\n");
-			while (lineEnd >= 0) {
-				const rawLine = buffer.slice(0, lineEnd).replace(/\r$/, "");
-				buffer = buffer.slice(lineEnd + 1);
-				if (rawLine === "") {
-					dispatch();
-				} else if (rawLine.startsWith("event:")) {
-					eventName = rawLine.slice("event:".length).trim();
-				} else if (rawLine.startsWith("data:")) {
-					dataLines.push(rawLine.slice("data:".length).trimStart());
-				}
-				lineEnd = buffer.indexOf("\n");
-			}
-			if (done) break;
-		}
-		if (buffer.length > 0) {
-			if (buffer.startsWith("data:")) {
-				dataLines.push(buffer.slice("data:".length).trimStart());
-			} else if (buffer.startsWith("event:")) {
-				eventName = buffer.slice("event:".length).trim();
-			}
-		}
-		dispatch();
-	} finally {
-		reader.releaseLock();
-	}
-
 	return finishCompactionV2Collection(state, request);
 }
 
@@ -574,27 +341,11 @@ function finishCompactionV2Collection(
 	};
 }
 
-function handleCompactionV2SseEvent(
-	data: string,
-	eventName: string | undefined,
-	state: CompactionV2CollectionState,
-): void {
-	if (data === "[DONE]") return;
-	let event: Record<string, unknown>;
-	try {
-		event = JSON.parse(data) as Record<string, unknown>;
-	} catch (err) {
-		throw new Error(`V2 compaction stream parse failed: ${err instanceof Error ? err.message : String(err)}`);
-	}
-	handleCompactionV2Event(event, eventName, state);
-}
-
 function handleCompactionV2Event(
 	event: Record<string, unknown>,
-	eventName: string | undefined,
 	state: CompactionV2CollectionState,
 ): void {
-	const type = typeof event.type === "string" ? event.type : eventName;
+	const type = event.type;
 	if (type === "response.output_item.done") {
 		state.outputItemCount++;
 		const item = event.item;

@@ -23,11 +23,7 @@ import {
 	moveCodexInstructionsToInput,
 	withCodexRoutingFieldsFirst,
 } from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
-import {
-	applyInferenceHeaders,
-	applySessionHeader,
-	resolveOpenCodeGoCacheAffinity,
-} from "@oh-my-pi/pi-ai/providers/inference-headers";
+import { createOpenAICodexCompatibilityMetadata, resolveCodexResponsesUrl } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import {
 	encodeResponsesToolResultOutput,
 	getOpenAIPromptCacheKey,
@@ -57,7 +53,6 @@ import { captureOpenAIHttpError } from "@oh-my-pi/pi-ai/utils/openai-http";
 import { withResolvedHeaders } from "@oh-my-pi/pi-ai/utils/model-headers";
 import {
 	applyCodexResidencyHeader,
-	CODEX_BASE_URL,
 	codexRoutingHint,
 	getCodexAccountId,
 	OPENAI_HEADER_VALUES,
@@ -70,7 +65,6 @@ import {
 	isOpenAiRemoteCompactionApi,
 	parseResponsesCompactionUsage,
 	type ResponsesCompactionUsage,
-	remoteCompactionPolicyModel,
 } from "./compaction-v2-streaming";
 import contextWindowTruncatedOutputPrompt from "./prompts/context-window-truncated-output.md" with { type: "text" };
 
@@ -400,43 +394,18 @@ export interface RemoteCompactionResponse {
 // ============================================================================
 
 export function shouldUseOpenAiRemoteCompaction(model: Model): boolean {
-	if (model.remoteCompaction?.enabled === false) return false;
-	const compactionApi = model.remoteCompaction?.api ?? model.api;
-	// ChatGPT's Codex backend exposes V2 compaction on /codex/responses, but
-	// does not expose the OpenAI V1 /responses/compact endpoint. Only use the
-	// V1 path for Codex when an explicit compatible endpoint was configured.
-	if (model.provider === "openai-codex") {
-		return (model.remoteCompaction?.endpoint?.trim().length ?? 0) > 0;
-	}
-	if (model.provider === "openai") return true;
-	if (model.remoteCompaction?.enabled !== true) return false;
-	return isOpenAiRemoteCompactionApi(compactionApi);
-}
-
-function resolveOpenAiCompactEndpoint(model: Model): string {
-	const configuredEndpoint = model.remoteCompaction?.endpoint;
-	const compactionApi = model.remoteCompaction?.api ?? model.api;
-	if (configuredEndpoint && configuredEndpoint.length > 0) return configuredEndpoint;
-	if (model.provider === "openai-codex" || compactionApi === "openai-codex-responses") {
-		return resolveOpenAiCodexCompactEndpoint(model.baseUrl);
-	}
-
-	const defaultBase = "https://api.openai.com/v1";
-	const rawBase = model.baseUrl && model.baseUrl.length > 0 ? model.baseUrl : defaultBase;
-	const normalizedBase = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
-	if (normalizedBase.endsWith("/v1")) return `${normalizedBase}/responses/compact`;
-	return `${normalizedBase}/v1/responses/compact`;
+	const config = model.remoteCompaction;
+	return (
+		isOpenAiRemoteCompactionApi(model.api) &&
+		config?.enabled === true &&
+		isOpenAiRemoteCompactionApi(config.api ?? model.api) &&
+		!!model.baseUrl?.trim() &&
+		config.endpoint === `${resolveCodexResponsesUrl(model.baseUrl)}/compact`
+	);
 }
 
 function resolveOpenAiCompactModel(model: Model): string {
 	return model.remoteCompaction?.model ?? model.requestModelId ?? model.id;
-}
-
-function resolveOpenAiCodexCompactEndpoint(baseUrl: string | undefined): string {
-	const rawBase = baseUrl && baseUrl.length > 0 ? baseUrl : CODEX_BASE_URL;
-	const normalizedBase = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
-	if (/\/codex(?:\/v\d+)?$/.test(normalizedBase)) return `${normalizedBase}/responses/compact`;
-	return `${normalizedBase}/codex/responses/compact`;
 }
 
 function normalizeOpenAiCompactionToolCallId(id: string): string {
@@ -859,12 +828,6 @@ export async function requestOpenAiRemoteCompaction(
 		fetch?: FetchImpl;
 		timeoutMs?: number;
 		sessionId?: string;
-		/**
-		 * Explicit prompt-cache identity. Feeds the Go family affinity header
-		 * (`x-opencode-session`) and the Responses body `prompt_cache_key`
-		 * under the same KDL gate as the V2 request; an absent/empty key keeps
-		 * the child conversation id.
-		 */
 		promptCacheKey?: string;
 		providerSessionState?: Map<string, ProviderSessionState>;
 		codexCompaction?: CodexCompactionContext;
@@ -872,9 +835,12 @@ export async function requestOpenAiRemoteCompaction(
 		rewriteOutputs?: boolean;
 	},
 ): Promise<OpenAiRemoteCompactionResponse> {
+	if (!shouldUseOpenAiRemoteCompaction(model)) {
+		throw new Error(`Model ${model.id} does not support Codex V1 compaction`);
+	}
 	model = await withResolvedHeaders(model, signal);
 	const fetchImpl: FetchImpl = opts?.fetch ?? fetch;
-	const endpoint = resolveOpenAiCompactEndpoint(model);
+	const endpoint = `${resolveCodexResponsesUrl(model.baseUrl)}/compact`;
 	const requestModel = resolveOpenAiCompactModel(model);
 	const trimmed = trimRemoteCompactionInputToContextWindow(
 		compactInput,
@@ -895,10 +861,6 @@ export async function requestOpenAiRemoteCompaction(
 		});
 	}
 	assertRemoteCompactionInputFits(trimmed, model);
-	// Same cache identity as the V2 request: the resolved id prefers the
-	// explicit prompt-cache key and falls back to the session id, all
-	// retention-gated by getOpenAIPromptCacheKey (PI_CACHE_RETENTION=none
-	// resolves to nothing here, which then also drops the affinity below).
 	const cacheOptions = { sessionId: opts?.sessionId, promptCacheKey: opts?.promptCacheKey };
 	const promptCacheSessionId = getOpenAIPromptCacheKey(cacheOptions);
 	const request: OpenAiRemoteCompactionRequest = {
@@ -910,77 +872,54 @@ export async function requestOpenAiRemoteCompaction(
 		instructions,
 		...(promptCacheSessionId ? { prompt_cache_key: promptCacheSessionId } : {}),
 	};
-	const isCodexResponses =
-		model.provider === "openai-codex" || (model.remoteCompaction?.api ?? model.api) === "openai-codex-responses";
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 		Authorization: `Bearer ${apiKey}`,
 		...model.headers,
 	};
-	// Only an EXPLICIT prompt-cache key feeds the affinity; the sessionId-derived
-	// cache id never does. `promptCacheSessionId` is already retention-gated.
-	applyInferenceHeaders(headers, {
-		provider: model.provider,
-		providerType: model.providerType,
-		protocol: "openai",
-		sessionId: opts?.sessionId,
-		compat: model.compat,
-		cacheAffinity: resolveOpenCodeGoCacheAffinity(
-			remoteCompactionPolicyModel(model),
-			opts?.promptCacheKey ? promptCacheSessionId : undefined,
-		),
-	});
-	applySessionHeader(headers, model.compat, opts?.sessionId);
-
-	// Codex endpoints require additional auth headers
-	if (isCodexResponses) {
-		// Keep transport loading on the actual Codex request path, not compaction policy inspection.
-		const { createOpenAICodexCompatibilityMetadata } =
-			await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
-		const accountId = getCodexAccountId(apiKey);
-		if (accountId) {
-			headers[OPENAI_HEADERS.ACCOUNT_ID] = accountId;
-		}
-		applyCodexResidencyHeader(headers, apiKey);
-		const attestation = await getCodexAttestationHeader(accountId);
-		if (attestation) {
-			headers[OPENAI_HEADERS.ATTESTATION] = attestation;
-		}
-		headers[OPENAI_HEADERS.ORIGINATOR] = OPENAI_HEADER_VALUES.ORIGINATOR_CODEX;
-		// This compaction request sends no `service_tier`, so the hint is model-only.
-		headers[OPENAI_HEADERS.ROUTING_HINT] = codexRoutingHint(request.model, undefined);
-		Object.assign(
-			headers,
-			createOpenAICodexCompatibilityMetadata({
-				sessionId: opts?.sessionId,
-				providerSessionState: opts?.providerSessionState,
-				requestKind: "compaction",
-				compaction: createOpenAICodexCompactionRequestContext({
-					context: opts?.codexCompaction,
-					implementation: "responses_compact",
-				}),
-				includeInstallationHeader: true,
-			}).headers,
-		);
-		// codex-rs routes `/responses/compact` through `build_responses_request`:
-		// instructions always ride as a leading input item, and Responses Lite
-		// models additionally take the Lite rewrite and marker header.
-		moveCodexInstructionsToInput(request);
-		if (model.useResponsesLite) {
-			applyCodexResponsesLiteShape(request);
-			headers[OPENAI_HEADERS.RESPONSES_LITE] = "true";
-			request.reasoning = {
-				...request.reasoning,
-				context: "all_turns",
-			};
-			request.include = Array.from(new Set([...(request.include ?? []), "reasoning.encrypted_content"]));
-		}
+	const accountId = getCodexAccountId(apiKey);
+	if (accountId) {
+		headers[OPENAI_HEADERS.ACCOUNT_ID] = accountId;
+	}
+	applyCodexResidencyHeader(headers, apiKey);
+	const attestation = await getCodexAttestationHeader(accountId);
+	if (attestation) {
+		headers[OPENAI_HEADERS.ATTESTATION] = attestation;
+	}
+	headers[OPENAI_HEADERS.ORIGINATOR] = OPENAI_HEADER_VALUES.ORIGINATOR_CODEX;
+	// This compaction request sends no `service_tier`, so the hint is model-only.
+	headers[OPENAI_HEADERS.ROUTING_HINT] = codexRoutingHint(request.model, undefined);
+	Object.assign(
+		headers,
+		createOpenAICodexCompatibilityMetadata({
+			sessionId: opts?.sessionId,
+			providerSessionState: opts?.providerSessionState,
+			requestKind: "compaction",
+			compaction: createOpenAICodexCompactionRequestContext({
+				context: opts?.codexCompaction,
+				implementation: "responses_compact",
+			}),
+			includeInstallationHeader: true,
+		}).headers,
+	);
+	// codex-rs routes `/responses/compact` through `build_responses_request`:
+	// instructions always ride as a leading input item, and Responses Lite
+	// models additionally take the Lite rewrite and marker header.
+	moveCodexInstructionsToInput(request);
+	if (model.useResponsesLite) {
+		applyCodexResponsesLiteShape(request);
+		headers[OPENAI_HEADERS.RESPONSES_LITE] = "true";
+		request.reasoning = {
+			...request.reasoning,
+			context: "all_turns",
+		};
+		request.include = Array.from(new Set([...(request.include ?? []), "reasoning.encrypted_content"]));
 	}
 
 	const response = await fetchImpl(endpoint, {
 		method: "POST",
 		headers,
-		body: stringifyJson(isCodexResponses ? withCodexRoutingFieldsFirst(request) : request),
+		body: stringifyJson(withCodexRoutingFieldsFirst(request)),
 		signal: ptree.combineSignals(signal, opts?.timeoutMs ?? REMOTE_COMPACTION_TIMEOUT_MS),
 	});
 

@@ -39,7 +39,6 @@ import type {
 } from "@oh-my-pi/pi-ai/types";
 import { __resetProxyCache } from "@oh-my-pi/pi-ai/utils/proxy";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import * as piUtils from "@oh-my-pi/pi-utils";
 
@@ -69,19 +68,25 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function makeOpenAiModel(overrides: Partial<ModelSpec<"openai-responses">> = {}): Model<"openai-responses"> {
+function makeOpenAiModel(overrides: Partial<ModelSpec<"openai-codex-responses">> = {}): Model<"openai-codex-responses"> {
 	return buildModel({
 		id: "gpt-5",
 		name: "GPT-5",
-		api: "openai-responses",
-		provider: "openai",
-		baseUrl: "https://api.openai.com/v1",
+		api: "openai-codex-responses",
+		provider: "cgs-codex",
+		baseUrl: "https://compact.example",
+		preferWebsockets: false,
 		reasoning: true,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 400000,
 		maxTokens: 128000,
 		...overrides,
+		remoteCompaction: {
+			enabled: true,
+			endpoint: `${overrides.baseUrl ?? "https://compact.example"}/codex/responses/compact`,
+			...overrides.remoteCompaction,
+		},
 	});
 }
 
@@ -200,9 +205,9 @@ describe("buildOpenAiNativeHistory custom tool calls", () => {
 				},
 			],
 			timestamp: Date.now(),
-			provider: "openai",
+			provider: "cgs-codex",
 			model: "gpt-5",
-			api: "openai-responses",
+			api: "openai-codex-responses",
 			usage: {
 				input: 0,
 				output: 0,
@@ -252,9 +257,9 @@ describe("buildOpenAiNativeHistory custom tool calls", () => {
 				},
 			],
 			timestamp: Date.now(),
-			provider: "openai",
+			provider: "cgs-codex",
 			model: "gpt-5",
-			api: "openai-responses",
+			api: "openai-codex-responses",
 			usage: {
 				input: 0,
 				output: 0,
@@ -282,9 +287,9 @@ describe("buildOpenAiNativeHistory custom tool calls", () => {
 				},
 			],
 			timestamp: Date.now(),
-			provider: "openai",
+			provider: "cgs-codex",
 			model: "gpt-5",
-			api: "openai-responses",
+			api: "openai-codex-responses",
 			usage: {
 				input: 0,
 				output: 0,
@@ -353,7 +358,7 @@ function codexAssistant(calls: Array<{ callId: string; custom?: boolean }>, dt: 
 		timestamp: Date.now(),
 		provider: "openai-codex",
 		model: "gpt-5",
-		api: "openai-responses",
+		api: "openai-codex-responses",
 		usage: ZERO_USAGE,
 		stopReason: "toolUse",
 		providerPayload: { type: "openaiResponsesHistory", provider: "openai-codex", ...(dt ? { dt: true } : {}), items },
@@ -428,7 +433,7 @@ describe("buildOpenAiNativeHistory interleaved assistant message (#8789)", () =>
 			timestamp: Date.now(),
 			provider: "opencode-go",
 			model: "deepseek-v4-flash",
-			api: "openai-responses",
+			api: "openai-codex-responses",
 			usage: ZERO_USAGE,
 			stopReason: "toolUse",
 		};
@@ -630,9 +635,9 @@ describe("buildOpenAiNativeHistory computer calls", () => {
 				},
 			],
 			timestamp: Date.now(),
-			provider: "openai",
+			provider: "cgs-codex",
 			model: "gpt-5",
-			api: "openai-responses",
+			api: "openai-codex-responses",
 			usage: ZERO_USAGE,
 			stopReason: "toolUse",
 		};
@@ -675,7 +680,7 @@ describe("buildOpenAiNativeHistory computer calls", () => {
 		const assistant = computerAssistant();
 		assistant.providerPayload = {
 			type: "openaiResponsesHistory",
-			provider: "openai",
+			provider: "cgs-codex",
 			dt: true,
 			items: [
 				{
@@ -1007,7 +1012,6 @@ describe("requestCompactionV2Streaming", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 				model: "gpt-5-compact",
 			},
 		});
@@ -1028,20 +1032,13 @@ describe("requestCompactionV2Streaming", () => {
 		let underscoreSessionHeader: string | undefined;
 		let betaFeaturesHeader: string | undefined;
 		const fetchMock: FetchImpl = async (input, init) => {
-			expect(String(input)).toBe("https://compact.example/v1/responses");
-			if (!init?.headers || init.headers instanceof Headers || Array.isArray(init.headers)) {
-				throw new Error("Expected V2 compaction to send headers as a plain object");
-			}
-			const rawSessionHeader = init.headers["session-id"];
-			const rawClientRequestHeader = init.headers["x-client-request-id"];
-			const rawUnderscoreSessionHeader = init.headers.session_id;
-			const rawBetaFeaturesHeader = init.headers["x-codex-beta-features"];
-			sessionHeader = typeof rawSessionHeader === "string" ? rawSessionHeader : undefined;
-			clientRequestHeader = typeof rawClientRequestHeader === "string" ? rawClientRequestHeader : undefined;
-			underscoreSessionHeader =
-				typeof rawUnderscoreSessionHeader === "string" ? rawUnderscoreSessionHeader : undefined;
-			betaFeaturesHeader = typeof rawBetaFeaturesHeader === "string" ? rawBetaFeaturesHeader : undefined;
-			requestBody = JSON.parse(String(init.body)) as {
+			expect(String(input)).toBe("https://compact.example/codex/responses");
+			const headers = new Headers(init?.headers);
+			sessionHeader = headers.get("session-id") ?? undefined;
+			clientRequestHeader = headers.get("x-client-request-id") ?? undefined;
+			underscoreSessionHeader = headers.get("session_id") ?? undefined;
+			betaFeaturesHeader = headers.get("x-codex-beta-features") ?? undefined;
+			requestBody = JSON.parse(String(init?.body)) as {
 				model: string;
 				input: Array<Record<string, unknown>>;
 				prompt_cache_key?: string;
@@ -1074,7 +1071,7 @@ describe("requestCompactionV2Streaming", () => {
 		expect(sessionHeader).toBe("session-1");
 		expect(clientRequestHeader).toBe("session-1");
 		expect(underscoreSessionHeader).toBeUndefined();
-		expect(betaFeaturesHeader).toBeUndefined();
+		expect(betaFeaturesHeader).toBe("remote_compaction_v2");
 		expect(requestBody?.model).toBe("gpt-5-compact");
 		expect(requestBody?.prompt_cache_key).toBe("cache-1");
 		expect(requestBody?.input[requestBody.input.length - 1]).toEqual({ type: "compaction_trigger" });
@@ -1083,338 +1080,6 @@ describe("requestCompactionV2Streaming", () => {
 		expect(result.usage?.cachedInputTokens).toBe(7);
 		expect(result.usage?.reasoningOutputTokens).toBe(1);
 	});
-	test("keeps the LiteLLM conversation session header on the compaction request", async () => {
-		const model = makeOpenAiModel({
-			provider: "litellm",
-			baseUrl: "https://litellm.example/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", { sessionId: "session-1" });
-		const sessionHeaders: (string | null)[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-litellm-session-id"));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(sessionHeaders).toEqual(["session-1"]);
-	});
-	test("shares the Go sibling cache-affinity key on the compaction request", async () => {
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "muse-spark-1.2-contributor",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		// The catalog policy is on-api scoped: the caller must preserve model.api
-		// or the explicit family key is silently dropped from the gateway header.
-		expect(sessionHeaders).toEqual(["parent:task"]);
-	});
-	test("keeps the child conversation id on the Go compaction request without an explicit cache key", async () => {
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "muse-spark-1.2-contributor",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", { sessionId: "child-1" });
-		const sessionHeaders: (string | null)[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(sessionHeaders).toEqual(["child-1"]);
-	});
-	test("keeps the child session header when a native Completions Go model compacts on an overridden Responses endpoint", async () => {
-		// deepseek-v4-pro is opted for shared caching only on its NATIVE
-		// openai-completions lane; the Responses lane it is overridden onto is
-		// not opted, so the compaction request must keep the child conversation
-		// id instead of borrowing the family key.
-		const model = buildModel({
-			id: "deepseek-v4-pro",
-			name: "DeepSeek V4 Pro",
-			api: "openai-completions",
-			provider: "opencode-go",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 400000,
-			maxTokens: 128000,
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true, api: "openai-responses" },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const endpoints: string[] = [];
-		const fetchMock: FetchImpl = async (input, init) => {
-			endpoints.push(String(input));
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(sessionHeaders).toEqual(["child-1"]);
-		expect(endpoints[0]?.endsWith("/responses")).toBe(true);
-	});
-	test("keeps the child session header when the remote compaction model override is an unverified id", async () => {
-		// The ACTIVE lane is a verified Contributor id (with a stale
-		// requestModelId of its own), but the body carries the unverified
-		// standard Spark 1.3 override. The affinity decision must resolve
-		// against the id actually sent, so the family key stays off.
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "muse-spark-1.3-contributor",
-			requestModelId: "muse-spark-1.2-contributor",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true, model: "muse-spark-1.3" },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const sentModels: unknown[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			sentModels.push(compactionBodyModel(JSON.parse(String(init?.body))));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		// Header and body must describe the same model: the override wins over
-		// both the active id and its stale requestModelId.
-		expect(sentModels).toEqual(["muse-spark-1.3"]);
-		expect(sessionHeaders).toEqual(["child-1"]);
-	});
-	test("shares the family affinity key when the remote compaction model override is opted in", async () => {
-		// The ACTIVE lane is the unverified standard Spark 1.3 id (stale
-		// requestModelId included) while the body carries the verified
-		// Contributor override — the opted identity of the id actually sent
-		// must win, so the family key rides the session header.
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "muse-spark-1.3",
-			requestModelId: "muse-spark-1.2",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true, model: "muse-spark-1.3-contributor" },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const sentModels: unknown[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			sentModels.push(compactionBodyModel(JSON.parse(String(init?.body))));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(sentModels).toEqual(["muse-spark-1.3-contributor"]);
-		expect(sessionHeaders).toEqual(["parent:task"]);
-	});
-	test("shares the family affinity key when a native Completions Go model compacts as an opted Responses override", async () => {
-		// deepseek-v4-pro is opted on its NATIVE openai-completions lane only;
-		// here the compaction request is an overridden Responses request for a
-		// verified Contributor id, so the Responses opt-in of the id actually
-		// sent decides the header — not the active lane's identity.
-		const model = buildModel({
-			id: "deepseek-v4-pro",
-			name: "DeepSeek V4 Pro",
-			api: "openai-completions",
-			provider: "opencode-go",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 400000,
-			maxTokens: 128000,
-			remoteCompaction: {
-				enabled: true,
-				v2StreamingEnabled: true,
-				api: "openai-responses",
-				model: "muse-spark-1.3-contributor",
-			},
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const sentModels: unknown[] = [];
-		const endpoints: string[] = [];
-		const fetchMock: FetchImpl = async (input, init) => {
-			endpoints.push(String(input));
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			sentModels.push(compactionBodyModel(JSON.parse(String(init?.body))));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(endpoints[0]?.endsWith("/responses")).toBe(true);
-		expect(sentModels).toEqual(["muse-spark-1.3-contributor"]);
-		expect(sessionHeaders).toEqual(["parent:task"]);
-	});
-	test("resolves the family affinity key for a custom Go backend through its remote compaction model override", async () => {
-		// A credential-bearing custom provider declaring
-		// `providerType: "opencode-go"` keeps its own provider id while every
-		// catalog rule resolves through the backend type; the override id
-		// decides eligibility just as it does for opencode-go itself.
-		const model = buildModel({
-			provider: "team-go",
-			providerType: "opencode-go",
-			id: "muse-spark-1.3",
-			name: "Custom Go Muse",
-			api: "openai-responses",
-			baseUrl: "https://team-go.example/v1",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 1_000_000,
-			maxTokens: 65_536,
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true, model: "muse-spark-1.3-contributor" },
-		});
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const sentModels: unknown[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			sentModels.push(compactionBodyModel(JSON.parse(String(init?.body))));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(sentModels).toEqual(["muse-spark-1.3-contributor"]);
-		expect(sessionHeaders).toEqual(["parent:task"]);
-	});
-	test("keeps the child session header when a Go alias compacts under its own unverified id", async () => {
-		// The primary session's policy lookup resolves this alias through its
-		// requestModelId (gpt-6-luna is a verified Go Responses lane member),
-		// priming the catalog memo. Compaction redirects the body to the alias
-		// itself and drops requestModelId, so the id actually sent is the
-		// unverified alias and its header must keep the child conversation id.
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "review-memo-compact-alias",
-			requestModelId: "gpt-6-luna",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true, model: "review-memo-compact-alias" },
-		});
-		expect(resolveCatalogPolicy(model).sharedPromptCache).toBe(true);
-		const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
-		const request = buildCompactionV2Request(model, [userItem], "instructions", {
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-		const sessionHeaders: (string | null)[] = [];
-		const fetchMock: FetchImpl = async (_input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, "test-key", request, undefined, { fetch: fetchMock });
-
-		expect(sessionHeaders).toEqual(["child-1"]);
-	});
 	test.each(["The socket connection was closed unexpectedly", "socket connection closed unexpectedly"] as const)(
 		"retries a transient socket closure: %s",
 		async socketCloseMessage => {
@@ -1422,7 +1087,6 @@ describe("requestCompactionV2Streaming", () => {
 				remoteCompaction: {
 					enabled: true,
 					v2StreamingEnabled: true,
-					v2Endpoint: "https://compact.example/v1/responses",
 				},
 			});
 			const userItem = { type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] };
@@ -1450,13 +1114,7 @@ describe("requestCompactionV2Streaming", () => {
 		},
 	);
 	test("does not select Codex's unsupported V1 compact endpoint by default", () => {
-		const model = makeOpenAiModel({
-			provider: "openai-codex",
-			remoteCompaction: {
-				enabled: true,
-				v2StreamingEnabled: true,
-			},
-		});
+		const model = makeOpenAiModel({ remoteCompaction: { enabled: true, endpoint: undefined } });
 
 		expect(shouldUseOpenAiRemoteCompaction(model)).toBe(false);
 	});
@@ -1474,67 +1132,22 @@ describe("requestCompactionV2Streaming", () => {
 			maxTokens: 128000,
 			remoteCompaction: {
 				api: "openai-codex-responses",
-				endpoint: "https://compact.example/v1/responses/compact",
+				endpoint: "https://compact.example/v1/codex/responses/compact",
 			},
 		});
 
 		expect(shouldUseOpenAiRemoteCompaction(model)).toBe(false);
 	});
 
-	test("negotiates Codex V2 compaction for an explicit Responses endpoint", async () => {
-		const model = buildModel({
-			id: "gpt-5",
-			name: "GPT-5",
-			api: "openai-responses",
-			provider: "openai",
-			baseUrl: "https://api.openai.com/v1",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 400000,
-			maxTokens: 128000,
-			remoteCompaction: {
-				enabled: true,
-				api: "openai-codex-responses",
-				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
-			},
-		});
-		const request = buildCompactionV2Request(
-			model,
-			[{ type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] }],
-			"instructions",
-		);
-		let betaFeaturesHeader: string | undefined;
-		let residencyHeader: string | undefined;
-		let clientMetadata: Record<string, unknown> | undefined;
-		const fetchMock: FetchImpl = async (_input, init) => {
-			if (!init?.headers || init.headers instanceof Headers || Array.isArray(init.headers)) {
-				throw new Error("Expected V2 compaction to send headers as a plain object");
-			}
-			const rawBetaFeaturesHeader = init.headers["x-codex-beta-features"];
-			const rawResidencyHeader = init.headers["x-openai-internal-codex-residency"];
-			betaFeaturesHeader = typeof rawBetaFeaturesHeader === "string" ? rawBetaFeaturesHeader : undefined;
-			residencyHeader = typeof rawResidencyHeader === "string" ? rawResidencyHeader : undefined;
-			const parsedBody: unknown = JSON.parse(String(init.body));
-			if (isRecord(parsedBody) && isRecord(parsedBody.client_metadata)) {
-				clientMetadata = parsedBody.client_metadata;
-			}
-			return sseResponse([
-				{
-					type: "response.output_item.done",
-					output_index: 0,
-					item: { type: "compaction", encrypted_content: "enc" },
-				},
-				{ type: "response.completed", response: { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-			]);
-		};
-
-		await requestCompactionV2Streaming(model, CODEX_RESIDENCY_TOKEN, request, undefined, { fetch: fetchMock });
-
-		expect(betaFeaturesHeader).toBe("remote_compaction_v2");
-		expect(residencyHeader).toBe("us");
-		expect(clientMetadata?.["x-codex-installation-id"]).toBe(TEST_INSTALLATION_ID);
+	test("rejects standard Responses and off-channel compaction endpoints", async () => {
+		const model = makeOpenAiModel({ remoteCompaction: { endpoint: "https://other.example/compact", v2StreamingEnabled: true } });
+		expect(shouldUseOpenAiRemoteCompaction(model)).toBe(false);
+		const standard: Model = { ...model, api: "openai-responses" };
+		expect(shouldUseCompactionV2Streaming(standard)).toBe(false);
+		const request = buildCompactionV2Request(standard, [], "instructions");
+		const fetch = vi.fn<FetchImpl>(async () => Response.error());
+		await expect(requestCompactionV2Streaming(standard, "key", request, undefined, { fetch })).rejects.toThrow();
+		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	test("retries transient V2 stream failures with a fresh request attempt", async () => {
@@ -1542,7 +1155,6 @@ describe("requestCompactionV2Streaming", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		const request = buildCompactionV2Request(
@@ -1579,7 +1191,6 @@ describe("requestCompactionV2Streaming", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		const request = buildCompactionV2Request(
@@ -1609,7 +1220,6 @@ describe("requestCompactionV2Streaming", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		const request = buildCompactionV2Request(
@@ -1662,7 +1272,7 @@ describe("Responses Lite remote compaction", () => {
 			contextWindow: 372000,
 			maxTokens: 128000,
 			useResponsesLite: true,
-			remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
+			remoteCompaction: { enabled: true, endpoint: "https://chatgpt.example/backend-api/codex/responses/compact", api: "openai-codex-responses", v2StreamingEnabled: true },
 			...overrides,
 		});
 	}
@@ -2312,64 +1922,8 @@ describe("Responses Lite remote compaction", () => {
 	});
 });
 
-test("uses configured OpenAI-compatible compaction for custom providers", async () => {
-	const model = makeOpenAiModel({
-		provider: "cliproxy-codex",
-		baseUrl: "http://127.0.0.1:8317/v1",
-		remoteCompaction: {
-			enabled: true,
-			api: "openai-responses",
-			endpoint: "http://127.0.0.1:8317/v1/responses/compact",
-			model: "gpt-5.5",
-		},
-	});
-	let requestBody: unknown;
-	const fetchMock: FetchImpl = async (input, init) => {
-		expect(String(input)).toBe("http://127.0.0.1:8317/v1/responses/compact");
-		requestBody = JSON.parse(String(init?.body));
-		return new Response(
-			JSON.stringify({
-				output: [{ type: "compaction_summary", summary: "native compacted" }],
-			}),
-		);
-	};
-
-	expect(shouldUseOpenAiRemoteCompaction(model)).toBe(true);
-	await requestOpenAiRemoteCompaction(
-		model,
-		"test-key",
-		[{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }],
-		"instructions",
-		undefined,
-		{ fetch: fetchMock },
-	);
-	expect(requestBody).toMatchObject({ model: "gpt-5.5" });
-});
-
-test("keeps the LiteLLM conversation session header on V1 compaction unless configured", async () => {
-	const sessionHeaders: (string | null)[] = [];
-	const fetchMock: FetchImpl = async (_input, init) => {
-		sessionHeaders.push(new Headers(init?.headers).get("x-litellm-session-id"));
-		return Response.json({ output: [{ type: "compaction_summary", summary: "compacted" }] });
-	};
-	const input = [{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }];
-	for (const headers of [undefined, { "X-LiteLLM-Session-Id": "run-42" }]) {
-		const model = makeOpenAiModel({
-			provider: "litellm",
-			baseUrl: "https://litellm.example/v1",
-			headers,
-			remoteCompaction: { enabled: true },
-		});
-		await requestOpenAiRemoteCompaction(model, "test-key", input, "instructions", undefined, {
-			fetch: fetchMock,
-			sessionId: "session-1",
-		});
-	}
-	expect(sessionHeaders).toEqual(["session-1", "run-42"]);
-});
-
 test("sends a registered model's resolved headers on V1 and V2 compaction", async () => {
-	// models.yml and extension providers keep their headers in `resolveHeaders` only.
+	// Registered providers keep their headers in `resolveHeaders` only.
 	const model = {
 		...makeOpenAiModel({
 			provider: "gateway",
@@ -2597,7 +2151,7 @@ describe("compact() remote compaction failure handling", () => {
 			preparation.previousPreserveData = {
 				anthropicCompaction: { provider: "anthropic", content: "prior anthropic summary" },
 				openaiRemoteCompaction: {
-					provider: "openai",
+					provider: "cgs-codex",
 					replacementHistory: [{ type: "compaction", encrypted_content: "stale-enc" }],
 					compactionItem: { type: "compaction", encrypted_content: "stale-enc" },
 				},
@@ -2610,11 +2164,11 @@ describe("compact() remote compaction failure handling", () => {
 
 			const result = await compact(preparation, model, "test-key");
 
-			expect(compactPaths).toEqual(["POST /v1/responses/compact"]);
+			expect(compactPaths).toEqual(["POST /v1/codex/responses/compact"]);
 			expect(result.preserveData?.anthropicCompaction).toBeUndefined();
 			expect(result.preserveData?.sessionHint).toBe("keep-me");
 			expect(result.preserveData?.openaiRemoteCompaction).toEqual({
-				provider: "openai",
+				provider: "cgs-codex",
 				replacementHistory: [compactionItem],
 				compactionItem,
 			});
@@ -2655,7 +2209,7 @@ describe("compact() remote compaction failure handling", () => {
 
 		expect(reported).toHaveLength(1);
 		const [message] = reported;
-		expect([message.api, message.provider, message.model]).toEqual(["openai-responses", "openai", "gpt-5"]);
+		expect([message.api, message.provider, message.model]).toEqual(["openai-codex-responses", "cgs-codex", "gpt-5"]);
 		const { cost, ...tokens } = message.usage;
 		// Cached and cache-written input is billed apart from fresh input.
 		expect(tokens).toEqual({
@@ -2669,27 +2223,16 @@ describe("compact() remote compaction failure handling", () => {
 		expect(cost.total).toBeCloseTo((50 * 2 + 800 * 0.2 + 150 * 2.5 + 40 * 10) / 1_000_000, 12);
 	});
 
-	test.each(["v1", "v2", "codex-v2"])(
+	test.each(["v1", "v2"])(
 		"preserves local summary history when entering native replay (%s)",
 		async protocol => {
 			const streaming = protocol !== "v1";
 			const preparation = makePreparation();
 			preparation.previousSummary = "Archived decision: use port 4242.";
 			preparation.settings = { ...preparation.settings, remoteStreamingV2Enabled: streaming };
-			const baseModel = makeOpenAiModel({
+			const model = makeOpenAiModel({
 				remoteCompaction: { enabled: true, v2StreamingEnabled: streaming },
 			});
-			const model: Model =
-				protocol === "codex-v2"
-					? {
-							...baseModel,
-							api: "openai-codex-responses",
-							provider: "openai-codex",
-							baseUrl: "https://chatgpt.example/backend-api",
-							preferWebsockets: false,
-							remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
-						}
-					: baseModel;
 			const requests: Array<{ input: Array<Record<string, unknown>> }> = [];
 			const fetchMock: FetchImpl = async (_url, init) => {
 				requests.push(JSON.parse(String(init?.body)) as (typeof requests)[number]);
@@ -2750,25 +2293,16 @@ describe("compact() remote compaction failure handling", () => {
 		expect(AIError.retriable(id)).toBe(false);
 	});
 
-	test.each([
-		{ provider: "openai", fallsBackToV1: true },
-		{ provider: "openai-codex", fallsBackToV1: false },
-	])("claims a V1 fallback only when V1 runs ($provider)", async ({ provider, fallsBackToV1 }) => {
+	test.each([true, false])("claims a V1 fallback only when V1 runs (%s)", async fallsBackToV1 => {
 		const warn = vi.spyOn(piUtils.logger, "warn");
 		const preparation = makePreparation();
 		preparation.settings = { ...preparation.settings, remoteStreamingV2Enabled: true };
-		const baseModel = makeOpenAiModel({ remoteCompaction: { enabled: true, v2StreamingEnabled: true } });
-		const model: Model =
-			provider === "openai-codex"
-				? {
-						...baseModel,
-						api: "openai-codex-responses",
-						provider: "openai-codex",
-						baseUrl: "https://chatgpt.example/backend-api",
-						preferWebsockets: false,
-						remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
-					}
-				: baseModel;
+		const model = makeOpenAiModel({
+			remoteCompaction: {
+				enabled: true, v2StreamingEnabled: true,
+				endpoint: fallsBackToV1 ? "https://compact.example/codex/responses/compact" : undefined,
+			},
+		});
 		const requestedUrls: string[] = [];
 		const fetchMock: FetchImpl = async input => {
 			const url = String(input);
@@ -2813,9 +2347,9 @@ describe("compact() remote compaction failure handling", () => {
 					{ type: "toolCall", id: "call_read_1|fc_read_1", name: "read", arguments: { path: "/tmp/x" } },
 				],
 				timestamp: 2,
-				provider: "openai",
+				provider: "cgs-codex",
 				model: "gpt-5",
-				api: "openai-responses",
+				api: "openai-codex-responses",
 				usage: ZERO_USAGE,
 				stopReason: "toolUse",
 			},
@@ -2833,7 +2367,6 @@ describe("compact() remote compaction failure handling", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		let requestBody: { input: Array<Record<string, unknown>>; reasoning?: Record<string, unknown> } | undefined;
@@ -2894,9 +2427,7 @@ describe("compact() remote compaction failure handling", () => {
 		expect(completeSpy).not.toHaveBeenCalled();
 	});
 
-	test.each(["v2", "codex-v2"])(
-		"retains only user-written turns, as serialized, in V2 replacement history (%s)",
-		async protocol => {
+	test("retains only user-written turns, as serialized, in V2 replacement history", async () => {
 			const compactionItem = { type: "compaction", encrypted_content: "enc_v2" };
 			const quotedLeadIn = "Previous snapcompact archive source text:\n\nPlease rename this heading in our UI.";
 			const imageData = Buffer.from("screenshot").toString("base64");
@@ -2916,21 +2447,10 @@ describe("compact() remote compaction failure handling", () => {
 					timestamp: 4,
 				},
 			];
-			const baseModel = makeOpenAiModel({
+			const model = makeOpenAiModel({
 				input: ["text", "image"],
 				remoteCompaction: { enabled: true, v2StreamingEnabled: true },
 			});
-			const model: Model =
-				protocol === "codex-v2"
-					? {
-							...baseModel,
-							api: "openai-codex-responses",
-							provider: "openai-codex",
-							baseUrl: "https://chatgpt.example/backend-api",
-							preferWebsockets: false,
-							remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
-						}
-					: baseModel;
 			let requestInput: Array<Record<string, unknown>> = [];
 			const fetchMock: FetchImpl = async (_url, init) => {
 				const body: unknown = JSON.parse(String(init?.body));
@@ -2951,11 +2471,8 @@ describe("compact() remote compaction failure handling", () => {
 					? item.content.filter(isRecord).map(part => (typeof part.text === "string" ? part.text : ""))
 					: [];
 			const wireUsers = requestInput.filter(item => item.role === "user");
-			// The serializer sends user turns without `type`; the summary is a user-role turn on
-			// both transports, and OpenAI also sends developer and hook messages as user-role turns.
 			expect(wireUsers.every(item => item.type === undefined)).toBe(true);
 			expect(JSON.stringify(wireUsers)).toContain("Archived decision: use port 4242.");
-			if (protocol === "v2") expect(JSON.stringify(wireUsers)).toContain("extension hook note");
 
 			const remote = getCompactionV2PreserveData(result.preserveData);
 			const retained = remote?.replacementHistory.slice(0, -1) ?? [];
@@ -2963,8 +2480,7 @@ describe("compact() remote compaction failure handling", () => {
 			expect(retained.map(item => textOf(item)[0])).toEqual(["first user request", quotedLeadIn, "recent"]);
 			for (const item of retained) expect(wireUsers).toContainEqual(item);
 			expect(result.preserveData?.openaiRemoteCompaction).toMatchObject({ retainedImageCount: 1 });
-		},
-	);
+	});
 
 	test("retains custom turns the host marks as user-written in V2 replacement history", async () => {
 		const compactionItem = { type: "compaction", encrypted_content: "enc_v2" };
@@ -3014,9 +2530,9 @@ describe("compact() remote compaction failure handling", () => {
 					{ type: "toolCall", id: "call_read_large|fc_read_large", name: "read", arguments: { path: "/tmp/x" } },
 				],
 				timestamp: 2,
-				provider: "openai",
+				provider: "cgs-codex",
 				model: "gpt-5",
-				api: "openai-responses",
+				api: "openai-codex-responses",
 				usage: ZERO_USAGE,
 				stopReason: "toolUse",
 			},
@@ -3035,7 +2551,6 @@ describe("compact() remote compaction failure handling", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		let requestInput: Array<Record<string, unknown>> = [];
@@ -3077,8 +2592,8 @@ describe("compact() remote compaction failure handling", () => {
 			{
 				role: "assistant",
 				content: [{ type: "text", text: tailText }],
-				api: "openai-responses",
-				provider: "openai",
+				api: "openai-codex-responses",
+				provider: "cgs-codex",
 				model: "gpt-5",
 				usage: ZERO_USAGE,
 				stopReason: "stop",
@@ -3090,7 +2605,6 @@ describe("compact() remote compaction failure handling", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		const requestInputs: string[] = [];
@@ -3131,9 +2645,9 @@ describe("compact() remote compaction failure handling", () => {
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call_kept|fc_kept", name: "read", arguments: { path: "/tmp/x" } }],
 				timestamp: 3,
-				provider: "openai",
+				provider: "cgs-codex",
 				model: "gpt-5",
-				api: "openai-responses",
+				api: "openai-codex-responses",
 				usage: ZERO_USAGE,
 				stopReason: "toolUse",
 			},
@@ -3151,7 +2665,6 @@ describe("compact() remote compaction failure handling", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
 		const requestInputs: string[] = [];
@@ -3190,10 +2703,9 @@ describe("compact() remote compaction failure handling", () => {
 			remoteCompaction: {
 				enabled: true,
 				v2StreamingEnabled: true,
-				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
-		// Produce a real V2 preserve payload (opaque placeholder summary, provider "openai").
+		// Produce a real V2 preserve payload (opaque placeholder summary, provider "cgs-codex").
 		const v2Preparation = makePreparation();
 		v2Preparation.messagesToSummarize = [{ role: "user", content: "ORIGINAL ALPHA port 4242", timestamp: 1 }];
 		v2Preparation.recentMessages = [{ role: "user", content: "turn after", timestamp: 2 }];
@@ -3287,7 +2799,7 @@ describe("compact() remote compaction failure handling", () => {
 		});
 		const openaiSmol = makeOpenAiModel({ id: "gpt-5-mini", name: "GPT-5 mini" });
 		// Prior OpenAI remote compaction: opaque placeholder summary, provider-native
-		// replay stored under preserveData tagged "openai".
+		// replay stored under preserveData tagged "cgs-codex".
 		const entries: SessionEntry[] = [
 			{
 				type: "message",
@@ -3306,7 +2818,7 @@ describe("compact() remote compaction failure handling", () => {
 				tokensBefore: 100_000,
 				preserveData: {
 					openaiRemoteCompaction: {
-						provider: "openai",
+						provider: "cgs-codex",
 						replacementHistory: [{ type: "message", role: "user", content: "opaque native replay" }],
 						compactionItem: { type: "compaction", encrypted_content: "enc_v1" },
 					},
@@ -3361,7 +2873,7 @@ describe("compact() remote compaction failure handling", () => {
 			cause => cause,
 		);
 
-		expect(requestedUrls.map(url => new URL(url).pathname)).toEqual(["/v1/responses", "/v1/responses/compact"]);
+		expect(requestedUrls.map(url => new URL(url).pathname)).toEqual(["/codex/responses", "/codex/responses/compact"]);
 		expect(error).toBeInstanceOf(NativeCompactionError);
 		expect(error).toMatchObject({ cause: { status: 400 } });
 		expect(AIError.is(AIError.classify(error), AIError.Flag.AuthFailed)).toBe(false);
@@ -3383,7 +2895,7 @@ describe("compact() remote compaction failure handling", () => {
 			cause => cause,
 		);
 
-		expect(requestedUrls.map(url => new URL(url).pathname)).toEqual(["/v1/responses", "/v1/responses/compact"]);
+		expect(requestedUrls.map(url => new URL(url).pathname)).toEqual(["/codex/responses", "/codex/responses/compact"]);
 		expect(error).toBeInstanceOf(NativeCompactionError);
 		expect(error).toMatchObject({ cause: { status: 401 } });
 		expect(AIError.is(AIError.classify(error), AIError.Flag.AuthFailed)).toBe(true);
@@ -3412,93 +2924,6 @@ describe("compact() remote compaction failure handling", () => {
 		expect(requestedUrls.some(url => url.endsWith("/responses/compact"))).toBe(true);
 		expect(result.shortSummary).toBe("Remote compaction");
 		expect(completeSpy).not.toHaveBeenCalled();
-	});
-
-	test("V2-fail fallback carries the explicit family key on the V1 compaction request", async () => {
-		// The V1 fallback re-enters the opted Go lane without V2's request
-		// context: the explicit prompt-cache key must reach BOTH the gateway
-		// session header (x-opencode-session) and the Responses body key
-		// (prompt_cache_key), exactly as the V2 path sends them.
-		const completeSpy = vi.spyOn(ai, "completeSimple").mockResolvedValue(localSummaryMessage("local summary"));
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "muse-spark-1.2-contributor",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true },
-		});
-		expect(resolveCatalogPolicy(model).sharedPromptCache).toBe(true);
-		const preparation = makePreparation();
-		preparation.settings = { ...preparation.settings, remoteStreamingV2Enabled: true };
-		const requestedUrls: string[] = [];
-		let v1SessionHeader: string | null | undefined;
-		let v1PromptCacheKey: unknown;
-		const fetchMock: FetchImpl = async (input, init) => {
-			const url = String(input);
-			requestedUrls.push(url);
-			if (url.endsWith("/responses/compact")) {
-				v1SessionHeader = new Headers(init?.headers).get("x-opencode-session");
-				const parsed: unknown = JSON.parse(String(init?.body));
-				v1PromptCacheKey =
-					parsed && typeof parsed === "object" && "prompt_cache_key" in parsed
-						? parsed.prompt_cache_key
-						: undefined;
-				return Response.json({ output: [{ type: "compaction", encrypted_content: "enc-v1" }] });
-			}
-			return new Response("V2 unavailable", { status: 502, statusText: "Bad Gateway" });
-		};
-
-		const result = await compact(preparation, model, "test-key", undefined, undefined, {
-			fetch: fetchMock,
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-
-		// The fallthrough ran: V2 was attempted first, then the V1 endpoint.
-		expect(requestedUrls.some(url => url.endsWith("/responses"))).toBe(true);
-		expect(requestedUrls.some(url => url.endsWith("/responses/compact"))).toBe(true);
-		expect(result.shortSummary).toBe("Remote compaction");
-		expect(completeSpy).not.toHaveBeenCalled();
-		expect(v1SessionHeader).toBe("parent:task");
-		expect(v1PromptCacheKey).toBe("parent:task");
-	});
-
-	test("an explicit undefined remote key keeps the family key off the remote compaction request", async () => {
-		// The active lane is opted in (promptCacheKey carries the family key) but
-		// the caller gated the remote target and found no key; compact() must not
-		// substitute the active-lane key for that explicit "no key" decision.
-		vi.spyOn(ai, "completeSimple").mockResolvedValue(localSummaryMessage("local summary"));
-		const model = makeOpenAiModel({
-			provider: "opencode-go",
-			id: "muse-spark-1.2-contributor",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			remoteCompaction: { enabled: true, v2StreamingEnabled: true },
-		});
-		const preparation = makePreparation();
-		preparation.settings = { ...preparation.settings, remoteStreamingV2Enabled: true };
-		const sessionHeaders: (string | null)[] = [];
-		const bodyKeys: unknown[] = [];
-		const fetchMock: FetchImpl = async (input, init) => {
-			sessionHeaders.push(new Headers(init?.headers).get("x-opencode-session"));
-			const parsed: unknown = JSON.parse(String(init?.body));
-			bodyKeys.push(
-				parsed && typeof parsed === "object" && "prompt_cache_key" in parsed ? parsed.prompt_cache_key : undefined,
-			);
-			if (String(input).endsWith("/responses/compact")) {
-				return Response.json({ output: [{ type: "compaction", encrypted_content: "enc-v1" }] });
-			}
-			return new Response("V2 unavailable", { status: 502, statusText: "Bad Gateway" });
-		};
-
-		await compact(preparation, model, "test-key", undefined, undefined, {
-			fetch: fetchMock,
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-			remotePromptCacheKey: undefined,
-		});
-
-		// V2 (with its transient retries) and the V1 fallback all stay child-scoped.
-		expect(new Set(sessionHeaders)).toEqual(new Set(["child-1"]));
-		expect(bodyKeys).not.toContain("parent:task");
 	});
 
 	test("user abort during the remote compact request rejects without falling back to local summarization", async () => {
@@ -3610,8 +3035,8 @@ describe("compact() remote compaction failure handling", () => {
 		});
 
 		expect(requestedUrls.map(url => new URL(url).pathname)).toEqual([
-			"/v1/responses",
-			"/v1/responses/compact",
+			"/codex/responses",
+			"/codex/responses/compact",
 			"/v1/chat/completions",
 			"/v1/chat/completions",
 		]);

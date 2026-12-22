@@ -27,13 +27,9 @@ import {
 import type { Dialect } from "@oh-my-pi/pi-ai/dialect";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createOpenAICodexCompactionRequestContext } from "@oh-my-pi/pi-ai/providers/openai-codex-compaction";
-import type { OpenAICodexCompactionBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { buildTransformedCodexRequestBody, type OpenAICodexCompactionBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { InputItem as CodexInputItem } from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
-import {
-	buildResponsesInput,
-	calculateOpenAIUsageAccounting,
-	resolveOpenAICompatPolicy,
-} from "@oh-my-pi/pi-ai/providers/openai-shared";
+import { calculateOpenAIUsageAccounting } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { isSurvivingAssistant } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { stripOpenAIResponsesOutputOnlyStatusesForReplay } from "@oh-my-pi/pi-ai/utils";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
@@ -56,7 +52,6 @@ import {
 	withAnthropicCompactionPreserveData,
 } from "./anthropic";
 import {
-	buildCompactionV2Request,
 	buildCompactionV2RequestFromBody,
 	getCompactionV2PreserveData,
 	type ResponsesCompactionUsage,
@@ -1470,13 +1465,11 @@ export function canReplayRemoteCompaction(
 
 /**
  * Whether `reader` can replay the provider-native compaction `compactor` would
- * write. Only the OpenAI Responses lanes (the model's own API or its
- * `remoteCompaction.api` override) store a provider-bound payload; the
- * Anthropic lane and local methods leave a summary any model reads.
+ * Only the Codex channel stores a provider-bound payload.
  */
 export function canReplayRemoteCompactionFrom(compactor: Model, reader: Model): boolean {
 	return (
-		!isOpenAiRemoteCompactionApi(compactor.remoteCompaction?.api ?? compactor.api) ||
+		!isOpenAiRemoteCompactionApi(compactor.api) ||
 		(compactor.provider === reader.provider && isOpenAiRemoteCompactionApi(reader.api))
 	);
 }
@@ -1717,10 +1710,6 @@ function prepareCompactionUnlabeled(
 // ============================================================================
 
 const TURN_PREFIX_SUMMARIZATION_PROMPT = prompt.render(compactionTurnPrefixPrompt);
-function isCodexResponsesModel(model: Model): model is Model<"openai-codex-responses"> {
-	return model.api === "openai-codex-responses";
-}
-
 function isCodexInputItem(item: Record<string, unknown>): item is CodexInputItem & Record<string, unknown> {
 	return (
 		(item.id === undefined || item.id === null || typeof item.id === "string") &&
@@ -1734,53 +1723,6 @@ function isCodexInputItem(item: Record<string, unknown>): item is CodexInputItem
 function openAiCompatSupportsImageDetailOriginal(model: Model): boolean {
 	const compat = model.compat;
 	return !!compat && "supportsImageDetailOriginal" in compat && compat.supportsImageDetailOriginal === true;
-}
-
-function buildOpenAiResponsesCompactionInput(
-	messages: Message[],
-	model: Model<"openai-responses" | "openai-codex-responses">,
-	previousReplacementHistory: Array<Record<string, unknown>> | undefined,
-): Array<Record<string, unknown>> {
-	const input = buildResponsesInput({
-		model,
-		context: { messages },
-		strictResponsesPairing: model.compat.strictResponsesPairing,
-		supportsImageDetailOriginal: openAiCompatSupportsImageDetailOriginal(model),
-		nativeHistory: { replay: true, filterReasoning: false },
-		includeThinkingSignatures: true,
-		repairOrphanOutputs: true,
-	});
-	const nativeInput: Array<Record<string, unknown>> = [];
-	for (const item of input) {
-		if (!isRecord(item)) {
-			throw new Error("OpenAI Responses compaction input contains a non-object item");
-		}
-		nativeInput.push(item);
-	}
-	return stripOpenAIResponsesOutputOnlyStatusesForReplay(
-		previousReplacementHistory ? [...previousReplacementHistory, ...nativeInput] : nativeInput,
-	);
-}
-
-/**
- * Resolve the Responses `reasoning` param for a V2 compaction request the same
- * way a normal turn does — through {@link resolveOpenAICompatPolicy}, so it
- * honors per-model effort support, `omitReasoningEffort`, disable modes, and the
- * wire-effort mapping. Returns `undefined` for non-reasoning models or when the
- * user selected `Off` (matching the normal-turn omission, not a fabricated shape).
- */
-function buildCompactionV2Reasoning(
-	model: Model<"openai-responses" | "openai-codex-responses">,
-	thinkingLevel: ThinkingLevel | undefined,
-): { effort: string; summary: string } | undefined {
-	const policy = resolveOpenAICompatPolicy(model, {
-		endpoint: "responses",
-		reasoning: resolveCompactionEffort(model, thinkingLevel),
-	});
-	const reasoning = policy.reasoning;
-	if (!reasoning.modelSupported || reasoning.disabled || reasoning.omitReasoningEffort) return undefined;
-	if (reasoning.requestedEffort === undefined) return undefined;
-	return { effort: reasoning.wireEffort ?? reasoning.requestedEffort, summary: "auto" };
 }
 
 /**
@@ -1811,7 +1753,7 @@ function formatRemoteCompactionSummary(inputTokens: number): string {
 
 /** A V2 remote-compaction request's history and the user items its replacement history retains. */
 interface RemoteCompactionV2Input {
-	codexBody: OpenAICodexCompactionBody | undefined;
+	codexBody: OpenAICodexCompactionBody;
 	remoteHistory: Array<Record<string, unknown>>;
 	retainedUserItems: unknown[];
 }
@@ -2007,60 +1949,48 @@ export async function compact(
 				),
 			);
 			const retainedUserItems: unknown[] = [...(previousReplacementHistory ?? [])];
-			let codexBody: OpenAICodexCompactionBody | undefined;
-			let remoteHistory: Array<Record<string, unknown>>;
-			if (isCodexResponsesModel(model)) {
-				// Load the serializer only when building a Codex compaction request, not session policy setup.
-				const { buildTransformedCodexRequestBody } =
-					await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
-				const previousCodexInput: CodexInputItem[] = [];
-				for (const item of previousReplacementHistory ?? []) {
-					if (!isCodexInputItem(item)) {
-						throw new Error("Stored Codex V2 compaction history contains an invalid input item");
-					}
-					previousCodexInput.push(item);
+			const previousCodexInput: CodexInputItem[] = [];
+			for (const item of previousReplacementHistory ?? []) {
+				if (!isCodexInputItem(item)) {
+					throw new Error("Stored Codex V2 compaction history contains an invalid input item");
 				}
-				codexBody = await buildTransformedCodexRequestBody(
+				previousCodexInput.push(item);
+			}
+			const codexBody = await buildTransformedCodexRequestBody(
+				model,
+				{ systemPrompt: remoteSystemPrompt, messages, tools: summaryOptions.tools },
+				{
+					reasoning: resolveCompactionEffort(model, summaryOptions.thinkingLevel),
+					forceReasoningOff: summaryOptions.thinkingLevel === ThinkingLevel.Off,
+					responsesLite: model.useResponsesLite,
+					sessionId: summaryOptions.sessionId,
+					promptCacheKey: summaryOptions.remotePromptCacheKey,
+					providerSessionState: summaryOptions.providerSessionState,
+					codexCompaction: createOpenAICodexCompactionRequestContext({
+						context: summaryOptions.codexCompaction,
+						implementation: "responses_compaction_v2",
+					}),
+				},
+				undefined,
+				previousCodexInput,
+			);
+			const input = Array.isArray(codexBody.input) ? codexBody.input : [];
+			const nativeInput: Array<Record<string, unknown>> = [];
+			for (const item of input) {
+				if (!isRecord(item)) {
+					throw new Error("Codex V2 compaction input contains a non-object item");
+				}
+				nativeInput.push(item);
+			}
+			const remoteHistory = stripOpenAIResponsesOutputOnlyStatusesForReplay(nativeInput);
+			codexBody.input = remoteHistory;
+			for (const message of userMessages) {
+				const userBody = await buildTransformedCodexRequestBody(
 					model,
-					{ systemPrompt: remoteSystemPrompt, messages, tools: summaryOptions.tools },
-					{
-						reasoning: resolveCompactionEffort(model, summaryOptions.thinkingLevel),
-						forceReasoningOff: summaryOptions.thinkingLevel === ThinkingLevel.Off,
-						responsesLite: model.useResponsesLite,
-						sessionId: summaryOptions.sessionId,
-						promptCacheKey: summaryOptions.remotePromptCacheKey,
-						providerSessionState: summaryOptions.providerSessionState,
-						codexCompaction: createOpenAICodexCompactionRequestContext({
-							context: summaryOptions.codexCompaction,
-							implementation: "responses_compaction_v2",
-						}),
-					},
-					undefined,
-					previousCodexInput,
+					{ messages: [message] },
+					{ responsesLite: model.useResponsesLite },
 				);
-				const input = Array.isArray(codexBody.input) ? codexBody.input : [];
-				const nativeInput: Array<Record<string, unknown>> = [];
-				for (const item of input) {
-					if (!isRecord(item)) {
-						throw new Error("Codex V2 compaction input contains a non-object item");
-					}
-					nativeInput.push(item);
-				}
-				remoteHistory = stripOpenAIResponsesOutputOnlyStatusesForReplay(nativeInput);
-				codexBody.input = remoteHistory;
-				for (const message of userMessages) {
-					const userBody = await buildTransformedCodexRequestBody(
-						model,
-						{ messages: [message] },
-						{ responsesLite: model.useResponsesLite },
-					);
-					retainedUserItems.push(...(userBody.input ?? []));
-				}
-			} else {
-				remoteHistory = buildOpenAiResponsesCompactionInput(messages, model, previousReplacementHistory);
-				for (const message of userMessages) {
-					retainedUserItems.push(...buildOpenAiResponsesCompactionInput([message], model, undefined));
-				}
+				retainedUserItems.push(...(userBody.input ?? []));
 			}
 			return { codexBody, remoteHistory, retainedUserItems };
 		};
@@ -2068,23 +1998,8 @@ export async function compact(
 			{ codexBody, remoteHistory, retainedUserItems }: RemoteCompactionV2Input,
 			rewriteOutputs: boolean,
 		): Promise<void> => {
-			const instructions = codexBody
-				? typeof codexBody.instructions === "string"
-					? codexBody.instructions
-					: ""
-				: remoteSystemPrompt.join("\n\n");
-			// Responses serialization is needed only for this native compaction request.
-			const tools = codexBody
-				? Array.isArray(codexBody.tools)
-					? codexBody.tools
-					: undefined
-				: summaryOptions.tools
-					? (await import("@oh-my-pi/pi-ai/providers/openai-responses")).convertTools(
-							summaryOptions.tools,
-							model.compat.supportsStrictMode,
-							model,
-						)
-					: undefined;
+			const instructions = typeof codexBody.instructions === "string" ? codexBody.instructions : "";
+			const tools = Array.isArray(codexBody.tools) ? codexBody.tools : undefined;
 			const trimmed = trimRemoteCompactionInputToContextWindow(
 				remoteHistory,
 				new Tokenizer(model),
@@ -2110,13 +2025,7 @@ export async function compact(
 				retainedMessageBudget: settings.v2RetainedMessageBudget,
 				retainedUserItems,
 			};
-			const request = codexBody
-				? buildCompactionV2RequestFromBody(model, { ...codexBody, input: trimmed.input }, requestOptions)
-				: buildCompactionV2Request(model, trimmed.input, instructions, {
-						...requestOptions,
-						tools,
-						reasoning: buildCompactionV2Reasoning(model, summaryOptions.thinkingLevel),
-					});
+			const request = buildCompactionV2RequestFromBody(model, { ...codexBody, input: trimmed.input }, requestOptions);
 			const startedAt = Date.now();
 			const remote = await withAuth(
 				apiKey,

@@ -19,7 +19,7 @@ import {
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
 import { CodexApiError } from "@oh-my-pi/pi-ai/providers/openai-codex/response-handler";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
@@ -2291,16 +2291,16 @@ describe("AgentSession retry fallback", () => {
 	it.each(["enabled", "remote-disabled", "model-disabled"])(
 		"skips incompatible advisor retries and replays compatible history with %s compaction",
 		async policy => {
-			const primary = getBundledModel("openai", "gpt-5")!;
-			const compatibleBase = getBundledModel("openai", "gpt-5-mini")!;
+			const primary = getBundledModel("openai-codex", "gpt-6.1-sol")!;
+			const compatibleBase = getBundledModel("openai-codex", "gpt-6-sol")!;
 			const compatible =
 				policy === "model-disabled"
 					? { ...compatibleBase, remoteCompaction: { ...compatibleBase.remoteCompaction, enabled: false } }
 					: compatibleBase;
 			const foreign = getBundledModel("anthropic", "claude-sonnet-4-5")!;
-			const wrongApi: Model = { ...getBundledModel("openai", "gpt-4o")!, api: "openai-completions" };
+			const wrongApi: Model = { ...primary, id: "wrong-completions", api: "openai-completions" };
 			const wrongAnthropicApi: Model = {
-				...getBundledModel("openai", "gpt-4o-mini")!,
+				...primary, id: "wrong-anthropic",
 				api: "anthropic-messages",
 				remoteCompaction: { enabled: true, api: "openai-responses" },
 			};
@@ -2359,12 +2359,7 @@ describe("AgentSession retry fallback", () => {
 			expect(requestedModels.map(selector)).toEqual([selector(primary), selector(compatible)]);
 			expect(advisor.state.model.api).toBe(compatible.api);
 			const wire = JSON.stringify(
-				buildParams(
-					advisor.state.model as Model<"openai-responses">,
-					advisorMock.calls.at(-1)!.context,
-					undefined,
-					undefined,
-				).params.input,
+				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls.at(-1)!.context),
 			);
 			expect(wire.match(/retained-advisor-transition-decision/g)).toHaveLength(1);
 			expect(wire.match(/native-advisor-transition-state/g)).toHaveLength(1);
@@ -2376,13 +2371,13 @@ describe("AgentSession retry fallback", () => {
 		async policy => {
 			const compatible = policy !== "foreign";
 			const primaryBase = compatible
-				? getBundledModel("openai", "gpt-5-mini")!
+				? getBundledModel("openai-codex", "gpt-6-sol")!
 				: getBundledModel("anthropic", "claude-sonnet-4-5")!;
 			const primary =
 				policy === "model-disabled"
 					? { ...primaryBase, remoteCompaction: { ...primaryBase.remoteCompaction, enabled: false } }
 					: primaryBase;
-			const fallback = getBundledModel("openai", "gpt-5")!;
+			const fallback = getBundledModel("openai-codex", "gpt-6.1-sol")!;
 			const primarySelector = `${primary.provider}/${primary.id}`;
 			const fallbackSelector = `${fallback.provider}/${fallback.id}`;
 			const mainMock = createMockModel({
@@ -2442,12 +2437,7 @@ describe("AgentSession retry fallback", () => {
 			]);
 			expect(advisor.state.model.id).toBe(compatible ? primary.id : fallback.id);
 			const wire = JSON.stringify(
-				buildParams(
-					advisor.state.model as Model<"openai-responses">,
-					advisorMock.calls.at(-1)!.context,
-					undefined,
-					undefined,
-				).params.input,
+				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls.at(-1)!.context),
 			);
 			expect(wire.match(/retained-advisor-transition-decision/g)).toHaveLength(1);
 			expect(wire.match(/native-advisor-transition-state/g)).toHaveLength(1);

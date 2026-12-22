@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Native Responses compaction now uses the Codex channel only, without a default upstream endpoint.
 - Removed the Cursor tool bridge, its pending-result snapshots, and server-side tool configuration.
 - Removed automatic Bedrock authentication and compaction routing.
 

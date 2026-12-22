@@ -6,7 +6,7 @@ import { buildOpenAiNativeHistory } from "@oh-my-pi/pi-agent-core/compaction/ope
 import type { AssistantMessage, Model, OpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai";
 import { convertAnthropicMessages } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { createMockModel, type MockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -50,6 +50,7 @@ describe("AgentSession advisor context maintenance", () => {
 		tempDir = TempDir.createSync("@pi-advisor-context-maintenance-");
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("openai-codex", "test-key");
 	});
 
 	afterEach(async () => {
@@ -168,11 +169,17 @@ describe("AgentSession advisor context maintenance", () => {
 			responses: [{ content: ["primary complete"] }],
 		});
 		const advisorMock = createMockModel({
-			provider: "openai",
+			provider: "openai-codex",
 			responses: [{ content: ["advisor reviewed current update"] }],
 		});
-		const nativeModel = getBundledModel("openai", "gpt-5");
-		const sameProviderBase = getBundledModel("openai", "gpt-5-mini");
+		const native = (id: string): Model => ({
+			...getBundledModel("openai-codex", id),
+			contextWindow: CONTEXT_WINDOW,
+			baseUrl: "https://compact.example",
+			remoteCompaction: { enabled: true, endpoint: "https://compact.example/codex/responses/compact", v2StreamingEnabled: false },
+		});
+		const nativeModel = native("gpt-6.1-sol");
+		const sameProviderBase = native("gpt-6-sol");
 		const sameProviderModel =
 			sameProviderBase && options?.sameProviderNativeEnabled === false
 				? { ...sameProviderBase, remoteCompaction: { ...sameProviderBase.remoteCompaction, enabled: false } }
@@ -537,12 +544,7 @@ describe("AgentSession advisor context maintenance", () => {
 
 			await session.prompt("first update after native maintenance");
 			const firstInput = JSON.stringify(
-				buildParams(
-					advisor.state.model as Model<"openai-responses">,
-					advisorMock.calls[0].context,
-					undefined,
-					undefined,
-				).params.input,
+				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls[0].context),
 			);
 			expect(firstInput).toContain("archived-advisor-decision");
 			expect(firstInput.match(/retained-advisor-boundary/g)).toHaveLength(1);
@@ -558,12 +560,7 @@ describe("AgentSession advisor context maintenance", () => {
 			expect(secondCompactionInput.match(/retained-advisor-boundary/g)).toHaveLength(1);
 			expect(secondCompactionInput.match(/advisor-replay-1/g)).toHaveLength(1);
 			const secondInput = JSON.stringify(
-				buildParams(
-					advisor.state.model as Model<"openai-responses">,
-					advisorMock.calls[1].context,
-					undefined,
-					undefined,
-				).params.input,
+				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls[1].context),
 			);
 			expect(secondInput.match(/advisor-replay-2/g)).toHaveLength(1);
 			expect(secondInput).not.toContain("advisor-replay-1");
@@ -571,14 +568,14 @@ describe("AgentSession advisor context maintenance", () => {
 		},
 	);
 
-	it.each(["anthropic", "openai"])(
+	it.each(["anthropic", "openai-codex"])(
 		"uses a portable summary when an %s Anthropic-API advisor targets native OpenAI compaction",
 		async provider => {
 			registerMockApi();
 			const { advisor, advisorMock, modelRegistry, settings } = createHarness();
 			const summarizer = createMockModel({
 				id: "foreign-native-summarizer",
-				provider: "openai",
+				provider: "openai-codex",
 				handler: () => ({ content: ["portable archived decision"] }),
 			});
 			Object.assign(summarizer, { remoteCompaction: { enabled: true, v2StreamingEnabled: false } });
@@ -628,7 +625,7 @@ describe("AgentSession advisor context maintenance", () => {
 			createAdvisorFallbackHarness({ contextPromotionEnabled: true });
 		const summarizer = createMockModel({
 			id: "promoted-model-summarizer",
-			provider: "openai",
+			provider: "openai-codex",
 			handler: () => ({ content: ["portable promoted-model summary"] }),
 		});
 		Object.assign(summarizer, { remoteCompaction: { enabled: true, v2StreamingEnabled: false } });
@@ -698,12 +695,7 @@ describe("AgentSession advisor context maintenance", () => {
 
 			expect(advisor.state.model.id).toBe(compatible ? target.id : active.id);
 			const wire = JSON.stringify(
-				buildParams(
-					advisor.state.model as Model<"openai-responses">,
-					advisorMock.calls[0].context,
-					undefined,
-					undefined,
-				).params.input,
+				convertCodexResponsesMessages(advisor.state.model as Model<"openai-codex-responses">, advisorMock.calls[0].context),
 			);
 			expect(wire.match(/native-retained-decision/g)).toHaveLength(1);
 			expect(wire.match(/advisor-native-state/g)).toHaveLength(1);
@@ -726,7 +718,7 @@ describe("AgentSession advisor context maintenance", () => {
 		]);
 		const previousMessages = [...advisor.state.messages];
 		settings.setModelRole("smol", `${crossProviderModel.provider}/${crossProviderModel.id}`);
-		apiKeySpy.mockImplementation(async model => (model.provider === "openai" ? undefined : "test-key"));
+		apiKeySpy.mockImplementation(async model => (model.provider === "openai-codex" ? undefined : "test-key"));
 		const compactSpy = vi.spyOn(compactionModule, "compact").mockImplementation(async preparation => ({
 			summary: "unreadable history was discarded",
 			firstKeptEntryId: preparation.firstKeptEntryId,
@@ -776,8 +768,7 @@ describe("AgentSession advisor context maintenance", () => {
 			}
 			expect(advisor.state.messages.slice(0, originalMessages.length)).toEqual(originalMessages);
 			const wire = JSON.stringify(
-				buildParams(active as Model<"openai-responses">, advisorMock.calls[0].context, undefined, undefined).params
-					.input,
+				convertCodexResponsesMessages(active as Model<"openai-codex-responses">, advisorMock.calls[0].context),
 			);
 			expect(wire.match(/native-retained-decision/g)).toHaveLength(1);
 			expect(wire.match(/advisor-native-state/g)).toHaveLength(1);

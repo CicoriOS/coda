@@ -254,14 +254,12 @@ describe("canReplayRemoteCompactionFrom", () => {
 		expect(canReplayRemoteCompactionFrom(claude, codex)).toBe(true);
 	});
 
-	test("a Chat Completions model compacting through a Responses override writes a provider-bound payload", () => {
+	test("a Responses override cannot turn Chat Completions into a native compactor", () => {
 		const completions: Model = {
 			...openai,
 			api: "openai-completions",
 			remoteCompaction: { api: "openai-responses" },
 		};
-		expect(canReplayRemoteCompactionFrom(completions, claude)).toBe(false);
-		// Its own Completions encoder cannot replay it either.
-		expect(canReplayRemoteCompactionFrom(completions, completions)).toBe(false);
+		expect(canReplayRemoteCompactionFrom(completions, claude)).toBe(true);
 	});
 });
