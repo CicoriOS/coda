@@ -57,12 +57,7 @@ const registry: ModelHubRegistry = {
 	getError: () => undefined,
 	getAvailable: () => models,
 	getAll: () => models,
-	authStorage: { keys: { source: () => undefined } },
-	getDiscoverableProviders: () => [],
-	getProviderDiscoveryState: () => undefined,
 	find: (provider, id) => models.find(model => model.provider === provider && model.id === id),
-	refreshIfStale: async () => false,
-	refreshProvider: async () => {},
 };
 
 const scope = (value: string) => (d: Driver) => void d.emit({ type: "action", key: "", act: "scope", value, mods: [] });

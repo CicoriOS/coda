@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
+import { registerOAuthProvider, unregisterOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
@@ -29,7 +30,7 @@ import {
 } from "../src/modes/view-model/overlays/model-browser";
 import { isSeparator } from "../src/ui/overlays/pickers/model-browser-state";
 import { ModelHub } from "../src/ui/overlays/pickers/model-hub";
-import { ModelHubState, resetProviderAutoRefreshGuard } from "../src/ui/overlays/pickers/model-hub-state";
+import { ModelHubState } from "../src/ui/overlays/pickers/model-hub-state";
 import { prewarmModelPicker } from "../src/ui/overlays/pickers/model-picker";
 import { fuzzyRank } from "../src/utils/fuzzy";
 import { type LayerTerminal, mountLayer } from "./helpers/layer-terminal";
@@ -66,20 +67,14 @@ function makeModel(
 }
 
 interface RegistryOverrides {
-	refreshIfStale?: () => Promise<boolean>;
-	refreshProvider?: ModelRegistry["refreshProvider"];
 	getAvailable?: (kind?: ModelKind | "all") => Model[];
 	getAll?: () => Model[];
-	getDiscoverableProviders?: () => string[];
-	getProviderDiscoveryState?: (providerId: string) => unknown;
 	find?: (provider: string, id: string) => Model | undefined;
 }
 
 function makeRegistry(models: () => Model[], overrides: RegistryOverrides = {}): ModelRegistry {
 	const getAll = overrides.getAll ?? models;
 	return {
-		refreshIfStale: overrides.refreshIfStale ?? (async () => false),
-		refreshProvider: overrides.refreshProvider ?? (async () => {}),
 		getError: () => undefined,
 		getAvailable: overrides.getAvailable ?? models,
 		getAll,
@@ -93,9 +88,6 @@ function makeRegistry(models: () => Model[], overrides: RegistryOverrides = {}):
 						model.provider.toLowerCase() === provider.toLowerCase() &&
 						model.id.toLowerCase() === id.toLowerCase(),
 				)),
-		getDiscoverableProviders: overrides.getDiscoverableProviders ?? (() => []),
-		getProviderDiscoveryState: overrides.getProviderDiscoveryState ?? (() => undefined),
-		authStorage: { keys: { source: () => undefined } },
 	} as unknown as ModelRegistry;
 }
 
@@ -138,7 +130,6 @@ function createHub(options: {
 		cfgRetryFallbackChains.override(settings, chains);
 	});
 	const callbacks: ModelHubCallbacks = {
-		onCatalogRefreshed: options.callbacks?.onCatalogRefreshed,
 		onAssign: options.callbacks?.onAssign ?? onAssign,
 		onUnassign: options.callbacks?.onUnassign ?? onUnassign,
 		onLoginRequest: options.callbacks?.onLoginRequest ?? onLoginRequest,
@@ -256,7 +247,6 @@ describe("ModelHub", () => {
 	});
 
 	afterEach(() => {
-		resetProviderAutoRefreshGuard();
 		for (const hub of openHubs.splice(0)) {
 			hub.dispose();
 		}
@@ -364,36 +354,36 @@ describe("ModelHub", () => {
 		});
 
 		test("a chat-only --models scope keeps non-chat runners and their role assignments (#14016)", () => {
-			// The startup scope only ever holds chat models; judge/search/image
+			// The startup scope only ever holds chat models; search/image
 			// runners must still be browsable and assignable from the catalog.
 			const chat = makeModel("test", "chat-model");
-			const judge = makeModel("openrouter", "~typesafe/jev-latest", 128_000, undefined, "judge");
+			const image = makeModel("openrouter", "test-image", 128_000, undefined, "image");
 			const settings = Settings.isolated({
-				modelRoles: { judge: "openrouter/~typesafe/jev-latest" },
+				modelRoles: { image: "openrouter/test-image" },
 			});
 			const { hub } = createHub({
 				models: [chat],
 				scoped: true,
 				settings,
 				registry: {
-					getAvailable: kind => (kind === "all" ? [chat, judge] : [chat]),
+					getAvailable: kind => (kind === "all" ? [chat, image] : [chat]),
 				},
 			});
 
 			hub.handleInput(UP); // All models → Roles.
 			hub.handleInput(OPTION_RIGHT_MAC);
 			hub.handleInput(OPTION_RIGHT_MAC); // Kind roles tab.
-			const judgeRow = hub
+			const imageRow = hub
 				.render(220)
 				.map(line => stripVTControlCharacters(line))
-				.find(line => line.includes("JUDGE"));
-			expect(judgeRow).toContain("~typesafe/jev-latest");
+				.find(line => line.includes("IMAGE"));
+			expect(imageRow).toContain("test-image");
 
 			hub.handleInput(DOWN); // Roles → All models.
-			for (const ch of "jev") hub.handleInput(ch);
+			for (const ch of "test-image") hub.handleInput(ch);
 			const rendered = normalize(hub.render(220));
 			expect(rendered).not.toContain("No matching models");
-			expect(rendered).toContain("● judge");
+			expect(rendered).toContain("● image");
 		});
 
 		test("tags the selected model's roles in the detail line, including custom roles", () => {
@@ -578,51 +568,6 @@ describe("ModelHub", () => {
 			expect(rendered).toContain("All models 1");
 			expect(rendered).toContain("nvidia 1");
 			expect(rendered).toContain("anthropic 0");
-		});
-	});
-
-	describe("sidebar rebuild during navigation", () => {
-		test("keeps focus on a surviving provider when the focused entry vanishes on refresh", async () => {
-			vi.useFakeTimers();
-			try {
-				const models = [makeModel("alpha", "m"), makeModel("beta", "m"), makeModel("gamma", "m")];
-				// A keyless discoverable local endpoint: starts visible (discovery
-				// "empty"), then its on-focus refresh finds it unreachable and it
-				// flips to hidden (optional + "unavailable"), vanishing from the list.
-				let localStatus = "empty";
-				const { hub } = createHub({
-					models,
-					registry: {
-						getDiscoverableProviders: () => ["delta-local"],
-						getProviderDiscoveryState: providerId =>
-							providerId === "delta-local" ? { optional: true, status: localStatus } : undefined,
-						refreshProvider: async providerId => {
-							if (providerId === "delta-local") localStatus = "unavailable";
-						},
-					},
-				});
-
-				// Sidebar order: Roles, All models, [sep], alpha, beta, delta-local, gamma.
-				// Hop down onto the keyless provider, which schedules its refresh.
-				hub.handleInput(DOWN); // all → alpha
-				hub.handleInput(DOWN); // alpha → beta
-				hub.handleInput(DOWN); // beta → delta-local
-				expect(normalize(hub.render(220))).toContain("delta-local ·");
-
-				// Fire the debounced on-focus refresh, then flush the async rebuild
-				// (refreshProvider resolves on a microtask before #syncFromRegistryState).
-				vi.advanceTimersByTime(200);
-				await Promise.resolve();
-				await Promise.resolve();
-
-				// delta-local is gone; focus must land on the neighbouring provider,
-				// not snap back to "All models" at the top.
-				const rendered = normalize(hub.render(220));
-				expect(rendered).not.toContain("All available models");
-				expect(rendered).toContain("gamma ·");
-			} finally {
-				vi.useRealTimers();
-			}
 		});
 	});
 
@@ -901,27 +846,27 @@ describe("ModelHub", () => {
 			expect(thinking).not.toContain("max");
 		});
 		test("a model with no reasoning surface is assigned without a thinking strip", () => {
-			// inherit/off/auto are all no-ops for an STT/TTS/image model, so the
+			// inherit/off/auto are all no-ops for an image model, so the
 			// assignment completes instead of parking on a dead strip (#13111).
-			const model = makeModel("local", "parakeet-tdt-0.6b-v3", 128_000, undefined, "stt");
+			const model = makeModel("test", "still", 128_000, undefined, "image");
 			const { hub, onAssign } = createHub({ models: [model], scoped: true });
 
 			hub.handleInput("\n"); // Sidebar → model list.
 			hub.handleInput("\n");
-			expect(footerLine(hub.render(220))).toContain("dictation");
+			expect(footerLine(hub.render(220))).toContain("image");
 
-			hub.handleInput("\n"); // assign to dictation (first chip)
+			hub.handleInput("\n"); // assign to image (first chip)
 			expect(onAssign).toHaveBeenCalledTimes(1);
-			expect(onAssign.mock.calls[0]?.[1]).toBe("dictation");
+			expect(onAssign.mock.calls[0]?.[1]).toBe("image");
 			expect(onAssign.mock.calls[0]?.[2]).toBe(ThinkingLevel.Inherit);
 			const footer = footerLine(hub.render(220));
 			expect(footer).not.toContain("inherit");
 			expect(footer).not.toContain("auto");
 		});
 		test("t and its hint stay inert on a role row whose model cannot reason", () => {
-			const model = makeModel("local", "parakeet-tdt-0.6b-v3", 128_000, undefined, "stt");
+			const model = makeModel("test", "still", 128_000, undefined, "image");
 			const settings = Settings.isolated({
-				modelRoles: { dictation: "local/parakeet-tdt-0.6b-v3" },
+				modelRoles: { image: "test/still" },
 			});
 			const { hub } = createHub({ models: [model], scoped: true, settings });
 
@@ -932,8 +877,8 @@ describe("ModelHub", () => {
 					.render(220)
 					.map(line => stripVTControlCharacters(line))
 					.find(line => line.includes("❯")) ?? "";
-			for (let step = 0; step < 20 && !selected().includes("DICTATION"); step++) hub.handleInput(DOWN);
-			expect(selected()).toContain("DICTATION");
+			for (let step = 0; step < 20 && !selected().includes("IMAGE"); step++) hub.handleInput(DOWN);
+			expect(selected()).toContain("IMAGE");
 
 			expect(footerLine(hub.render(220))).not.toContain("t thinking");
 			hub.handleInput("t");
@@ -1310,8 +1255,6 @@ describe("ModelHub", () => {
 			expect(chatStrip).toContain("retry-fallback");
 			expect(chatStrip).not.toContain("image");
 			expect(chatStrip).not.toContain("web");
-			expect(chatStrip).not.toContain("speech");
-			expect(chatStrip).not.toContain("dictation");
 			hub.handleInput(ESC);
 
 			hub.handleInput(ESC); // clear query
@@ -1868,30 +1811,19 @@ describe("ModelHub", () => {
 			expect(normalize(hub.render(220))).toBe(before);
 		});
 
-		test("wheel over the sidebar never changes the active scope or schedules refreshes", () => {
-			vi.useFakeTimers();
-			try {
-				const refreshProvider = vi.fn(async () => {});
-				const { hub } = createHub({
-					models: [makeModel("prov-a", "model-a"), makeModel("prov-b", "model-b")],
-					registry: { refreshProvider },
-				});
+		test("wheel over the sidebar never changes the active scope", () => {
+			const { hub } = createHub({
+				models: [makeModel("prov-a", "model-a"), makeModel("prov-b", "model-b")],
+			});
 
-				expect(normalize(hub.render(220))).toContain("All available models");
+			expect(normalize(hub.render(220))).toContain("All available models");
 
-				// Two hops under the old wheel-selects behavior would land on a
-				// provider scope; the viewport pan must leave the scope alone.
-				for (let i = 0; i < 2; i++) hub.handleInput(WHEEL_DOWN_SIDEBAR);
-				expect(normalize(hub.render(220))).toContain("All available models");
-				for (let i = 0; i < 2; i++) hub.handleInput(WHEEL_UP_SIDEBAR);
-				expect(normalize(hub.render(220))).toContain("All available models");
-
-				// No scope change means no provider auto-refresh either.
-				vi.advanceTimersByTime(200); // past the 120ms provider-refresh debounce
-				expect(refreshProvider).not.toHaveBeenCalled();
-			} finally {
-				vi.useRealTimers();
-			}
+			// Two hops under the old wheel-selects behavior would land on a
+			// provider scope; the viewport pan must leave the scope alone.
+			for (let i = 0; i < 2; i++) hub.handleInput(WHEEL_DOWN_SIDEBAR);
+			expect(normalize(hub.render(220))).toContain("All available models");
+			for (let i = 0; i < 2; i++) hub.handleInput(WHEEL_UP_SIDEBAR);
+			expect(normalize(hub.render(220))).toContain("All available models");
 		});
 
 		test("wheel in the roles view clamps at the top instead of wrapping to the bottom rows", () => {
@@ -2015,151 +1947,27 @@ describe("ModelHub", () => {
 		});
 	});
 
-	describe("provider refresh lifecycle", () => {
-		test("a fresh catalog opens without forcing discovery or reloading the session scope", async () => {
-			const refreshIfStale = vi.fn(async () => false);
-			const onCatalogRefreshed = vi.fn(async () => undefined);
-			createHub({ models: [], registry: { refreshIfStale }, callbacks: { onCatalogRefreshed } });
-			await Bun.sleep(0);
-			expect(refreshIfStale).toHaveBeenCalledTimes(1);
-			expect(onCatalogRefreshed).not.toHaveBeenCalled();
-		});
-
-		test("auto-refreshes a provider once per process; F5 forces a re-fetch", async () => {
-			const model = makeModel("prov-a", "model-a");
-			const refreshProvider = vi.fn<ModelRegistry["refreshProvider"]>(async () => {});
-			const { hub } = createHub({
-				models: [model],
-				registry: { refreshProvider },
-			});
-
-			// Real waits: the hub debounces provider refreshes with a real
-			// 120ms setTimeout (no injection seam), and the fetch completion is
-			// a promise chain — fake timers cannot drive the mixed path.
-			hub.handleInput(DOWN); // All models → prov-a, schedules the refresh
-			await Bun.sleep(140);
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-			expect(refreshProvider).toHaveBeenCalledWith("prov-a", "online");
-			expect(refreshProvider.mock.calls[0]?.[2]).toBeUndefined();
-
-			hub.handleInput(UP); // back to All models
-			hub.handleInput(DOWN); // revisit prov-a
-			await Bun.sleep(140);
-			// Lifetime guard: revisiting must not re-fetch.
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-
-			hub.handleInput("\x1b[15~"); // F5
-			await Bun.sleep(140);
-			expect(refreshProvider).toHaveBeenCalledTimes(2);
-			expect(refreshProvider).toHaveBeenCalledWith("prov-a", "online", {
-				refreshCommandCredentials: true,
-			});
-		});
-
-		test("F5 during the hover debounce upgrades the pending catalog refresh", async () => {
-			const model = makeModel("prov-a", "model-a");
-			const refreshProvider = vi.fn(async () => {});
-			const { hub } = createHub({
-				models: [model],
-				registry: { refreshProvider },
-			});
-
-			hub.handleInput(DOWN); // schedules catalog-only refresh
-			hub.handleInput("\x1b[15~"); // F5 before the 120ms debounce fires
-			await Bun.sleep(40);
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-			expect(refreshProvider).toHaveBeenCalledWith("prov-a", "online", {
-				refreshCommandCredentials: true,
-			});
-			await Bun.sleep(140);
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-		});
-
-		test("F5 while a catalog refresh is in flight queues a credential re-mint", async () => {
-			const model = makeModel("prov-a", "model-a");
-			const gate = Promise.withResolvers<void>();
-			const refreshProvider = vi.fn<ModelRegistry["refreshProvider"]>(() => gate.promise);
-			const { hub } = createHub({
-				models: [model],
-				registry: { refreshProvider },
-			});
-
-			hub.handleInput(DOWN);
-			await Bun.sleep(140);
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-			expect(refreshProvider.mock.calls[0]?.[2]).toBeUndefined();
-
-			hub.handleInput("\x1b[15~");
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-
-			gate.resolve();
-			await Bun.sleep(0);
-			expect(refreshProvider).toHaveBeenCalledTimes(2);
-			expect(refreshProvider).toHaveBeenLastCalledWith("prov-a", "online", {
-				refreshCommandCredentials: true,
-			});
-		});
-
-		test("F5 still re-mints credentials after navigating away mid-fetch", async () => {
-			const modelA = makeModel("prov-a", "model-a");
-			const modelB = makeModel("prov-b", "model-b");
-			const gate = Promise.withResolvers<void>();
-			const refreshProvider = vi.fn<ModelRegistry["refreshProvider"]>(() => gate.promise);
-			const { hub } = createHub({
-				models: [modelA, modelB],
-				registry: { refreshProvider },
-			});
-
-			hub.handleInput(DOWN); // All models → prov-a
-			await Bun.sleep(140);
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-			expect(refreshProvider.mock.calls[0]?.[2]).toBeUndefined();
-
-			hub.handleInput("\x1b[15~"); // queue credential refresh behind the in-flight catalog fetch
-			hub.handleInput(UP); // All models — must not drop the F5
-			expect(refreshProvider).toHaveBeenCalledTimes(1);
-
-			gate.resolve();
-			await Bun.sleep(0);
-			expect(refreshProvider).toHaveBeenCalledTimes(2);
-			expect(refreshProvider).toHaveBeenLastCalledWith("prov-a", "online", {
-				refreshCommandCredentials: true,
-			});
-		});
-
-		test("shows a refreshing status while the provider fetch is in flight", async () => {
-			const model = makeModel("prov-b", "model-b");
-			const gate = Promise.withResolvers<void>();
-			const { hub } = createHub({
-				models: [model],
-				registry: { refreshProvider: () => gate.promise },
-			});
-
-			hub.handleInput(DOWN);
-			await Bun.sleep(140);
-			expect(normalize(hub.render(220))).toContain("refreshing model list");
-
-			gate.resolve();
-			await Bun.sleep(0);
-			expect(normalize(hub.render(220))).not.toContain("refreshing model list");
-		});
-	});
-
 	describe("locked providers", () => {
 		test("catalog providers without credentials appear locked and forward to login", () => {
-			const anthropicModel = makeModel("anthropic", "claude-locked-test");
-			const { hub, onLoginRequest } = createHub({
-				models: [anthropicModel],
-				registry: { getAvailable: () => [] },
-			});
+			const id = "hub-extension";
+			registerOAuthProvider({ id, name: "Hub", login: callbacks => callbacks.onPrompt({ message: "Code" }) });
+			try {
+				const lockedModel = makeModel("hub-extension", "claude-locked-test");
+				const { hub, onLoginRequest } = createHub({
+					models: [lockedModel],
+					registry: { getAvailable: () => [] },
+				});
 
-			hub.handleInput(DOWN); // All models → locked anthropic (separator skipped)
-			const rendered = normalize(hub.render(220));
-			expect(rendered).toContain("anthropic has no credentials configured");
-			expect(rendered).toContain("claude-locked-test");
+				hub.handleInput(DOWN); // All models → locked hub-extension (separator skipped)
+				const rendered = normalize(hub.render(220));
+				expect(rendered).toContain("hub-extension has no credentials configured");
+				expect(rendered).toContain("claude-locked-test");
 
-			hub.handleInput("\n");
-			expect(onLoginRequest).toHaveBeenCalledWith("anthropic");
+				hub.handleInput("\n");
+				expect(onLoginRequest).toHaveBeenCalledWith("hub-extension");
+			} finally {
+				unregisterOAuthProvider(id);
+			}
 		});
 	});
 });

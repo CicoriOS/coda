@@ -3,16 +3,16 @@ import type { Model } from "@oh-my-pi/pi-ai";
 import type { KeyId } from "../../../../src/config/keybindings/key-id";
 import type { ModelPickerOptions, ResolvedRoleModel } from "../../../../src/modes/view-model/overlays/model-picker";
 import type { ConfiguredThinkingLevel } from "../../../../src/utils/render-utils";
-import { ModelPicker, type ModelPickerRegistry } from "../../../../src/ui/overlays/pickers/model-picker";
+import type { ModelBrowserRegistry } from "../../../../src/modes/view-model/overlays/model-browser";
+import { ModelPicker } from "../../../../src/ui/overlays/pickers/model-picker";
 import { type Driver, pickerSuite } from "./harness";
 import { MODELS, source } from "./model-fixtures";
 
-function registry(models: Model[], refresh: () => Promise<boolean>): ModelPickerRegistry {
+function registry(models: Model[]): ModelBrowserRegistry {
 	return {
 		getError: () => undefined,
 		getAvailable: () => models,
 		getAll: () => models,
-		refreshIfStale: refresh,
 	};
 }
 
@@ -34,17 +34,11 @@ const full: ModelPickerOptions = {
 };
 
 const CASES: Readonly<
-	Record<string, { options: ModelPickerOptions; rows?: number; models?: Model[]; refresh?: () => Promise<boolean> }>
+	Record<string, { options: ModelPickerOptions; rows?: number; models?: Model[] }>
 > = {
 	"full-options": { options: full },
 	"minimal-options": { options: {} },
 	"short-terminal-no-quick-roles": { options: { ...full, quickRoles: [] }, rows: 10 },
-	"refresh-fails": {
-		options: full,
-		refresh: async () => {
-			throw new Error("models.yml: bad provider");
-		},
-	},
 	"no-models": { options: full, models: [] },
 };
 
@@ -68,7 +62,7 @@ pickerSuite({
 			view: () => (
 				<ModelPicker
 					source={settings}
-					registry={registry(models, spec.refresh ?? (async () => false))}
+					registry={registry(models)}
 					scopedModels={models.map(entry => ({ model: entry }))}
 					callbacks={{
 						onPick: (_m, selector, meta) =>

@@ -32,10 +32,6 @@ function makeModel(provider: string, id: string, contextWindow = 128_000, kind?:
 	});
 }
 
-interface RegistryOverrides {
-	refreshIfStale?: () => Promise<boolean>;
-}
-
 interface PickerHarness {
 	picker: LayerTerminal;
 	onPick: Mock<(model: Model, selector: string, meta: { overContext: boolean }) => void>;
@@ -46,17 +42,14 @@ interface PickerHarness {
 const openPickers: LayerTerminal[] = [];
 
 function createPicker(options: {
-	models: Model[] | (() => Model[]);
+	models: Model[];
 	scoped?: boolean;
 	settings?: Settings;
-	registry?: RegistryOverrides;
 	picker?: ModelPickerOptions;
-	onCatalogRefreshed?: () => Promise<ReadonlyArray<{ model: Model }>>;
 }): PickerHarness {
-	const modelsFn = typeof options.models === "function" ? options.models : () => options.models as Model[];
+	const modelsFn = () => options.models;
 	const settings = options.settings ?? Settings.isolated({});
 	const registry = {
-		refreshIfStale: options.registry?.refreshIfStale ?? (async () => false),
 		getError: () => undefined,
 		getAvailable: modelsFn,
 		getAll: modelsFn,
@@ -74,7 +67,6 @@ function createPicker(options: {
 					onPick,
 					onPickRole,
 					onCancel,
-					onCatalogRefreshed: options.onCatalogRefreshed,
 				},
 				options: options.picker ?? {},
 				terminalRows: () => 40,
@@ -153,59 +145,15 @@ describe("ModelPicker", () => {
 		expect(onPick.mock.calls[0]?.[2]).toEqual({ overContext: false });
 	});
 
-	test("uses cached models for Enter while the catalog catch-up is still pending", () => {
+	test("selects a registered model on the first Enter", () => {
 		const cached = makeModel("test", "cached-fast");
-		const refreshGate = Promise.withResolvers<boolean>();
-		const refreshIfStale = vi.fn(() => refreshGate.promise);
 		const { picker, onPick } = createPicker({
 			models: [cached],
-			registry: { refreshIfStale },
 		});
 
 		picker.handleInput("\n");
 		expect(onPick).toHaveBeenCalledTimes(1);
 		expect(onPick.mock.calls[0]?.[0]).toBe(cached);
-		expect(refreshIfStale).toHaveBeenCalledTimes(1);
-		refreshGate.resolve(true);
-	});
-
-	test("keeps the highlighted model when a background refresh reorders the list", async () => {
-		const modelBb = makeModel("test", "bb-model");
-		const modelCc = makeModel("test", "cc-model");
-		const modelAa = makeModel("test", "aa-model");
-		let available = [modelBb, modelCc];
-		const refreshGate = Promise.withResolvers<boolean>();
-		const { picker, onPick } = createPicker({
-			models: () => available,
-			registry: { refreshIfStale: () => refreshGate.promise },
-		});
-
-		picker.handleInput(DOWN); // highlight cc-model
-		available = [modelAa, modelBb, modelCc];
-		refreshGate.resolve(true);
-		// Not a tuned delay: one zero-length tick drains the component's
-		// refreshIfStale().then(...) continuation chain deterministically.
-		await Bun.sleep(0);
-		picker.handleInput("\n");
-		expect(onPick.mock.calls[0]?.[0]?.id).toBe("cc-model");
-	});
-
-	test("a --models scope lists a model the catalog refresh found", async () => {
-		const old = makeModel("devin", "old-model");
-		const added = makeModel("devin", "new-model");
-		const refreshGate = Promise.withResolvers<boolean>();
-		const { picker, onPick } = createPicker({
-			models: [old],
-			scoped: true,
-			registry: { refreshIfStale: () => refreshGate.promise },
-			onCatalogRefreshed: async () => [{ model: old }, { model: added }],
-		});
-
-		refreshGate.resolve(true);
-		await settle();
-		picker.handleInput("new-model");
-		picker.handleInput("\n");
-		expect(onPick.mock.calls[0]?.[0]).toBe(added);
 	});
 
 	test("highlights and preselects the session's current model", () => {

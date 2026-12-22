@@ -711,14 +711,9 @@ export class SelectorController {
 		this.#showModelHub({});
 	}
 
-	/**
-	 * Builds what the first alt+p reads ahead of it, in background slices
-	 * ({@link prewarmModelPicker}), once the startup model discovery settled:
-	 * composing the catalog earlier would make each discovery land recompose it.
-	 */
+	/** Build the first model picker in background slices. */
 	async warmModelPicker(signal: AbortSignal): Promise<void> {
 		const registry = this.ctx.session.modelRegistry;
-		await registry.awaitInitialBackgroundRefresh(signal);
 		if (signal.aborted) return;
 		const viewed = this.ctx.viewSession;
 		await prewarmModelPicker({
@@ -899,10 +894,6 @@ export class SelectorController {
 				viewed.setThinkingLevel(level);
 				this.ctx.statusLine.refresh();
 				this.ctx.updateEditorBorderColor();
-			},
-			onCatalogRefreshed: async () => {
-				await this.ctx.session.refreshScopedModels();
-				return this.ctx.session.scopedModels;
 			},
 			onCancel: done,
 		};
@@ -1138,10 +1129,6 @@ export class SelectorController {
 			onLoginRequest: providerId => {
 				done();
 				void this.#loginThenReopenModelHub(providerId);
-			},
-			onCatalogRefreshed: async () => {
-				await this.ctx.session.refreshScopedModels();
-				return this.ctx.session.scopedModels;
 			},
 			onCycleOrderChange: order => {
 				try {

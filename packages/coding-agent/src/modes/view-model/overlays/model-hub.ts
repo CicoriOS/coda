@@ -1,4 +1,4 @@
-import type { KeysApi, Model } from "@oh-my-pi/pi-ai";
+import type { Model } from "@oh-my-pi/pi-ai";
 import { type ConfiguredThinkingLevel } from "../../../utils/render-utils";
 import type { ModelBrowserRegistry, ModelBrowserSource } from "./model-browser";
 
@@ -17,23 +17,7 @@ export interface ModelHubSource extends ModelBrowserSource {
 
 /** Catalog capabilities the /models hub needs. */
 export interface ModelHubRegistry extends ModelBrowserRegistry {
-	readonly authStorage: { readonly keys: Pick<KeysApi, "source"> };
-	getDiscoverableProviders(): string[];
-	getProviderDiscoveryState(provider: string):
-		| {
-				optional: boolean;
-				status: "idle" | "ok" | "empty" | "cached" | "unavailable" | "unauthenticated";
-				fetchedAt?: number;
-				error?: string;
-		  }
-		| undefined;
 	find(provider: string, id: string): Model | undefined;
-	refreshIfStale(): Promise<boolean>;
-	refreshProvider(
-		provider: string,
-		strategy: "online",
-		options?: { refreshCommandCredentials?: boolean },
-	): Promise<void>;
 }
 
 /** A `--models` scope entry (mirrors the session's scoped model list). */
@@ -59,10 +43,6 @@ export interface ModelHubCallbacks {
 	onFallbackChainChange?: (role: string, chain: string[]) => void;
 	/** Locked provider activation: forward to the /login flow. */
 	onLoginRequest?: (providerId: string) => void;
-	/** Returns the rebuilt `--models` scope for the hub to list; `undefined` keeps the current one. */
-	onCatalogRefreshed?: (
-		providerId?: string,
-	) => ReadonlyArray<ScopedModelItem> | undefined | Promise<ReadonlyArray<ScopedModelItem> | undefined>;
 	/** Save the current role assignments and default thinking level as a named model preset. */
 	onSavePreset?: (name: string) => void;
 	/**

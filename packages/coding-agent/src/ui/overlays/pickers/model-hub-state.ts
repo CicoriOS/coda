@@ -17,11 +17,9 @@
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
-import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { MODEL_KINDS, type ModelKind, modelKind } from "@oh-my-pi/pi-catalog/types";
 import { batch, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
-import { errorMessage } from "@oh-my-pi/pi-utils";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { formatModelSelectorValue, parseModelString, splitUpstreamRouting } from "../../../config/model-selector";
 import {
@@ -164,7 +162,6 @@ export const MODEL_KIND_LABELS: Readonly<Record<"all" | ModelKind, string>> = {
 
 /** Accepted compaction-limit input, shown beside the field. */
 export const COMPACTION_INPUT_HINT = "400k base · f400k fixed · 80% · empty resets";
-const PROVIDER_REFRESH_DEBOUNCE_MS = 120;
 const RECENT_LIMIT = 15;
 /** Stable key of a Roles-view row (picker item id). */
 export function rolesRowKey(row: RolesRow, index: number): string {
@@ -181,14 +178,6 @@ export function rolesRowKey(row: RolesRow, index: number): string {
 		case "newFallback":
 			return row.kind;
 	}
-}
-
-/** Providers already auto-refreshed this process (selecting one fetches its list at most once; F5 forces). */
-const autoRefreshedProviders = new Set<string>();
-
-/** Test hook: forget which providers were auto-refreshed. */
-export function resetProviderAutoRefreshGuard(): void {
-	autoRefreshedProviders.clear();
 }
 
 /** Whether the compaction field still holds the text its pending warning was raised for. */
@@ -212,7 +201,7 @@ export class ModelHubState {
 	readonly #version = signal(0);
 	readonly #rows: () => number;
 
-	#scopedModels: ReadonlyArray<ScopedModelItem>;
+	readonly #scopedModels: ReadonlyArray<ScopedModelItem>;
 	#roles: RoleAssignments = {};
 	readonly #searchIndex = new ModelSearchIndex();
 	#availableItems: ModelBrowserItem[] = [];
@@ -250,12 +239,7 @@ export class ModelHubState {
 	#presetCursor: { name: string; revision: number } | undefined;
 	#disposed = false;
 
-	#refreshingProviders = new Set<string>();
-	#scheduledRefreshes = new Map<string, Timer>();
-	#pendingCredentialRefreshes = new Set<string>();
 	#currentSelector: string | undefined;
-	/** The opening freshness check is in flight (an empty scope shows as loading). */
-	#catalogRefreshing = false;
 
 	constructor(
 		source: ModelHubSource,
@@ -287,32 +271,10 @@ export class ModelHubState {
 		this.#setActiveEntry(
 			initial && this.#entries.some(entry => entry.providerId === initial) ? `provider:${initial}` : "all",
 		);
-
-		// An explicit --models scope does not depend on catalog freshness.
-		if (this.#scopedModels.length === 0) {
-			this.#catalogRefreshing = true;
-			this.registry
-				.refreshIfStale()
-				.then(changed => {
-					if (changed) return this.#afterRegistryRefresh();
-				})
-				.catch(error => {
-					this.#configError = errorMessage(error);
-				})
-				.finally(() => {
-					this.#catalogRefreshing = false;
-					this.#bump();
-				});
-		}
 	}
 
-	/** Cancel pending provider refreshes (the host calls this when the hub closes). */
 	dispose(): void {
 		this.#disposed = true;
-		for (const timer of this.#scheduledRefreshes.values()) clearTimeout(timer);
-		this.#scheduledRefreshes.clear();
-		this.#refreshingProviders.clear();
-		this.#pendingCredentialRefreshes.clear();
 	}
 
 	// ─── Reads ──────────────────────────────────────────────────────────────
@@ -399,10 +361,6 @@ export class ModelHubState {
 		return this.#currentSelector;
 	}
 
-	get catalogRefreshing(): boolean {
-		return this.#catalogRefreshing;
-	}
-
 	get searchCounts(): ReadonlyMap<string, number> | null {
 		return this.#searchCounts;
 	}
@@ -417,10 +375,6 @@ export class ModelHubState {
 
 	get sidebarHover(): number | null {
 		return this.#sidebarHover;
-	}
-
-	isRefreshing(providerId: string | undefined): boolean {
-		return providerId !== undefined && this.#refreshingProviders.has(providerId);
 	}
 
 	activeEntry(): SidebarEntry {
@@ -559,46 +513,12 @@ export class ModelHubState {
 		if (this.browser.query.trim()) {
 			return `  No matching models in ${entry.label}. Switch to All models to search every provider.`;
 		}
-		const state = this.registry.getProviderDiscoveryState(entry.providerId ?? "");
-		if (!state) return undefined;
-		const age = discoveryAge(state.fetchedAt);
-		switch (state.status) {
-			case "cached":
-				return age
-					? `  Using cached model list from ${age}. Live refresh is still pending.`
-					: "  Using cached model list. Live refresh is still pending.";
-			case "unavailable": {
-				const http = state.error?.match(/^HTTP (\d+) from (.+)$/);
-				if (http?.[1] === "404") {
-					return `  Discovery endpoint ${http[2]} returned 404. Point baseUrl at the host that serves /models (usually .../v1).`;
-				}
-				if (state.error) return `  Discovery failed: ${state.error}`;
-				return age ? `  Provider unavailable. Using cached model list from ${age}.` : "  Provider unavailable.";
-			}
-			case "unauthenticated":
-				return "  Provider requires authentication before models can be discovered.";
-			case "idle":
-				return "  Provider has not been refreshed yet.";
-			case "empty":
-				return "  Discovery succeeded but returned 0 models. Check that /models returns { data: [{ id }] }.";
-			case "ok":
-				return undefined;
-		}
+		return undefined;
 	}
 
 	/** How a signed-out provider signs in. */
 	lockedMessage(entry: SidebarEntry): string {
-		const envVars = entry.providerId ? (providerEntry(entry.providerId)?.envVars ?? []) : [];
-		const how =
-			envVars.length > 0
-				? `Set ${envVars.join(" or ")} in your environment, or add a key in config.`
-				: "Add an API key for this provider in config.";
-		return `${entry.label} has no credentials configured. ${how}`;
-	}
-
-	/** Env vars that sign a provider in. */
-	envVarsOf(providerId: string | undefined): readonly string[] {
-		return providerId ? (providerEntry(providerId)?.envVars ?? []) : [];
+		return `${entry.label} has no credentials configured.`;
 	}
 
 	/** Catalog models of a signed-out provider (none in a --models scope). */
@@ -700,19 +620,6 @@ export class ModelHubState {
 		if (!this.scoped) {
 			for (const provider of catalog.keys())
 				if (!unlocked.has(provider) && !disabled.has(provider)) locked.add(provider);
-			for (const provider of this.registry.getDiscoverableProviders()) {
-				if (unlocked.has(provider) || disabled.has(provider)) continue;
-				// Keyless discoverable endpoints surface so discovery can fill them; catalog providers without auth stay locked.
-				const authenticated = this.registry.authStorage.keys.source(provider) !== undefined;
-				if (!authenticated && locked.has(provider)) continue;
-				if (!authenticated) {
-					// Implicit local endpoints stay hidden until discovery reaches a server.
-					const discovery = this.registry.getProviderDiscoveryState(provider);
-					if (discovery?.optional && (discovery.status === "idle" || discovery.status === "unavailable")) continue;
-				}
-				locked.delete(provider);
-				unlocked.add(provider);
-			}
 		}
 		const oauth = new Set(getOAuthProviders().map(provider => provider.id));
 		const providerEntryOf = (providerId: string, isLocked: boolean): SidebarEntry => ({
@@ -795,11 +702,8 @@ export class ModelHubState {
 		this.#committed = null;
 		this.#followSidebar();
 		this.#applyScope();
-		const entry = this.activeEntry();
 		// Hops never steal arrow focus; diving into rows is explicit.
 		this.#focus = "scope";
-		if (entry.kind === "provider" && !entry.locked) this.#scheduleProviderRefresh(entry.providerId ?? "");
-		this.#cancelScheduledRefreshesExcept(entry.kind === "provider" ? entry.providerId : undefined);
 	}
 
 	#applyScope(): void {
@@ -936,80 +840,6 @@ export class ModelHubState {
 		if (entry.kind === "recent") return this.#recentSearchCount === 0;
 		if (entry.kind === "provider") return entry.locked === true || (counts.get(entry.providerId ?? "") ?? 0) === 0;
 		return false;
-	}
-
-	// ─── Provider refresh ───────────────────────────────────────────────────
-
-	#setProviderRefreshing(providerId: string, refreshing: boolean): void {
-		if (refreshing) this.#refreshingProviders.add(providerId);
-		else this.#refreshingProviders.delete(providerId);
-	}
-
-	#cancelScheduledRefreshesExcept(keep?: string): void {
-		// Selection debounce only: an F5 queued behind an in-flight fetch still re-mints credentials.
-		for (const [providerId, timer] of this.#scheduledRefreshes) {
-			if (providerId === keep) continue;
-			clearTimeout(timer);
-			this.#scheduledRefreshes.delete(providerId);
-			this.#setProviderRefreshing(providerId, false);
-		}
-	}
-
-	#scheduleProviderRefresh(providerId: string, options?: { force?: boolean }): void {
-		if (this.scoped || !providerId) return;
-		const force = options?.force === true;
-		if (force) {
-			const pending = this.#scheduledRefreshes.get(providerId);
-			if (pending) {
-				// Selection queued a catalog-only fetch: F5 upgrades it.
-				clearTimeout(pending);
-				this.#scheduledRefreshes.delete(providerId);
-				autoRefreshedProviders.add(providerId);
-				void this.#refreshProvider(providerId, true);
-				return;
-			}
-			if (this.#refreshingProviders.has(providerId)) {
-				this.#pendingCredentialRefreshes.add(providerId);
-				return;
-			}
-		} else if (this.#scheduledRefreshes.has(providerId) || this.#refreshingProviders.has(providerId)) return;
-		// Selecting a provider re-fetches at most once per process; F5 forces.
-		if (!force && autoRefreshedProviders.has(providerId)) return;
-		this.#setProviderRefreshing(providerId, true);
-		const timer = setTimeout(() => {
-			// The once-guard is spent only when the fetch starts: hopping past cancels it.
-			autoRefreshedProviders.add(providerId);
-			this.#scheduledRefreshes.delete(providerId);
-			void this.#refreshProvider(providerId, force);
-		}, PROVIDER_REFRESH_DEBOUNCE_MS);
-		this.#scheduledRefreshes.set(providerId, timer);
-	}
-
-	async #afterRegistryRefresh(providerId?: string): Promise<void> {
-		if (this.#disposed) return;
-		const scope = await this.callbacks.onCatalogRefreshed?.(providerId);
-		if (this.#disposed) return;
-		if (scope) this.#scopedModels = scope;
-		this.#sync();
-	}
-
-	async #refreshProvider(providerId: string, refreshCommandCredentials = false): Promise<void> {
-		try {
-			if (refreshCommandCredentials)
-				await this.registry.refreshProvider(providerId, "online", { refreshCommandCredentials: true });
-			else await this.registry.refreshProvider(providerId, "online");
-			await this.#afterRegistryRefresh(providerId);
-		} catch (error) {
-			this.#configError = errorMessage(error);
-		} finally {
-			this.#setProviderRefreshing(providerId, false);
-			if (!this.#disposed && this.#pendingCredentialRefreshes.delete(providerId)) {
-				this.#setProviderRefreshing(providerId, true);
-				autoRefreshedProviders.add(providerId);
-				void this.#refreshProvider(providerId, true);
-			}
-			this.#bump();
-		}
 	}
 
 	// ─── Assignment ─────────────────────────────────────────────────────────
@@ -1498,11 +1328,6 @@ export class ModelHubState {
 			this.#focus = this.#focus === "scope" ? "list" : "scope";
 			return;
 		}
-		if (id === "f5") {
-			if (entry.kind === "provider" && !entry.locked)
-				this.#scheduleProviderRefresh(entry.providerId ?? "", { force: true });
-			return;
-		}
 		if (rolesView && (id === "ctrl+left" || id === "ctrl+right")) {
 			this.#switchPreset(id === "ctrl+left" ? -1 : 1);
 			return;
@@ -1929,8 +1754,8 @@ export class ModelHubState {
 
 	/** The body line (rows after the status row) of the locked pane's login row; OAuth providers only. */
 	lockedLoginLine(entry: SidebarEntry): number | null {
-		// Blank, warning, blank, how-to, then the login row.
-		return entry.oauth ? 4 : null;
+		// Blank, warning, blank, then the login row.
+		return entry.oauth ? 3 : null;
 	}
 
 	/** The browser's window row under body line `bodyLine` (the status and kind rows sit above it). */
@@ -1944,7 +1769,7 @@ export class ModelHubState {
 		return index >= 0 && index < this.#entries.length ? index : null;
 	}
 
-	/** A picker event: rows, actions (roles commands, tabs, strip chips, refresh, login…). */
+	/** A picker event: rows, actions (roles commands, tabs, strip chips, login…). */
 	handleEvent(event: { type: "select" | "activate" | "action"; item?: string; act?: string; value?: string }): void {
 		batch(() => {
 			this.#handleEvent(event);
@@ -2022,10 +1847,6 @@ export class ModelHubState {
 				this.browser.routePickerItem(selected, true);
 				return;
 			}
-			case "refresh":
-				if (entry.kind === "provider" && !entry.locked)
-					this.#scheduleProviderRefresh(entry.providerId ?? "", { force: true });
-				return;
 			case "login":
 				if (this.lockedView()) this.#requestLogin(entry);
 				return;
@@ -2045,11 +1866,4 @@ function thinkingChips(options: readonly ConfiguredThinkingLevel[]): StripChip[]
 		action: "thinking",
 		thinkingLevel: level,
 	}));
-}
-
-/** How long ago a discovery fetch ran. */
-function discoveryAge(fetchedAt: number | undefined): string | undefined {
-	if (!fetchedAt) return undefined;
-	const ms = Math.max(0, Date.now() - fetchedAt);
-	return ms < 60_000 ? "less than a minute ago" : `${Math.round(ms / 60_000)}m ago`;
 }

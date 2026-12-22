@@ -9,8 +9,7 @@
  * providers form a logo rail (Tab / ⇧Tab step through them, the active one
  * again goes back to all), the Recent block heads the list. Keys are the
  * program's: ↑/↓ and paging move, ←/→ step the slider, Enter picks, Esc
- * clears the query then closes. The catalog is read at once and refreshed
- * in the background when stale; a refresh error shows in the head.
+ * clears the query then closes.
  */
 import type { Model } from "@oh-my-pi/pi-ai";
 import { batch, computed, effect, type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
@@ -45,15 +44,9 @@ import { ModelBrowserState } from "./model-browser-state";
 import { pickerAction } from "./select-sheet";
 import { actionKbd, cancelKbd, confirmKbd } from "../../keys/hints";
 
-/** Catalog access the switcher needs: the browser's reads plus a refresh when stale. */
-export interface ModelPickerRegistry extends ModelBrowserRegistry {
-	/** Bring the catalog up to date without rebuilding a current one; true when it moved. */
-	refreshIfStale(): Promise<boolean>;
-}
-
 export interface ModelPickerProps {
 	readonly source: ModelBrowserSource;
-	readonly registry: ModelPickerRegistry;
+	readonly registry: ModelBrowserRegistry;
 	/** The `--models` scope (empty: every available chat model). */
 	readonly scopedModels: ReadonlyArray<ScopedModelItem>;
 	readonly callbacks: ModelPickerCallbacks;
@@ -179,7 +172,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 	const scope = signal(ALL_SCOPE);
 	const configError = signal<string | undefined>(undefined);
 	const modelItems = signal<ModelBrowserItem[]>([]);
-	let scopedModels = props.scopedModels;
+	const scopedModels = props.scopedModels;
 
 	const quickRoles = new Map<string, ResolvedRoleModel>();
 	const quickRoleItems: ModelBrowserItem[] = (() => {
@@ -357,19 +350,8 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 	};
 	browser.onQueryChange = query => syncItems(query);
 
-	// Read the catalog as it is now, so the first Enter acts on cached models.
 	syncFromRegistry();
 	if (options.currentSelector) browser.selectSelector(options.currentSelector);
-	// Re-read only when the catalog moved (discovery landing, a models.yml edit).
-	registry
-		.refreshIfStale()
-		.then(async changed => {
-			if (!changed) return;
-			const scope = await callbacks.onCatalogRefreshed?.();
-			if (scope) scopedModels = scope;
-			syncFromRegistry();
-		})
-		.catch(error => configError.set(error instanceof Error ? error.message : String(error)));
 
 	effect(() => {
 		const rows = Math.max(16, props.terminalRows?.() ?? 40);

@@ -4,7 +4,6 @@ import { clampThinkingLevelForModel, getSupportedEfforts } from "@oh-my-pi/pi-ca
 import { type KeyId } from "../../../config/keybindings/key-id";
 import { AUTO_THINKING } from "../../../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../../../utils/render-utils";
-import type { ScopedModelItem } from "./model-hub";
 
 /** Configured role resolved to a concrete model. */
 export interface ResolvedRoleModel {
@@ -38,11 +37,6 @@ export interface ModelPickerCallbacks {
 	 * (clamped to that model) as the session's thinking level. {@link onCancel} follows.
 	 */
 	onKeepThinking?: (level: ConfiguredThinkingLevel) => void;
-	/** Returns the rebuilt `--models` scope after the catalog moved; `undefined` keeps the current one. */
-	onCatalogRefreshed?: () =>
-		| ReadonlyArray<ScopedModelItem>
-		| undefined
-		| Promise<ReadonlyArray<ScopedModelItem> | undefined>;
 	/** The picker was dismissed. */
 	onCancel: () => void;
 }

@@ -55,7 +55,7 @@ function hubOf(node: UiNode): ModelHubState {
 }
 
 /** A sidebar entry's icon, annotation and dimming. */
-function sidebarStyle(theme: Theme, hub: ModelHubState, entry: SidebarEntry, index: number, now: number) {
+function sidebarStyle(theme: Theme, hub: ModelHubState, entry: SidebarEntry, index: number) {
 	const symbol = (key: string): string => theme.symbols.symbol(key);
 	const counts = hub.searchCounts;
 	let matches: number | undefined;
@@ -74,10 +74,7 @@ function sidebarStyle(theme: Theme, hub: ModelHubState, entry: SidebarEntry, ind
 				: entry.kind === "all"
 					? symbol("icon.model")
 					: symbol(muted ? "status.shadowed" : "status.enabled");
-	const frames = theme.symbols.spinnerFrames;
-	const annotation = hub.isRefreshing(entry.providerId)
-		? theme.style("warning", frames[Math.floor(now / 80) % frames.length] ?? "")
-		: theme.style("dim", matches !== undefined ? String(matches) : (entry.annotation ?? ""));
+	const annotation = theme.style("dim", matches !== undefined ? String(matches) : (entry.annotation ?? ""));
 	return {
 		icon: theme.style(muted ? "dim" : entry.kind === "provider" ? "success" : "accent", icon),
 		annotation,
@@ -124,9 +121,7 @@ function statusRow(theme: Theme, hub: ModelHubState, width: number): string {
 		case "provider":
 			text = entry.locked
 				? `${entry.label} · not configured`
-				: hub.isRefreshing(entry.providerId)
-					? `${entry.label} · refreshing model list…`
-					: `${entry.label} · ${entry.annotation ?? "0"} models${scoped}`;
+				: `${entry.label} · ${entry.annotation ?? "0"} models${scoped}`;
 			break;
 		default:
 			text = `All available models${scoped}`;
@@ -267,17 +262,6 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 function lockedView(theme: Theme, hub: ModelHubState, entry: SidebarEntry, width: number, rows: number): string[] {
 	const cut = (text: string): string => truncate(text, width, theme.symbols.ellipsis);
 	const lines = ["", cut(theme.style("warning", `  ${entry.label} has no credentials configured`)), ""];
-	const envVars = hub.envVarsOf(entry.providerId);
-	lines.push(
-		cut(
-			theme.style(
-				"muted",
-				envVars.length > 0
-					? `  Set ${envVars.join(" or ")} in your environment, or add a key in config.`
-					: "  Add an API key for this provider in config.",
-			),
-		),
-	);
 	if (entry.oauth)
 		lines.push(
 			cut(
@@ -388,10 +372,9 @@ export function footerHint(theme: Theme, hub: ModelHubState): string {
 		return entry.oauth
 			? `${enter} log in · ${upDown} providers · ${cancel} close`
 			: `${upDown} providers · ${cancel} close`;
-	const refresh = entry.kind === "provider" ? ` · ${keyLabel(theme, "f5")} refresh` : "";
 	if (hub.focus === "scope")
-		return `${enterRight} models · ${upDown} providers · type to search · ${kind} kind${refresh} · ${cancel} close`;
-	return `${enter} assign roles · ${upDown} models · ${left} providers · type to search · ${kind} kind${refresh} · ${cancel} close`;
+		return `${enterRight} models · ${upDown} providers · type to search · ${kind} kind · ${cancel} close`;
+	return `${enter} assign roles · ${upDown} models · ${left} providers · type to search · ${kind} kind · ${cancel} close`;
 }
 
 /** The open strip's footer row (and its chips' columns). */
@@ -460,14 +443,13 @@ function paintHub(node: UiNode, cx: PaintContext) {
 	hub.version();
 	const rows = hub.contentRows();
 	const { sidebar, body } = hubGeometry(width, hub.entries);
-	const now = hub.entries.some(entry => hub.isRefreshing(entry.providerId)) ? cx.now() : 0;
 	const side = hubSidebarRows(
 		theme,
 		hub.entries,
 		sidebar,
 		rows,
 		{ activeId: hub.activeEntryId, focused: hub.focus === "scope", scroll: hub.sidebarScroll() },
-		(entry, index) => sidebarStyle(theme, hub, entry, index, now),
+		(entry, index) => sidebarStyle(theme, hub, entry, index),
 	);
 	const pane = bodyRows(theme, hub, body, rows);
 	const strip = hub.strip;

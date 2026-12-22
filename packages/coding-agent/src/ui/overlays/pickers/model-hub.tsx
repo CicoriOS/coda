@@ -7,7 +7,6 @@
  * {@link ModelHubState}; the terminal look is `omp.model-hub`.
  */
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import { computed, effect, type JSXNode, onCleanup } from "@oh-my-pi/pi-tui";
 import type {
@@ -71,7 +70,6 @@ export interface ModelHubProps {
 /** The sidebar as picker scopes: Roles, All models, then signed-in and signed-out providers. */
 function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 	const counts = hub.searchCounts;
-	const oauth = new Set(getOAuthProviders().map(provider => provider.id));
 	const scopes: TspPickerScope[] = [];
 	for (const entry of hub.entries) {
 		switch (entry.kind) {
@@ -100,53 +98,28 @@ function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 				const providerId = entry.providerId ?? entry.label;
 				const mark = providerMark(providerId);
 				if (entry.locked) {
-					const envVars = hub.envVarsOf(providerId);
 					scopes.push({
 						id: entry.id,
 						label: entry.label,
 						mark,
 						group: "Not signed in",
-						disabled: oauth.has(providerId)
-							? "Sign in with /login"
-							: envVars.length > 0
-								? `Set ${envVars.join(" or ")} to sign in`
-								: "Add an API key in config to sign in",
+						disabled: entry.oauth ? "Sign in with /login" : hub.lockedMessage(entry),
 						dot: "muted",
 					});
 					break;
 				}
-				const dot = providerDot(hub, providerId);
 				scopes.push({
 					id: entry.id,
 					label: entry.label,
 					mark,
 					group: "Providers",
 					count: counts ? (counts.get(providerId) ?? 0) : Number(entry.annotation ?? 0),
-					...(dot ? { dot } : {}),
 				});
 				break;
 			}
 		}
 	}
 	return scopes;
-}
-
-/** Discovery state as a scope dot: refreshing, ok, cached/empty, unavailable, signed out. */
-function providerDot(hub: ModelHubState, providerId: string): TspPickerScope["dot"] {
-	if (hub.isRefreshing(providerId)) return "pending";
-	switch (hub.registry.getProviderDiscoveryState(providerId)?.status) {
-		case "ok":
-			return "success";
-		case "cached":
-		case "empty":
-			return "warning";
-		case "unavailable":
-			return "error";
-		case "unauthenticated":
-			return "muted";
-		default:
-			return undefined;
-	}
 }
 
 /** The action bar for the current view; each button runs the path of the key it shows. */
@@ -179,8 +152,6 @@ function pickerActions(hub: ModelHubState): TspPickerAction[] {
 		return [apply, cancel(strip.kind === "thinking" ? "Keep" : "Cancel")];
 	}
 	const entry = hub.activeEntry();
-	const refresh =
-		entry.kind === "provider" && !entry.locked ? pickerAction("refresh", "Refresh provider", "f5") : undefined;
 	const assigning = hub.assigning;
 	if (assigning !== null) {
 		const label =
@@ -189,9 +160,7 @@ function pickerActions(hub: ModelHubState): TspPickerAction[] {
 				: assigning.kind === "fallbackKey"
 					? "Pick protected model"
 					: "Assign";
-		return [pickerAction("assign", label, confirmKbd(), { primary: true }), refresh, cancel("Cancel")].filter(
-			(action): action is TspPickerAction => action !== undefined,
-		);
+		return [pickerAction("assign", label, confirmKbd(), { primary: true }), cancel("Cancel")];
 	}
 	if (hub.rolesView()) {
 		const row = hub.rolesRows[hub.roleIndex];
@@ -259,9 +228,8 @@ function pickerActions(hub: ModelHubState): TspPickerAction[] {
 			"enter",
 			hub.browser.pickerSelected ? { primary: true } : { primary: true, disabled: "No model selected" },
 		),
-		refresh,
 		hub.browser.query.length > 0 ? cancel("Clear search") : closeAction(),
-	].filter((value): value is TspPickerAction => value !== undefined);
+	];
 }
 
 /** The open strip as the picker's chip strip (or its name field). */
@@ -522,8 +490,6 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 			return [{ t: `${verb} ` }, { s: "strong", t: info.tag ?? info.name ?? assigning.role }];
 		}
 		if (hub.configError && entry.kind !== "provider") return [{ s: "error", t: hub.configError }];
-		if (entry.kind === "provider" && hub.isRefreshing(entry.providerId))
-			return `${entry.label} · refreshing model list…`;
 		const presets = rolesView ? hub.presets() : undefined;
 		if (presets && presets.names.length > 0)
 			return [
@@ -590,15 +556,7 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 		rest: entry.kind === "provider" ? entry.label : query ? "Matches" : "All models",
 	};
 	const view = hub.browser.pickerOrder(grouping);
-	const refreshing = hub.catalogRefreshing || (entry.kind === "provider" && hub.isRefreshing(entry.providerId));
-	const state =
-		view.count > 0 || query
-			? "ready"
-			: refreshing
-				? "loading"
-				: hub.configError && !hub.assigning
-					? "error"
-					: "ready";
+	const state = view.count === 0 && !query && hub.configError && !hub.assigning ? "error" : "ready";
 	const kindCounts = new Map<string, number>();
 	for (const item of hub.candidateItems) {
 		const kind = modelKind(item.model);
