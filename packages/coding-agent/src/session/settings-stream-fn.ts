@@ -25,7 +25,6 @@ import {
 	cfgProvidersAnthropicSlowMode,
 	cfgProvidersCacheRetention,
 	cfgProvidersMaxInFlightRequests,
-	cfgProvidersOpenaiCodexDaybreak,
 	cfgProvidersOpenaiLiveSteering,
 	cfgProvidersOpenaiWebsockets,
 	cfgProvidersOpenrouterVariant,
@@ -118,11 +117,6 @@ export function createSettingsAwareStreamFn(
 						onLane: slowModeContext?.onLane,
 					})
 				: undefined;
-		// Per request from this session's settings: the process-wide default in
-		// pi-ai follows whichever session bound effects last.
-		const codexAccessPrograms =
-			streamOptions?.codexAccessPrograms ??
-			(model.api === "openai-codex-responses" ? cfgProvidersOpenaiCodexDaybreak.get(settings) : undefined);
 		const maxInFlightRequests = validateProviderMaxInFlightRequests(
 			streamOptions?.maxInFlightRequests ?? cfgProvidersMaxInFlightRequests.get(settings),
 		);
@@ -160,7 +154,6 @@ export function createSettingsAwareStreamFn(
 				: slowModeContext?.disableServerSideFallback) || cfgOffline.get(settings)
 				? { fallbacks: undefined, disableServerSideFallback: true }
 				: {}),
-			...(codexAccessPrograms !== undefined ? { codexAccessPrograms } : {}),
 			...(slowModeHooks !== undefined ? { anthropicSlowMode: slowModeHooks } : {}),
 		};
 		return base(model, context, merged);

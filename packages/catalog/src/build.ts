@@ -25,7 +25,6 @@ import {
 	type EffectiveTokenCost,
 	MODEL_KINDS,
 	type Model,
-	type ModelAccountAccess,
 	type ModelCost,
 	type ModelSpec,
 } from "./types";
@@ -363,39 +362,21 @@ export function applyCatalogCorrections(
 }
 
 /**
- * Lower discovered Antigravity per-SKU output caps to the host's
- * `max-tokens-ceiling`. The transport sends a profile's `maxOutputTokens`
- * verbatim, so a roster value above the ceiling (Claude 4.x advertises 65,536;
- * Cloud Code Assist 400s past 64,000, #3067) must be corrected here as the
- * row's `maxTokens` is.
+ * Cap declared wire profiles as well as the model: the transport sends their output limits verbatim.
  */
 function capAntigravityWireProfiles(
-	model: Pick<Model<Api>, "antigravityWireProfiles" | "accountAccess">,
+	model: Pick<Model<Api>, "antigravityWireProfiles">,
 	ceiling: unknown,
 ): void {
-	if (typeof ceiling !== "number") return;
-	const cap = (
-		profiles: Readonly<Record<string, AntigravityModelWireProfile>> | undefined,
-	): Readonly<Record<string, AntigravityModelWireProfile>> | undefined => {
-		if (profiles === undefined) return undefined;
-		let capped: Record<string, AntigravityModelWireProfile> | undefined;
-		for (const [wireId, profile] of Object.entries(profiles)) {
-			if (profile.maxOutputTokens === undefined || profile.maxOutputTokens <= ceiling) continue;
-			capped ??= { ...profiles };
-			capped[wireId] = { ...profile, maxOutputTokens: ceiling };
-		}
-		return capped ?? profiles;
-	};
-	model.antigravityWireProfiles = cap(model.antigravityWireProfiles);
-	if (model.accountAccess === undefined) return;
-	let accountAccess: Record<string, ModelAccountAccess> | undefined;
-	for (const [accountKey, access] of Object.entries(model.accountAccess)) {
-		const profiles = cap(access.antigravityWireProfiles);
-		if (profiles === access.antigravityWireProfiles) continue;
-		accountAccess ??= { ...model.accountAccess };
-		accountAccess[accountKey] = { ...access, antigravityWireProfiles: profiles };
+	const profiles = model.antigravityWireProfiles;
+	if (typeof ceiling !== "number" || !profiles) return;
+	let capped: Record<string, AntigravityModelWireProfile> | undefined;
+	for (const [wireId, profile] of Object.entries(profiles)) {
+		if (profile.maxOutputTokens === undefined || profile.maxOutputTokens <= ceiling) continue;
+		capped ??= { ...profiles };
+		capped[wireId] = { ...profile, maxOutputTokens: ceiling };
 	}
-	if (accountAccess !== undefined) model.accountAccess = accountAccess;
+	if (capped) model.antigravityWireProfiles = capped;
 }
 
 /**

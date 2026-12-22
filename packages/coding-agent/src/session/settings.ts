@@ -15,7 +15,6 @@ import { DaemonProviderSlots } from "../daemon/modules/provider-slots";
 import { DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS, MAX_WEB_SEARCH_TIMEOUT_SECONDS } from "../web/search/types";
 import { compileModelPatterns } from "../utils/model-patterns";
 import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
-import { configureCodexAccessPrograms } from "@oh-my-pi/pi-ai/providers/openai-codex/access-programs";
 import { configureProviderMaxInFlightRequests, configureProviderSlotBroker } from "@oh-my-pi/pi-ai/stream";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { formatKeyHint } from "../ui/keys/hints";
@@ -1079,22 +1078,6 @@ export const cfgProvidersOpenaiLiveSteering = register({
 			"Deliver messages typed while a GPT-6 response streams into that response over the Codex WebSocket, instead of waiting for the next tool boundary",
 	},
 });
-
-export const cfgProvidersOpenaiCodexDaybreak = register({
-	id: "providers.openai-codex.daybreak",
-	type: "boolean",
-	default: true,
-	ui: {
-		tab: "providers",
-		group: "Protocol",
-		label: "Codex Daybreak Blue",
-		description:
-			"Automatically request the Daybreak Blue cyber access program on ChatGPT accounts eligible for it. OpenAI may use content from Daybreak Blue sessions to improve its models. Does not cover dedicated Daybreak Blue models (gpt-daybreak-blue-*), which may still run as Daybreak sessions.",
-	},
-});
-// Sessions pass their own value per request; this process-wide default covers
-// callers without a session stream function (titles, commit messages, memories).
-effect(cfgProvidersOpenaiCodexDaybreak, enabled => configureCodexAccessPrograms(enabled));
 
 export const cfgProvidersCacheRetention = register({
 	id: "providers.cacheRetention",

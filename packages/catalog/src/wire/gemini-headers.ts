@@ -1,18 +1,12 @@
-import type { FetchImpl } from "@oh-my-pi/pi-utils";
 import type { AntigravityModelWireProfile } from "../types";
 
 /**
- * Antigravity / Cloud Code Assist user agent. Lives in its own file so discovery
- * and usage code can read it without pulling the heavy Cloud Code Assist provider
- * (and its @google/genai → google-auth-library dependency chain) into the startup
- * parse graph.
+ * Antigravity / Cloud Code Assist user agent.
  *
  * Format captured from the real 2.26.0 `antigravity/hub` client:
  * `antigravity/hub/2.26.0 (aidev_client; os_type=darwin; arch=arm64; cl=1005016104)`.
- * The backend gates newer models (e.g. gemini-3.7-flash) on the client version,
- * so the version tracks the latest Antigravity release via the update manifest
- * (see {@link ensureAntigravityVersion}) with `DEFAULT_ANTIGRAVITY_VERSION` as
- * the offline fallback. os_type/arch name the native build for the host OS:
+ * Use the pinned wire version without contacting an upstream update service.
+ * os_type/arch name the native build for the host OS:
  * each 2.26.0 installer ships one language-server build whose Go target is
  * stamped into the header (macOS darwin/arm64, Linux linux/amd64, Windows
  * windows/amd64; no other OS/arch builds exist); see
@@ -20,79 +14,6 @@ import type { AntigravityModelWireProfile } from "../types";
  * builds. Overrides: PI_AI_ANTIGRAVITY_VERSION / _CL / _OS / _ARCH.
  */
 export const DEFAULT_ANTIGRAVITY_VERSION = "2.26.0";
-
-const ANTIGRAVITY_VERSION_MANIFEST_URL =
-	"https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml";
-const ANTIGRAVITY_VERSION_FETCH_TIMEOUT_MS = 5_000;
-/** Failed manifest lookups are not retried before this delay, so request paths never stall per call. */
-const ANTIGRAVITY_VERSION_RETRY_MS = 10 * 60_000;
-
-let discoveredAntigravityVersion: string | null = null;
-let antigravityVersionFetch: Promise<void> | null = null;
-let antigravityVersionFailedAt: number | undefined;
-
-/** Current Antigravity client version: env override → manifest-discovered → pinned fallback. */
-export function getAntigravityVersion(): string {
-	return process.env.PI_AI_ANTIGRAVITY_VERSION || discoveredAntigravityVersion || DEFAULT_ANTIGRAVITY_VERSION;
-}
-
-/**
- * Extracts the client version from an electron-builder update manifest.
- * Returns null when no well-formed `version:` line is present.
- */
-export function parseAntigravityManifestVersion(yamlText: string): string | null {
-	for (const line of yamlText.split(/\r?\n/)) {
-		const match = /^\s*version\s*:\s*(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/.exec(line);
-		if (!match) continue;
-		const version = (match[1] ?? match[2] ?? match[3] ?? "").trim();
-		return /^\d+\.\d+\.\d+$/.test(version) ? version : null;
-	}
-	return null;
-}
-
-/**
- * Resolves the latest Antigravity release from the official update manifest.
- * Success is cached for the process lifetime; failures are silent (the pinned
- * fallback stays valid) and suppress further lookups for
- * `ANTIGRAVITY_VERSION_RETRY_MS`. Skipped entirely when PI_AI_ANTIGRAVITY_VERSION is set.
- *
- * The lookup is shared by concurrent callers, so it is bounded only by its own
- * timeout; `signal` ends this caller's wait without cancelling the lookup.
- */
-export function ensureAntigravityVersion(fetcher: FetchImpl = fetch, signal?: AbortSignal): Promise<void> {
-	if (process.env.PI_AI_ANTIGRAVITY_VERSION || discoveredAntigravityVersion) return Promise.resolve();
-	if (!antigravityVersionFetch) {
-		if (
-			antigravityVersionFailedAt !== undefined &&
-			Date.now() - antigravityVersionFailedAt < ANTIGRAVITY_VERSION_RETRY_MS
-		) {
-			return Promise.resolve();
-		}
-		antigravityVersionFetch = (async () => {
-			try {
-				const response = await fetcher(ANTIGRAVITY_VERSION_MANIFEST_URL, {
-					headers: { "Cache-Control": "no-cache", "User-Agent": "electron-builder" },
-					signal: AbortSignal.timeout(ANTIGRAVITY_VERSION_FETCH_TIMEOUT_MS),
-				});
-				if (response.ok) {
-					discoveredAntigravityVersion = parseAntigravityManifestVersion(await response.text());
-				}
-			} catch {
-				// Silent: the pinned fallback remains valid when version discovery fails.
-			} finally {
-				antigravityVersionFetch = null;
-				if (!discoveredAntigravityVersion) antigravityVersionFailedAt = Date.now();
-			}
-		})();
-	}
-	const lookup = antigravityVersionFetch;
-	if (!signal) return lookup;
-	if (signal.aborted) return Promise.resolve();
-	const { promise: aborted, resolve } = Promise.withResolvers<void>();
-	const onAbort = () => resolve();
-	signal.addEventListener("abort", onAbort, { once: true });
-	return Promise.race([lookup, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
-}
 
 /**
  * Native Antigravity builds, keyed by host OS, as their language server reports
@@ -115,12 +36,8 @@ export function getAntigravityPlatform(platform: NodeJS.Platform = process.platf
 	return ANTIGRAVITY_BUILDS[platform] ?? { os: "linux", arch: "amd64" };
 }
 
-/** Antigravity `User-Agent` header value; rebuilt when the discovered version changes. */
 export function getAntigravityUserAgent(): string {
-	const version = getAntigravityVersion();
-	// The backend does not validate `cl` (verified live: stale, zero, and absent
-	// cl all pass model gating on daily-cloudcode-pa; only the version gates).
-	// The update manifest carries no changelist, so the captured value stays.
+	const version = process.env.PI_AI_ANTIGRAVITY_VERSION || DEFAULT_ANTIGRAVITY_VERSION;
 	const cl = process.env.PI_AI_ANTIGRAVITY_CL || "1005016104";
 	const host = getAntigravityPlatform();
 	const os = process.env.PI_AI_ANTIGRAVITY_OS || host.os;

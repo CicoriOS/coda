@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed account-specific Codex program selection from remote compaction.
 - Agents start without a model and reject prompts until one is selected, instead of silently using a Google model.
 - Native Responses compaction now uses the Codex channel only, without a default upstream endpoint.
 - Removed the Cursor tool bridge, its pending-result snapshots, and server-side tool configuration.

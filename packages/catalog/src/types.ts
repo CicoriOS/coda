@@ -1548,31 +1548,6 @@ export type ModelTokenizer =
 	| "cl100k"
 	| "o200k";
 
-/** One account's discovered entitlements on a model; see {@link Model.accountAccess}. */
-export interface ModelAccountAccess {
-	/**
-	 * Codex `available_access_programs.cyber`: cyber access programs this account
-	 * may request on the model (`standard`, `daybreak_blue`, `daybreak_red`).
-	 * Absent when the backend reported no program metadata.
-	 */
-	cyberPrograms?: readonly string[];
-	/**
-	 * Antigravity request constants this account's `fetchAvailableModels`
-	 * roster advertised, keyed by upstream SKU id. Takes precedence over
-	 * {@link Model.antigravityWireProfiles}, which keeps only the first
-	 * account's values when multi-account rosters are unioned.
-	 */
-	antigravityWireProfiles?: Readonly<Record<string, AntigravityModelWireProfile>>;
-	/**
-	 * Service-tier ids this account's own catalog advertised for the model
-	 * (Codex `service_tiers[].id`). Tier entitlements differ per account
-	 * (Ultrafast is plan-gated), while {@link Model.serviceTiers} is the union
-	 * across accounts, so requests and credential selection read this list for
-	 * the account in hand. Absent when the account's catalog listed no tiers.
-	 */
-	serviceTiers?: readonly string[];
-}
-
 /** One Cursor `RequestedModel.parameters` entry recovered from rich discovery. */
 export interface CursorModelParameter {
 	id: string;
@@ -1713,8 +1688,6 @@ export interface Model<TApi extends Api = Api> {
 	supportsComputerUse?: boolean;
 	/** Verbatim explicit computer-use support from the spec; undefined when `buildModel` inferred the runtime value. */
 	supportsComputerUseConfig?: boolean;
-	/** GitLab Duo Workflow root namespace selected during catalog discovery. */
-	gitlabDuoWorkflowRootNamespaceId?: string;
 	/** Cursor `max_mode` request flag returned by `GetUsableModels` for premium models that require max mode. */
 	cursorMaxMode?: boolean;
 	/**
@@ -1727,22 +1700,8 @@ export interface Model<TApi extends Api = Api> {
 	 * their single wire id) and on bundled snapshots that predate discovery.
 	 */
 	cursorMaxModeRoutes?: Readonly<Record<string, boolean>>;
-	/**
-	 * Per-wire-id Antigravity request constants recorded from the account's
-	 * `fetchAvailableModels` roster, keyed by upstream SKU id. A collapsed row
-	 * carries one entry per member it routes to; a raw row carries its own.
-	 * Absent on bundled snapshots that predate discovery.
-	 */
+	/** Antigravity request constants keyed by upstream SKU id. */
 	antigravityWireProfiles?: Readonly<Record<string, AntigravityModelWireProfile>>;
-	/**
-	 * Per-account availability recorded by multi-account discovery: provider
-	 * account key (Codex: ChatGPT `chatgpt_account_id`; Antigravity: login
-	 * email) → that account's entitlements on this model. An account appears
-	 * only when its own catalog lists the model, so credential selection can
-	 * route account-gated models (e.g. `gpt-daybreak-blue-latest`, Antigravity
-	 * Claude 5.5) straight to eligible accounts. Absent on bundled/config rows.
-	 */
-	accountAccess?: Readonly<Record<string, ModelAccountAccess>>;
 	/** Cursor `RequestedModel.parameters` for this model's default variant. */
 	cursorModelParameters?: readonly CursorModelParameter[];
 	/**
@@ -1839,12 +1798,7 @@ export interface Model<TApi extends Api = Api> {
 	preferWebsockets?: boolean;
 	/** Codex Responses Lite transport: send the lite marker and carry instructions/tools as input items (mirrors codex-rs `use_responses_lite`). */
 	useResponsesLite?: boolean;
-	/**
-	 * Service-tier ids the provider advertises for this model (Codex discovery
-	 * `service_tiers[].id`, or an OpenAI-compatible `/v1/models` row's
-	 * `service_tiers`, e.g. `priority`, `ultrafast`). Absent when the provider
-	 * publishes no per-model tier list.
-	 */
+	/** Service tiers explicitly advertised for this model. */
 	serviceTiers?: readonly string[];
 	/** Preferred model to switch to when context promotion is triggered (model id or provider/id). */
 	contextPromotionTarget?: string;
