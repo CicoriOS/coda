@@ -14,20 +14,9 @@ const PREWARM_TIMEOUT_MS = 10_000;
 
 const prewarmedAt = new Map<string, number>();
 
-/**
- * Where a warm-up for {@link model} goes, or `undefined` when it must not be
- * probed. First-party Anthropic resolves its effective endpoint (following
- * `ANTHROPIC_BASE_URL`/Foundry reroutes) and TLS options up front. Every
- * other model warms only the origin its last inference request actually
- * reached, so credential endpoints (Copilot plans), env overrides
- * (`MOONSHOT_BASE_URL`, `XAI_BASE_URL`), and regional hosts are never guessed
- * from `baseUrl`; before its first request there is nothing to warm. That
- * origin must also be the provider's own endpoint: a custom provider, or a
- * catalog provider id routed to a gateway, proxy, or local server, is never
- * probed.
- */
+/** Anthropic uses its configured TLS options. Other transports only warm a previously reached, allowlisted origin. */
 function resolvePrewarmTarget(model: Model<Api>): { origin: string; init: RequestInit } | undefined {
-	if (model.provider === "anthropic") {
+	if (model.api === "anthropic-messages") {
 		const target = resolveAnthropicPrewarmTarget(model);
 		return target && { origin: new URL(target.url).origin, init: target.init };
 	}

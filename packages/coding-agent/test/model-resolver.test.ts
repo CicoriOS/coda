@@ -599,19 +599,8 @@ describe("parseModelPattern", () => {
 			maxTokens: 32000,
 		});
 
-		test("anthropic/claude-opus-5 does not shadow onto the OpenRouter flat id when anthropic is unavailable", () => {
-			// Anthropic carries claude-opus-5 in the bundled catalog but is absent from
-			// the candidate set (disabled provider, missing creds at boot): the selector
-			// is provider-qualified and must fail rather than re-bind to OpenRouter.
-			const result = parseModelPattern("anthropic/claude-opus-5", [openRouterOpus5]);
-			expect(result.model).toBeUndefined();
-		});
-
-		test("the provider lock is case-insensitive (Anthropic/Claude-Opus-5 still fails closed)", () => {
-			// The matcher compares ids case-insensitively, so the lock must too —
-			// otherwise case variance silently re-enables the aggregator shadow.
-			const result = parseModelPattern("Anthropic/Claude-Opus-5", [openRouterOpus5]);
-			expect(result.model).toBeUndefined();
+		test("a slash in a registered id does not require an upstream catalog entry", () => {
+			expect(parseModelPattern("Anthropic/Claude-Opus-5", [openRouterOpus5]).model).toBe(openRouterOpus5);
 		});
 
 		test("anthropic/claude-opus-5 resolves to the anthropic provider when it is available", () => {
@@ -626,21 +615,12 @@ describe("parseModelPattern", () => {
 			expect(result.model?.id).toBe("anthropic/claude-opus-5");
 		});
 
-		test("resolveModelFromString keeps the provider lock when anthropic is absent", () => {
-			const result = resolveModelFromString("anthropic/claude-opus-5", [openRouterOpus5]);
-			expect(result).toBeUndefined();
-		});
-
-		test("resolveCliModel keeps the provider lock when anthropic is absent", () => {
+		test("the CLI prefers an explicitly registered channel over a colliding flat id", () => {
 			const result = resolveCliModel({
 				cliModel: "anthropic/claude-opus-5",
-				modelRegistry: {
-					getAll: () => [openRouterOpus5],
-					getAvailable: () => [],
-				},
+				modelRegistry: { getAll: () => [openRouterOpus5, anthropicOpus5], getAvailable: () => [openRouterOpus5] },
 			});
-			expect(result.model).toBeUndefined();
-			expect(result.error).toBeTruthy();
+			expect(result.model).toBe(anthropicOpus5);
 		});
 
 		describe("dotted revision spelling", () => {
@@ -655,13 +635,6 @@ describe("parseModelPattern", () => {
 				expect(result.model?.provider).toBe("anthropic");
 				expect(result.model?.id).toBe("claude-fable-5-1");
 				expect(result.thinkingLevel).toBe(Effort.High);
-			});
-
-			test("anthropic/claude-fable-5.1 fails closed when anthropic is unavailable", () => {
-				// Bundled anthropic carries claude-fable-5-1: the dotted spelling is
-				// still provider-locked and must not re-bind to OpenRouter.
-				const result = parseModelPattern("anthropic/claude-fable-5.1", [openRouterFable]);
-				expect(result.model).toBeUndefined();
 			});
 
 			test("openrouter/anthropic/claude-fable-5-1 resolves the dotted OpenRouter id", () => {
@@ -2606,7 +2579,7 @@ describe("provider routing selector (@upstream)", () => {
 		expect(lookup("foo")).toBeUndefined();
 	});
 
-	test("a selector naming a catalog provider missing from the pool never matches another provider's raw ids", () => {
+	test("a registered prefix blocks fuzzy matches but allows an exact flat id", () => {
 		const openRouterGemini = buildModel({
 			id: "google/gemini-openrouter-only",
 			name: "Gemini 2.5 Pro",
@@ -2619,25 +2592,9 @@ describe("provider routing selector (@upstream)", () => {
 			contextWindow: 1_000_000,
 			maxTokens: 65_536,
 		});
-		expect(parseModelPattern("google/gemini-openrouter", [openRouterGemini]).model).toBeUndefined();
-		// The exact raw id, which the google catalog does not carry, still resolves.
-		expect(parseModelPattern("google/gemini-openrouter-only", [openRouterGemini]).model?.provider).toBe("openrouter");
-	});
-
-	test("a catalog provider with no bundled rows still locks its prefix", () => {
-		const customOllamaId = buildModel({
-			id: "ollama/llama3-latest",
-			name: "Llama 3",
-			api: "openai-completions",
-			provider: "custom-gateway",
-			baseUrl: "https://gateway.example/v1",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 128_000,
-			maxTokens: 8_192,
-		});
-		expect(parseModelPattern("ollama/llama3", [customOllamaId]).model).toBeUndefined();
+		const preferences = { isKnownProvider: (provider: string) => provider === "google" };
+		expect(parseModelPattern("google/gemini-openrouter", [openRouterGemini], preferences).model).toBeUndefined();
+		expect(parseModelPattern("google/gemini-openrouter-only", [openRouterGemini], preferences).model).toBe(openRouterGemini);
 	});
 
 	test("a registry provider with no models yet still locks its prefix", () => {
@@ -2653,7 +2610,6 @@ describe("provider routing selector (@upstream)", () => {
 			contextWindow: 128_000,
 			maxTokens: 8_192,
 		});
-		// `proxy` is a discovery provider whose cache is still empty: no model and no catalog entry name it.
 		const registry = {
 			getAll: () => [routedProxyId],
 			getAvailable: () => [routedProxyId],
@@ -2706,10 +2662,7 @@ describe("provider routing selector (@upstream)", () => {
 		expect(result.selector).toBe("openrouter/z-ai/glm-4.7@cerebras");
 	});
 
-	test("resolveCliModel routes an aggregator id the first-party provider also bundles", () => {
-		// `google/gemini-2.5-pro` is provider-locked to the bundled `google` provider when
-		// matched as a raw id; the explicit `openrouter/` prefix must unlock it so the
-		// tiered upstream selector reaches OpenRouter's copy.
+	test("resolveCliModel routes a qualified flat id to the requested provider", () => {
 		const mirrored = buildModel({
 			id: "google/gemini-2.5-pro",
 			name: "Gemini 2.5 Pro",

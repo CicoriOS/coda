@@ -13,6 +13,7 @@ provider "deepseek" {
 	// DeepSeek-documented figure. A custom baseUrl keeps the conservative
 	// catalog floor because the gateway's own limits are unknown.
 	// Source: https://api-docs.deepseek.com/guides/vision#limits
+	endpoint-hosts "api.deepseek.com"
 	catalog-endpoint-budgets #true
 	official-image-count-budget 600
 	inline-image-byte-budget 41943040

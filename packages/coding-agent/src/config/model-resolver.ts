@@ -30,18 +30,11 @@ import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { resolveBareVariantSelector, resolveVariantSelector } from "@oh-my-pi/pi-catalog/compat/collapse";
 import { cascadeRulesRevision, catalogAxisProviders } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
-import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
 import { collapseVariantId, stripThinkingVariantSuffix } from "@oh-my-pi/pi-catalog/compat/taxonomy";
 import { modelMatchesHost } from "@oh-my-pi/pi-catalog/hosts";
 import { buildModelProviderPriorityRank } from "@oh-my-pi/pi-catalog/identity";
 import { clampThinkingLevelForModel } from "@oh-my-pi/pi-catalog/model-thinking";
-import {
-	type GeneratedProvider,
-	getBundledModels,
-	getUpstreamPin,
-	modelsAreEqual,
-	routedModelsAreEqual,
-} from "@oh-my-pi/pi-catalog/models";
+import { getUpstreamPin, modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import { fuzzyMatch } from "../utils/fuzzy";
 import { logger } from "@oh-my-pi/pi-utils";
@@ -538,11 +531,7 @@ export interface ModelMatchPreferences {
 	providerOrder?: readonly string[];
 	/** Providers to deprioritize when no recent usage or provider priority is available. */
 	deprioritizeProviders?: string[];
-	/**
-	 * Whether a provider exists beyond the models matched against, such as a
-	 * discovery provider whose cache is still empty: a `provider/id` selector
-	 * naming one never falls back to another provider's ids.
-	 */
+	/** A registered prefix must not fuzzy-match another channel’s ids, even when filtered out. */
 	isKnownProvider?: (provider: string) => boolean;
 }
 
@@ -707,52 +696,6 @@ function includeSyntheticAllowedModels(available: Model<Api>[], allowedModels: I
 }
 
 /**
- * Provider-lock a raw-id cross match.
- *
- * A slash-prefixed selector like `anthropic/claude-opus-5` is ambiguous: it is
- * both the `anthropic` provider's canonical selector and — verbatim — an
- * OpenRouter aggregator model id. When the named provider genuinely carries
- * that model id in the bundled catalog but the model is missing from the
- * candidate set (provider disabled, no credentials, or filtered out), letting
- * the raw-id fallback re-bind the request onto a different provider's
- * same-named model is a silent, expensive surprise — typically the aggregator's
- * copy (OpenRouter bills published per-token Claude prices). Such a reference
- * is provider-locked: it must fail rather than shadow.
- *
- * The lock only applies when the named provider carries the exact id in the
- * bundled catalog. An aggregator raw id the named provider does NOT carry
- * (e.g. `openai/gpt-4o:extended` — `openai` bundles `gpt-4o`, not the
- * `:extended` variant) is legitimately an aggregator id and keeps resolving
- * through the raw-id fallback, so bare aggregator selectors keep working.
- */
-function isProviderLockedCrossMatch(pattern: string, matchedModel: Model<Api>): boolean {
-	const slashIdx = pattern.indexOf("/");
-	if (slashIdx <= 0) {
-		return false;
-	}
-	const provider = pattern.slice(0, slashIdx).toLowerCase();
-	const modelId = revisionSpellingKey(pattern.slice(slashIdx + 1));
-	if (matchedModel.provider.toLowerCase() === provider) {
-		return false;
-	}
-	// A cross-provider exact-id match on a provider that has no bundled
-	// catalog at all is a user-configured custom provider (models.json /
-	// models.yml): the user wrote this literal id explicitly, so resolving
-	// it is stated intent rather than an aggregator shadow, and the lock
-	// must not fire (#8800). Bundled providers (e.g. OpenRouter) keep the
-	// lock below unchanged.
-	if (getBundledModels(matchedModel.provider.toLowerCase() as GeneratedProvider).length === 0) {
-		return false;
-	}
-	// Case- and revision-spelling-insensitive on both halves: the surrounding
-	// matcher lowercases the selector before comparing ids, and
-	// resolveProviderModelReference accepts `5.1` for `5-1`, so the lock must
-	// not evaporate on either variance (catalog provider keys are lowercase;
-	// model ids may not be).
-	return getBundledModels(provider as GeneratedProvider).some(m => revisionSpellingKey(m.id) === modelId);
-}
-
-/**
  * Find an exact explicit provider/model match.
  */
 function findExactModelReferenceMatch(modelReference: string, availableModels: Model<Api>[]): Model<Api> | undefined {
@@ -798,23 +741,12 @@ function matchModel(
 		return exactRefMatch;
 	}
 
-	// Exact ID match (case-insensitive) — this must happen before the
-	// provider-qualified cut-off below so raw IDs that contain slashes (for example OpenRouter model
-	// IDs like "openai/gpt-4o:extended") still resolve as IDs instead of being
-	// misread as a provider-qualified selector. A provider-qualified pattern
-	// whose named provider carries the id stays locked to that provider when its
-	// only exact-id matches live on a different provider (isProviderLockedCrossMatch).
+	// Exact manifest ids may contain slashes; explicit channel/id matches above take precedence.
 	const lowerPattern = modelPattern.toLowerCase();
 	const pool = availableModels as ModelsWithProviderIndex;
 	const byId = (pool[kBareIdIndex] ??= groupModelCandidates(pool, "id"));
 	const exactMatches = byId.get(lowerPattern);
-	if (exactMatches) {
-		const unlockedMatches = exactMatches.filter(m => !isProviderLockedCrossMatch(modelPattern, m));
-		if (unlockedMatches.length > 0) {
-			return pickPreferredModel(unlockedMatches, context);
-		}
-		return undefined;
-	}
+	if (exactMatches) return pickPreferredModel(exactMatches, context);
 
 	// Retired effort-tier variant ids (bare, no provider prefix) resolve to
 	// their collapsed logical model; models from the providers whose table
@@ -846,14 +778,8 @@ function matchModel(
 	const slashIndex = modelPattern.indexOf("/");
 	if (slashIndex !== -1) {
 		const lowerProvider = modelPattern.substring(0, slashIndex).toLowerCase();
-		// Known means in this candidate set, a catalog provider (KDL), even one
-		// with no bundled rows or credentials, or one the caller knows otherwise (a
-		// discovery provider with an empty cache): absent from an availability-filtered
-		// pool, its selector must still not fall through to another provider's raw
-		// ids (`google/gemini-2.5` → OpenRouter's `google/gemini-2.5-*`).
 		if (
 			availableModels.some(m => m.provider.toLowerCase() === lowerProvider) ||
-			providerEntry(lowerProvider) ||
 			context.isKnownProvider?.(lowerProvider)
 		) {
 			return undefined;
@@ -2248,29 +2174,15 @@ function findExactCliModel(
 	const referenced = findExactModelReferenceMatch(selector, allModels);
 	if (referenced) return referenced;
 
-	// Flat-id (or full-selector-string) matches prefer authenticated providers,
-	// ranked like any other ambiguous bare id (recent use, modelProviderOrder),
-	// then fall back to catalog order. This covers aggregator-style flat ids
-	// that merely look provider-qualified (e.g. "openai/gpt-oss-120b" hosted on
-	// OpenRouter), where the provider/id decomposition above found nothing. A
-	// provider-qualified selector whose named provider carries the id must not
-	// re-bind onto another provider's same-named flat id
-	// (isProviderLockedCrossMatch); it stays provider-locked and fails instead.
+	// An exact flat id in the manifest can itself contain slashes.
 	const lower = selector.toLowerCase();
 	const isFlatMatch = (model: Model<Api>) =>
 		model.id.toLowerCase() === lower || formatModelString(model).toLowerCase() === lower;
-	const preferred = availableModels.filter(m => isFlatMatch(m) && !isProviderLockedCrossMatch(selector, m));
+	const preferred = availableModels.filter(isFlatMatch);
 	if (preferred.length > 0) return pickPreferredModel(preferred, buildPreferenceContext(availableModels, preferences));
-	// The unauthenticated catalog fallback is a weak match: a bare id like
-	// `default` collides with the bundled `cursor/default` model, which must not
-	// shadow a configured `modelRoles.default` role the user can actually run.
-	// Callers resolving a possible role name pass `catalogFallback: false` so the
-	// role gets a chance first; the deferred fuzzy fallback below still recovers
-	// the catalog id when no role matches.
+	// Let configured roles win over a bare id on an unavailable channel.
 	if (options?.catalogFallback === false) return undefined;
-	return availableModels === allModels
-		? undefined
-		: allModels.find(m => isFlatMatch(m) && !isProviderLockedCrossMatch(selector, m));
+	return availableModels === allModels ? undefined : allModels.find(isFlatMatch);
 }
 
 export interface ResolveCliModelResult {
@@ -2646,9 +2558,7 @@ function resolveCliModelInScope(
 	}
 
 	const candidates = provider ? allModels.filter(model => model.provider === provider) : availableModels;
-	// Keep the explicit provider on the pattern: the raw-id phase provider-locks
-	// `google/gemini-x` to the bundled `google` provider unless the selector
-	// names the aggregator carrying it (`openrouter/google/gemini-x@upstream`).
+	// Keep the explicit channel when matching ids that themselves contain slashes.
 	let parsed = parseModelPattern(provider ? `${provider}/${pattern}` : pattern, candidates, preferences, {
 		allowInvalidThinkingSelectorFallback: false,
 	});
