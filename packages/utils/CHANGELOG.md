@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed unused cache and state paths for the auth broker, security scanner, Antigravity CLI and tiny models.
 - Removed the upstream gateway attribution URL (`APP_URL`).
 
 ## [19.2.1] - 2026-11-25

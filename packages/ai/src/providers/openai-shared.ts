@@ -37,8 +37,6 @@ import {
 	type Message,
 	type Model,
 	OPENAI_MAX_OUTPUT_TOKENS,
-	getPremiumServiceTierRequests,
-	parseServiceTier,
 	type ServiceTier,
 	type StopReason,
 	type StreamOptions,
@@ -224,66 +222,6 @@ export function applyOpenAIServiceTier(
 ): void {
 	if (!shouldSendServiceTier(serviceTier, model)) return;
 	params.service_tier = serviceTier;
-}
-
-/**
- * Standard OpenAI Responses service-tier cost multipliers. The non-Codex
- * Responses path bills the tier it was served (or requested): Flex processing is
- * half price; Priority (Fast mode) is a 2x premium. Codex bills the same tiers
- * with its own table (Fast is 2.5x, or 2x on GPT-6.2) and applies that separately.
- * `ultrafast` has no API-generic default — only models with a published
- * ultrafast price carry a `serviceTierCost.ultrafast` entry (GPT-6 Astra and
- * GPT-6.1 Sol at 6x, GPT-6.2 at 3x) and everything else stays at 1x rather than
- * an invented multiplier.
- */
-function getOpenAIResponsesServiceTierCostMultiplier(
-	model: Pick<Model, "serviceTierCost">,
-	tier: string | null | undefined,
-): number {
-	const resolvedMultiplier =
-		tier === "flex" || tier === "priority" || tier === "ultrafast" ? model.serviceTierCost?.[tier] : undefined;
-	if (resolvedMultiplier !== undefined) return resolvedMultiplier;
-	switch (tier) {
-		case "flex":
-			return 0.5;
-		case "priority":
-			return 2;
-		default:
-			return 1;
-	}
-}
-
-/**
- * Adjust resolved cost by the service tier OpenAI actually billed — parity with
- * Codex (`applyCodexServiceTierPricing`), but with the standard (non-Codex)
- * multipliers. The served tier comes from the response echo, falling back to the
- * resolved request tier. Scoped to `provider: "openai"` (the only standard
- * Responses biller) so an echoed `service_tier` from an Azure/OpenRouter/Copilot
- * proxy can never skew those costs.
- *
- * Returns the tier the turn ran on for the caller to record on the message, and
- * counts the premium request the tier bills.
- */
-export function applyOpenAIResponsesServiceTierCost(
-	model: Pick<Model, "provider" | "serviceTierCost" | "api" | "identity">,
-	usage: AssistantMessage["usage"],
-	responseServiceTier: unknown,
-	requestServiceTier: ServiceTier | null | undefined,
-): ServiceTier | undefined {
-	if (model.provider !== "openai") return undefined;
-	// The response echo is authoritative when present (OpenAI may downgrade a
-	// requested priority/flex turn to default under load); only fall back to the
-	// requested tier when the response omits the echo entirely.
-	const served = parseServiceTier(responseServiceTier) ?? requestServiceTier ?? undefined;
-	usage.premiumRequests ??= getPremiumServiceTierRequests(served, model);
-	const multiplier = getOpenAIResponsesServiceTierCostMultiplier(model, served);
-	if (multiplier === 1) return served;
-	usage.cost.input *= multiplier;
-	usage.cost.output *= multiplier;
-	usage.cost.cacheRead *= multiplier;
-	usage.cost.cacheWrite *= multiplier;
-	usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
-	return served;
 }
 
 /**
@@ -3227,11 +3165,6 @@ export interface ProcessResponsesStreamOptions {
 	 */
 	onCompleted?: () => void;
 	/**
-	 * Caller-requested service tier, used to bill the served tier when the
-	 * response omits the `service_tier` echo. Only applied for `provider: "openai"`.
-	 */
-	requestServiceTier?: ServiceTier;
-	/**
 	 * Declared tool name per wire name (`toolNamesByWire` in `utils/tool-names`). A
 	 * returned `function_call` dispatches to the tool it was offered as; a name
 	 * the map lacks passes through unchanged.
@@ -3876,12 +3809,6 @@ export async function processResponsesStream<TApi extends Api>(
 			populateResponsesUsageFromResponse(output, response?.usage);
 			calculateCost(model, output.usage, output.timestamp);
 			applyProviderReportedCost(model, output.usage, response?.usage);
-			output.serviceTier = applyOpenAIResponsesServiceTierCost(
-				model,
-				output.usage,
-				(response as { service_tier?: unknown } | undefined)?.service_tier,
-				options?.requestServiceTier,
-			);
 			output.stopReason = mapOpenAIResponsesStopReason(response?.status);
 			const nativeError = getNativeFinishReasonError(
 				(response as { native_finish_reason?: unknown } | undefined)?.native_finish_reason,

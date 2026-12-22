@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the standard Responses billing fallback. Codex still uses its registered tier rates.
 - Removed direct Claude subscription low-priority headers and capacity retries.
 - Inference requests no longer advertise the upstream homepage to gateways.
 - Codex uses the registered model’s service tiers without account discovery, access-program injection or program-specific retries.

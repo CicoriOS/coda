@@ -829,11 +829,6 @@ export function getPythonGatewayDir(): string {
 	return dirs.agentSubdir(undefined, "python-gateway", "state");
 }
 
-/** Get the managed Antigravity CLI directory (~/.omp/antigravity-cli): the `agy` binary and its isolated state. */
-export function getAntigravityCliDir(): string {
-	return dirs.rootSubdir("antigravity-cli", "data");
-}
-
 /** Get the puppeteer sandbox directory (~/.omp/puppeteer). */
 export function getPuppeteerDir(): string {
 	return dirs.rootSubdir("puppeteer", "cache");
@@ -922,17 +917,6 @@ export function getLegacyPiExtensionCacheDbPath(): string {
 }
 
 /**
- * Get the encrypted auth-broker snapshot cache path (~/.omp/cache/auth-broker-snapshot.enc).
- * Honors the `OMP_AUTH_BROKER_SNAPSHOT_CACHE` env var when set so tests and
- * operators can isolate or relocate the cache file.
- */
-export function getAuthBrokerSnapshotCachePath(): string {
-	const override = process.env.OMP_AUTH_BROKER_SNAPSHOT_CACHE;
-	if (override) return override;
-	return dirs.rootSubdir(path.join("cache", "auth-broker-snapshot.enc"), "cache");
-}
-
-/**
  * Get the cached OpenAI Codex client version record
  * (~/.omp/agent/codex-client-version.json; XDG default: $XDG_CACHE_HOME/omp/codex-client-version.json).
  * It is a refetchable cache, not config, so it belongs under the cache dir.
@@ -995,16 +979,6 @@ export function getAutoresearchRunDir(encodedProject: string, runId: number): st
 	return path.join(getAutoresearchProjectDir(encodedProject), "runs", String(runId).padStart(4, "0"));
 }
 
-/** Get the security-analysis state directory (~/.omp/security). */
-export function getSecurityDir(): string {
-	return dirs.rootSubdir("security", "state");
-}
-
-/** Get one project's security-analysis state directory (~/.omp/security/<project-key>). */
-export function getSecurityProjectDir(projectKey: string): string {
-	return path.join(getSecurityDir(), projectKey);
-}
-
 // =============================================================================
 // Agent subdirectories (~/.omp/agent/*)
 // =============================================================================
@@ -1032,11 +1006,6 @@ export function getTranscriptIndexDbPath(agentDir?: string): string {
 /** Get the path to models.db (model cache database). */
 export function getModelDbPath(agentDir?: string): string {
 	return dirs.agentSubdir(agentDir, "models.db", "data");
-}
-
-/** Get the tiny title model cache directory (~/.omp/agent/cache/tiny-models). */
-export function getTinyModelsCacheDir(agentDir?: string): string {
-	return dirs.agentSubdir(agentDir, path.join("cache", "tiny-models"), "cache");
 }
 
 /** Get the document conversion cache directory (~/.omp/agent/cache/document-conversions; XDG default: $XDG_CACHE_HOME/omp/cache/document-conversions). */
