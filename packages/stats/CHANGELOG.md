@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Statistics no longer reprice session history against upstream model tables. Missing charges are marked unpriced; recorded zeroes stay free.
 - Provider windows now use local usage history and local token totals only.
 
 ## [19.1.1] - 2026-11-23

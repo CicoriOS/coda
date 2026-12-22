@@ -53,23 +53,14 @@ export interface MessageStats {
 	 * for ingest input are typed as `MessageStats` too.
 	 */
 	serviceTier?: ServiceTier | null;
-	/**
-	 * Ingest refused to price this request: a scheduled (time-based) card with no
-	 * recoverable request timestamp, so `usage.cost.total` of 0 is unknown spend
-	 * rather than a free request. Always written by `rowToMessageStats`; optional
-	 * only because session fixtures that stand in for ingest input are typed as
-	 * `MessageStats` too.
-	 */
+	/** The session recorded tokens without a charge. Explicit zero is distinct. */
 	costUnpriced?: boolean;
 }
 
 /**
  * Session-recorded token usage before pricing: counters are coerced to numbers
  * because their columns are NOT NULL, but `cost` is only present when the
- * session entry actually recorded one. Absence is meaningful — `resolveStoredCost`
- * estimates a request with no recorded price, whereas a recorded zero is a real
- * charge that scheduled cards freeze. `costUnpriced` is omitted because it is a
- * decision of the ingest path, not something the parser or a caller supplies.
+ * session entry actually recorded one. The ingest path sets `costUnpriced`.
  */
 export interface MessageStatsInput extends Omit<MessageStats, "usage" | "costUnpriced"> {
 	usage: Omit<Usage, "cost"> & { cost?: Partial<Usage["cost"]> };
