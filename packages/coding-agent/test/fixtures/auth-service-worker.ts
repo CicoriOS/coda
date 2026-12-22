@@ -2,11 +2,9 @@ import { type MessagePort, parentPort } from "node:worker_threads";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
 import { MissingApiKeyError } from "@oh-my-pi/pi-ai/error";
 import { ModelRegistry } from "../../src/config/model-registry";
-import { anthropicSlowModeLanes } from "../../src/session/anthropic-slow-mode";
 import type { WorkerThreadLink } from "../../src/thread/protocol";
 import { type RpcFrame, RpcLink } from "../../src/thread/rpc";
 import { authService } from "../../src/thread/services/auth";
-import { RemoteSlowModeLane } from "../../src/thread/services/auth-remote";
 
 /** Worker-side operations the test drives; each crosses to main as an async function. */
 export interface AuthProbe {
@@ -26,7 +24,6 @@ export interface AuthProbe {
 		hasModel: boolean;
 		apiKey: string | undefined;
 	}>;
-	observeWrapUp(lane: string): Promise<{ remoteLane: boolean; stage: string | undefined }>;
 }
 
 /** Test-only boot globals next to the services' own. */
@@ -83,21 +80,6 @@ function buildProbe(storage: AuthStorage): AuthProbe {
 				hasModel: registry.find("unit-mirror", "mirror-model") !== undefined,
 				apiKey: await registry.getApiKeyForProvider("unit-mirror"),
 			};
-		},
-		observeWrapUp: async lane => {
-			const nowSec = Math.floor(Date.now() / 1000);
-			anthropicSlowModeLanes.hooks({}).observe(
-				{
-					graceUtilization: { fiveHour: 0.3, sevenDay: 0 },
-					fiveHourResetAtSec: nowSec + 3_600,
-					weeklyResetAtSec: nowSec + 400_000,
-					unifiedLimitClaim: false,
-					overageInUse: false,
-				},
-				lane,
-			);
-			const controller = anthropicSlowModeLanes.lane(lane);
-			return { remoteLane: controller instanceof RemoteSlowModeLane, stage: controller.status()?.stage };
 		},
 	};
 }

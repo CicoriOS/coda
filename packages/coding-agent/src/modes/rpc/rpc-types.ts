@@ -26,7 +26,6 @@ import type { SessionLeaseReport } from "../../session/session-storage";
 import type { RestoredQueuedMessage } from "../../session/agent-session-types";
 import type { CacheWarmingMode } from "../../session/cache-warmer";
 import type { FileEntry, SessionEntry, SessionTreeNode } from "../../session/session-entries";
-import type { UsageLimitState } from "../../session/usage-limit";
 import type { AvailableSlashCommandSource } from "../../slash-commands/available-commands";
 import type { ConfiguredThinkingLevel } from "../../utils/render-utils";
 import type { AgentProgress } from "../../task/task-details";
@@ -197,17 +196,11 @@ export interface RpcSessionState {
 	autoCompactionEnabled: boolean;
 	fastModeEnabled: boolean;
 	fastModeActive: boolean;
-	/** `/slow` applies to the active model (flex tier on OpenAI/Google, low priority on Claude subscriptions). */
+	/** Whether the active model supports the flex tier. */
 	slowModeSupported: boolean;
 	/** `/slow` is on for the active model; always `false` when `slowModeSupported` is `false`. */
 	slowModeEnabled: boolean;
-	/**
-	 * Where the active model's `/slow` lives: `global` (persisted config shared by every
-	 * session, e.g. Claude low priority) or `session` (this session's flex tier). Absent when unsupported.
-	 */
-	slowModeScope?: "session" | "global";
-	/** Usage-limit stage of the active model's account; absent outside wrap-up and low priority. */
-	usageLimit?: UsageLimitState;
+	slowModeScope?: "session";
 	tokensPerSecond: number | null;
 	messageCount: number;
 	queuedMessageCount: number;

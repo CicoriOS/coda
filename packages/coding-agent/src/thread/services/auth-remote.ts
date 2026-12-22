@@ -1,7 +1,6 @@
 /**
  * Worker-thread halves of the auth bridge: an {@link AuthStorageBackend} whose
- * every namespace call runs on the main thread's `AuthStorage`, and proxies of
- * the main thread's Anthropic slow-mode lanes.
+ * every namespace call runs on the main thread's AuthStorage.
  *
  * Synchronous API methods block on the main thread (`callSync`), async ones
  * `call`, and fire-and-forget mutators `notify` (ordered before any later call
@@ -9,9 +8,6 @@
  * evaluated here first and sent as data (see `./auth-protocol`).
  */
 import type {
-	AnthropicSlowModeFailure,
-	AnthropicSlowModeRetry,
-	AnthropicSlowModeSignal,
 	ApiKeyResolver,
 	AuthApiKeyOptions,
 	AuthCredential,
@@ -58,22 +54,8 @@ import type {
 	UsageProvider,
 	UsageReport,
 } from "@oh-my-pi/pi-ai";
-import type {
-	AnthropicSlowModeAvailability,
-	AnthropicSlowModeEndReason,
-	AnthropicSlowModeHookOptions,
-	AnthropicSlowModeLane,
-} from "../../session/anthropic-slow-mode";
-import type { UsageLimitState } from "../../session/usage-limit";
 import { type RemoteObject, RpcClosedError } from "../rpc";
-import type {
-	AuthStorageProtocol,
-	BaseUrlTable,
-	ProviderAuthAvailability,
-	SlowModeLaneProtocol,
-	SlowModeLanesProtocol,
-	WireSlowModeHookOptions,
-} from "./auth-protocol";
+import type { AuthStorageProtocol, BaseUrlTable, ProviderAuthAvailability } from "./auth-protocol";
 
 type AuthRemote = RemoteObject<AuthStorageProtocol>;
 
@@ -522,72 +504,4 @@ export class RemoteAuthStorageBackend implements AuthStorageBackend {
 export function invalidateRemoteAuthAvailability(storage: AuthStorage): void {
 	const keys = storage.keys;
 	if (keys instanceof RemoteKeys) keys.invalidate();
-}
-
-/** Worker proxy of the main thread's lane registry. */
-export class RemoteSlowModeLanes {
-	readonly #remote: RemoteObject<SlowModeLanesProtocol>;
-
-	constructor(remote: RemoteObject<SlowModeLanesProtocol>) {
-		this.#remote = remote;
-	}
-
-	/** The main thread's lane for `key` (a {@link RemoteSlowModeLane}). */
-	lane(key: string): AnthropicSlowModeLane {
-		return this.#remote.callSync("lane", key);
-	}
-}
-
-/** Read the per-call `lowPriority()` here: the main thread cannot call back synchronously. */
-function wireHookOptions(options: AnthropicSlowModeHookOptions): WireSlowModeHookOptions {
-	return {
-		lowPriority: options.lowPriority?.() ?? true,
-		notify: options.notify,
-	};
-}
-
-/** Worker proxy of one main-thread slow-mode lane controller. */
-export class RemoteSlowModeLane implements AnthropicSlowModeLane {
-	readonly #remote: RemoteObject<SlowModeLaneProtocol>;
-
-	constructor(remote: RemoteObject<SlowModeLaneProtocol>) {
-		this.#remote = remote;
-	}
-
-	isActive(now?: number): boolean {
-		return this.#remote.callSync("isActive", now);
-	}
-	activeResetsAtSec(now?: number): number | undefined {
-		return this.#remote.callSync("activeResetsAtSec", now);
-	}
-	allowanceLeftPercent(): number | undefined {
-		return this.#remote.callSync("allowanceLeftPercent");
-	}
-	wrapUpHintKey(lowPriority: boolean, now?: number): number | undefined {
-		return this.#remote.callSync("wrapUpHintKey", lowPriority, now);
-	}
-	status(now?: number, lowPriority?: boolean): UsageLimitState | undefined {
-		return this.#remote.callSync("status", now, lowPriority);
-	}
-	availability(now?: number): AnthropicSlowModeAvailability {
-		return this.#remote.callSync("availability", now);
-	}
-	accept(now?: number): AnthropicSlowModeAvailability {
-		return this.#remote.callSync("accept", now);
-	}
-	stop(reason: AnthropicSlowModeEndReason, now?: number): boolean {
-		return this.#remote.callSync("stop", reason, now);
-	}
-	reset(): void {
-		this.#remote.callSync("reset");
-	}
-	observe(signal: AnthropicSlowModeSignal, options: AnthropicSlowModeHookOptions): void {
-		this.#remote.notify("observe", signal, wireHookOptions(options));
-	}
-	onFailure(
-		failure: AnthropicSlowModeFailure,
-		options: AnthropicSlowModeHookOptions,
-	): Promise<AnthropicSlowModeRetry | undefined> {
-		return this.#remote.call("onFailure", failure, wireHookOptions(options));
-	}
 }

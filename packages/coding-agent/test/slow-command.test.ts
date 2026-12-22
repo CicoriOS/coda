@@ -5,25 +5,20 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { anthropicSlowModeLanes } from "@oh-my-pi/pi-coding-agent/session/anthropic-slow-mode";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { cfgProvidersAnthropicSlowMode } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { BUILTIN_MODE_SLASH_COMMANDS } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-modes";
 import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
-
-const LANE = "cred:slow-command-test";
 
 describe("/slow", () => {
 	const cleanups: Array<() => void> = [];
 
 	afterEach(() => {
 		for (const cleanup of cleanups.splice(0)) cleanup();
-		anthropicSlowModeLanes.lane(LANE).reset();
 	});
 
-	function createSession(provider: string, api: Api, settings = Settings.isolated()): AgentSession {
+	function createSession(provider: string, api: Api): AgentSession {
 		const tempDir = TempDir.createSync("@slow-command-");
 		const authStorage = createInMemoryAuthStorage();
 		cleanups.push(() => {
@@ -45,7 +40,7 @@ describe("/slow", () => {
 		return new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["test"], tools: [] } }),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
-			settings,
+			settings: Settings.isolated(),
 			modelRegistry: new ModelRegistry(authStorage),
 		});
 	}
@@ -66,7 +61,7 @@ describe("/slow", () => {
 	}
 
 	it("switches OpenAI models to the flex tier and leaves a priority tier alone on off", async () => {
-		const session = createSession("openai", "openai-responses");
+		const session = createSession("openai", "openai-completions");
 
 		await slow(session, "on");
 		expect(session.serviceTierByFamily).toEqual({ openai: "flex" });
@@ -80,77 +75,12 @@ describe("/slow", () => {
 		expect(session.serviceTierByFamily).toEqual({ openai: "priority" });
 	});
 
-	it("maps Anthropic on/off to slowMode auto/off and enters or stops an offered window", async () => {
-		const session = createSession("anthropic", "anthropic-messages");
-		const resetsAtSec = Math.floor(Date.now() / 1000) + 3_600;
-		// With /slow off the offer remains available for an explicit opt-in.
-		await anthropicSlowModeLanes.hooks({ lowPriority: () => false }).onFailure({
-			lane: LANE,
-			httpStatus: 429,
-			overloaded: false,
-			sentSlow: false,
-			waitedMs: 0,
-			attempts: 0,
-			signal: {
-				offer: "treatment",
-				unifiedResetAtSec: resetsAtSec,
-				unifiedLimitClaim: true,
-				overageInUse: false,
-			},
-		});
-		session.noteAnthropicSlowModeLane(LANE);
-		const lane = anthropicSlowModeLanes.lane(LANE);
-		expect(lane.isActive()).toBe(false);
-
-		expect(await slow(session, "on")).toContain("continuing at low priority");
-		expect(cfgProvidersAnthropicSlowMode.get(session.settings)).toBe("auto");
-		expect(lane.activeResetsAtSec()).toBe(resetsAtSec);
-
-		await slow(session, "off");
-		expect(cfgProvidersAnthropicSlowMode.get(session.settings)).toBe("off");
-		expect(lane.isActive()).toBe(false);
-		expect(session.serviceTierByFamily).toEqual({});
-	});
-
-	it("reports models without a slow mode and leaves settings untouched", async () => {
-		const session = createSession("mistral", "openai-completions");
+	it("does not enable subscription low priority for Claude", async () => {
+		const session = createSession("cgs-claude", "anthropic-messages");
+		expect(session.isSlowModeSupported()).toBe(false);
 
 		expect(await slow(session, "on")).toContain("no slow mode");
 		expect(session.serviceTierByFamily).toEqual({});
-		expect(cfgProvidersAnthropicSlowMode.get(session.settings)).toBe("off");
 		expect(await slow(session, "sideways")).toContain("Usage: /slow");
-	});
-
-	it("reports the active model's slow mode without touching a persisted setting it does not own", () => {
-		const anthropic = createSession(
-			"anthropic",
-			"anthropic-messages",
-			Settings.isolated({ "providers.anthropic.slowMode": "auto" }),
-		);
-		expect(anthropic.isSlowModeSupported()).toBe(true);
-		expect(anthropic.isSlowModeEnabled()).toBe(true);
-		expect(anthropic.getSlowModeScope()).toBe("global");
-
-		// Same persisted config, but the active model has no slow mode: reported off, setting kept.
-		const mistral = createSession(
-			"mistral",
-			"openai-completions",
-			Settings.isolated({ "providers.anthropic.slowMode": "auto" }),
-		);
-		expect(mistral.isSlowModeSupported()).toBe(false);
-		expect(mistral.isSlowModeEnabled()).toBe(false);
-		expect(mistral.getSlowModeScope()).toBeUndefined();
-		expect(mistral.setSlowMode(false)).toBe(false);
-		expect(cfgProvidersAnthropicSlowMode.get(mistral.settings)).toBe("auto");
-
-		// OpenAI's slow mode is this session's flex tier, independent of the Anthropic setting.
-		const openai = createSession(
-			"openai",
-			"openai-responses",
-			Settings.isolated({ "providers.anthropic.slowMode": "auto" }),
-		);
-		expect(openai.isSlowModeSupported()).toBe(true);
-		expect(openai.isSlowModeEnabled()).toBe(false);
-		expect(openai.getSlowModeScope()).toBe("session");
 	});
 });

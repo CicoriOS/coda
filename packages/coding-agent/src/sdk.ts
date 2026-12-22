@@ -4666,8 +4666,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const settingsBoundStreamFn = wrapStreamFnWithBlobUrlFallback(
 			guardStreamFn(
 				createSettingsAwareStreamFn(settings, undefined, {
-					notify: (level, message) => session?.emitNotice(level, message, "anthropic-slow-mode"),
-					onLane: lane => session?.noteAnthropicSlowModeLane(lane),
 					disableServerSideFallback:
 						options.disableServerSideFallback || (() => session?.isDesktopAutoManaged() === true),
 				}),

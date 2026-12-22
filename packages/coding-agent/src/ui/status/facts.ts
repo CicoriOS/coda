@@ -77,8 +77,6 @@ export interface StatusFacts {
 	/** The level auto thinking resolved for the turn, once classified. */
 	readonly autoResolvedLevel?: string;
 	readonly fastMode?: boolean;
-	/** Anthropic usage-limit stage label (wrap-up allowance, low priority). */
-	readonly slowModeLabel?: string;
 	readonly advisor?: StatusAdvisor;
 	/** Session title; also seeds the session accent. */
 	readonly sessionName?: string;

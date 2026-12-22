@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed direct Claude subscription low-priority headers and capacity retries.
 - Inference requests no longer advertise the upstream homepage to gateways.
 - Codex uses the registered model’s service tiers without account discovery, access-program injection or program-specific retries.
 - Image requests use URL mirrors or inline data instead of vendor-specific uploaded file handles.

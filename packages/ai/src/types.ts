@@ -2,7 +2,6 @@ export * from "@oh-my-pi/pi-catalog/effort";
 export * from "@oh-my-pi/pi-catalog/types";
 
 import type { Type } from "@oh-my-pi/omptype";
-import type { AnthropicSlowModeHooks } from "./providers/anthropic-slow-mode";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import type { Api, FetchImpl, Model, Provider, ThinkingBudgets, Usage } from "@oh-my-pi/pi-catalog/types";
 import type { ApiKey } from "./auth-retry";
@@ -694,13 +693,6 @@ export interface StreamOptions {
 	 * the new model and `fallback_credit_token` to redeem prompt cache credit.
 	 */
 	fallbackCreditRedemption?: AnthropicFallbackCreditHandle;
-	/**
-	 * Anthropic subscription usage-limit state machine (wrap-up allowance and
-	 * Claude Code's `/low-priority`). Consulted only for first-party OAuth
-	 * `anthropic` requests: stamps `anthropic-usage-limit: slow` while active,
-	 * observes limit headers, and decides capacity waits.
-	 */
-	anthropicSlowMode?: AnthropicSlowModeHooks;
 	/**
 	 * Prompt-cache pre-warm (Anthropic Messages only). The provider builds the
 	 * request exactly as it would otherwise (same `onPayload` hooks, auth, and

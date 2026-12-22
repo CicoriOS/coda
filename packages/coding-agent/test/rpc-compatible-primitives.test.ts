@@ -134,18 +134,26 @@ interface RpcServer {
 
 async function startRpcServer(): Promise<RpcServer> {
 	const temp = await TempDir.create("@rpc-compatible-primitives-");
+	const extension = temp.join("fixture.ts");
+	await Bun.write(extension, `export default function(pi) {
+		pi.registerProvider("fixture", {
+			baseUrl: "https://example.invalid", api: "anthropic-messages", apiKey: "offline",
+			models: [{ id: "claude-sonnet-4-5", name: "Claude", reasoning: true, input: ["text"],
+				contextWindow: 8192, maxTokens: 2048, cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0} }],
+		});
+	}`);
 	const child = Bun.spawn(
 		[
 			process.execPath,
 			path.join(import.meta.dir, "..", "src", "cli.ts"),
 			"--mode",
 			"rpc",
-			"--no-extensions",
+			"--trusted-extension",
+			extension,
 			"--no-skills",
-			"--no-tools",
 			"--no-session",
 			"--provider",
-			"anthropic",
+			"fixture",
 			"--model",
 			"claude-sonnet-4-5",
 		],
@@ -293,11 +301,11 @@ describe("RPC Pi-compatible primitives (live server)", () => {
 		});
 	}, 60000);
 
-	test("set_slow_mode rejects a non-boolean enabled before touching the persisted Claude setting", async () => {
+	test("set_slow_mode rejects non-boolean values and exposes no Claude subscription scope", async () => {
 		const { send, next } = server;
 		send({ type: "get_state", id: "slow-state" });
 		const state = (await next()).data as { slowModeSupported: unknown; slowModeScope: unknown };
-		expect([state.slowModeSupported, state.slowModeScope]).toEqual([true, "global"]);
+		expect([state.slowModeSupported, state.slowModeScope]).toEqual([false, undefined]);
 		send({ type: "set_slow_mode", id: "slow-bad", enabled: "false" });
 		expect(await next()).toEqual({
 			id: "slow-bad",

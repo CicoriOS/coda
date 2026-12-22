@@ -15,14 +15,12 @@ import { type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi
 import { serverSideFallbackModels } from "@oh-my-pi/pi-catalog/compat/server-side-fallback";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { Settings } from "../config/settings";
-import { type AnthropicSlowModeLanes, anthropicSlowModeLanes } from "./anthropic-slow-mode";
 
 import {
 	cfgModelLoopGuardCheckAssistantContent,
 	cfgModelLoopGuardEnabled,
 	cfgOmitThinking,
 	cfgProvidersAnthropicServerSideFallback,
-	cfgProvidersAnthropicSlowMode,
 	cfgProvidersCacheRetention,
 	cfgProvidersMaxInFlightRequests,
 	cfgProvidersOpenaiLiveSteering,
@@ -51,14 +49,7 @@ function timeoutSecondsToMs(value: number): number | undefined {
 	return Math.max(1, Math.trunc(value * 1000));
 }
 
-/** Session wiring for Anthropic subscription wrap-up and slow mode (`providers.anthropic.slowMode`), and server-side fallback opt-out. */
-export interface SettingsStreamSlowModeContext {
-	/** Defaults to the process-wide lane registry. */
-	lanes?: AnthropicSlowModeLanes;
-	/** Route slow-mode notices to the requesting session. */
-	notify?: (level: "info" | "warning" | "error", message: string) => void;
-	/** Record which account lane served the session's latest Anthropic request. */
-	onLane?: (lane: string) => void;
+export interface SettingsStreamOptions {
 	/** Never inject the opt-in server-side fallback chain (per-call `model` workers never switch models). */
 	disableServerSideFallback?: boolean | (() => boolean);
 }
@@ -75,7 +66,7 @@ export interface SettingsStreamSlowModeContext {
 export function createSettingsAwareStreamFn(
 	settings: Settings,
 	base: StreamFn = streamSimple,
-	slowModeContext?: SettingsStreamSlowModeContext,
+	options?: SettingsStreamOptions,
 ): StreamFn {
 	// Reuse message counts only for the model whose pricing and replay rules produced them.
 	const tokenizers = new Map<string, Tokenizer>();
@@ -104,19 +95,6 @@ export function createSettingsAwareStreamFn(
 		const fallbacks =
 			streamOptions?.fallbacks ??
 			(serverSideFallbackChain.length > 0 ? serverSideFallbackChain.map(id => ({ model: id })) : undefined);
-		// Anthropic usage-limit stages: the provider consults these hooks only for
-		// first-party OAuth requests, so attaching them per anthropic call is safe.
-		// Wrap-up tracking runs for everyone; the setting (`/slow`) gates only the
-		// low-priority lane, read per call so a mid-request toggle takes effect.
-		const slowModeLanes = slowModeContext?.lanes ?? anthropicSlowModeLanes;
-		const slowModeHooks =
-			streamOptions?.anthropicSlowMode === undefined && model.provider === "anthropic"
-				? slowModeLanes.hooks({
-						lowPriority: () => cfgProvidersAnthropicSlowMode.get(settings) === "auto",
-						notify: slowModeContext?.notify,
-						onLane: slowModeContext?.onLane,
-					})
-				: undefined;
 		const maxInFlightRequests = validateProviderMaxInFlightRequests(
 			streamOptions?.maxInFlightRequests ?? cfgProvidersMaxInFlightRequests.get(settings),
 		);
@@ -147,14 +125,12 @@ export function createSettingsAwareStreamFn(
 			// An off switch, not a default: the agent loop always offers its queue.
 			liveSteering: cfgProvidersOpenaiLiveSteering.get(settings) ? streamOptions?.liveSteering : undefined,
 			...(fallbacks !== undefined ? { fallbacks } : {}),
-			// A per-call worker never switches models: no fallback chain, including a
-			// caller-supplied one, and Factory drops its own refusal chain.
-			...((typeof slowModeContext?.disableServerSideFallback === "function"
-				? slowModeContext.disableServerSideFallback()
-				: slowModeContext?.disableServerSideFallback) || cfgOffline.get(settings)
+			// Per-call workers must not switch models, even with a caller-supplied chain.
+			...((typeof options?.disableServerSideFallback === "function"
+				? options.disableServerSideFallback()
+				: options?.disableServerSideFallback) || cfgOffline.get(settings)
 				? { fallbacks: undefined, disableServerSideFallback: true }
 				: {}),
-			...(slowModeHooks !== undefined ? { anthropicSlowMode: slowModeHooks } : {}),
 		};
 		return base(model, context, merged);
 	};

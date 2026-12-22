@@ -465,30 +465,6 @@ export interface GoalResult {
 	state: GoalModeState | null;
 }
 
-/** Where `/slow` lives: persisted config shared by every session, or this session's flex tier. */
-export type SlowModeScope = "session" | "global";
-
-/** Requests are served on the provider's low-priority (slow) lane. */
-export interface UsageLimitLowPriority {
-	stage: "low_priority";
-	/** Epoch seconds when the limit that was hit resets. */
-	resetsAtSec: number;
-	/** Percent of the low-priority allowance still available, when reported. */
-	allowanceLeftPercent?: number;
-}
-
-/** Requests run on a short wrap-up allowance past the limit. */
-export interface UsageLimitWrapUp {
-	stage: "wrap_up";
-	/** Whether paid extra usage serves requests once the allowance is spent. */
-	extraUsage: boolean;
-	/** Epoch seconds when the limit that was hit resets, if reported. */
-	resetsAtSec?: number;
-}
-
-/** Provider-neutral state of an account past its usage limit, discriminated by `stage`. */
-export type UsageLimitState = UsageLimitLowPriority | UsageLimitWrapUp;
-
 export interface InstantTarget {
 	provider: string;
 	modelId: string;
@@ -529,10 +505,8 @@ export interface SessionState {
 	slowModeSupported?: boolean;
 	/** `/slow` is on for the active model; always `false` when `slowModeSupported` is `false`. */
 	slowModeEnabled?: boolean;
-	/** Where the active model's `/slow` lives; absent when unsupported. */
-	slowModeScope?: SlowModeScope;
-	/** Usage-limit stage of the active model's account; absent outside wrap-up and low priority. */
-	usageLimit?: UsageLimitState;
+	/** The flex tier applies only to this session; absent when unsupported. */
+	slowModeScope?: "session";
 	tokensPerSecond?: number | null;
 	messageCount?: number;
 	queuedMessageCount?: number;

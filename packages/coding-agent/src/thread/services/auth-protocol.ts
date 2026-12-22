@@ -2,17 +2,10 @@
  * Wire protocols of the main-thread auth objects a subagent worker reaches by
  * reference: `AuthStorage` (every namespace method as `"<namespace>.<method>"`),
  * `ModelRegistry` (the worker mirror's subscription to main's runtime state,
- * plus credential invalidation and policy changes), and the Anthropic
- * slow-mode lane registry and lanes.
- *
- * Inputs the main thread would have to call back synchronously are carried as
- * data instead: a sync `baseUrlResolver` becomes a {@link BaseUrlTable}, and
- * slow-mode `lowPriority()` is read at call time.
+ * plus credential invalidation and policy changes).
+ * A worker's synchronous baseUrlResolver crosses as a {@link BaseUrlTable}.
  */
 import type {
-	AnthropicSlowModeFailure,
-	AnthropicSlowModeRetry,
-	AnthropicSlowModeSignal,
 	Api,
 	ApiKeyResolver,
 	AssistantMessage,
@@ -65,23 +58,12 @@ import type {
 	ModelRegistryMirrorInputs,
 	ProviderConfigInput,
 } from "../../config/model-registry";
-import type {
-	AnthropicSlowModeAvailability,
-	AnthropicSlowModeEndReason,
-	AnthropicSlowModeHookOptions,
-	AnthropicSlowModeLane,
-} from "../../session/anthropic-slow-mode";
-import type { UsageLimitState } from "../../session/usage-limit";
 import type { RpcMethod } from "../rpc";
 
 /** Exported-class kind of `AuthStorage`. */
 export const AUTH_STORAGE_KIND = "auth-storage";
 /** Exported-class kind of `ModelRegistry`. */
 export const MODEL_REGISTRY_KIND = "model-registry";
-/** Exported-class kind of the slow-mode lane registry. */
-export const SLOW_MODE_LANES_KIND = "anthropic-slow-mode-lanes";
-/** Exported-class kind of one slow-mode lane controller. */
-export const SLOW_MODE_LANE_KIND = "anthropic-slow-mode-lane";
 
 /** Provider → base URL: a worker's sync `baseUrlResolver`, evaluated before the call. Absent = resolver returned undefined. */
 export type BaseUrlTable = Record<string, string>;
@@ -256,11 +238,9 @@ export type MainGenerateImage = (
 
 /**
  * A worker's stream options as a main-side `streamSimple` receives them.
- * `fetch` crosses as {@link WorkerFetch} (main rebuilds a `fetch` over it);
- * `anthropicSlowMode` stays behind, since its synchronous `isActive` cannot be
- * answered by a worker.
+ * `fetch` crosses as {@link WorkerFetch} (main rebuilds a fetch over it).
  */
-export interface WireStreamOptions extends Omit<SimpleStreamOptions, "fetch" | "anthropicSlowMode"> {
+export interface WireStreamOptions extends Omit<SimpleStreamOptions, "fetch"> {
 	fetchOnWorker?: WorkerFetch;
 }
 
@@ -318,33 +298,4 @@ export type ModelRegistryProtocol = {
 	mirror: RpcMethod<[listener: (batch: WireMirrorBatch) => void], ModelRegistryMirrorWire>;
 	invalidateCommandConfigs: RpcMethod<[provider?: string], void>;
 	reapplyModelPolicies: RpcMethod<[], void>;
-};
-
-/** Slow-mode hook options on the wire: `lowPriority()` is read by the caller at call time. */
-export interface WireSlowModeHookOptions {
-	lowPriority: boolean;
-	notify?: AnthropicSlowModeHookOptions["notify"];
-}
-
-/** Calls on the main thread's slow-mode lane registry. */
-export type SlowModeLanesProtocol = {
-	lane: RpcMethod<[key: string], AnthropicSlowModeLane>;
-};
-
-/** Calls on one main-thread slow-mode lane controller. */
-export type SlowModeLaneProtocol = {
-	isActive: RpcMethod<[now?: number], boolean>;
-	activeResetsAtSec: RpcMethod<[now?: number], number | undefined>;
-	allowanceLeftPercent: RpcMethod<[], number | undefined>;
-	wrapUpHintKey: RpcMethod<[lowPriority: boolean, now?: number], number | undefined>;
-	status: RpcMethod<[now?: number, lowPriority?: boolean], UsageLimitState | undefined>;
-	availability: RpcMethod<[now?: number], AnthropicSlowModeAvailability>;
-	accept: RpcMethod<[now?: number], AnthropicSlowModeAvailability>;
-	stop: RpcMethod<[reason: AnthropicSlowModeEndReason, now?: number], boolean>;
-	reset: RpcMethod<[], void>;
-	observe: RpcMethod<[signal: AnthropicSlowModeSignal, options: WireSlowModeHookOptions], void>;
-	onFailure: RpcMethod<
-		[failure: AnthropicSlowModeFailure, options: WireSlowModeHookOptions],
-		AnthropicSlowModeRetry | undefined
-	>;
 };

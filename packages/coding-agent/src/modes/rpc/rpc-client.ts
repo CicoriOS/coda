@@ -838,11 +838,7 @@ export class RpcClient {
 		return this.#getData(response);
 	}
 
-	/**
-	 * Enable or disable `/slow` for the active model: the flex tier for this
-	 * session on OpenAI/Google, or the persisted Claude low-priority setting
-	 * (`providers.anthropic.slowMode`) on Anthropic.
-	 */
+	/** Enable or disable the active model family’s session flex tier. */
 	async setSlowMode(enabled: boolean): Promise<boolean> {
 		const response = await this.#send({ type: "set_slow_mode", enabled });
 		return this.#getData<{ enabled: boolean }>(response).enabled;

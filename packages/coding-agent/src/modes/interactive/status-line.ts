@@ -74,7 +74,7 @@ type StatusSession = AgentViewSession & StatusSessionExtras;
 
 type SessionFacts = Omit<
 	StatusFacts,
-	"context" | "compaction" | "tokensPerSecond" | "promptCache" | "jobs" | "jobGlance" | "speculation" | "slowModeLabel"
+	"context" | "compaction" | "tokensPerSecond" | "promptCache" | "jobs" | "jobGlance" | "speculation"
 >;
 
 /** One viewed session's active-processing meter. */
@@ -190,14 +190,13 @@ export class SessionStatusLine implements StatusLineModel {
 			? previous
 			: { jobs, ...(jobGlance ? { jobGlance } : {}) };
 	});
-	// A long tool wait can cross a quota TTL or the active account's usage-limit reset.
-	readonly #accountLabel = computed(() => {
+	// Long-running tools can cross a quota TTL without a session event.
+	readonly #usageRefresh = computed(() => {
 		this.#sessionFacts();
 		this.#toolRevision();
 		const session = this.#session;
 		const model = session.state.model ?? session.model;
 		this.#syncUsage(model?.provider, model?.id);
-		return session.getAnthropicSlowModeLabel();
 	});
 	readonly #speculation = computed(() => {
 		this.#revision();
@@ -236,13 +235,12 @@ export class SessionStatusLine implements StatusLineModel {
 		const context = this.#context();
 		const boundaries = this.#boundaries();
 		const settings = this.settings();
-		const slowModeLabel = this.#accountLabel();
+		this.#usageRefresh();
 		return {
 			...sessionFacts,
 			context,
 			...(boundaries ? { compaction: boundaries } : {}),
 			...this.#jobs(),
-			...(slowModeLabel ? { slowModeLabel } : {}),
 			speculation: this.#speculation(),
 			tokensPerSecond: this.#rate(),
 			...(settings.leftSegments?.includes("cache") || settings.rightSegments?.includes("cache")

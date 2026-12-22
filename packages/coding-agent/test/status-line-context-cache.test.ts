@@ -156,7 +156,6 @@ describe("status line context usage", () => {
 			let tokens = 100;
 			let rate: number | null = null;
 			let running = false;
-			let accountLabel: string | undefined;
 			const getUsage = vi.fn(() => ({ tokens, contextWindow: 1_000, percent: tokens / 10 }));
 			const session = statusSession({
 				subscribe: (listener: typeof emit) => {
@@ -166,7 +165,6 @@ describe("status line context usage", () => {
 				getContextUsage: getUsage,
 				tokenRate: { rate: () => rate },
 				getAsyncJobSnapshot: () => ({ running: running ? [{ type: "bash" }] : [] }),
-				getAnthropicSlowModeLabel: () => accountLabel,
 			});
 			const settings: StatusLineSettings = { preset: "custom", leftSegments: ["context_pct"], rightSegments: [] };
 			const reference = statusLine(session, settings);
@@ -196,13 +194,11 @@ describe("status line context usage", () => {
 			expect(getUsage).toHaveBeenCalledTimes(1); // reference only
 
 			running = true;
-			accountLabel = "low priority";
 			await step("tool_execution_update");
-			expect(live.facts()).toMatchObject({ jobs: 1, slowModeLabel: accountLabel });
+			expect(live.facts().jobs).toBe(1);
 			running = false;
-			accountLabel = undefined;
 			await step("tool_execution_update");
-			expect(live.facts().slowModeLabel).toBeUndefined();
+			expect(live.facts().jobs).toBe(0);
 			tokens = 420;
 			await step("message_end");
 			expect(live.facts()).toMatchObject({ jobs: 0, context: { tokens } });

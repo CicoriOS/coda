@@ -177,7 +177,6 @@ export interface SessionViewState {
 	availableEffortSelectors: ConfiguredThinkingLevel[];
 	serviceTierByFamily: ServiceTierByFamily;
 	fastModeActive: boolean;
-	anthropicSlowModeLabel: string | undefined;
 	prewalk: Prewalk | undefined;
 	goalMode: GoalModeState | undefined;
 	advisorCost: number;

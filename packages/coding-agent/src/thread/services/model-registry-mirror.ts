@@ -217,8 +217,7 @@ function workerFetch(fetchImpl: FetchImpl): WorkerFetch {
  * results cross as async remote functions and the abort signal is mirrored on
  * main; `fetch` (whose `Response` cannot cross) is bridged by
  * {@link workerFetch}. Thread-local state (per-session `Map`s, live class
- * instances) and the Anthropic slow-mode hooks (a synchronous `isActive` main
- * cannot ask a worker) stay behind.
+ * instances) stays behind.
  */
 function streamOptionsForMain(options: SimpleStreamOptions | undefined): WireStreamOptions | undefined {
 	if (!options) return undefined;
@@ -226,12 +225,11 @@ function streamOptionsForMain(options: SimpleStreamOptions | undefined): WireStr
 	const dropped: string[] = [];
 	for (const key in options) {
 		const value: unknown = Reflect.get(options, key);
-		if (key === "fetch" || key === "anthropicSlowMode" || value === undefined) continue;
+		if (key === "fetch" || value === undefined) continue;
 		if (crossesLink(value)) Reflect.set(sent, key, value);
 		else dropped.push(key);
 	}
 	if (options.fetch) sent.fetchOnWorker = workerFetch(options.fetch);
-	if (options.anthropicSlowMode) dropped.push("anthropicSlowMode");
 	if (dropped.length > 0) logger.debug("Custom API stream options kept on the worker", { dropped });
 	return sent;
 }

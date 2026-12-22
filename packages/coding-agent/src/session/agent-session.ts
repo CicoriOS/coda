@@ -224,7 +224,6 @@ import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
 import type { PlanModeState } from "../plan-mode/state";
 import goalModeContextPrompt from "../prompts/goals/goal-mode-context.md" with { type: "text" };
 import goalTodoContextPrompt from "../prompts/goals/goal-todo-context.md" with { type: "text" };
-import anthropicUsageWrapUpPrompt from "../prompts/system/anthropic-usage-wrap-up.md" with { type: "text" };
 import autoContinuePrompt from "../prompts/system/auto-continue.md" with { type: "text" };
 import checkpointActiveNoticeTemplate from "../prompts/system/checkpoint-active-notice.md" with { type: "text" };
 import interruptedThinkingTemplate from "../prompts/system/interrupted-thinking.md" with { type: "text" };
@@ -566,10 +565,7 @@ import {
 	cfgTierAnthropic,
 	cfgTierGoogle,
 	cfgTierOpenai,
-	cfgProvidersAnthropicSlowMode,
 } from "./settings";
-import { type AnthropicSlowModeLane, anthropicSlowModeLanes, formatUsageLimitLabel } from "./anthropic-slow-mode";
-import type { UsageLimitState } from "./usage-limit";
 import { cfgInterruptMode } from "../modes/settings";
 import { cfgFollowUpMode } from "../modes/settings";
 import { cfgSteeringMode } from "../modes/settings";
@@ -1336,10 +1332,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#usagePreflightReadyModel: Model | undefined;
 	#detachUsageBeforeQueueDequeue: (() => void) | undefined;
 	#detachUsageBeforeModelCall: (() => void) | undefined;
-	/** Claude account lane (`cred:<id>`/`key:<hash>`) that served the latest Anthropic request. */
-	#anthropicSlowModeLane: string | undefined;
-	/** `<lane>#<window>` of the wrap-up window this session already told the model about. */
-	#anthropicWrapUpHinted: string | undefined;
 
 	#transformContext: (messages: AgentMessage[], signal?: AbortSignal) => AgentMessage[] | Promise<AgentMessage[]>;
 	#onPayload: SimpleStreamOptions["onPayload"] | undefined;
@@ -2548,7 +2540,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 			this.#loopGuards.recordTurn(messages, context);
 			await this.#prewalk.advanceAtTurnEnd(messages, context);
-			if (context?.willContinue) this.#steerAnthropicWrapUp();
 			await this.#advisors.onPrimaryTurnEnd(messages, context?.willContinue, signal);
 			await this.#maintenance.maintainContextMidRun(messages, signal, context);
 		});
@@ -13422,68 +13413,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#models.effectiveServiceTier(model);
 	}
 
-	/** Record the Claude account lane that served this session's latest Anthropic request. */
-	noteAnthropicSlowModeLane(lane: string): void {
-		this.#anthropicSlowModeLane = lane;
-	}
-
-	/**
-	 * Slow-mode lane of the Claude account this session last used, or
-	 * undefined before its first Anthropic subscription request.
-	 */
-	getAnthropicSlowModeLane(): AnthropicSlowModeLane | undefined {
-		const lane = this.#anthropicSlowModeLane;
-		return lane === undefined ? undefined : anthropicSlowModeLanes.lane(lane);
-	}
-
-	/**
-	 * Status-line label for the Claude account's usage-limit stage, e.g.
-	 * `limit reached · wrapping up · resets 14:30` or (with `/slow on`)
-	 * `low priority until 14:30 · 62% left`; undefined outside both stages or
-	 * off an Anthropic model.
-	 */
-	getAnthropicSlowModeLabel(): string | undefined {
-		return formatUsageLimitLabel(this.getUsageLimitState());
-	}
-
-	/**
-	 * Usage-limit stage of the active model's account (wrap-up allowance or
-	 * low-priority lane); undefined outside both stages. Claude subscriptions
-	 * are the only producer today.
-	 */
-	getUsageLimitState(): UsageLimitState | undefined {
-		if (this.model?.provider !== "anthropic") return undefined;
-		return this.getAnthropicSlowModeLane()?.status(
-			undefined,
-			cfgProvidersAnthropicSlowMode.get(this.settings) === "auto",
-		);
-	}
-
-	/**
-	 * Mid-run, once per wrap-up window: tell the model to checkpoint when its
-	 * Claude account runs on the wrap-up allowance and nothing (low priority,
-	 * extra usage) will carry the work past it.
-	 */
-	#steerAnthropicWrapUp(): void {
-		const lane = this.#anthropicSlowModeLane;
-		if (lane === undefined || this.model?.provider !== "anthropic") return;
-		const window = anthropicSlowModeLanes
-			.lane(lane)
-			.wrapUpHintKey(cfgProvidersAnthropicSlowMode.get(this.settings) === "auto");
-		if (window === undefined) return;
-		const key = `${lane}#${window}`;
-		if (this.#anthropicWrapUpHinted === key) return;
-		this.#anthropicWrapUpHinted = key;
-		this.agent.steer({
-			role: "custom",
-			customType: "anthropic-usage-wrap-up",
-			content: anthropicUsageWrapUpPrompt,
-			attribution: "agent",
-			display: false,
-			timestamp: Date.now(),
-		});
-	}
-
 	/** Sets or clears one model family's live service tier. */
 	setServiceTierFamily(family: ServiceTierFamily, tier: ServiceTier | undefined): void {
 		this.#models.setServiceTierFamily(family, tier);
@@ -13562,67 +13491,26 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#models.setUltrafastMode(enabled);
 	}
 
-	/**
-	 * What `/slow` controls for the active model: the `flex` service tier on the
-	 * OpenAI/Google families, or subscription slow mode on direct Anthropic.
-	 */
-	#slowModeTarget(): { kind: "flex"; family: ServiceTierFamily } | { kind: "anthropic" } | undefined {
-		const model = this.model;
-		if (!model) return undefined;
-		if (model.provider === "anthropic") return { kind: "anthropic" };
-		const family = serviceTierFamily(model);
-		return family && isServiceTierForFamily(family, "flex") ? { kind: "flex", family } : undefined;
+	#flexFamily(): ServiceTierFamily | undefined {
+		const family = this.model && serviceTierFamily(this.model);
+		return family && isServiceTierForFamily(family, "flex") ? family : undefined;
 	}
 
-	/** Whether `/slow` applies to the active model (flex tier or Claude low priority). */
 	isSlowModeSupported(): boolean {
-		return this.#slowModeTarget() !== undefined;
+		return this.#flexFamily() !== undefined;
 	}
 
-	/**
-	 * Where `/slow` for the active model is stored: `global` for the persisted
-	 * config every session shares (`providers.anthropic.slowMode`), `session`
-	 * for this session's flex service tier; undefined without a slow mode.
-	 */
-	getSlowModeScope(): "session" | "global" | undefined {
-		const target = this.#slowModeTarget();
-		if (!target) return undefined;
-		return target.kind === "anthropic" ? "global" : "session";
-	}
-
-	/**
-	 * Reports whether `/slow` is on for the active model. `false` when the
-	 * active model has no slow mode, even while another provider's persisted
-	 * setting (`providers.anthropic.slowMode`) stays on.
-	 */
 	isSlowModeEnabled(): boolean {
-		const target = this.#slowModeTarget();
-		if (!target) return false;
-		if (target.kind === "anthropic") return cfgProvidersAnthropicSlowMode.get(this.settings) === "auto";
-		return this.serviceTierByFamily[target.family] === "flex";
+		const family = this.#flexFamily();
+		return family !== undefined && this.serviceTierByFamily[family] === "flex";
 	}
 
-	/**
-	 * `/slow on|off` for the active model. OpenAI/Google: sets or clears this
-	 * session's `flex` tier. Anthropic: sets `providers.anthropic.slowMode` to
-	 * `auto`/`off`; on also enters an already-offered (or user-stopped) slow
-	 * window right away, off stops the active one. Returns false when the model
-	 * has no slow mode.
-	 */
+	/** Only clear flex: disabling slow mode must not reset a different tier. */
 	setSlowMode(enabled: boolean): boolean {
-		const target = this.#slowModeTarget();
-		if (!target) return false;
-		if (target.kind === "flex") {
-			if (enabled) this.setServiceTierFamily(target.family, "flex");
-			else if (this.serviceTierByFamily[target.family] === "flex") {
-				this.setServiceTierFamily(target.family, undefined);
-			}
-			return true;
-		}
-		cfgProvidersAnthropicSlowMode.set(this.settings, enabled ? "auto" : "off");
-		const lane = this.getAnthropicSlowModeLane();
-		if (enabled) lane?.accept();
-		else lane?.stop("user");
+		const family = this.#flexFamily();
+		if (!family) return false;
+		if (enabled) this.setServiceTierFamily(family, "flex");
+		else if (this.serviceTierByFamily[family] === "flex") this.setServiceTierFamily(family, undefined);
 		return true;
 	}
 

@@ -7,7 +7,6 @@ import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
 import { MissingApiKeyError } from "@oh-my-pi/pi-ai/error";
 import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
 import { ModelRegistry } from "../../src/config/model-registry";
-import { anthropicSlowModeLanes } from "../../src/session/anthropic-slow-mode";
 import type { MainThreadLink } from "../../src/thread/protocol";
 import { type RpcFrame, RpcLink } from "../../src/thread/rpc";
 import type { WorkerPeer } from "../../src/thread/services";
@@ -15,7 +14,6 @@ import { authService } from "../../src/thread/services/auth";
 import type { AuthProbe, AuthTestGlobals } from "../fixtures/auth-service-worker";
 
 const PROVIDER = "unit-oauth-thread";
-const LANE = "cred:thread-test";
 
 function oauthCredential(suffix: string) {
 	return {
@@ -94,7 +92,6 @@ describe("auth thread service", () => {
 		link = undefined;
 		await worker?.terminate();
 		worker = undefined;
-		anthropicSlowModeLanes.lane(LANE).reset();
 		vi.restoreAllMocks();
 		storage.close();
 		await fs.rm(tempDir, { recursive: true, force: true });
@@ -173,11 +170,5 @@ describe("auth thread service", () => {
 		expect((await probe.registry(registry)).canonical).toBe(true);
 		// The mirror never clears or reinstalls the key config main's registry owns.
 		expect(await storage.keys.get("unit-mirror")).toBe("mirror-config-key");
-	});
-
-	it("shares the main thread's slow-mode lane state", async () => {
-		const observed = await probe.observeWrapUp(LANE);
-		expect(observed).toEqual({ remoteLane: true, stage: "wrap_up" });
-		expect(anthropicSlowModeLanes.lane(LANE).status()?.stage).toBe("wrap_up");
 	});
 });

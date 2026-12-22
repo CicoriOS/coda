@@ -4,6 +4,7 @@
 
 ### Removed
 
+- `/slow` now controls only the session flex tier. Removed Claude subscription settings, quota labels and RPC wrap-up state.
 - Model previews and free-model searches use the registered prices without Factory credit badges.
 - Removed the account-dependent Codex Daybreak option from sessions and advisors.
 - Removed Ollama Cloud concurrency settings and Fireworks-specific tiers and automatic model switches. Explicit fallback chains still apply.
