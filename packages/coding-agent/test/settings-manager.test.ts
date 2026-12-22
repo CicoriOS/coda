@@ -18,8 +18,6 @@ import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
 import * as discovery from "@oh-my-pi/pi-coding-agent/discovery";
 import { editVariantForModel } from "@oh-my-pi/pi-coding-agent/utils/edit-mode";
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import { resolveRoleChain } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
 import { getAgentDbPath, getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import * as fileLock from "@oh-my-pi/pi-utils/file-lock";
@@ -72,7 +70,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/settings";
 import { cfgMnemopiDbPath, cfgMnemopiScoping } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
-import { cfgSpeechVoice, cfgTtsLocalVoice } from "@oh-my-pi/pi-coding-agent/tts/settings";
 import { cfgHindsightBankId, cfgHindsightScoping } from "@oh-my-pi/pi-coding-agent/hindsight/settings";
 import { cfgEditMode } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgExaEnabled } from "@oh-my-pi/pi-coding-agent/web/settings";
@@ -1821,21 +1818,6 @@ describe("Settings", () => {
 		];
 
 		const MODEL_PRIO = roleDefaultModels();
-		const webExaCandidates = ["web/exa", ...MODEL_PRIO.web.filter(selector => selector !== "web/exa")];
-		const webOrderedHead = [
-			"google-antigravity/gemini-2.5-flash",
-			"google/gemini-2.5-flash",
-			"anthropic/claude-haiku-4-5",
-			"openai-codex/gpt-6-luna",
-			"xai/grok-4.5",
-			"web/exa",
-			"web/tavily",
-		];
-		const webOrderedCandidates = [
-			...webOrderedHead,
-			...MODEL_PRIO.web.filter(selector => !webOrderedHead.includes(selector)),
-		];
-		const webExcludedCandidates = MODEL_PRIO.web.filter(selector => selector !== "web/public");
 		const imageOrderedHead = [
 			"openai/gpt-image-2",
 			"openai-codex/gpt-image-2",
@@ -1854,20 +1836,8 @@ describe("Settings", () => {
 			...MODEL_PRIO.image.filter(selector => selector !== "xai/grok-imagine-image"),
 		];
 		const cases: LegacyMigrationCase[] = [
-			[
-				"web search order",
-				"providers.webSearchOrder",
-				["gemini", "anthropic", "codex", "xai", "exa", "tavily"],
-				{ web: webOrderedCandidates[0] },
-				{ web: webOrderedCandidates.slice(1) },
-			],
-			[
-				"web search exclusions",
-				"providers.webSearchExclude",
-				["xai", "public"],
-				{ web: webExcludedCandidates[0] },
-				{ web: webExcludedCandidates.slice(1) },
-			],
+			["retired web search order", "providers.webSearchOrder", ["gemini", "exa"], {}, {}],
+			["retired web search exclusions", "providers.webSearchExclude", ["xai", "public"], {}, {}],
 			["Gemini web model override", "providers.webSearchGeminiModel", "gemini-custom", {}, {}],
 			[
 				"image order",
@@ -1875,15 +1845,6 @@ describe("Settings", () => {
 				["openai", "openai-codex", "antigravity", "xai", "openrouter", "gemini", "deepinfra"],
 				{ image: imageOrderedCandidates[0] },
 				{ image: imageOrderedCandidates.slice(1) },
-			],
-			["local speech provider", "providers.tts", "local", { speech: "local/phonon-31m" }, { speech: [] }],
-			["xAI speech provider", "providers.tts", "xai", { speech: "xai/grok-tts" }, { speech: [] }],
-			[
-				"DeepInfra speech provider",
-				"providers.tts",
-				"deepinfra",
-				{ speech: "deepinfra/hexgrad/Kokoro-82M" },
-				{ speech: [] },
 			],
 			[
 				"judgment provider",
@@ -1912,13 +1873,7 @@ describe("Settings", () => {
 			["fast dictation model", "stt.modelName", "fast", { dictation: "local/whisper-base" }, {}],
 			["balanced dictation model", "stt.modelName", "balanced", { dictation: "local/whisper-small" }, {}],
 			["turbo dictation model", "stt.modelName", "turbo", { dictation: "local/whisper-large-v3-turbo" }, {}],
-			[
-				"older web search preference",
-				"providers.webSearch",
-				"exa",
-				{ web: webExaCandidates[0] },
-				{ web: webExaCandidates.slice(1) },
-			],
+			["retired web search preference", "providers.webSearch", "exa", {}, {}],
 			[
 				"older image preference",
 				"providers.image",
@@ -1952,7 +1907,7 @@ describe("Settings", () => {
 			},
 		);
 
-		it("repairs the old generated web fallback pair without changing unrelated chains", async () => {
+		it("does not rewrite explicit fallback chains using retired search defaults", async () => {
 			await writeSettings({
 				modelRoles: { web: "web/parallel" },
 				retry: {
@@ -1972,14 +1927,9 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
 			expect(cfgRetryFallbackChains.get(settings)).toEqual({
-				web: ["web/searxng", "openai-codex/gpt-6-luna", "openai-codex/gpt-5.6-sol", "xai/grok-4.5"],
+				web: ["web/searxng", "openai-codex/gpt-6-luna", "openai-codex/gpt-5.6", "openai-codex/gpt-5.5", "xai/grok-4.5"],
 				slow: ["openai-codex/gpt-5.5"],
 			});
-			const codex = getBundledModels("openai-codex").filter(model => model.webSearch);
-			expect(resolveRoleChain("web", settings, codex).map(candidate => candidate.model.id)).toEqual([
-				"gpt-6-luna",
-				"gpt-5.6-sol",
-			]);
 		});
 
 		it("preserves independently configured Codex web selectors", async () => {
@@ -1992,7 +1942,7 @@ describe("Settings", () => {
 			expect(cfgRetryFallbackChains.get(settings).web).toEqual(["openai-codex/gpt-5.5", "openai-codex/gpt-5.6"]);
 		});
 
-		it("keeps a legacy Gemini wire tier ahead of non-Gemini fallbacks", async () => {
+		it("does not turn a legacy Gemini search tier into a role or fallback", async () => {
 			await writeSettings({
 				providers: {
 					webSearch: "gemini",
@@ -2002,10 +1952,8 @@ describe("Settings", () => {
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-			expect([settings.getModelRole("web"), ...cfgRetryFallbackChains.get(settings).web.slice(0, 1)]).toEqual([
-				"google-antigravity/gemini-3.8-flash-high",
-				"google/gemini-3.8-flash-high",
-			]);
+			expect(settings.getModelRole("web")).toBeUndefined();
+			expect(cfgRetryFallbackChains.get(settings).web).toBeUndefined();
 		});
 
 		it("drops legacy defaults without materializing kind roles", async () => {
@@ -2040,7 +1988,7 @@ describe("Settings", () => {
 			expect(saved.stt).toBeUndefined();
 		});
 
-		it("prefers nested legacy values over flat forms", async () => {
+		it("discards conflicting nested and flat legacy search preferences", async () => {
 			await writeSettings({
 				providers: { webSearchOrder: ["exa"] },
 				"providers.webSearchOrder": ["gemini"],
@@ -2048,8 +1996,13 @@ describe("Settings", () => {
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 
-			expect(settings.getModelRole("web")).toBe(webExaCandidates[0]);
-			expect(cfgRetryFallbackChains.get(settings).web).toEqual(webExaCandidates.slice(1));
+			expect(settings.getModelRole("web")).toBeUndefined();
+			expect(cfgRetryFallbackChains.get(settings).web).toBeUndefined();
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			const saved = await readSettings();
+			expect(saved.providers).toBeUndefined();
+			expect(Object.hasOwn(saved, "providers.webSearchOrder")).toBe(false);
 		});
 
 		it("preserves explicit roles and empty chains while prepending local tiny and memory models", async () => {
@@ -2332,20 +2285,6 @@ describe("Settings", () => {
 			expect(cfgMemoryBackend.get(settings)).toBe("mnemopi");
 			expect(cfgMnemopiDbPath.get(settings)).toBe("/tmp/old.db");
 			expect(cfgMnemopiScoping.get(settings)).toBe("global");
-		});
-
-		it("migrates legacy Kokoro voices and speech role to Phonon", async () => {
-			await writeSettings({
-				tts: { localVoice: "bm_george" },
-				speech: { voice: "af_bella" },
-				modelRoles: { speech: "local/kokoro" },
-			});
-
-			const settings = await Settings.init({ cwd: projectDir, agentDir });
-
-			expect(cfgTtsLocalVoice.get(settings)).toBe("edwin");
-			expect(cfgSpeechVoice.get(settings)).toBe("harper");
-			expect(settings.getModelRole("speech")).toBe("local/phonon-31m");
 		});
 
 		it("does not clobber an explicit mnemopi block when the legacy mnemosyne block is also present", async () => {

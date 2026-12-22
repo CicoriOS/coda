@@ -49,10 +49,6 @@
 			"types": "./src/judgment/index.ts",
 			"import": "./src/judgment/index.ts"
 		},
-		"./speech": {
-			"types": "./src/speech/index.ts",
-			"import": "./src/speech/index.ts"
-		},
 		"./images": {
 			"types": "./src/images/index.ts",
 			"import": "./src/images/index.ts"

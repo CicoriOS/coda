@@ -154,7 +154,6 @@ export type { FindingPriority, FindingDetails, SubmitReviewDetails } from "../ta
 export * from "./think";
 export * from "./todo";
 export * from "./tool-state";
-export * from "./tts";
 export * from "./vibe";
 export * from "./wait";
 export type { VibeToolDetails } from "./details/vibe";

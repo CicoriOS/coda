@@ -408,7 +408,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		}
 	});
 
-	it("forces think and sends reasoning effort off for a Responses turn", async () => {
+	it("forces think and sends reasoning effort off for a Codex turn", async () => {
 		const tempDir = makeTempDir();
 		const settings = Settings.isolated({ externalThinking: true });
 		const requestTexts: string[] = [];
@@ -468,6 +468,12 @@ describe("createAgentSession defaultInactive tool activation", () => {
 					]);
 				}
 				return sse([
+					{
+						type: "response.output_item.added",
+						output_index: 0,
+						item: { type: "message", id: "msg_done", role: "assistant", status: "in_progress", content: [] },
+					},
+					{ type: "response.content_part.added", output_index: 0, part: { type: "output_text", text: "" } },
 					{ type: "response.output_text.delta", output_index: 0, delta: "Done." },
 					{
 						type: "response.output_item.done",
@@ -487,11 +493,17 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		const model = requireBundledModel("openai", "gpt-5");
 		// The prompt preflight validates the key through the registry (not the
 		// per-request `getApiKey` override), so seed it for keyless CI runners.
-		modelRegistry.authStorage.keys.setRuntime("openai", "test-key");
+		modelRegistry.authStorage.keys.setRuntime("cgs-codex", "test-key");
 		const { session } = await createAgentSession({
 			...baseOptions(tempDir),
 			settings,
-			model: { ...model, baseUrl: `${server.url}v1` },
+			model: {
+				...model,
+				api: "openai-codex-responses",
+				provider: "cgs-codex",
+				preferWebsockets: false,
+				baseUrl: `${server.url}v1`,
+			},
 			getApiKey: () => "test-key",
 		});
 		expect(session.getActiveToolNames()).toContain("think");
@@ -500,6 +512,10 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			await session.prompt("Use the scratchpad before answering.");
 			const firstRequest = requestTexts.at(0);
 			if (!firstRequest) throw new Error("Expected the initial provider request.");
+			expect(session.messages.filter(message => message.role === "assistant").map(message => message.stopReason)).toEqual([
+				"toolUse",
+				"stop",
+			]);
 			expect(requestTexts).toHaveLength(2);
 			expect(JSON.parse(firstRequest)).toEqual(
 				expect.objectContaining({
@@ -1967,40 +1983,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		}
 	});
 
-	it("does not register the xAI TTS tool unless enabled", async () => {
-		const tempDir = makeTempDir();
-
-		const { session } = await createAgentSession({
-			...baseOptions(tempDir),
-		});
-
-		try {
-			expect(session.getToolByName("tts")).toBeUndefined();
-			expect(session.getAllToolNames()).not.toContain("tts");
-			expect(session.getActiveToolNames()).not.toContain("tts");
-		} finally {
-			await session.dispose();
-		}
-	});
-
-	it("registers the xAI TTS tool when enabled", async () => {
-		const tempDir = makeTempDir();
-
-		const { session } = await createAgentSession({
-			...baseOptions(tempDir),
-			settings: Settings.isolated({ "speechgen.enabled": true }),
-		});
-
-		try {
-			expect(session.getToolByName("tts")).toBeDefined();
-			// tts is a discoverable custom tool → mounted as a bash command, not top-level.
-			expect(session.getToolCommandEntries().map(entry => entry.name)).toContain("tts");
-			expect(session.getActiveToolNames()).not.toContain("tts");
-		} finally {
-			await session.dispose();
-		}
-	});
-
 	it("keeps the stable MCP tool-name collision winner during SDK startup and warns", async () => {
 		const tempDir = makeTempDir();
 		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
@@ -2042,7 +2024,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			Settings.isolated({
 				modelRoles: { image: "openai/gpt-image-1" },
 				"generate_image.enabled": true,
-				"speechgen.enabled": true,
 				"memory.backend": "hindsight",
 				"autolearn.enabled": true,
 			});
@@ -2089,7 +2070,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			expect(restricted.getActiveToolNames()).toEqual(["read", "lsp", "yield"]);
 			for (const name of [
 				"generate_image",
-				"tts",
 				"recall",
 				"retain",
 				"reflect",
@@ -2128,7 +2108,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 					"generate_image",
 					"learn",
 					"manage_skill",
-					"tts",
 					"default_active_tool",
 					"sdk_custom_tool",
 				]),
@@ -2142,7 +2121,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 					"generate_image",
 					"read",
 					"yield",
-					"tts",
 					"default_active_tool",
 					"sdk_custom_tool",
 					"recall",

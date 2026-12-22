@@ -27,7 +27,6 @@ import { restoreDetachedDraft } from "../../slash-commands/helpers/draft";
 import { parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers/parse";
 import { parseConfiguredThinkingLevel } from "../../thinking/levels";
 import { resolveReadPath } from "../../tools/path-utils";
-import { vocalizer } from "../../tts/vocalizer";
 import { collapsesPaste } from "../../ui/composer/attachments";
 import { enabledMagicKeywords, magicKeywordDecorator } from "../../ui/composer/magic-keywords";
 import { attachQueueShorthand } from "../../ui/composer/queue-shorthand";
@@ -813,14 +812,6 @@ export class InputController {
 				aborted = true;
 			}
 			if (aborted) return;
-		}
-
-		if (vocalizer.isSpeaking()) {
-			// Playback from the completed response can overlap the next agent
-			// turn. Silence it before interrupting any ongoing main-turn work.
-			vocalizer.clear();
-			this.ctx.lastEscapeTime = 0;
-			return;
 		}
 
 		if (this.ctx.loopModeEnabled) {

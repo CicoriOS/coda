@@ -45,8 +45,6 @@ import askHeadlessForkMessage from "../prompts/tools/ask-headless-fork.md" with 
 import askResultTemplate from "../prompts/tools/ask-result.md" with { type: "text" };
 import askSplitRadioGroupsTemplate from "../prompts/tools/ask-split-radio-groups.md" with { type: "text" };
 import { renderAttachmentSourceNotice } from "../session/attachment-source-notice";
-import { cfgSpeechEnabled } from "../tts/settings";
-import { vocalizer } from "../tts/vocalizer";
 import { describeAttachedImagesForTextModel, shouldDescribeImagesForTextModel } from "../utils/image-vision-fallback";
 import type { ToolSession } from ".";
 import { ToolAbortError } from "./tool-errors";
@@ -518,7 +516,6 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
 			return { content: [{ type: "text", text: INVALID_ASK_ERROR }], details: { answers: [] }, isError: true };
 		}
 		const form = parseHtmlForm(html);
-		const questions = fieldQuestions(form);
 		const named = form.fields.filter(field => field.name);
 		if (named.length === 0) {
 			return { content: [{ type: "text", text: NO_NAMED_CONTROLS_ERROR }], details: { answers: [] } };
@@ -572,13 +569,6 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
 
 		// Send notification if waiting and not suppressed
 		this.#sendAskNotification();
-
-		// Speak the questions aloud before surfacing them. Ask vocalizes in every
-		// mode — it's the assistant addressing the user — gated only by speech.enabled
-		// (the vocalizer re-checks the setting and no-ops when disabled).
-		if (cfgSpeechEnabled.get(this.session.settings)) {
-			vocalizer.speak(named.map(field => questions.get(field) ?? field.name).join("\n"));
-		}
 
 		let answered: { data: HtmlFormData; notes?: OptionNote[]; timedOut?: boolean } | undefined;
 		try {

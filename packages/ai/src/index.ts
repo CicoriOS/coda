@@ -6,7 +6,6 @@ export * from "./auth-storage";
 export * from "./error/rate-limit";
 export * from "./images";
 export * from "./judgment";
-export * from "./speech";
 export * from "./transcription";
 export * from "./oneshot-retry";
 export * from "./provider-details";

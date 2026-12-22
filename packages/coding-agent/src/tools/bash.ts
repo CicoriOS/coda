@@ -118,7 +118,6 @@ import {
 import { cfgDisplayShellVisualization } from "../modes/settings";
 import { cfgSkillful } from "../session/settings";
 import { cfgWorktreeClone, ovnfsCommand } from "../task/settings";
-import { sessionShellSpeech } from "../tts/shell-speech";
 import { nativeShapingOff, shapeToolText, shapingExperiment } from "../spotlight";
 import { SPOTLIGHT_FULL_OUTPUT_MAX_BYTES } from "../spotlight/types";
 import type { SpotlightDetails } from "./details/spotlight";
@@ -1664,7 +1663,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							onWrite: noticeUrlWrites(notices),
 							toolCallId: options.toolCallId,
 						}).shellFilesystem(),
-						speech: sessionShellSpeech(this.session),
 						commands: this.#shellCommands(options.toolCommands, {
 							toolCallId: options.toolCallId,
 							// The job's own signal: the run outlives a call that returned when it was backgrounded.
@@ -2581,7 +2579,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						onWrite: noticeUrlWrites(pendingNotices),
 						toolCallId,
 					}).shellFilesystem(),
-					speech: sessionShellSpeech(this.session),
 					// The call is the run here: a tool command's approval prompt blocks it until answered.
 					commands: this.#shellCommands(toolCommandNameList, {
 						toolCallId,

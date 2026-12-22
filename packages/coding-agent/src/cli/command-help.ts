@@ -101,10 +101,6 @@ export const renderHelp = {
 	description: "Draw a session's entire thread through the production transcript pipeline (with repaint timing)",
 } satisfies CommandMetadata;
 
-export const sayHelp = {
-	description: "Synthesize text with the local TTS engine and play it through the speakers",
-} satisfies CommandMetadata;
-
 export const searchHelp = { description: "Search with the Chorus web model" } satisfies CommandMetadata;
 
 export const sessionHelp = {
@@ -113,7 +109,7 @@ export const sessionHelp = {
 } satisfies CommandMetadata;
 
 export const setupHelp = {
-	description: "Run onboarding setup or install dependencies for optional features",
+	description: "Run onboarding or check Python execution dependencies",
 } satisfies CommandMetadata;
 
 export const shellHelp = { description: "Interactive shell console" } satisfies CommandMetadata;

@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed spoken replies, `say`, the `tts` tool, `setup speech` and the ACP speech catalog.
 - Removed the tiny text worker, its ONNX and MLX launch paths, and device and precision settings.
 - Removed local title prewarming and worker-based title and memory completions. Both roles now use chat models.
 - Removed `tiny-models`, local inference API registration and SmolLM word completion. N-gram and macOS dictionary completion remain available.

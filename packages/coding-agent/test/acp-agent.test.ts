@@ -1377,61 +1377,6 @@ describe("ACP agent", () => {
 		await Bun.sleep(0);
 	});
 
-	it("lists role selectors for ACP mobile voice settings", async () => {
-		const harness = await createHarness();
-
-		const result = (await harness.agent.extMethod("speech.models.list", {})) as Record<string, unknown> & {
-			speechToText: { models: Array<{ value: string }> };
-			textToSpeech: {
-				models: Array<{ value: string; voices: unknown[] }>;
-				voices: unknown[];
-				speeds: Array<{ value: unknown }>;
-			};
-		};
-
-		expect(result).toMatchObject({
-			settings: {
-				speechToTextModel: "modelRoles.dictation",
-				textToSpeechModel: "modelRoles.speech",
-				textToSpeechVoice: "tts.localVoice",
-				speechVoice: "speech.voice",
-				textToSpeechSpeed: "tts.localSpeed",
-				speechSpeed: "speech.speed",
-			},
-			defaults: {
-				speechToTextModel: "local/parakeet-tdt-0.6b-v3",
-				textToSpeechModel: "local/phonon-31m",
-				voice: "harper",
-				speed: 1,
-			},
-			speechToText: {
-				setting: "modelRoles.dictation",
-				defaultValue: "local/parakeet-tdt-0.6b-v3",
-			},
-			textToSpeech: {
-				modelSetting: "modelRoles.speech",
-				voiceSetting: "tts.localVoice",
-				speechVoiceSetting: "speech.voice",
-				speedSetting: "tts.localSpeed",
-				speechSpeedSetting: "speech.speed",
-				defaultModel: "local/phonon-31m",
-				defaultVoice: "harper",
-				defaultSpeed: 1,
-				speedRange: { min: 0.8, max: 1.3 },
-			},
-		});
-		expect(result.speechToText.models).toContainEqual(
-			expect.objectContaining({ value: "local/nemotron-streaming-en-0.6b" }),
-		);
-		expect(result.textToSpeech.models.map(model => model.value)).toEqual(["local/phonon-31m"]);
-		expect(result.textToSpeech.models[0]?.voices).toEqual(result.textToSpeech.voices);
-		// Speed presets are numbers so clients can write them straight into the numeric settings.
-		expect(result.textToSpeech.speeds.map(speed => speed.value)).toEqual([0.8, 0.9, 1, 1.1, 1.2, 1.3]);
-
-		harness.abortController.abort();
-		await Bun.sleep(0);
-	});
-
 	it("accepts OMP extension methods and rejects unknown unprefixed methods", async () => {
 		const harness = await createHarness();
 

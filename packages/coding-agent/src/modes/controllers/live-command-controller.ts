@@ -3,7 +3,6 @@ import { batch } from "@oh-my-pi/pi-tui";
 import { logger, toError } from "@oh-my-pi/pi-utils";
 import { LiveSessionController, type LiveSessionControllerOptions, type LiveTranscript } from "../../live/controller";
 import { LIVE_MODEL } from "../../live/protocol";
-import { vocalizer } from "../../tts/vocalizer";
 import type { AssistantView, InteractiveModeContext } from "../types";
 import type { OverlayHandle } from "../../ui/shell";
 import { createLiveCallModel, type LiveCallModel, LiveVisualizer } from "../../ui/apps/live-visualizer";
@@ -45,7 +44,6 @@ export class LiveCommandController {
 	/** The visualizer in the composer's place; closing it brings the composer back. */
 	#visualizerHandle: OverlayHandle | undefined;
 	#animationInterval: NodeJS.Timeout | undefined;
-	#resumeVocalizer: (() => void) | undefined;
 	#assistantTranscript: AssistantView | undefined;
 	#assistantTranscriptTurn = 0;
 	#assistantTranscriptStartedAt = 0;
@@ -253,7 +251,6 @@ export class LiveCommandController {
 				stopKeys,
 			}),
 		);
-		this.#resumeVocalizer = vocalizer.suspend();
 		let frame = 0;
 		this.#animationInterval = setInterval(() => {
 			if (this.#visualizer !== visualizer) return;
@@ -281,8 +278,6 @@ export class LiveCommandController {
 			clearInterval(this.#animationInterval);
 			this.#animationInterval = undefined;
 		}
-		this.#resumeVocalizer?.();
-		this.#resumeVocalizer = undefined;
 		this.#visualizer = undefined;
 		const handle = this.#visualizerHandle;
 		this.#visualizerHandle = undefined;

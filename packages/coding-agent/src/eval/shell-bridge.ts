@@ -24,7 +24,6 @@ import type { ToolSession } from "../tools";
 import { owningSessionId } from "../tools/session-id";
 import { resolveToCwd } from "../tools/path-utils";
 import { readCgsExecutionSlotEnv } from "../extensibility/cgs-safeguard-hooks";
-import { sessionShellSpeech } from "../tts/shell-speech";
 import type { JsStatusEvent } from "./js/shared/types";
 
 /** Synthetic bridge name reserved for the `sh` helper across both runtimes. */
@@ -117,7 +116,6 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 				session.recordFileChange &&
 				(change => session.recordFileChange?.({ tool: "eval", ...shellChangeSnapshots(change) })),
 		}).shellFilesystem(),
-		speech: sessionShellSpeech(session),
 		commands,
 		// The sink's inline window is a bounded preview; collect the whole stream instead.
 		chunkThrottleMs: 0,

@@ -35,7 +35,6 @@ import * as binjaSettings from "../binja/settings";
 import * as mcpSettings from "../mcp/settings";
 import * as blobBrokerSettings from "../blob-broker/settings";
 import * as secretsSettings from "../secrets/settings";
-import * as ttsSettings from "../tts/settings";
 import * as sttSettings from "../stt/settings";
 import * as liveSettings from "../live/settings";
 import * as streamSettings from "../stream/settings";
@@ -89,7 +88,6 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 /** Domains listed immediately before `before` (a setting of a DOMAINS entry) instead of in DOMAINS order. */
 const PLACED_DOMAINS: readonly { domain: Readonly<Record<string, unknown>>; before: AnySetting }[] = [
 	{ domain: liveSettings, before: sessionSettings.cfgProvidersFetch },
-	{ domain: ttsSettings, before: sessionSettings.cfgProvidersFetch },
 ];
 
 let ordered: readonly AnySetting[] | undefined;

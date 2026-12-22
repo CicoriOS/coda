@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { vocalizer } from "@oh-my-pi/pi-coding-agent/tts/vocalizer";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { initTheme } from "../../../src/ui/theme/service";
 
@@ -46,28 +45,6 @@ describe("EventController aborted-turn working messages", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 		resetSettingsForTest();
-	});
-
-	it("preserves playback across internal continuations and clears it for a user message", async () => {
-		const { ctx } = createContext();
-		// Wiring the session's model source stops prior playback; only turn events are under test.
-		const controller = new EventController(ctx);
-		const clear = vi.spyOn(vocalizer, "clear").mockImplementation(() => {});
-
-		await controller.handleEvent(AGENT_START);
-		await controller.handleEvent({ type: "turn_start" });
-		expect(clear).not.toHaveBeenCalled();
-
-		await controller.handleEvent({
-			type: "message_start",
-			message: {
-				role: "user",
-				content: [{ type: "text", text: "new prompt" }],
-				attribution: "user",
-				timestamp: Date.now(),
-			},
-		});
-		expect(clear).toHaveBeenCalledTimes(1);
 	});
 
 	it("suppresses late intent-driven working-message updates while aborting", async () => {

@@ -7,7 +7,6 @@ import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings
 import { Composer } from "../src/ui/composer/composer";
 import { createInputHarness, type InputHarness } from "./helpers/input-harness";
 import { USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { vocalizer } from "@oh-my-pi/pi-coding-agent/tts/vocalizer";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import type { FileSlashCommand } from "@oh-my-pi/pi-coding-agent/extensibility/slash-commands";
 
@@ -1027,45 +1026,6 @@ describe("InputController escape behavior", () => {
 
 		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
 		expect(ctx.showUserMessageSelector).not.toHaveBeenCalled();
-	});
-
-	it("silences TTS before aborting an overlapping agent turn (#6118)", () => {
-		const clear = vi.spyOn(vocalizer, "clear").mockImplementation(() => {});
-		vi.spyOn(vocalizer, "isSpeaking").mockReturnValue(true);
-		const { ctx, spies } = createContext();
-		const pauseLoop = vi.fn();
-		ctx.loopModeEnabled = true;
-		ctx.pauseLoop = pauseLoop;
-		mutableSessionState(ctx).isStreaming = true;
-		const controller = new InputController(ctx);
-
-		controller.setupKeyHandlers();
-		controller.handleInterrupt();
-
-		expect(clear).toHaveBeenCalledTimes(1);
-		expect(pauseLoop).not.toHaveBeenCalled();
-		expect(spies.abort).not.toHaveBeenCalled();
-	});
-
-	it("silences a still-audible vocalizer on Esc instead of opening the tree selector (#4521)", () => {
-		const clear = vi.spyOn(vocalizer, "clear").mockImplementation(() => {});
-		const isSpeaking = vi.spyOn(vocalizer, "isSpeaking").mockReturnValue(true);
-		const { ctx, spies } = createContext();
-		const controller = new InputController(ctx);
-
-		controller.setupKeyHandlers();
-		controller.handleInterrupt();
-
-		expect(clear).toHaveBeenCalledTimes(1);
-		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
-		expect(ctx.showUserMessageSelector).not.toHaveBeenCalled();
-		expect(spies.resetDisplay).not.toHaveBeenCalled();
-
-		// A second Esc after silence must NOT immediately fire the double-Esc
-		// gesture — the first press consumed the arm.
-		isSpeaking.mockReturnValue(false);
-		controller.handleInterrupt();
-		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
 	});
 });
 

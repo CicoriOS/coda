@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Removed the speech synthesis API and its dedicated provider clients.
 - Removed direct decision-model clients. Typed judgments now use chat models.
 - Removed obsolete gateway request schemas, the OpenRouter generation lookup, the xAI endpoint default and local AWS profile discovery.
 - Image generation now uses only the configured Codex or Gemini CLI channel, without image model discovery or fallback to upstream hosts.

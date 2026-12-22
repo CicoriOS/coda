@@ -442,45 +442,6 @@ function pathMatchesPrefix(cwd: string, prefix: string): boolean {
 	return pathIsWithinLexical(normalizePathPrefix(prefix), path.resolve(cwd));
 }
 
-/**
- * Phonon voice replacing each retired Kokoro voice family, keyed by Kokoro's
- * accent/gender prefix (`af_heart` → American female → `harper`).
- */
-const PHONON_VOICE_FOR_KOKORO_PREFIX: Record<string, string> = {
-	af_: "harper",
-	am_: "easton",
-	bf_: "maeve",
-	bm_: "edwin",
-};
-
-/**
- * Local TTS moved from Kokoro-82M to Phonon 31M: rewrite configured Kokoro
- * voice ids (`tts.localVoice`, `speech.voice`) to the Phonon voice of the same
- * accent and gender, and a `local/kokoro` speech role to `local/phonon-31m`.
- * Handles nested and quoted-dotted sources.
- */
-function migrateKokoroSpeechSettings(raw: RawSettings): void {
-	const phononVoice = (value: unknown): string | undefined =>
-		typeof value === "string" ? PHONON_VOICE_FOR_KOKORO_PREFIX[value.slice(0, 3)] : undefined;
-	const phononRole = (value: unknown): unknown =>
-		value === "local/kokoro"
-			? "local/phonon-31m"
-			: Array.isArray(value)
-				? value.map(entry => (entry === "local/kokoro" ? "local/phonon-31m" : entry))
-				: value;
-	const leaves: Array<[root: string, leaf: string, migrate: (value: unknown) => unknown]> = [
-		["tts", "localVoice", value => phononVoice(value) ?? value],
-		["speech", "voice", value => phononVoice(value) ?? value],
-		["modelRoles", "speech", phononRole],
-	];
-	for (const [root, leaf, migrate] of leaves) {
-		const rootObj = raw[root];
-		if (isRecord(rootObj) && leaf in rootObj) rootObj[leaf] = migrate(rootObj[leaf]);
-		const dotted = `${root}.${leaf}`;
-		if (dotted in raw) raw[dotted] = migrate(raw[dotted]);
-	}
-}
-
 function stringArrayFromUnknown(value: unknown): string[] {
 	if (typeof value === "string") return [value];
 	if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
@@ -3651,8 +3612,6 @@ export class Settings {
 			value => typeof value === "number" && Number.isFinite(value),
 		);
 
-		migrateKokoroSpeechSettings(raw);
-
 		// BM25 tool discovery removal: tools.discoveryMode / tools.essentialOverride /
 		// mcp.discoveryMode / mcp.discoveryDefaultServers are gone with no
 		// replacement (`tools.commands` stays at its own default). Dead keys are
@@ -3743,13 +3702,6 @@ export class Settings {
 			if (orderedImageSelectors.length > 0) {
 				setRoleChain("image", dedupe([...orderedImageSelectors, ...roleDefaultModels().image]));
 			}
-
-			const legacyTtsProvider = legacy(providerSettings, "tts", "providers.tts");
-			const speechSelector =
-				legacyTtsProvider === "local" || legacyTtsProvider === "xai" || legacyTtsProvider === "deepinfra"
-					? bundledSelector(legacyTtsProvider, model => (modelKind(model) === "tts" ? model.id : undefined))
-					: undefined;
-			if (speechSelector) setRoleChain("speech", [speechSelector]);
 
 			const legacySttModel = legacy(sttSettings, "modelName", "stt.modelName");
 			const dictationSelector =
