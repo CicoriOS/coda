@@ -60,6 +60,37 @@ describe("issue #3569 fresh launch default role from extension provider", () => 
 		});
 	};
 
+	test("removes signed-out extension models before a UI binds to the session", async () => {
+		const authStorage = createInMemoryAuthStorage();
+		authStoragesToClose.push(authStorage);
+		const modelRegistry = new ModelRegistry(authStorage);
+		const { resolve, promise } = Promise.withResolvers<() => void>();
+		const { session } = await createAgentSession({
+			cwd: tempDir,
+			agentDir: tempDir,
+			authStorage,
+			modelRegistry,
+			settings: Settings.isolated(),
+			sessionManager: SessionManager.inMemory(),
+			disableExtensionDiscovery: true,
+			extensions: [pi => {
+				resolve(() => pi.unregisterProvider("runtime-provider"));
+				return providerExtension(pi);
+			}],
+			enableMCP: false,
+			enableLsp: false,
+			toolNames: ["read"],
+		});
+		try {
+			expect(modelRegistry.find("runtime-provider", "runtime-model")?.id).toBe("runtime-model");
+			const logout = await promise;
+			logout();
+			expect(modelRegistry.find("runtime-provider", "runtime-model")).toBeUndefined();
+		} finally {
+			await session.dispose();
+		}
+	});
+
 	test("honors modelRoles.default pointing at an extension model when a bundled provider key is present", async () => {
 		const bundledOpenAiDefault = getFixtureModel("openai", "gpt-5.5");
 		if (!bundledOpenAiDefault) {

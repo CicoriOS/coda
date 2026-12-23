@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Signing out in a headless SDK session now removes the account’s models immediately.
 - Models without a vendor label on the shared channel appear under Cicori Chorus instead of OpenAI.
 - Usage reports and status indicators follow the interface language. Wide account limit labels align by terminal column.
 - RPC session listeners now receive Instant quota exhaustion events. The switch confirmation uses the Main Agent’s display name.

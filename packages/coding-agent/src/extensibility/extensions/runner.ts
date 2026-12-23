@@ -944,6 +944,13 @@ export class ExtensionRunner {
 			getModel: () => this.#getModel(),
 		});
 		this.runtime.getShortcutConflict = (shortcut, extensionPath) => this.getShortcutConflict(shortcut, extensionPath);
+		// Headless SDK sessions can sign in and out without binding UI actions.
+		this.runtime.registerProvider = (name, config, sourceId) => {
+			this.modelRegistry.registerProvider(name, config, sourceId);
+		};
+		this.runtime.unregisterProvider = name => {
+			this.modelRegistry.unregisterProvider(name);
+		};
 	}
 
 	/**
@@ -1020,12 +1027,6 @@ export class ExtensionRunner {
 		this.runtime.setServiceTier = actions.setServiceTier ?? throwUnsupportedServiceTierAction;
 		this.runtime.getSessionName = actions.getSessionName;
 		this.runtime.setSessionName = actions.setSessionName;
-		this.runtime.registerProvider = (name, config, sourceId) => {
-			this.modelRegistry.registerProvider(name, config, sourceId);
-		};
-		this.runtime.unregisterProvider = name => {
-			this.modelRegistry.unregisterProvider(name);
-		};
 
 		// Context actions (required)
 		this.#getModel = contextActions.getModel;
