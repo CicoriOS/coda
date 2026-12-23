@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import * as BedrockProvider from "@oh-my-pi/pi-ai/providers/amazon-bedrock";
-import { setBedrockProviderModule, streamBedrock } from "@oh-my-pi/pi-ai/providers/register-builtins";
+import * as gemini from "@oh-my-pi/pi-ai/providers/google-gemini-cli";
+import { streamGoogleGeminiCli } from "@oh-my-pi/pi-ai/providers/register-builtins";
 import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai/types";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { iterateWithIdleTimeout } from "@oh-my-pi/pi-ai/utils/idle-iterator";
@@ -21,15 +21,15 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 // virtualized CI runner cannot make a single scheduling hiccup span a full
 // idle budget.
 
-// The transport override is process-global: put the built-in back so later files stream for real.
-afterEach(() => setBedrockProviderModule(BedrockProvider));
 
-function createModel(): Model<"bedrock-converse-stream"> {
+afterEach(() => vi.restoreAllMocks());
+
+function createModel(): Model<"google-gemini-cli"> {
 	return buildModel({
-		id: "mock-bedrock",
-		name: "Mock Bedrock",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
+		id: "mock-gemini",
+		name: "Mock Gemini",
+		api: "google-gemini-cli",
+		provider: "cgs-antigravity",
 		baseUrl: "https://example.invalid",
 		reasoning: false,
 		input: ["text"],
@@ -43,9 +43,9 @@ function createAssistantMessage(): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [{ type: "text", text: "ok" }],
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		model: "mock-bedrock",
+		api: "google-gemini-cli",
+		provider: "cgs-antigravity",
+		model: "mock-gemini",
 		usage: {
 			input: 0,
 			output: 0,
@@ -142,23 +142,21 @@ describe("idle watchdog local-work deferral (issue #4593)", () => {
 		}
 		const source = new ProbedStream();
 		let providerSignal: AbortSignal | undefined;
-		setBedrockProviderModule({
-			streamBedrock: (_model, _context, options) => {
-				providerSignal = options.signal;
-				void (async () => {
-					const partial = createAssistantMessage();
-					source.push({ type: "start", partial });
-					source.push({ type: "text_delta", contentIndex: 0, delta: "running a local tool", partial });
-					// Server-driven local tool run: no events flow while the
-					// tracked work is pending.
-					await source.trackLocalWork(workDone.promise);
-					source.push({ type: "done", reason: "stop", message: createAssistantMessage() });
-				})();
-				return source;
-			},
+		vi.spyOn(gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+			providerSignal = options?.signal;
+			void (async () => {
+				const partial = createAssistantMessage();
+				source.push({ type: "start", partial });
+				source.push({ type: "text_delta", contentIndex: 0, delta: "running a local tool", partial });
+				// Server-driven local tool run: no events flow while the
+				// tracked work is pending.
+				await source.trackLocalWork(workDone.promise);
+				source.push({ type: "done", reason: "stop", message: createAssistantMessage() });
+			})();
+			return source;
 		});
 
-		const stream = streamBedrock(createModel(), baseContext, { streamIdleTimeoutMs: 50 });
+		const stream = streamGoogleGeminiCli(createModel(), baseContext, { streamIdleTimeoutMs: 50 });
 		const result = await stream.result();
 
 		expect(providerSignal?.aborted).toBe(false);
@@ -183,21 +181,19 @@ describe("idle watchdog local-work deferral (issue #4593)", () => {
 		};
 		vi.useFakeTimers();
 		try {
-			setBedrockProviderModule({
-				streamBedrock: (_model, _context, options) => {
-					providerSignal = options.signal;
-					void (async () => {
-						const partial = createAssistantMessage();
-						source.push({ type: "start", partial });
-						source.push({ type: "text_delta", contentIndex: 0, delta: "running a local tool", partial });
-						await source.trackLocalWork(toolDone.promise);
-						await replyReady.promise;
-						source.push({ type: "done", reason: "stop", message: createAssistantMessage() });
-					})();
-					return source;
-				},
-			});
-			const resultPromise = streamBedrock(createModel(), baseContext, { streamIdleTimeoutMs: idleMs }).result();
+			vi.spyOn(gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+				providerSignal = options?.signal;
+				void (async () => {
+					const partial = createAssistantMessage();
+					source.push({ type: "start", partial });
+					source.push({ type: "text_delta", contentIndex: 0, delta: "running a local tool", partial });
+					await source.trackLocalWork(toolDone.promise);
+					await replyReady.promise;
+					source.push({ type: "done", reason: "stop", message: createAssistantMessage() });
+				})();
+				return source;
+		});
+			const resultPromise = streamGoogleGeminiCli(createModel(), baseContext, { streamIdleTimeoutMs: idleMs }).result();
 			await settle();
 
 			// The tool result goes upstream 100 ms before the pre-tool deadline...
@@ -232,20 +228,18 @@ describe("idle watchdog local-work deferral (issue #4593)", () => {
 		};
 		vi.useFakeTimers();
 		try {
-			setBedrockProviderModule({
-				streamBedrock: (_model, _context, options) => {
-					providerSignal = options.signal;
-					void (async () => {
-						const partial = createAssistantMessage();
-						source.push({ type: "start", partial });
-						source.push({ type: "text_delta", contentIndex: 0, delta: "running a local tool", partial });
-						await source.trackLocalWork(toolDone.promise);
-						// The provider never answers the tool result.
-					})();
-					return source;
-				},
-			});
-			const resultPromise = streamBedrock(createModel(), baseContext, { streamIdleTimeoutMs: idleMs }).result();
+			vi.spyOn(gemini, "streamGoogleGeminiCli").mockImplementation((_model, _context, options) => {
+				providerSignal = options?.signal;
+				void (async () => {
+					const partial = createAssistantMessage();
+					source.push({ type: "start", partial });
+					source.push({ type: "text_delta", contentIndex: 0, delta: "running a local tool", partial });
+					await source.trackLocalWork(toolDone.promise);
+					// The provider never answers the tool result.
+				})();
+				return source;
+		});
+			const resultPromise = streamGoogleGeminiCli(createModel(), baseContext, { streamIdleTimeoutMs: idleMs }).result();
 			await settle();
 
 			vi.advanceTimersByTime(idleMs - 100);

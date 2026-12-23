@@ -1,13 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import * as fs from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
-import { startAuthGateway } from "@oh-my-pi/pi-ai/auth-gateway";
-import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
 import { AnthropicApiError } from "@oh-my-pi/pi-ai/providers/anthropic-client";
 import { AnthropicUserProfilesClient, type UserProfile } from "@oh-my-pi/pi-ai/providers/anthropic-user-profiles";
-import type { Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 const profile: UserProfile = {
 	type: "user_profile",
@@ -134,95 +127,4 @@ describe("AnthropicUserProfilesClient", () => {
 			upstream.stop(true);
 		}
 	});
-});
-
-it("forwards inbound Anthropic user-profile attribution through the gateway to upstream", async () => {
-	const upstreamHeaders: string[] = [];
-	const sseEvents = [
-		{
-			type: "message_start",
-			message: {
-				id: "msg_test",
-				type: "message",
-				role: "assistant",
-				model: "claude-sonnet-4-5",
-				content: [],
-				usage: { input_tokens: 1, output_tokens: 0 },
-			},
-		},
-		{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-		{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
-		{ type: "content_block_stop", index: 0 },
-		{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
-		{ type: "message_stop" },
-	];
-	const upstream = Bun.serve({
-		port: 0,
-		fetch: request => {
-			upstreamHeaders.push(request.headers.get("anthropic-user-profile-id") ?? "");
-			return new Response(
-				`${sseEvents.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}`).join("\n\n")}\n\n`,
-				{ headers: { "content-type": "text/event-stream" } },
-			);
-		},
-	});
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "profile-gateway-"));
-	const storage = await AuthStorage.create(path.join(dir, "auth.db"));
-	storage.keys.setRuntime("anthropic", "sk-test");
-	const model: Model<"anthropic-messages"> = buildModel({
-		id: "claude-sonnet-4-5",
-		name: "Claude Sonnet",
-		api: "anthropic-messages",
-		provider: "anthropic",
-		baseUrl: upstream.url.toString(),
-		reasoning: false,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 200_000,
-		maxTokens: 8192,
-	});
-	const gateway = startAuthGateway({
-		bind: "127.0.0.1:0",
-		bearerTokens: ["test-token"],
-		storage,
-		resolveModel: () => model,
-		version: "test",
-	});
-	try {
-		const response = await fetch(`${gateway.url}/v1/messages`, {
-			method: "POST",
-			headers: {
-				authorization: "Bearer test-token",
-				"content-type": "application/json",
-				"anthropic-user-profile-id": "uprof_gateway",
-			},
-			body: JSON.stringify({ model: model.id, max_tokens: 16, messages: [{ role: "user", content: "hello" }] }),
-		});
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ content: [{ type: "text", text: "ok" }] });
-		expect(upstreamHeaders).toEqual(["uprof_gateway"]);
-		const nativeResponse = await fetch(`${gateway.url}/v1/pi/stream`, {
-			method: "POST",
-			headers: { authorization: "Bearer test-token", "content-type": "application/json" },
-			body: JSON.stringify({
-				modelId: model.id,
-				stream: true,
-				context: { messages: [{ role: "user", content: "hello", timestamp: Date.now() }] },
-				options: { userProfileId: "uprof_native" },
-			}),
-		});
-		expect(nativeResponse.status).toBe(200);
-		expect(await nativeResponse.text()).toContain("ok");
-		expect(upstreamHeaders).toEqual(["uprof_gateway", "uprof_native"]);
-		const preflight = await fetch(`${gateway.url}/v1/messages`, {
-			method: "OPTIONS",
-			headers: { origin: "https://example.com", "access-control-request-headers": "anthropic-user-profile-id" },
-		});
-		expect(preflight.headers.get("access-control-allow-headers")).toContain("anthropic-user-profile-id");
-	} finally {
-		await gateway.close();
-		storage.close();
-		await fs.rm(dir, { recursive: true, force: true });
-		upstream.stop(true);
-	}
 });

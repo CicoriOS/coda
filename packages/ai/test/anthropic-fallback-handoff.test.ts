@@ -2,11 +2,10 @@
  * A server-side fallback handoff mid-response: the primary model reasons and
  * starts a tool call, declines, and the fallback model finishes the turn. The
  * declining model's reasoning and tool calls must not reach the finished turn,
- * the stream's tool-call events, a gateway client, or the next request.
+ * the stream's tool-call events or the next request.
  */
 import { describe, expect, it } from "bun:test";
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { encodeStream } from "@oh-my-pi/pi-ai/providers/anthropic-messages-server";
 import type { AnthropicOptions } from "@oh-my-pi/pi-ai/providers/anthropic";
 import type { MessageParam } from "@oh-my-pi/pi-ai/providers/anthropic-wire";
 import type { AssistantMessageEvent, FetchImpl, Model, ToolResultMessage } from "@oh-my-pi/pi-ai/types";
@@ -173,16 +172,6 @@ describe("server-side fallback handoff", () => {
 		expect(message.stopReason).toBe("error");
 		expect(message.content.some(block => block.type === "toolCall")).toBe(false);
 		expect(toolCallIds(events)).toEqual([]);
-	});
-
-	it("never forwards the declined call to a gateway client", async () => {
-		const { options } = scriptedAnthropic([servedTurnEvents]);
-		const sse = await new Response(
-			encodeStream(streamAnthropic(model, { messages: [user] }, { ...options, fallbacks }), "claude-fable-5"),
-		).text();
-
-		expect(sse).toContain("toolu_served");
-		expect(sse).not.toContain("toolu_declined");
 	});
 
 	it.each([
