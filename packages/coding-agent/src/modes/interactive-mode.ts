@@ -2,7 +2,7 @@
  * Interactive mode for the coding agent.
  * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
  */
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { isMainland, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { type Agent, AgentBusyError, type AgentMessage, agentPauseGate, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
@@ -2370,7 +2370,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		const hookCommands: SlashCommand[] = (
 			this.session.extensionRunner?.getRegisteredCommands(BUILTIN_SLASH_COMMAND_RESERVED_NAMES) ?? []
-		).filter(cmd => cmd.name !== "conduit" || !Reflect.get(globalThis, Symbol.for("cicori.mainland"))).map(cmd => ({
+		).filter(cmd => !isMainland() || (cmd.name !== "conduit" && cmd.name !== "language")).map(cmd => ({
 			name: cmd.name,
 			description: cmd.description ?? "(hook command)",
 			icon: slashCommandIcon("extension"),

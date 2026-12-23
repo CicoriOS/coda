@@ -1,5 +1,5 @@
 import { clearSubmittedText } from "./helpers/draft";
-import { CHORUS, codaLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { CATALOG_LOCALES, CHORUS, codaLocale, isCatalogLocale, isMainland, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { cfgCodaLocale } from "../modes/settings";
 import { journalJudgmentUsage, resolveJudge } from "../judgment";
 import type { AgentSession } from "../session/agent-session";
@@ -580,14 +580,15 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "language",
 		get description() { return t("coda.language.description"); },
-		inlineHint: "system | zh-Hans | en",
+		inlineHint: ["system", ...CATALOG_LOCALES].join(" | "),
 		allowArgs: true,
 		handleTui: async (command, runtime) => {
 			const { ctx } = runtime;
 			const value = command.args.trim();
 			clearSubmittedText(runtime);
-			if (value !== "system" && value !== "zh-Hans" && value !== "en") {
-				ctx.showStatus(t("coda.language.current", { locale: codaLocale() }));
+			if (isMainland()) return;
+			if (value !== "system" && !isCatalogLocale(value)) {
+				ctx.showStatus(t("coda.language.current", { locale: codaLocale(), options: ["system", ...CATALOG_LOCALES].join(" | ") }));
 				return;
 			}
 			cfgCodaLocale.set(ctx.settings, value);

@@ -9,7 +9,7 @@
  * (`styles/panels/usage-dashboard.ts`): provider cards in columns, a
  * width-fitted calendar, the classic report under Details.
  */
-import { codaLocale, formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { resolveUsedFraction, type UsageReport } from "@oh-my-pi/pi-ai";
 import { type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan, TspTableColumn, TspText, TspTone } from "@oh-my-pi/pi-wire";
@@ -43,13 +43,13 @@ import {
 	resetLabel,
 	shortDate,
 	type UsageDashboardModel,
+	weekdayLabels,
 } from "./usage-dashboard-model";
 import { keyTitle } from "../../styles/panels/common";
 import { actionKeyId, cancelKbd } from "../../keys/hints";
 
 /** Weeks the native calendar covers (a year). */
 const CALENDAR_WEEKS = 53;
-const CALENDAR_ROW_LABELS = { en: ["M", "", "W", "", "F", "", ""], "zh-Hans": ["一", "", "三", "", "五", "", ""] };
 
 const STATUS_DOT: Readonly<Record<NonNullable<LimitStatus>, { token: string; label: string }>> = {
 	exhausted: { token: "error", get label() { return tr("coda.usage.exhausted"); } },
@@ -373,7 +373,7 @@ function Heatmap(props: {
 			kind="heatmap"
 			cells={calendar.cells.map(days => days.map(level => (level === null ? null : level / 4)))}
 			cols={cols}
-			rows={CALENDAR_ROW_LABELS[codaLocale()]}
+			rows={weekdayLabels().map((day, i) => i < 5 && i % 2 === 0 ? day : "")}
 			tips={tips}
 			token="accent"
 			summary={props.summary}

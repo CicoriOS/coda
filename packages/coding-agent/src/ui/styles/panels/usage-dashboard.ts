@@ -6,7 +6,7 @@
  * providers on one line, then draws the activity calendar to the width;
  * Details shows the classic report. The wheel scrolls two rows a notch.
  */
-import { codaLocale, formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
 import { fgSgr } from "@oh-my-pi/pi-tui/theme/color";
@@ -25,6 +25,7 @@ import {
 	type ProviderCard,
 	pressureTone,
 	type UsageDashboardModel,
+	weekdayLabels,
 } from "../../overlays/panels/usage-dashboard-model";
 import { bindingGlyph, boxRows, keyGlyph, selectNavGlyphs, termOf } from "./common";
 
@@ -32,7 +33,6 @@ const CARD_MIN_WIDTH = 32;
 const CARD_GUTTER = 3;
 const CARD_MIN_BAR_WIDTH = 12;
 const CARD_MAX_LABEL_LINES = 2;
-const DAY_LABELS = { en: "MTWTFSS", "zh-Hans": "一二三四五六日" };
 /** `NN%` right-aligned in five cells. */
 const PCT_WIDTH = 5;
 
@@ -200,7 +200,7 @@ function calendarLines(theme: Theme, model: UsageDashboardModel, inner: number):
 	}
 	const points = model.activity;
 	if (!points) return [theme.fg("dim", tr("coda.usage.loadingHistory"))];
-	const days = DAY_LABELS[codaLocale()];
+	const days = weekdayLabels();
 	const labelWidth = visibleWidth(days[0]!) + 1;
 	const weeks = Math.max(4, Math.min(53, Math.floor((inner - labelWidth) / 2)));
 	const calendar = buildCalendar(points, weeks, model.now());

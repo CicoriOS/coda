@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Coda supports nine interface languages, defaults to Simplified Chinese when no system language is available, and locks mainland accounts to Simplified Chinese.
+
 - Model tabs skip empty categories. Titles use ◇, and links, shortcuts and context counters use a contrasting regional color.
 - Settings, session and model pickers, review panels and command feedback now follow the interface language.
 - First launch goes straight to Chorus: Enter starts sign-in and Esc exits without completing setup.

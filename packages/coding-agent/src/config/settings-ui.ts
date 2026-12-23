@@ -1,4 +1,4 @@
-import { catalogText, t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { catalogText, isMainland, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { SETTING_TABS, type SettingsDisplayEntry, type SettingsHost } from "./settings-defs";
 import { isSettingsInitialized, Settings, settings } from "./settings";
 import { orderedSettings } from "./all-settings";
@@ -26,6 +26,7 @@ function whenSettings(test: (settings: Settings) => boolean): () => boolean {
 }
 
 const CONDITIONS: Record<string, () => boolean> = {
+	international: () => !isMainland(),
 	macOS: () => process.platform === "darwin",
 	hasImageProtocol: () => terminalCapabilities().images !== null,
 	nativeRendering: () => nativeRendering(),

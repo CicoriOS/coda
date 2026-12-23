@@ -249,18 +249,34 @@ export function buildProviderCards(
 // ─── Activity calendar ───────────────────────────────────────────────────────
 
 function calendarFormats(locale: string) {
+	const weekday = new Intl.DateTimeFormat(locale, { weekday: "narrow" });
 	const month = new Intl.DateTimeFormat(locale, { month: "short" });
 	return {
+		weekdays: Array.from({ length: 7 }, (_, i) => weekday.format(new Date(2024, 0, i + 1))),
 		months: Array.from({ length: 12 }, (_, i) => month.format(new Date(2024, i, 1))),
 		day: new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }),
 		date: new Intl.DateTimeFormat(locale, { year: "numeric", day: "numeric", month: "short" }),
 		count: new Intl.NumberFormat(locale === "en-GB" ? "en-US" : locale, { notation: "compact", maximumFractionDigits: 1 }),
 	};
 }
-const formats = { en: calendarFormats("en-GB"), "zh-Hans": calendarFormats("zh-Hans") };
+const formats: Record<string, CalendarFormats> = {};
+interface CalendarFormats {
+	weekdays: string[];
+	months: string[];
+	day: Intl.DateTimeFormat;
+	date: Intl.DateTimeFormat;
+	count: Intl.NumberFormat;
+}
+function currentFormats() {
+	const locale = codaLocale();
+	return formats[locale] ??= calendarFormats(locale === "en" ? "en-GB" : locale);
+}
+export function weekdayLabels(): readonly string[] {
+	return currentFormats().weekdays;
+}
 
 export function calendarDate(date: Date): string {
-	return formats[codaLocale()].date.format(date);
+	return currentFormats().date.format(date);
 }
 
 export function localIso(date: Date): string {
@@ -278,7 +294,7 @@ function startOfDay(ms: number): Date {
 
 /** `Mon 28 Sep`. */
 export function shortDate(date: Date): string {
-	return formats[codaLocale()].day.format(date).replace(",", "");
+	return currentFormats().day.format(date).replace(",", "");
 }
 
 /** Monday-first week columns ending with today's week. */
@@ -316,7 +332,7 @@ export function buildCalendar(points: readonly DailyActivityPoint[], weeks: numb
 	let month = -1;
 	for (let week = 0; week < weeks; week++) {
 		const monday = addDays(start, week * 7);
-		monthLabels.push(monday.getMonth() !== month ? formats[codaLocale()].months[monday.getMonth()] : undefined);
+		monthLabels.push(monday.getMonth() !== month ? currentFormats().months[monday.getMonth()] : undefined);
 		month = monday.getMonth();
 		for (let day = 0; day < 7; day++) {
 			const date = addDays(monday, day);
@@ -394,7 +410,7 @@ export function activityFigures(points: readonly DailyActivityPoint[], calendar:
 
 const WHOLE_DOLLARS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 export function compactCount(count: number): string {
-	return formats[codaLocale()].count.format(count);
+	return currentFormats().count.format(count);
 }
 
 /** `$1,234 · 5.6K requests`. */
