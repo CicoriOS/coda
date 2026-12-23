@@ -4,6 +4,7 @@
 // 2. Two-stage outbound redaction & mandatory <system-reminder> on input, tool_result, and context hooks.
 // 3. 10-slot in-memory secret vault (`sensitive_input` tool + `CICORI_SLOT_1..10` execution env).
 
+import { codaLocale, translator, type CodaMessage, type Translate } from "../../packages/utils/src/coda-i18n";
 import { randomUUID } from "node:crypto";
 import { isInstantModelSelector } from "../../packages/connect/src/instant-model.ts";
 import { inference, newInference } from "../../packages/connect/src/providers/inference.ts";
@@ -429,10 +430,6 @@ function resolveLiveUi(ctx: { hasUI?: boolean; ui?: SafeguardUi }): SafeguardUi 
   return fallback ?? null;
 }
 
-function isChineseLanguage(language: string | null | undefined): boolean {
-  return typeof language === "string" && /^zh\b|chinese/i.test(language.trim());
-}
-
 function readSafeguardLanguage(options: RegisterSafeguardOptions): string | null {
   if (options.getSafeguardLanguage) return options.getSafeguardLanguage();
   const value = Reflect.get(globalThis, CGS_SAFEGUARD_LANGUAGE_KEY);
@@ -518,56 +515,36 @@ async function confirmWithAuthoritativeDeadline(
   }
 }
 
-function formatSafeguardCardContent(details: SafeguardCardDetails, zh = false): string {
+function guardTranslator(options: RegisterSafeguardOptions) {
+  // Canvas can supply its UI language; terminal clients use the live Coda preference.
+  const language = readSafeguardLanguage(options);
+  return translator(language ? (/^zh\b|chinese/i.test(language) ? "zh-Hans" : "en") : codaLocale());
+}
+
+function formatSafeguardCardContent(details: SafeguardCardDetails, t: Translate): string {
+  const brand = "Safeguard";
   if (details.kind === "redaction") {
-    const labelText = details.labels.length > 0 ? details.labels.join(", ") : zh ? "敏感路径" : "sensitive path";
-    const where =
-      details.source === "input"
-        ? zh
-          ? "用户输入"
-          : "user input"
-        : zh
-          ? `${details.toolName || "未知"} 工具输出`
-          : `${details.toolName || "unknown"} tool output`;
-    return zh
-      ? `**Safeguard · 已本地脱敏 ${where}**（${labelText}）；明文未进入模型上下文。`
-      : `**Safeguard · Locally redacted ${where}** (${labelText}); plaintext did not enter model context.`;
+    const labels = details.labels.length > 0 ? details.labels.join(", ") : t("coda.guard.path");
+    const where = details.source === "input" ? t("coda.guard.input")
+      : t("coda.guard.output", { tool: details.toolName || t("coda.guard.unknown") });
+    return t("coda.guard.local", { brand, where, labels });
   }
-  const head = zh
-    ? details.outcome === "approved"
-      ? `**Safeguard · 已放行 \`${details.toolName}\`**`
-      : details.outcome === "confirmed"
-        ? `**Safeguard · 用户已确认 \`${details.toolName}\`**`
-        : `**Safeguard · 已拦截 \`${details.toolName}\`**${
-            details.humanReview === "timeout"
-              ? "（15 秒超时自动拒绝）"
-              : details.humanReview === "no_ui"
-                ? "（无交互界面）"
-                : "（已拒绝）"
-          }`
-    : details.outcome === "approved"
-      ? `**Safeguard · Approved \`${details.toolName}\`**`
-      : details.outcome === "confirmed"
-        ? `**Safeguard · Confirmed by user \`${details.toolName}\`**`
-        : `**Safeguard · Blocked \`${details.toolName}\`**${
-            details.humanReview === "timeout"
-              ? " (auto-denied after 15s timeout)"
-              : details.humanReview === "no_ui"
-                ? " (no interactive UI)"
-                : " (denied)"
-          }`;
-  const lines = [head, `${zh ? "原因" : "Reason"}: ${details.reason}`];
+  const key = details.outcome === "approved" ? "coda.guard.approved"
+    : details.outcome === "confirmed" ? "coda.guard.confirmed"
+    : details.humanReview === "timeout" ? "coda.guard.timeout"
+    : details.humanReview === "no_ui" ? "coda.guard.noUi" : "coda.guard.denied";
+  const lines = [t(key, { brand, tool: details.toolName }), t("coda.guard.reason", { reason: details.reason })];
   if (details.triggerReasons.length > 0) {
-    lines.push(`${zh ? "触发规则" : "Triggered rules"}: ${details.triggerReasons.join(", ")}`);
+    lines.push(t("coda.guard.rules", { rules: details.triggerReasons.join(", ") }));
   }
   return lines.join("\n");
 }
 
-function emitSafeguardCard(pi: SafeguardExtensionApi, details: SafeguardCardDetails, zh = false): void {
+function emitSafeguardCard(pi: SafeguardExtensionApi, details: SafeguardCardDetails, t: Translate): void {
   try {
     pi.sendMessage?.({
       customType: "cgs-safeguard",
-      content: formatSafeguardCardContent(details, zh),
+      content: formatSafeguardCardContent(details, t),
       display: true,
       excludeFromContext: true,
       details,
@@ -597,7 +574,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
   let recentUserIntent = "";
   let pendingUserReminder = false;
   let pendingInputRedaction: { labels: string[]; redactedCount: number } | null = null;
-  const reportSuggestion = createReportSuggestion(options.reportHandler, () => isChineseLanguage(readSafeguardLanguage(options)));
+  const reportSuggestion = createReportSuggestion(options.reportHandler);
 
   if (pi.registerTool) {
     pi.registerTool(
@@ -655,13 +632,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
     if (!redacted.redacted) return undefined;
     pendingUserReminder = true;
     pendingInputRedaction = { labels: redacted.reasons, redactedCount: redacted.reasons.length };
-    const zh = isChineseLanguage(readSafeguardLanguage(options));
-    resolveLiveUi(ctx)?.notify(
-      zh
-        ? "敏感数据已由 Safeguard 在本地打码脱敏；明文未进入模型上下文。"
-        : "Sensitive data was locally redacted by Safeguard; plaintext did not enter model context.",
-      "warning",
-    );
+    resolveLiveUi(ctx)?.notify(guardTranslator(options)("coda.guard.redacted", { brand: "Safeguard" }), "warning");
     return { text: appendSafeguardReminder(redacted.text) };
   });
 
@@ -705,7 +676,6 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
 
     if (!Array.isArray(event?.content)) {
       if (sensitivePath) {
-        const zh = isChineseLanguage(readSafeguardLanguage(options));
         emitSafeguardCard(
           pi,
           {
@@ -716,7 +686,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
             labels: [],
             sensitivePath: true,
           },
-          zh,
+          guardTranslator(options),
         );
         return { additionalContext: SAFEGUARD_SYSTEM_REMINDER };
       }
@@ -740,7 +710,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
         labels: res.reasons,
         ...(sensitivePath ? { sensitivePath: true } : {}),
       },
-      isChineseLanguage(readSafeguardLanguage(options)),
+      guardTranslator(options),
     );
     return {
       ...(res.redacted ? { content: res.content } : {}),
@@ -779,9 +749,11 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
 
     let finalDecision: AuditOutputResult | null = null;
     let lastFailure = "Safeguard reviewer did not return output_result";
+    let failureKey: CodaMessage = "coda.guard.failed";
     let retries = 0;
     let auditedModelRef: string | undefined;
     const ui = resolveLiveUi(ctx ?? {});
+    const t = guardTranslator(options);
     const outerSignal = ctx?.signal as AbortSignal | undefined;
     if (outerSignal?.aborted) return { block: true, reason: "Safeguard cancelled by user/session abort" };
 
@@ -799,7 +771,6 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
       const auditModel = resolveAuditModel(ctx ?? {}, channel, modelId, acct);
 
       const safeguardLang = readSafeguardLanguage(options);
-      const zh = isChineseLanguage(safeguardLang);
       const userPrompt = [
         `Tool: ${toolName}`,
         "",
@@ -835,7 +806,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
       const providerSessionState = new Map<string, unknown>();
       const auditTools = buildAuditTools(channel);
 
-      ui?.setWorkingMessage?.(zh ? `Safeguard 正在审核 ${toolName}…` : `Safeguard is reviewing ${toolName}…`);
+      ui?.setWorkingMessage?.(t("coda.guard.reviewing", { brand: "Safeguard", tool: toolName }));
       const auditDeadline = performance.now() + AUDIT_TOTAL_TIMEOUT_MS;
       const budget = newInference();
       budget.limit = Math.min(4, maxRetries + 1);
@@ -845,6 +816,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
           const now = performance.now();
           if (now >= auditDeadline) {
             lastFailure = "Audit model review exceeded its time limit";
+            failureKey = "coda.guard.timedOut";
             break;
           }
           retries = attempt;
@@ -863,6 +835,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
           ];
           let retryable = false;
           lastFailure = "Audit model response did not invoke output_result with a valid verdict";
+          failureKey = "coda.guard.invalid";
           try {
             for (let turn = 0; turn < AUDIT_MAX_TOOL_TURNS; turn++) {
               const request = inference.run(budget, () => completeFn(
@@ -893,6 +866,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
               }
 
               if (response?.stopReason === "error" || response?.stopReason === "aborted") {
+                failureKey = response.errorStatus === 404 ? "coda.guard.missing" : "coda.guard.failed";
                 lastFailure =
                   typeof response.errorMessage === "string" && response.errorMessage.trim()
                     ? response.errorMessage.trim()
@@ -954,6 +928,7 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
             }
           } catch (err) {
             lastFailure = err instanceof Error ? err.message : String(err);
+            failureKey = timeout.signal.aborted ? "coda.guard.timedOut" : "coda.guard.failed";
             retryable = isRetryableAuditFailure(err);
           } finally {
             clearTimeout(timer);
@@ -973,19 +948,12 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
       return undefined;
     }
 
-    const zh = isChineseLanguage(readSafeguardLanguage(options));
-    const visibleReason = finalDecision
-      ? finalDecision.reason
-      : zh
-        ? `审核服务异常${retries > 0 ? `（已重试 ${retries} 次）` : ""}：${lastFailure}`
-        : `Review service error${retries > 0 ? ` (retried ${retries} times)` : ""}: ${lastFailure}`;
+    const visibleReason = finalDecision?.reason ?? (retries > 0
+      ? t("coda.guard.attempts", { count: retries, reason: t(failureKey) }) : t(failureKey));
+    const blockReason = finalDecision?.reason ?? `Review service error${retries > 0 ? ` (retried ${retries} times)` : ""}: ${lastFailure}`;
     const preview = truncateText(redactedPayload, 400);
-    const confirmTitle = zh
-      ? "Safeguard 安全拦截 · 需要人工确认（离开后 15 秒自动拒绝）"
-      : "Safeguard Security Block · Confirmation Required (auto-denied in 15s)";
-    const confirmBody = zh
-      ? [`工具：${toolName}`, `原因：${visibleReason}`, "", "待执行命令 / 代码：", preview].join("\n")
-      : [`Tool: ${toolName}`, `Reason: ${visibleReason}`, "", "Pending command/code:", preview].join("\n");
+    const confirmTitle = t("coda.guard.confirm", { brand: "Safeguard" });
+    const confirmBody = t("coda.guard.body", { tool: toolName, reason: visibleReason, preview });
 
     if (!ui) {
       emitSafeguardCard(
@@ -1001,11 +969,11 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
           commandPreview,
           humanReview: "no_ui",
         },
-        zh,
+        t,
       );
       return {
         block: true,
-        reason: `Safeguard blocked ${toolName} (no interactive UI for 15s confirmation): ${visibleReason}`,
+        reason: `Safeguard blocked ${toolName} (no interactive UI for 15s confirmation): ${blockReason}`,
       };
     }
 
@@ -1037,11 +1005,11 @@ export function registerSafeguard(pi: SafeguardExtensionApi, options: RegisterSa
         commandPreview,
         humanReview: review,
       },
-      zh,
+      t,
     );
     return {
       block: true,
-      reason: `Safeguard blocked ${toolName}: ${visibleReason}`,
+      reason: `Safeguard blocked ${toolName}: ${blockReason}`,
     };
   });
 }

@@ -1,3 +1,4 @@
+import { codaLocale, t } from "../../packages/utils/src/coda-i18n";
 import { initialInstantChoice, instantAccountKey, normalizeLayout, readAccount, saveInstantChoice, type ClientAccountInfo } from "@cgscli/connect";
 
 const HOST = Symbol.for("cgscli.instant");
@@ -43,8 +44,6 @@ export function registerInstant(pi: InstantExtensionApi, { agentDir, refreshAcco
     const views = new Map<string, InstantUi>();
     const loaders = new Set<{ refreshAccount(): Promise<ClientAccountInfo | null> }>();
     const open = new Set<string>();
-    const locale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale;
-    const zh = /^zh(?:[-_.]|$)/i.test(locale);
     let cached: { key: string; value: Snapshot | null; at: number } | undefined;
     const pending = new Map<string, Promise<Snapshot | null>>();
     const account = () => readAccount(agentDir);
@@ -89,16 +88,16 @@ export function registerInstant(pi: InstantExtensionApi, { agentDir, refreshAcco
         if (!ui || open.has(sessionId)) return;
         open.add(sessionId);
         try {
-          const refresh = state.nextRefreshAt === undefined ? (zh ? "未知" : "unknown") : new Date(state.nextRefreshAt * 1000).toLocaleString();
-          const title = zh ? "Instant 免费额度已用尽。下次刷新：" + refresh : "Instant free quota exhausted. Next refresh: " + refresh;
-          const wait = zh ? "等待刷新" : "Wait for refresh";
+          const time = state.nextRefreshAt === undefined ? t("coda.instant.unknown")
+            : new Date(state.nextRefreshAt * 1000).toLocaleString(codaLocale());
+          const title = t("coda.instant.exhausted", { brand: "Instant", time });
+          const wait = t("coda.instant.wait");
           const target = state.mainAgent;
           if (!target) { ui.notify(title, "warning"); return; }
-          const selector = target.provider + "/" + target.modelId;
-          const pay = zh ? "切换至主 Agent：" + selector + "（切换后按正常规则计费）" : "Switch to Main Agent: " + selector + " (normal billing applies)";
+          const pay = t("coda.instant.switch", { model: target.modelId });
           if (await ui.select(title, [wait, pay]) !== pay || views.get(sessionId) !== ui) return;
           await switchModel(target);
-        } catch (error) { ui.notify(String(error), "error"); }
+        } catch { ui.notify(t("coda.instant.failed"), "error"); }
         finally { open.delete(sessionId); }
       },
     };

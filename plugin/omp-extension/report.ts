@@ -1,3 +1,4 @@
+import { CHORUS, codaLocale, t } from "../../packages/utils/src/coda-i18n";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, type Dirent } from "node:fs";
 import fs from "node:fs/promises";
@@ -969,16 +970,16 @@ export interface ReportCommandContext {
 	};
 }
 
-const reportErrors = {
-	report_not_signed_in: ["Not signed in to Chorus. Use /login first.", "尚未登录 Chorus，请先使用 /login。"],
-	report_invalid_session: ["Could not read the selected session.", "无法读取所选会话。"],
-	report_invalid_text: [
-		"Enter a title (up to 200 characters) and description (up to 20,000 characters).",
-		"请输入标题（最多 200 字）和描述（最多 20,000 字）。",
-	],
-	report_too_large: ["The compressed report exceeds 32 MiB.", "压缩后的诊断包超过 32 MiB。"],
-	report_rate_limited: ["Support ticket limit reached. Try again later.", "已达到工单限额，请稍后重试。"],
-} as const;
+function reportError(code: string): string {
+	switch (code) {
+		case "report_not_signed_in": return t("coda.auth.notSignedIn", { brand: CHORUS });
+		case "report_invalid_session": return t("coda.report.invalidSession");
+		case "report_invalid_text": return t("coda.report.invalidText");
+		case "report_too_large": return t("coda.report.large");
+		case "report_rate_limited": return t("coda.report.rate");
+		default: return t("coda.report.failed");
+	}
+}
 
 function errorCode(error: unknown): string {
 	return error instanceof Error && /^report_[a-z_]+$/.test(error.message) ? error.message : "report_request_failed";
@@ -996,23 +997,13 @@ export function createReportCommand(options: {
 	rawSseText?: string | (() => string | undefined);
 	cpuProfile?: CpuProfile;
 }) {
-	const locale =
-		process.env.LC_ALL ||
-		process.env.LC_MESSAGES ||
-		process.env.LANG ||
-		Intl.DateTimeFormat().resolvedOptions().locale;
-	const language = /^zh(?:[-_.]|$)/i.test(locale) ? 1 : 0;
-	const tr = (en: string, zh: string) => (language ? zh : en);
 	return {
-		description: tr(
-			"Report an issue with this session (or /report <session path>)",
-			"报告当前会话的问题（或 /report <会话路径>）",
-		),
+		get description() { return t("coda.report.description"); },
 		handler: async (args: string, ctx: ReportCommandContext): Promise<void> => {
 			const { ui, signal } = ctx;
 			if (signal?.aborted) return;
 			if (ctx.hasUI === false || !ui.input || !ui.confirm) {
-				ui.notify(tr("/report requires an interactive UI.", "/report 需要交互界面。"), "error");
+				ui.notify(t("coda.report.noUi"), "error");
 				return;
 			}
 			const explicit = args.trim().replace(/^(["'])(.*)\1$/, "$2");
@@ -1022,23 +1013,17 @@ export function createReportCommand(options: {
 					? path.resolve(explicit)
 					: ctx.sessionManager?.getSessionFile();
 			if (!sessionPath) {
-				ui.notify(
-					tr(
-						"No saved session yet. Use /report <session path> to choose one.",
-						"当前没有已保存的会话。可使用 /report <会话路径> 指定会话。",
-					),
-					"warning",
-				);
+				ui.notify(t("coda.report.noSession"), "warning");
 				return;
 			}
 			let submitting = false;
 			try {
 				const dialogOptions = signal ? { signal } : undefined;
-				const title = await ui.input(tr("Issue title", "问题标题"), undefined, dialogOptions);
+				const title = await ui.input(t("coda.report.title"), undefined, dialogOptions);
 				if (title === undefined || signal?.aborted) return;
 				const body = await (ui.editor
-					? ui.editor(tr("Describe the issue", "描述问题"), undefined, dialogOptions)
-					: ui.input(tr("Describe the issue", "描述问题"), undefined, dialogOptions));
+					? ui.editor(t("coda.report.body"), undefined, dialogOptions)
+					: ui.input(t("coda.report.body"), undefined, dialogOptions));
 				if (body === undefined || signal?.aborted) return;
 				cleanReportText(title, body);
 				const settings = typeof options.settings === "function" ? options.settings() : options.settings;
@@ -1055,15 +1040,17 @@ export function createReportCommand(options: {
 					...(workProfile.sampleCount > 0 ? { workProfile } : {}),
 				});
 				if (signal?.aborted) return;
-				const width = Math.max(12, ...entries.map(entry => entry.name.length));
+				const file = t("coda.report.file");
+				const width = Math.max(12, ...entries.map(entry => Bun.stringWidth(entry.name)));
+				const row = (name: string, size: string) => name + " ".repeat(width + 2 - Bun.stringWidth(name)) + size;
 				const table = [
-					`${tr("File", "文件").padEnd(width)}  ${tr("Bytes", "字节")}`,
-					...entries.map(entry => `${entry.name.padEnd(width)}  ${entry.bytes.length}`),
+					row(file, t("coda.report.bytes")),
+					...entries.map(entry => row(entry.name, entry.bytes.length.toLocaleString(codaLocale()))),
 				].join("\n");
 				if (
 					!(await ui.confirm(
-						tr("Send this report to Chorus Support?", "将此报告发送给 Chorus 支持团队？"),
-						`${table}\n\n${tr("Known credentials are redacted. Conversation and log text can still contain private information.", "已脱敏常见凭据，但对话及日志仍可能包含私人信息。")}`,
+						t("coda.report.confirm", { brand: CHORUS }),
+						`${table}\n\n${t("coda.report.privacy")}`,
 						dialogOptions,
 					)) ||
 					signal?.aborted
@@ -1077,12 +1064,11 @@ export function createReportCommand(options: {
 					body,
 					getAccount: () => options.tokenManager.getAccount(),
 				});
-				ui.notify(tr(`Report submitted: ${receipt.ticket_no}`, `报告已提交：${receipt.ticket_no}`), "info");
+				ui.notify(t("coda.report.sent", { ticket: receipt.ticket_no }), "info");
 			} catch (error) {
 				if (signal?.aborted) return;
 				if (!submitting) options.logFailure?.(`report failed stage=prepare status=- code=${errorCode(error)}`);
-				const message = reportErrors[errorCode(error) as keyof typeof reportErrors]?.[language];
-				ui.notify(message ?? tr("Could not submit the report.", "无法提交报告。"), "error");
+				ui.notify(reportError(errorCode(error)), "error");
 			}
 		},
 	};

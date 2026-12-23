@@ -1,3 +1,4 @@
+import { t } from "../../packages/utils/src/coda-i18n";
 import type { ReportCommandContext } from "./report.ts";
 
 type ReportHandler = (args: string, ctx: ReportCommandContext) => Promise<void>;
@@ -39,7 +40,7 @@ export async function withSafeguardApprovalPriority<T>(ui: object, review: () =>
   }
 }
 
-export function createReportSuggestion(reportHandler: ReportHandler | undefined, isChinese: () => boolean) {
+export function createReportSuggestion(reportHandler: ReportHandler | undefined) {
   let binding: Binding | undefined;
   let owned: Suggestion | undefined;
 
@@ -94,7 +95,6 @@ export function createReportSuggestion(reportHandler: ReportHandler | undefined,
     ui: NonNullable<SuggestionContext["ui"]>,
     suggestion: Suggestion,
     handler: ReportHandler,
-    zh: boolean,
   ) {
     const sessionPath = ctx.sessionManager?.getSessionFile();
     if (!sessionPath || !ui.select || !ui.input || !ui.confirm) return;
@@ -107,10 +107,10 @@ export function createReportSuggestion(reportHandler: ReportHandler | undefined,
     };
     flow.signal.addEventListener("abort", clearFlow, { once: true });
     try {
-      const open = zh ? "打开报告" : "Open report";
+    const open = t("coda.guard.open");
       const choice = await ui.select(
-        zh ? "Safeguard 命中关键词规则。要打开问题报告吗？" : "Safeguard matched a keyword rule. Open an issue report?",
-        [open, zh ? "暂不" : "Not now"],
+      t("coda.guard.offer", { brand: "Safeguard" }),
+      [open, t("coda.guard.later")],
         { signal: flow.signal },
       );
       if (choice !== open || flow.signal.aborted || ctx.isIdle?.() === false || ctx.hasPendingMessages?.() ||
@@ -135,12 +135,11 @@ export function createReportSuggestion(reportHandler: ReportHandler | undefined,
     if (ctx?.isIdle?.() === false || ctx?.hasPendingMessages?.() || (ui && approvalCounts.has(ui))) return;
     owned.pending = false;
     if (!ctx || !ui) return;
-    const zh = isChinese();
     if (ctx.mode === "tui") {
-      ui.notify(zh ? "Safeguard 命中关键词规则。可使用 /report 反馈。" : "Safeguard matched a keyword rule. Use /report to share feedback.", "info");
+      ui.notify(t("coda.guard.notice", { brand: "Safeguard" }), "info");
     } else if (ctx.mode === "rpc" && reportHandler && !reportFlows.has(ui)) {
       // Do not make the agent_end hook await a UI response or report submission.
-      void offerReport(ctx, ui, owned, reportHandler, zh).catch(() => {});
+      void offerReport(ctx, ui, owned, reportHandler).catch(() => {});
     }
   }
 
