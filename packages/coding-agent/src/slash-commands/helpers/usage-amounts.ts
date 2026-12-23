@@ -1,3 +1,4 @@
+import { codaLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { resolveUsedFraction, type UsageLimit } from "@oh-my-pi/pi-ai/usage";
 import { cgsCurrencyPrefix } from "../../cgs-currency";
 
@@ -38,11 +39,12 @@ export function isRemainingOnlyAbsoluteAmount(limit: UsageLimit): boolean {
 	);
 }
 
-function formatQuantity(value: number, unit: UsageLimit["amount"]["unit"], suffix: string): string {
-	if (unit === "usd") return `$${value.toFixed(2)} ${suffix}`;
-	if (unit === "currency") return `${cgsCurrencyPrefix()}${value.toFixed(2)} ${suffix}`;
-	const formatted = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
-	return `${formatted} ${unit} ${suffix}`;
+function formatQuantity(value: number, unit: UsageLimit["amount"]["unit"]): string {
+	if (unit === "usd") return `$${value.toFixed(2)}`;
+	if (unit === "currency") return `${cgsCurrencyPrefix()}${value.toFixed(2)}`;
+	const formatted = new Intl.NumberFormat(codaLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(value);
+	if (unit === "requests") return t(value === 1 ? "coda.usage.request" : "coda.usage.requests", { count: formatted });
+	return `${formatted} ${unit}`;
 }
 
 /**
@@ -80,5 +82,5 @@ export function totalRemainingOnly(
 /** `"100 credits left"` for a bucket of remaining-only limits, else `undefined`. */
 export function formatRemainingOnlyTotal(limits: readonly UsageLimit[]): string | undefined {
 	const total = totalRemainingOnly(limits);
-	return total === undefined ? undefined : formatQuantity(total.value, total.unit, "left");
+	return total === undefined ? undefined : formatQuantity(total.value, total.unit) + t("coda.usage.remaining");
 }

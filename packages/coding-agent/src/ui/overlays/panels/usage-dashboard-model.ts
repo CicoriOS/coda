@@ -117,7 +117,7 @@ export function absoluteAmount(limits: readonly UsageLimit[]): string | undefine
 		const used = Math.max(0, ...limits.map(limit => limit.amount.used ?? 0));
 		const amount = unit === "usd" || unit === "currency"
 			? (unit === "usd" ? "$" : cgsCurrencyPrefix()) + used.toFixed(2)
-			: `${compactCount(used)} ${unit}`;
+			: unit === "requests" ? requestsText(used) : `${compactCount(used)} ${unit}`;
 		return tr("coda.usage.used", { amount });
 	}
 	return formatRemainingOnlyTotal(limits);
@@ -126,6 +126,31 @@ export function absoluteAmount(limits: readonly UsageLimit[]): string | undefine
 /** Bucket key: the shared group, else label + window + id (distinct buckets may share label and window). */
 export function bucketKey(label: string, limit: UsageLimit): string {
 	return limit.scope.sharedGroup ?? `${label}|${limit.window?.id ?? limit.scope.windowId ?? "default"}|${limit.id}`;
+}
+
+function displayLimit(report: UsageReport, limit: UsageLimit): string {
+	if (report.provider !== "cgs") return formatLimitTitle(limit);
+	switch (limit.id) {
+		case "balance": return tr("coda.usage.chorus.balance");
+		case "total-usage": return tr("coda.usage.chorus.total");
+		case "api-requests": return tr("coda.usage.chorus.requests");
+		case "instant": {
+			const fraction = limit.amount?.remainingFraction;
+			if (fraction === undefined) break;
+			const percent = (fraction * 100).toLocaleString(codaLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+			const title = tr("coda.usage.chorus.instant", { model: "Instant", percent });
+			const instant = report.metadata?.instant;
+			const status = instant && typeof instant === "object" && "status" in instant ? instant.status : undefined;
+			switch (status) {
+				case "available": return title;
+				case "exhausted": return title + " · " + tr("coda.usage.exhausted");
+				case "suspended": return title + " · " + tr("coda.usage.chorus.suspended");
+				case "budget_paused": return title + " · " + tr("coda.usage.chorus.paused");
+				case "recharge_required": return title + " · " + tr(Reflect.get(globalThis, Symbol.for("cicori.mainland")) ? "coda.usage.chorus.unavailable" : "coda.usage.chorus.recharge");
+			}
+		}
+	}
+	return formatLimitTitle(limit);
 }
 
 function accountIdentity(report: UsageReport, index: number): string {
@@ -158,7 +183,7 @@ export function buildProviderCards(
 		const buckets = new Map<string, { label: string; limits: UsageLimit[] }>();
 		for (const report of providerReports) {
 			for (const limit of report.limits) {
-				const label = formatLimitTitle(limit);
+				const label = displayLimit(report, limit);
 				const key = bucketKey(label, limit);
 				let bucket = buckets.get(key);
 				if (!bucket) buckets.set(key, (bucket = { label, limits: [] }));
@@ -204,7 +229,11 @@ export function buildProviderCards(
 			unavailableAccounts: missing,
 			windows,
 			unlimited: windows.length === 0 && missing.length === 0,
-			notes: [...new Set(providerReports.flatMap(report => report.notes ?? []))],
+			notes: [...new Set(providerReports.flatMap(report => report.notes?.map(note =>
+				report.provider === "cgs" && note.startsWith("Account ")
+					? tr("coda.usage.chorus.owner", { name: note.slice(8) })
+					: note,
+			) ?? []))],
 			idle:
 				missing.length === 0 &&
 				daybreak.length === 0 &&
