@@ -163,6 +163,7 @@ const agentEventTypes: Record<AgentEvent["type"], true> = {
 
 const sessionEventTypes: Record<WireSessionEvent["type"], true> = {
 	...agentEventTypes,
+	instant_quota_exhausted: true,
 	auto_compaction_start: true,
 	auto_compaction_end: true,
 	manual_compaction_start: true,

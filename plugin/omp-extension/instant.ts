@@ -94,7 +94,8 @@ export function registerInstant(pi: InstantExtensionApi, { agentDir, refreshAcco
           const wait = t("coda.instant.wait");
           const target = state.mainAgent;
           if (!target) { ui.notify(title, "warning"); return; }
-          const pay = t("coda.instant.switch", { model: target.modelId });
+          const label = account()?.displayNames?.[target.modelId] || target.modelId;
+          const pay = t("coda.instant.switch", { model: label.replace(/^cgs-/i, "") });
           if (await ui.select(title, [wait, pay]) !== pay || views.get(sessionId) !== ui) return;
           await switchModel(target);
         } catch { ui.notify(t("coda.instant.failed"), "error"); }

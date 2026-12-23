@@ -38,15 +38,18 @@ describe("RpcClient session event filter", () => {
 				if (event.type === "queue_update") drained.resolve();
 			});
 
-			// The three event types the filter used to drop, followed by an
+			// The event types the filter used to drop, followed by an
 			// already-accepted type as an in-order drain barrier.
 			agent.emit({ type: "config_warnings_changed" });
 			agent.emit({ type: "advisor_cost_changed" });
 			agent.emit({ type: "advisor_yielded" });
+			agent.emit({ type: "instant_quota_exhausted", status: "exhausted" });
 			agent.emit({ type: "queue_update", steering: [], followUp: [], liveSteered: 0 });
 			await drained.promise;
 
-			expect(types).toEqual(["config_warnings_changed", "advisor_cost_changed", "advisor_yielded", "queue_update"]);
+			expect(types).toEqual([
+				"config_warnings_changed", "advisor_cost_changed", "advisor_yielded", "instant_quota_exhausted", "queue_update",
+			]);
 		} finally {
 			await client.stop();
 		}

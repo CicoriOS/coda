@@ -6,6 +6,7 @@ import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import * as instant from "../src/session/instant";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
@@ -49,7 +50,7 @@ describe("AgentSession model switch auth pre-flight", () => {
 		return model;
 	}
 
-	function makeSession(initialModel: Model<Api>, roles?: Record<string, string>): AgentSession {
+	function makeSession(initialModel: Model<Api>, roles?: Record<string, string>, agentKind: "main" | "sub" = "main"): AgentSession {
 		const settings = Settings.isolated();
 		if (roles) {
 			for (const role in roles) settings.setModelRole(role, roles[role]);
@@ -65,12 +66,58 @@ describe("AgentSession model switch auth pre-flight", () => {
 		});
 		session = new AgentSession({
 			agent,
+			agentKind,
 			sessionManager: SessionManager.inMemory(),
 			settings,
 			modelRegistry: registry,
 		});
 		return session;
 	}
+
+	function instantModel(): Model {
+		return {
+			...modelOrThrow("claude-sonnet-4-5"),
+			provider: "cgs-openai",
+			id: "cgs-instant",
+			capabilities: { instant: true },
+		};
+	}
+
+	it("rejects Instant for direct, temporary and role-based subagent switches", async () => {
+		const from = modelOrThrow("claude-sonnet-4-5");
+		const free = instantModel();
+		spies.push(spyOn(registry, "getAvailable").mockReturnValue([from, free]));
+		const s = makeSession(from, { default: `${from.provider}/${from.id}`, slow: instant.INSTANT_SELECTOR }, "sub");
+		await expect(s.setModel(free)).rejects.toThrow(/Instant cannot run subagents/);
+		await expect(s.setModelTemporary(free)).rejects.toThrow(/Instant cannot run subagents/);
+		await s.cycleRoleModels(["default", "slow"]);
+		expect(s.model?.id).toBe(from.id);
+	});
+
+	it("waits for explicit confirmation after exhaustion and never resends the prompt", async () => {
+		const paid = modelOrThrow("claude-sonnet-4-5");
+		const target = { provider: paid.provider, modelId: paid.id };
+		let confirm: ((target: instant.InstantTarget) => Promise<unknown>) | undefined;
+		spies.push(spyOn(registry, "find").mockImplementation((provider, id) =>
+			provider === paid.provider && id === paid.id ? paid : undefined,
+		));
+		spies.push(spyOn(instant, "instantHost").mockReturnValue({
+			initial: () => "existing",
+			choice: () => {},
+			mainAgent: () => `${paid.provider}/${paid.id}`,
+			snapshot: async () => ({ status: "exhausted" }),
+			exhausted: async (_id, _state, accept) => { confirm = accept; },
+		}));
+		const s = makeSession(instantModel());
+		const send = spyOn(s.agent, "prompt").mockRejectedValue(new Error("unexpected dispatch"));
+		spies.push(send);
+		await expect(s.prompt("do not replay")).rejects.toMatchObject({ code: "instant_quota_exhausted" });
+		expect(s.model?.id).toBe("cgs-instant");
+		if (!confirm) throw new Error("Missing quota confirmation");
+		await confirm(target);
+		expect(s.model?.id).toBe(paid.id);
+		expect(send).not.toHaveBeenCalled();
+	});
 
 	it("switches the active model via the synchronous auth check, not the resolver", async () => {
 		const from = modelOrThrow("claude-sonnet-4-5");
@@ -91,6 +138,7 @@ describe("AgentSession model switch auth pre-flight", () => {
 	it("cycles role models without invoking the resolver", async () => {
 		const from = modelOrThrow("claude-sonnet-4-5");
 		const slow = modelOrThrow("claude-sonnet-4-6");
+		spies.push(spyOn(registry, "getAvailable").mockReturnValue([from, slow]));
 		const s = makeSession(from, {
 			default: `${from.provider}/${from.id}`,
 			slow: `${slow.provider}/${slow.id}`,

@@ -475,6 +475,7 @@ export class SessionStatusLine implements StatusLineModel {
 				this.#queueBump("tool");
 				return;
 			}
+			if (event.type === "instant_quota_exhausted") this.#usageFetchedAt = 0;
 			if (event.type === "agent_start" || event.type === "turn_end") this.#markVcsStale();
 			else if (event.type === "agent_end") this.#settleVcs();
 			this.#queueBump("session");

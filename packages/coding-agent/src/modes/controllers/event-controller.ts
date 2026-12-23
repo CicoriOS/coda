@@ -446,6 +446,10 @@ export class EventController {
 			manual_compaction_end: async () => {},
 			auto_retry_start: e => this.#handleAutoRetryStart(e),
 			auto_retry_end: e => this.#handleAutoRetryEnd(e),
+			// The Instant extension owns the confirmation dialog. Never retry the turn here.
+			instant_quota_exhausted: async () => {
+				this.ctx.statusLine.refresh();
+			},
 			// The cache details show a refresh in flight; its hit moves the entry's expiry, a miss turns it cold.
 			cache_warming_start: async () => {
 				this.ctx.statusLine.refresh();
