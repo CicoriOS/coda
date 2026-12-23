@@ -288,6 +288,7 @@
       "name": "@oh-my-pi/pi-utils",
       "version": "19.2.1",
       "dependencies": {
+        "@cicorios/i18n": "link:../../../i18n",
         "@oh-my-pi/omptype": "catalog:",
         "@oh-my-pi/pi-natives": "catalog:",
       },
@@ -444,6 +445,8 @@
     "@cgscli/omp-extension": ["@cgscli/omp-extension@workspace:plugin/omp-extension"],
 
     "@cgscli/wire": ["@cgscli/wire@workspace:packages/cgs-wire"],
+
+    "@cicorios/i18n": ["@cicorios/i18n@link:../i18n", {}],
 
     "@connectrpc/connect": ["@connectrpc/connect@2.2.0", "", { "peerDependencies": { "@bufbuild/protobuf": "^2.7.0" } }, "sha512-M63OQ1ZFcPUm85CuewJ9G9CMV8LjzGR9935xOnXNQGSazAbwMb3x2W7vXBYM1zqrP7XFD8uxp/dUAhirclgwnQ=="],
 
