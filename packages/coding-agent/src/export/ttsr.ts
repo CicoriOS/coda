@@ -136,7 +136,7 @@ interface InjectionRecord {
 
 const DEFAULT_SETTINGS: TtsrSettings = {
 	enabled: true,
-	judge: "auto",
+	judge: "off",
 	contextMode: "discard",
 	interruptMode: "always",
 	repeatMode: "once",
