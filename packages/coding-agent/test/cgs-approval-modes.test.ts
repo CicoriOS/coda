@@ -9,7 +9,9 @@ test("tools.approvalMode defaults to asking and exposes the four CGS options", (
 	const settings = Settings.isolated({});
 	expect(cfgToolsApprovalMode.get(settings)).toBe("always-ask");
 	expect(resolveApprovalFromContext({ settings }).approvalMode).toBe("always-ask");
-	expect(cfgToolsApprovalMode.ui?.options?.map(option => option.value)).toEqual([
+	const options = cfgToolsApprovalMode.ui?.options;
+	if (!options || options === "runtime") throw new Error("Expected static approval choices");
+	expect(options.map(option => option.value)).toEqual([
 		"safeguard",
 		"write",
 		"always-ask",

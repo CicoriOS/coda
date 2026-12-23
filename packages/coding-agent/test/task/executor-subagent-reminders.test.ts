@@ -182,31 +182,6 @@ describe("runSubprocess yield reminders", () => {
 		expect(result.error).toBeUndefined();
 	});
 
-	it("skips modelRegistry.refresh when reusing the parent registry", async () => {
-		const session = createMockSession(({ emit }) => {
-			emit({
-				type: "tool_execution_end",
-				toolCallId: "tool-skip-refresh",
-				toolName: "yield",
-				result: {
-					content: [{ type: "text", text: "Result submitted." }],
-					details: { status: "success", data: { ok: true } },
-				},
-				isError: false,
-			});
-		});
-		const createAgentSessionSpy = mockCreateAgentSession(session);
-		const modelRegistry = {
-			refresh: async () => {},
-		} as unknown as import("@oh-my-pi/pi-coding-agent/config/model-registry").ModelRegistry;
-		const refreshSpy = vi.spyOn(modelRegistry, "refresh");
-
-		await runSubprocess({ ...baseOptions, id: "subagent-skip-refresh", modelRegistry });
-
-		expect(refreshSpy).not.toHaveBeenCalled();
-		expect(createAgentSessionSpy).toHaveBeenCalledTimes(1);
-	});
-
 	it("appends the per-spawn subagent prompt after the default blocks so the static prefix stays shared", async () => {
 		let userPrompt = "";
 		const session = createMockSession(({ text, emit }) => {

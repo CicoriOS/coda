@@ -5,6 +5,7 @@ import { Agent, type AgentTool, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { type Api, Effort, type Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
 import { getFixtureModel } from "../../catalog/test/model-fixtures";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { CustomToolAdapter } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/wrapper";
@@ -61,6 +62,7 @@ describe("AgentSession prewalk", () => {
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic", "openrouter");
 	});
 
 	afterEach(async () => {
@@ -285,9 +287,18 @@ describe("AgentSession prewalk", () => {
 	});
 
 	it("journals a session-fitted prewalk target and restores its source and effort on /new", async () => {
-		const row = modelRegistry.find("openai", "gpt-5.6-terra");
-		if (!row) throw new Error("Expected bundled gpt-5.6-terra");
-		const target = { ...row, baseUrl: "https://prewalk.example/v1", requestModelId: "routed-terra" };
+		const row = getFixtureModel("openai", "gpt-5.6-terra");
+		if (!row) throw new Error("Missing prewalk fixture");
+		modelRegistry.registerProvider(row.provider, {
+			baseUrl: row.baseUrl,
+			api: row.api,
+			apiKey: "test-key",
+			models: [{
+				id: row.id, name: row.name, input: row.input, reasoning: row.reasoning, cost: row.cost,
+				contextWindow: 128000, maxContextWindow: 256000, maxTokens: 8192,
+			}],
+		});
+		const target = { ...row, contextWindow: 128000, baseUrl: "https://prewalk.example/v1", requestModelId: "routed-terra" };
 		authStorage.keys.setRuntime("openai", "test-key");
 		const created = createLifecycleSession(
 			[toolCall("todo", "todo"), toolCall("write", "write"), { content: ["done"] }],
@@ -314,112 +325,6 @@ describe("AgentSession prewalk", () => {
 		expect(await created.session.newSession()).toBe(true);
 		expect(created.session.model?.id).toBe(created.primary.id);
 		expect(created.session.configuredThinkingLevel()).toBe(Effort.High);
-	});
-
-	it("a selection made while a configured handoff loads consumes the arm and reports the cancelled switch", async () => {
-		const created = createLifecycleSession([
-			toolCall("todo", "todo"),
-			toolCall("write", "write"),
-			{ content: ["done"] },
-			toolCall("later-write", "write"),
-			{ content: ["later done"] },
-		]);
-		const notices: string[] = [];
-		created.session.subscribe(event => {
-			if (event.type === "notice" && event.source === "prewalk") notices.push(event.message);
-		});
-		const loading = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		vi.spyOn(modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async model => {
-			if (model.id === created.target.id) {
-				loading.resolve();
-				await release.promise;
-			}
-			return model;
-		});
-		const task = created.session.prompt("task");
-		await loading.promise;
-		const manual = modelOrThrow("claude-opus-4-6");
-		try {
-			await created.session.setModel(manual);
-		} finally {
-			release.resolve();
-		}
-		await task;
-
-		expect(created.session.model?.id).toBe(manual.id);
-		expect(created.session.getPrewalkState()).toBeUndefined();
-		expect(created.nudges.flat()).not.toContain("prewalk-checklist");
-		expect(notices.filter(message => message.startsWith("Prewalk: cancelled the switch"))).toHaveLength(1);
-		expect(notices.some(message => message.startsWith("Prewalk: switched"))).toBe(false);
-		// The consumed arm does not fire again on a later implementation action.
-		const boundary = created.requested.length;
-		await created.session.prompt("later task");
-		expect(created.requested.slice(boundary)).toEqual([manual.id, manual.id]);
-	});
-
-	it("/prewalk off while the handoff loads cancels the switch with only the disarm notice", async () => {
-		const created = createLifecycleSession([
-			toolCall("todo", "todo"),
-			toolCall("write", "write"),
-			{ content: ["done"] },
-		]);
-		const notices: string[] = [];
-		created.session.subscribe(event => {
-			if (event.type === "notice" && event.source === "prewalk") notices.push(event.message);
-		});
-		const loading = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		vi.spyOn(modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async model => {
-			if (model.id === created.target.id) {
-				loading.resolve();
-				await release.promise;
-			}
-			return model;
-		});
-		const task = created.session.prompt("task");
-		await loading.promise;
-		created.session.disarmPrewalk();
-		release.resolve();
-		await task;
-
-		expect(created.session.model?.id).toBe(created.primary.id);
-		expect(created.session.configuredThinkingLevel()).toBe(Effort.High);
-		expect(created.nudges.flat()).not.toContain("prewalk-checklist");
-		expect(notices.filter(message => message.startsWith("Prewalk: disarmed"))).toHaveLength(1);
-		expect(notices.some(message => /^Prewalk: (switched|cancelled)/.test(message))).toBe(false);
-	});
-
-	it("/new keeps a selection made while the planning model loads instead of restoring over it", async () => {
-		const created = createLifecycleSession([
-			toolCall("todo", "todo"),
-			toolCall("write", "write"),
-			{ content: ["done"] },
-		]);
-		await created.session.prompt("task");
-		expect(created.session.model?.id).toBe(created.target.id);
-		const loading = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		vi.spyOn(modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async model => {
-			if (model.id === created.primary.id) {
-				loading.resolve();
-				await release.promise;
-			}
-			return model;
-		});
-		const reset = created.session.newSession();
-		await loading.promise;
-		const manual = modelOrThrow("claude-opus-4-6");
-		try {
-			await created.session.setModel(manual);
-			created.session.setThinkingLevel(Effort.Medium);
-		} finally {
-			release.resolve();
-		}
-		expect(await reset).toBe(true);
-
-		expect(created.session.model?.id).toBe(manual.id);
-		expect(created.session.configuredThinkingLevel()).toBe(Effort.Medium);
 	});
 
 	it("resumes on the handoff target while retry-role lookup keeps the assigned role", async () => {

@@ -95,36 +95,31 @@ async function runWorker(options: {
 const failure = (result: { error?: string; stderr: string; output: string }) =>
 	`${result.error ?? ""}${result.stderr}${result.output}`;
 
-describe("per-call exact selection after background discovery", () => {
+describe("per-call exact selection from the registered catalog", () => {
 	afterEach(async () => {
 		vi.restoreAllMocks();
 		for (const cleanup of cleanups.splice(0)) await cleanup();
 	});
 
-	it.each([false, true])("holds exact selection through cold discovery (%s)", async exact => {
+	it.each([false, true])("holds exact selection against the registered catalog (%s)", async exact => {
 		const model = createMockModel({
 			id: "requested-model-complete",
 			handler: () => ({ content: ["Exact answer."] }),
 		});
 		let options: sdk.CreateAgentSessionOptions | undefined;
-		const result = await runWorker({
+		const execution = runWorker({
 			model,
 			perCallModel: exact ? `mock/${model.id}` : "mock/requested-model",
-			setup: modelRegistry => {
-				let warm = false;
-				vi.spyOn(modelRegistry, "getAvailable").mockImplementation(() => (warm ? [model] : []));
-				vi.spyOn(modelRegistry, "awaitBackgroundRefresh").mockImplementation(async () => {
-					warm = true;
-				});
+			setup: () => {
 				const createAgentSession = sdk.createAgentSession;
 				vi.spyOn(sdk, "createAgentSession").mockImplementation(created => {
-					warm = true;
 					options ??= created;
 					return createAgentSession(created);
 				});
 			},
 		});
 		if (exact) {
+			const result = await execution;
 			expect(result.exitCode).toBe(0);
 			expect(result.output).toBe("Exact answer.");
 			expect(model.calls).toHaveLength(1);
@@ -133,9 +128,9 @@ describe("per-call exact selection after background discovery", () => {
 			expect(options?.disableServerSideFallback).toBe(true);
 			expect(options?.prewalk).toBeUndefined();
 		} else {
+			await expect(execution).rejects.toThrow(/No available model matches/);
 			expect(model.calls).toHaveLength(0);
-			expect(result.exitCode).not.toBe(0);
-			expect(failure(result)).toMatch(/exact model|unavailable/);
+			expect(options).toBeUndefined();
 		}
 	});
 

@@ -10,6 +10,7 @@ import type { ImageContent, Message, Model } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getFixtureModel } from "../../catalog/test/model-fixtures";
+import { registerTestModels } from "./helpers/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -72,7 +73,7 @@ describe("image descriptions follow the receiving model", () => {
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime(vision.provider, "test-key");
 		const modelRegistry = new ModelRegistry(authStorage);
-		vi.spyOn(modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async model => model);
+		registerTestModels(modelRegistry, vision.provider);
 		const settings = Settings.isolated({
 			// Compaction summarizes all but the latest turn, and an over-full turn compacts at once.
 			"compaction.enabled": true,
@@ -82,6 +83,7 @@ describe("image descriptions follow the receiving model", () => {
 			"compaction.keepRecentTokens": 1,
 			"todo.enabled": false,
 		});
+		settings.setModelRole("vision", `${vision.provider}/${vision.id}`);
 		const descriptions = createTestImageDescriptions({
 			modelRegistry,
 			settings,

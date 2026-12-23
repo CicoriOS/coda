@@ -205,7 +205,9 @@ describe("session-maintenance V2 compaction cache-key provenance", () => {
 		expect(compactionRequests).toHaveLength(1);
 		const request = compactionRequests[0];
 		if (!request) throw new Error("Expected a V2 compaction request");
-		expect(request.sessionHeader).toBe(normalizeOpenAIPromptCacheKey(CHILD_SESSION_ID));
+		const childKey = normalizeOpenAIPromptCacheKey(CHILD_SESSION_ID);
+		if (!childKey) throw new Error("Missing normalized child session id");
+		expect(request.sessionHeader).toBe(childKey);
 		expect(request.sessionHeader).not.toBe(familyKey);
 		expect(request.body.prompt_cache_key).toBe(familyKey);
 		expect(request.url.endsWith("/responses")).toBe(true);

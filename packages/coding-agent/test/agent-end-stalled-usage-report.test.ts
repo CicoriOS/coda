@@ -9,9 +9,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
 import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -55,17 +53,19 @@ describe("agent_end with a stalled usage report", () => {
 		vi.spyOn(AbortSignal, "timeout").mockImplementation(ms =>
 			ms === BOOKKEEPING_TIMEOUT_MS ? bookkeeping.signal : realTimeout(ms),
 		);
-		vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined);
 
 		tempDir = TempDir.createSync("@pi-stalled-usage-");
 		const localStore = new SqliteAuthCredentialStore(new Database(":memory:"));
 		const reportStarted = Promise.withResolvers<void>();
 		storage = new AuthStorage(localStore, {
-			usageProviderResolver: provider => (provider === "opencode-go" ? opencodeGoUsageProvider : undefined),
-			usageFetch: (() => {
-				reportStarted.resolve();
-				return new Promise<Response>(() => {});
-			}) as unknown as typeof fetch,
+			rankingStrategyResolver: () => ({ scopeLimits: report => report.limits }),
+			usageProviderResolver: provider => ({
+				id: provider,
+				fetchUsage: () => {
+					reportStarted.resolve();
+					return Promise.withResolvers<never>().promise;
+				},
+			}),
 		});
 		await storage.credentials.reload();
 		await storage.credentials.set("opencode-go", { type: "api_key", key: "opencode-go-stalled-key" });

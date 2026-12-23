@@ -31,7 +31,7 @@ function textOf(message: AgentMessage): string {
 	return parts.join("\n");
 }
 
-function userTask(text: string): AgentMessage {
+function userTask(text: string): Extract<AgentMessage, { role: "user" }> {
 	return { role: "user", content: text, timestamp: 1 };
 }
 
@@ -67,7 +67,7 @@ describe("CGS task reminder", () => {
 			markTaskStartMessage(message);
 
 			const outbound = applyTaskReminder([message], { model: codexModel, todoAvailable: true });
-			const content = outbound[0]?.content;
+			const content = outbound[0]?.role === "user" ? outbound[0].content : undefined;
 			if (!Array.isArray(content)) throw new Error("Expected array content");
 			expect(content).toHaveLength(2);
 			expect(content[0]).toEqual({ type: "text", text: `inspect this${REMINDER}` });

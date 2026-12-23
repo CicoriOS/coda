@@ -498,7 +498,7 @@ describe("Desktop Auto RPC and session policy", () => {
 				invocationKind: "task",
 				assignment: "Implement feature",
 				agent: "task",
-				effort: "high",
+				effort: "hi",
 			});
 			expect(taskPolicy.modelOverride).toEqual(["cgs-openai/eco-task"]);
 			expect(taskPolicy.desktopAutoManaged?.hasExplicitThinking).toBe(true);
@@ -547,7 +547,7 @@ describe("Desktop Auto RPC and session policy", () => {
 				invocationKind: "task",
 				assignment: "Implement feature",
 				agent: "task",
-				effort: "high",
+				effort: "hi",
 			});
 			expect(runSpy).toHaveBeenCalledTimes(1);
 			expect(runSpy.mock.calls[0]?.[0].modelOverride).toEqual(["cgs-openai/eco-task"]);
@@ -614,7 +614,7 @@ describe("Desktop Auto RPC and session policy", () => {
 				},
 				{ disableServerSideFallback: () => session.isDesktopAutoManaged() },
 			);
-			streamFn(models.proMain, { systemPrompt: "", messages: [] }, { fallbacks: ["cgs-claude/user-task"] });
+			streamFn(models.proMain, { systemPrompt: [], messages: [] }, { fallbacks: [{ model: "cgs-claude/user-task" }] });
 			expect(lastMerged?.disableServerSideFallback).toBe(true);
 			expect(lastMerged?.fallbacks).toBeUndefined();
 
@@ -624,9 +624,9 @@ describe("Desktop Auto RPC and session policy", () => {
 			expect(session.isDesktopAutoManaged()).toBe(false);
 			expect(session.getDesktopAuto()).toEqual({ available: true, mode: "manual" });
 
-			streamFn(models.proMain, { systemPrompt: "", messages: [] }, { fallbacks: ["cgs-claude/user-task"] });
+			streamFn(models.proMain, { systemPrompt: [], messages: [] }, { fallbacks: [{ model: "cgs-claude/user-task" }] });
 			expect(lastMerged?.disableServerSideFallback).toBeUndefined();
-			expect(lastMerged?.fallbacks).toEqual(["cgs-claude/user-task"]);
+			expect(lastMerged?.fallbacks).toEqual([{ model: "cgs-claude/user-task" }]);
 		} finally {
 			await session.dispose();
 			authStorage.close();

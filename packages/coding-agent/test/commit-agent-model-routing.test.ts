@@ -30,7 +30,6 @@ describe("agentic commit model routing", () => {
 		authStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
 		await authStorage.credentials.reload();
 		vi.spyOn(Settings, "init").mockResolvedValue(Settings.isolated());
-		vi.spyOn(ModelRegistry.prototype, "refresh").mockResolvedValue(undefined);
 		vi.spyOn(sdkModule, "discoverAuthStorage").mockResolvedValue(authStorage);
 		vi.spyOn(sdkModule, "discoverContextFiles").mockResolvedValue([]);
 		vi.spyOn(sdkModule, "loadCliExtensionProviders").mockResolvedValue(undefined);

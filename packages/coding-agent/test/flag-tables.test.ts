@@ -161,7 +161,7 @@ describe("--tools discovered-registry validation", () => {
 
 describe("enum flag validation", () => {
 	it("records an unknown --approval-mode and reports it instead of silently keeping the default", () => {
-		const modes = ["safeguard", "write", "always-ask", "yolo"];
+		const modes = ["safeguard", "write", "always-ask", "yolo"] as const;
 		for (const mode of modes) expect(parseArgs(["--approval-mode", mode]).approvalMode).toBe(mode);
 		const parsed = parseArgs(["--approval-mode", "sometimes"]);
 		expect(parsed.approvalMode).toBeUndefined();

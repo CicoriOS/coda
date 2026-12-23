@@ -39,7 +39,6 @@ async function setupRepoMocks() {
 	authStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
 	await authStorage.credentials.reload();
 	vi.spyOn(Settings, "init").mockResolvedValue(Settings.isolated());
-	vi.spyOn(ModelRegistry.prototype, "refresh").mockResolvedValue(undefined);
 	vi.spyOn(sdkModule, "discoverAuthStorage").mockResolvedValue(authStorage);
 	vi.spyOn(sdkModule, "discoverContextFiles").mockResolvedValue([]);
 	const commitCreateSpy = vi.fn(async () => "0123456789abcdef0123456789abcdef01234567");

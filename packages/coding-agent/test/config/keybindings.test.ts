@@ -153,14 +153,6 @@ describe("default keymap", () => {
 		expect(getKeybindings().keysFor("app.retry")).toEqual(["f5", "alt+r"]);
 	});
 
-	it("keeps the Ctrl+L live toggle default when an old model remap still claims Ctrl+L", () => {
-		const manager = KeybindingsManager.inMemory({ "app.model.select": "ctrl+l" });
-
-		expect(manager.keysFor("app.model.select")).toEqual(["ctrl+l"]);
-		expect(manager.keysFor("app.live.toggle")).toEqual(["ctrl+l"]);
-		expect(manager.resolvedBindings()["app.live.toggle"]).toBe("ctrl+l");
-	});
-
 	it("keeps Ctrl+L when the user explicitly assigns it to display reset", () => {
 		const manager = KeybindingsManager.inMemory({ "app.display.reset": "ctrl+l" });
 

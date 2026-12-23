@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
 import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -40,7 +39,6 @@ describe("AgentSession out-of-credit handling", () => {
 
 	beforeEach(() => {
 		tempDir = TempDir.createSync("@pi-out-of-credit-");
-		vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined);
 		authStorage.keys.removeRuntime("anthropic");
 		authStorage.keys.removeRuntime("openrouter");
 		sessions = [];
