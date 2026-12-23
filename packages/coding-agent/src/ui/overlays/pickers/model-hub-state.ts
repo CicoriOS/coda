@@ -14,6 +14,8 @@
  * Every view reads it reactively through {@link ModelHubState.version}; the
  * terminal look is `styles/pickers/model-hub`, the native tree `model-hub.tsx`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { compareGroups, modelGroup, modelLabel, modelTitle } from "../../../modes/view-model/chrome/format";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
@@ -147,17 +149,17 @@ export type RoleTab = (typeof ROLE_TABS)[number];
 
 /** Kind tab labels. */
 export const MODEL_KIND_LABELS: Readonly<Record<"all" | ModelKind, string>> = {
-	all: "All",
-	chat: "Chat",
-	tiny: "Tiny",
-	image: "Image",
-	tts: "TTS",
-	stt: "STT",
-	search: "Search",
-	judge: "Judge",
-	embedding: "Embedding",
-	rerank: "Rerank",
-	video: "Video",
+	get all() { return tr("coda.models.kind.all"); },
+	get chat() { return tr("coda.models.kind.chat"); },
+	get tiny() { return tr("coda.models.kind.tiny"); },
+	get image() { return tr("coda.models.kind.image"); },
+	get tts() { return tr("coda.models.kind.tts"); },
+	get stt() { return tr("coda.models.kind.stt"); },
+	get search() { return tr("coda.models.kind.search"); },
+	get judge() { return tr("coda.models.kind.judge"); },
+	get embedding() { return tr("coda.models.kind.embedding"); },
+	get rerank() { return tr("coda.models.kind.rerank"); },
+	get video() { return tr("coda.models.kind.video"); },
 };
 
 /** Accepted compaction-limit input, shown beside the field. */
@@ -524,7 +526,7 @@ export class ModelHubState {
 	/** Catalog models of a signed-out provider (none in a --models scope). */
 	lockedCatalog(entry: SidebarEntry): Model[] {
 		if (this.scoped) return [];
-		return this.registry.getAll("all").filter(model => model.provider === entry.providerId);
+		return this.registry.getAll("all").filter(model => modelGroup(model) === entry.providerId);
 	}
 
 	/** A strip chip's spans (`symbol` resolves glyphs: the theme's in the terminal). */
@@ -611,9 +613,15 @@ export class ModelHubState {
 			disabled = new Set();
 		}
 		const available = new Map<string, number>();
-		for (const item of availableItems) available.set(item.provider, (available.get(item.provider) ?? 0) + 1);
+		for (const item of availableItems) {
+			const group = modelGroup(item.model);
+			available.set(group, (available.get(group) ?? 0) + 1);
+		}
 		const catalog = new Map<string, number>();
-		for (const model of allModels) catalog.set(model.provider, (catalog.get(model.provider) ?? 0) + 1);
+		for (const item of allModels) {
+			const group = modelGroup(item);
+			catalog.set(group, (catalog.get(group) ?? 0) + 1);
+		}
 
 		const unlocked = new Set<string>(available.keys());
 		const locked = new Set<string>();
@@ -640,11 +648,11 @@ export class ModelHubState {
 		}
 		// Roles leads, so downward hops head into model scopes.
 		this.#fixedEntries = [
-			{ id: "roles", kind: "roles", label: "Roles", annotation: `${assigned}/${visibleRoles.length}` },
-			{ id: "all", kind: "all", label: "All models", annotation: String(availableItems.length) },
+			{ id: "roles", kind: "roles", label: tr("coda.models.roles"), annotation: `${assigned}/${visibleRoles.length}` },
+			{ id: "all", kind: "all", label: tr("coda.models.all"), annotation: String(availableItems.length) },
 		];
-		this.#unlockedProviders = [...unlocked].sort((a, b) => a.localeCompare(b)).map(id => providerEntryOf(id, false));
-		this.#lockedProviders = [...locked].sort((a, b) => a.localeCompare(b)).map(id => providerEntryOf(id, true));
+		this.#unlockedProviders = [...unlocked].sort(compareGroups).map(id => providerEntryOf(id, false));
+		this.#lockedProviders = [...locked].sort(compareGroups).map(id => providerEntryOf(id, true));
 		this.#composeEntries();
 	}
 
@@ -719,7 +727,7 @@ export class ModelHubState {
 					break;
 				}
 				this.browser.setShowProvider(false);
-				this.#setCandidateItems(this.#availableItems.filter(item => item.provider === entry.providerId));
+				this.#setCandidateItems(this.#availableItems.filter(item => modelGroup(item.model) === entry.providerId));
 				break;
 			case "roles":
 				this.#roleIndex = Math.min(this.#roleIndex, Math.max(0, this.#rolesRows.length - 1));
@@ -814,7 +822,7 @@ export class ModelHubState {
 		for (const item of this.#availableItems) {
 			if (!this.#searchIndex.match(item, prepared).matches) continue;
 			total++;
-			counts.set(item.provider, (counts.get(item.provider) ?? 0) + 1);
+			counts.set(modelGroup(item.model), (counts.get(modelGroup(item.model)) ?? 0) + 1);
 			if (this.#recentSelectors.has(item.selector)) recent++;
 		}
 		this.#recentSearchCount = recent;
@@ -975,8 +983,8 @@ export class ModelHubState {
 			}
 		}
 		chips.push(
-			{ label: `fallbacks:${item.model.id}`, action: "fallbackModel" },
-			{ label: `fallbacks:${item.model.provider}/*`, action: "fallbackProvider" },
+			{ label: `fallbacks:${modelLabel(item.model)}`, action: "fallbackModel" },
+			{ label: `fallbacks:${modelGroup(item.model)}/*`, action: "fallbackProvider" },
 		);
 		// `retry-fallback` appends to the default chain: chat-capable models only.
 		if (this.source.getRoleInfo("default").accepts(item.model)) chips.push({ label: "fallback", action: "fallback" });
@@ -1194,8 +1202,8 @@ export class ModelHubState {
 			kind: "role",
 			item,
 			chips: [
-				{ label: `for ${item.selector}`, action: "fallbackModel" },
-				{ label: `for ${item.model.provider}/*`, action: "fallbackProvider" },
+				{ label: `for ${modelTitle(item.model)}`, action: "fallbackModel" },
+				{ label: `for ${modelGroup(item.model)}/*`, action: "fallbackProvider" },
 			],
 			index: 0,
 			returnToRoles: false,

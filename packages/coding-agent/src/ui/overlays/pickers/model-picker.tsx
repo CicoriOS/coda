@@ -11,8 +11,10 @@
  * program's: ↑/↓ and paging move, ←/→ step the slider, Enter picks, Esc
  * clears the query then closes.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { compareGroups, modelGroup } from "../../../modes/view-model/chrome/format";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { batch, computed, effect, type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
+import { batch, computed, effect, type JSXNode, type KeyEvent, signal, untrack } from "@oh-my-pi/pi-tui";
 import { keyCaps } from "@oh-my-pi/pi-tui/term/painters/picker";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspPickerLevel, TspPickerScope } from "@oh-my-pi/pi-wire";
@@ -64,9 +66,6 @@ const MIN_VISIBLE = 5;
 /** Share of the terminal the sheet takes. */
 const HEIGHT_FRACTION = 0.4;
 
-const STATUS_HINT = "Session-only switch — role models stay unchanged";
-const QUICK_ROLE_HINT = "Quick role switch — applies its model and thinking for this session";
-const TASK_HINT = "Task subagent switch — spawned task agents use this model (session-only)";
 
 /** The scope listing every model. */
 const ALL_SCOPE = "all";
@@ -211,12 +210,15 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 		return shown.disabled ? undefined : shown.value;
 	};
 
-	/** One scope per provider with models, alphabetical. */
+	const eligible = computed(() => taskMode() ? modelItems().filter(item => !item.model.capabilities?.instant) : modelItems());
 	const scopes = (): TspPickerScope[] => {
 		const counts = new Map<string, number>();
-		for (const item of modelItems()) counts.set(item.provider, (counts.get(item.provider) ?? 0) + 1);
+		for (const item of eligible()) {
+			const group = modelGroup(item.model);
+			counts.set(group, (counts.get(group) ?? 0) + 1);
+		}
 		return [...counts.keys()]
-			.sort((a, b) => a.localeCompare(b))
+			.sort(compareGroups)
 			.map(provider => ({
 				id: `${PROVIDER_SCOPE}${provider}`,
 				label: provider,
@@ -227,10 +229,10 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 
 	/** The active scope's models; a provider scope that lost its models falls back to all. */
 	const scopedItems = (): ModelBrowserItem[] => {
-		const all = modelItems.peek();
+		const all = untrack(eligible);
 		if (scope.peek() === ALL_SCOPE) return all;
 		const provider = scope.peek().slice(PROVIDER_SCOPE.length);
-		const items = all.filter(item => item.provider === provider);
+		const items = all.filter(item => modelGroup(item.model) === provider);
 		if (items.length > 0) return items;
 		scope.set(ALL_SCOPE);
 		return all;
@@ -383,9 +385,10 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 		const shown = slider();
 		if (!shown) return null;
 		// The rows leave their provider out: the chip names the highlighted one's.
-		const provider = browser.selected()?.model.provider ?? "";
+		const selected = browser.selected();
+		const provider = selected ? modelGroup(selected.model) : "";
 		return {
-			label: "Thinking",
+			label: tr("coda.models.thinking"),
 			steps: shown.steps.map(id => ({ id, label: STEP_LABELS[id] ?? id })),
 			value: shown.value,
 			...(provider ? { detail: provider } : {}),
@@ -401,34 +404,34 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 	// One computation per change: `pickerItems` tracks which rows went out whole.
 	const rows = computed(() => {
 		const query = browser.query;
-		const catalogue = browser.pickerItems(roleMode() ? quickRoleItems : modelItems());
+		const catalogue = browser.pickerItems(roleMode() ? quickRoleItems : eligible());
 		return browser.pickerRows(
 			catalogue,
-			{ providers: false, rest: mode() === "role" ? null : query.trim() ? "Matches" : "All" },
+			{ providers: false, rest: mode() === "role" ? null : query.trim() ? tr("coda.models.matches") : tr("coda.models.all") },
 			current(),
 		);
 	});
 
 	const footer = (): string => {
-		const close = `${keyCaps(cancelKbd())} close`;
+		const close = keyCaps(cancelKbd());
 		const nav = `${keyCaps(actionKbd("tui.select.up", "up"))}/${keyCaps(actionKbd("tui.select.down", "down"))}`;
 		const confirm = keyCaps(confirmKbd());
-		const provider = `${keyCaps(["tab"])} provider`;
+		const provider = keyCaps(["tab"]);
 		let hint: string;
 		switch (mode()) {
 			case "role":
-				hint = `${nav} roles · ${confirm} apply role model · type to search · ${close}`;
+				hint = tr("coda.models.roleKeys", { nav, confirm, close });
 				break;
 			case "task":
-				hint = `${nav} models · ${confirm} use for Task subagents · ${provider} · type to search · ${close}`;
+				hint = tr("coda.models.taskKeys", { nav, confirm, provider, close });
 				break;
 			default: {
-				const steps = options.thinkingLevelFor ? " · ←/→ thinking" : "";
-				hint = `${nav} models · ${confirm} use for this session · ${provider}${steps} · type to search · @ quick roles · ${close}`;
+				const steps = options.thinkingLevelFor ? tr("coda.models.steps") : "";
+				hint = tr("coda.models.sessionKeys", { nav, confirm, provider, steps, close });
 			}
 		}
 		if (taskKey !== undefined && !roleMode())
-			hint += ` · ${keyCaps(taskKey.split("+"))} ${taskMode() ? "session model" : "task model"}`;
+			hint += ` · ${keyCaps(taskKey.split("+"))} ${taskMode() ? tr("coda.models.sessionModel") : tr("coda.models.taskModel")}`;
 		return hint;
 	};
 
@@ -439,15 +442,15 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 		return {
 			look: "omp.model-picker",
 			browser,
-			heading: taskMode() ? "Switch Task Model" : "Switch Model",
+			heading: taskMode() ? tr("coda.models.switchTask") : tr("coda.models.switch"),
 			...(taskMode() ? { tone: "error" } : {}),
 			status: error
 				? { text: error, tone: "error" }
 				: taskMode()
-					? { text: TASK_HINT, tone: "error" }
-					: { text: roleMode() ? QUICK_ROLE_HINT : modelItems().some(item => item.model.capabilities?.instant === true)
-						? "Instant: free chat. Web search and model review are billed separately."
-						: STATUS_HINT, tone: "muted" },
+					? { text: tr("coda.models.taskHint"), tone: "error" }
+					: { text: roleMode() ? tr("coda.models.roleHint") : modelItems().some(item => item.model.capabilities?.instant === true)
+						? tr("coda.models.instantHint")
+						: tr("coda.models.sessionHint"), tone: "muted" },
 			...(shown
 				? {
 						thinking: shown.disabled
@@ -469,7 +472,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			density="snug"
 			layout="rows"
 			preview="none"
-			placeholder={() => (mode() === "task" ? "Search Task models…" : "Search, @ for roles…")}
+			placeholder={() => (mode() === "task" ? tr("coda.models.searchTask") : tr("coda.models.searchRole"))}
 			scopes={() => (mode() === "role" ? undefined : scopes())}
 			scope={() => (mode() === "role" ? undefined : scope())}
 			scopeStyle={() => (mode() === "role" ? undefined : "rail")}
@@ -485,12 +488,12 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			current={() => rows().current}
 			total={() => rows().total}
 			level={level}
-			title={() => (configError() ? "Switch model" : undefined)}
+			title={() => (configError() ? tr("coda.models.switch") : undefined)}
 			subtitle={() => {
 				const error = configError();
 				return error ? [{ s: "error", t: error }] : undefined;
 			}}
-			empty={() => (mode() === "role" ? `No quick roles in the ${cycleKey} cycle` : "No models available")}
+			empty={() => (mode() === "role" ? `No quick roles in the ${cycleKey} cycle` : tr("coda.models.empty"))}
 			actions={() =>
 				taskKey !== undefined && mode() !== "role"
 					? [

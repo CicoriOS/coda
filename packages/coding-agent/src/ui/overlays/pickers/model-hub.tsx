@@ -6,6 +6,8 @@
  * selection's facts its side preview. State and behaviour live in
  * {@link ModelHubState}; the terminal look is `omp.model-hub`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { modelLabel, modelTitle, selectorLabel } from "../../../modes/view-model/chrome/format";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import { computed, effect, type JSXNode, onCleanup } from "@oh-my-pi/pi-tui";
@@ -76,12 +78,12 @@ function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 			case "separator":
 				break;
 			case "roles":
-				scopes.push({ id: entry.id, label: "Roles", icon: "sparkles", count: hub.visibleRoleIds().length });
+				scopes.push({ id: entry.id, label: tr("coda.models.roles"), icon: "sparkles", count: hub.visibleRoleIds().length });
 				break;
 			case "all":
 				scopes.push({
 					id: entry.id,
-					label: "All models",
+					label: tr("coda.models.all"),
 					icon: "list",
 					count: counts ? hub.searchTotal : hub.availableItems.length,
 				});
@@ -89,7 +91,7 @@ function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 			case "recent":
 				scopes.push({
 					id: entry.id,
-					label: "Recent",
+					label: tr("coda.models.recent"),
 					icon: "clock",
 					count: counts ? hub.recentSearchCount : hub.recentItems.length,
 				});
@@ -112,7 +114,7 @@ function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 					id: entry.id,
 					label: entry.label,
 					mark,
-					group: "Providers",
+					group: tr("coda.models.vendors"),
 					count: counts ? (counts.get(providerId) ?? 0) : Number(entry.annotation ?? 0),
 				});
 				break;
@@ -239,7 +241,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 			const notice = compactionNotice(hub, strip);
 			return {
 				label: [
-					{ s: "mono", t: strip.model.id },
+					{ s: "mono", t: modelLabel(strip.model) },
 					{ s: "muted", t: " limit " },
 					{ s: "mono", t: strip.field.text },
 					{ s: "accent", t: "▏" },
@@ -264,7 +266,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 			? [{ s: "muted", t: "New fallback chain" }]
 			: [
 					{ s: "muted", t: "Assign " },
-					{ s: "mono", t: strip.item.id },
+					{ s: "mono", t: modelLabel(strip.item.model) },
 					{ s: "muted", t: " to" },
 				];
 	} else {
@@ -273,7 +275,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 			{ s: "muted", t: strip.kind === "thinking" ? "Thinking for " : "Save " },
 			{ s: "strong", t: (info.tag ?? strip.role ?? "").toLowerCase() },
 			{ s: "muted", t: " · " },
-			{ s: "mono", t: strip.item.id },
+			{ s: "mono", t: modelLabel(strip.item.model) },
 			...(strip.kind === "scope" ? [{ s: "muted", t: " to" }] : []),
 		];
 	}
@@ -315,10 +317,10 @@ function rolePickerItems(hub: ModelHubState): TspPickerItem[] {
 				items.push({ id, label: "New fallback chain…", icon: "plus", tone: "muted" });
 				return;
 			case "chainKey":
-				items.push({ id, label: row.role, mono: true, icon: "git-branch", detail: "fallback chain" });
+				items.push({ id, label: selectorLabel(row.role), mono: true, icon: "git-branch", detail: "fallback chain" });
 				return;
 			case "fallback":
-				items.push({ id, label: row.selector, mono: true, depth: 1, detail: `fallback ${row.chainIndex + 1}` });
+				items.push({ id, label: selectorLabel(row.selector), mono: true, depth: 1, detail: `fallback ${row.chainIndex + 1}` });
 				return;
 			case "role":
 				break;
@@ -328,7 +330,7 @@ function rolePickerItems(hub: ModelHubState): TspPickerItem[] {
 		const assignment = hub.roles[row.role];
 		const facts: Record<string, string> = {};
 		if (assignment) {
-			const selector = `${assignment.model.provider}/${assignment.model.id}`;
+			const selector = modelTitle(assignment.model);
 			facts.model = assignment.autoSelected ? `auto → ${selector}` : selector;
 			if (assignment.thinkingLevel !== ThinkingLevel.Inherit)
 				facts.thinking = getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label;
@@ -390,7 +392,7 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 		if (entries.length === 0) return;
 		children.push(
 			<section head="Fallback chain">
-				<md text={entries.map((selector, index) => `${index + 1}. \`${selector}\``).join("\n")} />
+				<md text={entries.map((selector, index) => `${index + 1}. \`${selectorLabel(selector)}\``).join("\n")} />
 			</section>,
 		);
 	};
@@ -424,7 +426,7 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 		case "fallback": {
 			const resolved = hub.resolveFallbackEntry(row.role, row.chainIndex);
 			if (resolved) children.push(...modelPreview(hub.browser, resolved.item, "full", hub.currentSelector));
-			else children.push(<text spans={[{ s: "mono", t: row.selector }]} role="omp.picker.title" />);
+			else children.push(<text spans={[{ s: "mono", t: selectorLabel(row.selector) }]} role="omp.picker.title" />);
 			chain(row.role);
 			break;
 		}
@@ -463,7 +465,7 @@ function lockedPreview(hub: ModelHubState): JSXNode[] {
 	if (count > 0 && !hub.scoped)
 		children.push(
 			<section head={`${count} models in catalog`}>
-				<md text={models.map(model => `- \`${model.id}\``).join("\n")} />
+				<md text={models.map(model => `- \`${modelLabel(model)}\``).join("\n")} />
 			</section>,
 		);
 	return children;
@@ -502,7 +504,7 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 		return undefined;
 	};
 	const base: TspPickerProps = {
-		title: "Models",
+		title: tr("coda.models.models"),
 		subtitle: subtitle(),
 		icon: "cpu",
 		noun: rolesView ? "roles" : "models",
@@ -512,7 +514,7 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 		// The Roles rows' letter commands own printable keys until a query is live.
 		query: rolesView && hub.browser.query.length === 0 ? null : hub.browser.query,
 		cursor: hub.browser.cursor,
-		placeholder: "Search models…",
+		placeholder: tr("coda.models.search"),
 		scopes: pickerScopes(hub),
 		scope: entry.id,
 		actions: pickerActions(hub),
@@ -553,7 +555,7 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 	const query = hub.browser.query.trim();
 	const grouping = {
 		providers: entry.kind === "all" && query.length === 0,
-		rest: entry.kind === "provider" ? entry.label : query ? "Matches" : "All models",
+		rest: entry.kind === "provider" ? entry.label : query ? tr("coda.models.matches") : tr("coda.models.all"),
 	};
 	const view = hub.browser.pickerOrder(grouping);
 	const state = view.count === 0 && !query && hub.configError && !hub.assigning ? "error" : "ready";
@@ -575,7 +577,7 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 		...(state === "error" && hub.configError ? { message: hub.configError } : {}),
 		empty:
 			hub.emptyStateMessage()?.trim() ??
-			(entry.kind === "provider" ? `No models from ${entry.label} yet` : "No models available in this scope"),
+			(entry.kind === "provider" ? tr("coda.models.emptyGroup", { name: entry.label }) : tr("coda.models.empty")),
 	};
 }
 

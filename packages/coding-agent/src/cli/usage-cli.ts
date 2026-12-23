@@ -17,7 +17,7 @@ import {
 	type UsageUnit,
 	usageSubscriptionPlan,
 } from "@oh-my-pi/pi-ai";
-import { formatProviderName } from "../modes/view-model/chrome/format";
+import { formatProviderName, selectorLabel } from "../modes/view-model/chrome/format";
 import { cgsCurrencyPrefix } from "../cgs-currency";
 import { peakBuckets, sparkline } from "@oh-my-pi/pi-tui/term/painters/chart";
 import { formatDuration, formatNumber, getProjectDir, sanitizeText } from "@oh-my-pi/pi-utils";
@@ -821,12 +821,12 @@ async function loadUsageSources(
 
 /** Name the providers that do hold credentials so a mistyped `--provider` id is easy to correct. */
 function formatNoProviderCredentials(provider: string, storedAccounts: UsageAccountIdentity[]): string {
-	const stored = [...new Set(storedAccounts.map(account => account.provider))].sort();
+	const stored = [...new Set(storedAccounts.map(account => selectorLabel(account.provider)))].sort();
 	const hint =
 		stored.length > 0
 			? `Providers with stored credentials: ${stored.join(", ")}.`
 			: "Run `coda` and use /login to add accounts.";
-	return `No credentials stored for provider "${provider}". ${hint}\n`;
+	return `No credentials stored for provider "${selectorLabel(provider)}". ${hint}\n`;
 }
 
 /** Apply a redaction mask to an optional identity field. */
@@ -893,7 +893,7 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 			}
 			await authStorage.usage.invalidate(provider);
 			if (provider) {
-				process.stdout.write(`Invalidated cached usage reports for provider "${provider}".\n`);
+				process.stdout.write(`Invalidated cached usage reports for provider "${selectorLabel(provider)}".\n`);
 			} else {
 				process.stdout.write("Invalidated cached usage reports for all providers.\n");
 			}
@@ -919,7 +919,7 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 				return;
 			}
 			if (entries.length === 0) {
-				const scope = cmd.provider ? ` for provider "${cmd.provider}"` : "";
+				const scope = cmd.provider ? ` for provider "${selectorLabel(cmd.provider)}"` : "";
 				process.stderr.write(
 					chalk.yellow(
 						`No usage history recorded${scope} yet. Snapshots accumulate whenever usage is fetched (TUI footer, /usage, omp usage).\n`,

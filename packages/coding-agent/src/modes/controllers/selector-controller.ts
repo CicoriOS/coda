@@ -2,6 +2,8 @@ import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@oh-my-p
 import type { CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@oh-my-pi/pi-ai";
 import { getOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
+import { isCgsProvider } from "../../cgs-currency";
+import { modelTitle, selectorLabel } from "../view-model/chrome/format";
 import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as path from "node:path";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
@@ -760,17 +762,22 @@ export class SelectorController {
 	): Promise<void> {
 		const target = this.ctx.viewSession;
 		const focusedAgentId = this.ctx.focusedAgentId;
+		if (focusedAgentId && model.capabilities?.instant) {
+			this.ctx.showWarning(t("coda.models.mainOnly"));
+			return;
+		}
+		const label = isCgsProvider(model.provider) ? modelTitle(model) : selector;
 		const apply = async () => {
 			// Without a slider level, the session's level carries over (clamped to the model).
 			await target.setModelTemporary(model, thinkingLevel);
 			this.ctx.statusLine.refresh();
 			this.ctx.updateEditorBorderColor();
 			if (focusedAgentId) {
-				this.ctx.showStatus(`Agent ${focusedAgentId} model: ${selector}`);
+				this.ctx.showStatus(`Agent ${focusedAgentId} model: ${label}`);
 				return;
 			}
 			const roleSelectorHint = actionKey("app.model.select", this.ctx.keybindings) || formatKeyHint("alt+m");
-			this.ctx.showStatus(`Session-only model: ${selector}. Use ${roleSelectorHint} or /model for roles.`);
+			this.ctx.showStatus(t("coda.models.switched", { model: label, key: roleSelectorHint }));
 		};
 		if (!compactFirst || focusedAgentId) {
 			await apply();
@@ -877,7 +884,7 @@ export class SelectorController {
 					release();
 				}
 			},
-			onPickTask: (_model, selector) => {
+			onPickTask: (model, selector) => {
 				if (!isCurrent()) return;
 				// Session-only: layer the Task override onto the runtime settings
 				// layer so it is never persisted, mirroring the session-model pick.
@@ -885,7 +892,7 @@ export class SelectorController {
 					...cfgTaskAgentModelOverrides.get(this.ctx.settings),
 					task: selector,
 				});
-				this.ctx.showStatus(`Task subagent model (session-only): ${selector}. Use /agents to persist.`);
+				this.ctx.showStatus(`Task subagent model (session-only): ${modelTitle(model)}. Use /agents to persist.`);
 				done();
 			},
 			onKeepThinking: level => {
@@ -1012,7 +1019,7 @@ export class SelectorController {
 							this.ctx.statusLine.refresh();
 							this.ctx.updateEditorBorderColor();
 						}
-						this.ctx.showStatus(`${defaultStatusLabel} model: ${selector ?? model.id}`);
+						this.ctx.showStatus(`${defaultStatusLabel} model: ${selector ? selectorLabel(selector) : modelTitle(model)}`);
 					} else {
 						// Other roles (smol, slow, custom): update settings, not the current model.
 						const modelRoleValue = formatModelSelectorValue(selectorValue, thinkingLevel);
@@ -1023,7 +1030,7 @@ export class SelectorController {
 						}
 						const roleInfo = getRoleInfo(role, settings);
 						this.ctx.showStatus(
-							`${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} model: ${selector ?? model.id}`,
+							`${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} model: ${selector ? selectorLabel(selector) : modelTitle(model)}`,
 						);
 					}
 					return true;
@@ -1100,7 +1107,7 @@ export class SelectorController {
 								}
 								this.ctx.statusLine.refresh();
 								this.ctx.updateEditorBorderColor();
-								this.ctx.showStatus(`Default model: ${fallbackModel.provider}/${fallbackModel.id}`);
+								this.ctx.showStatus(`Default model: ${modelTitle(fallbackModel)}`);
 							}
 						}
 					}
@@ -1148,7 +1155,7 @@ export class SelectorController {
 					if (update.kind === "confirm") return update;
 					const { described, summary } = update;
 					this.ctx.showStatus(
-						`Compaction limit for ${model.provider}/${model.id}: ${described}${summary ? ` · ${summary}` : ""}`,
+						`Compaction limit for ${modelTitle(model)}: ${described}${summary ? ` · ${summary}` : ""}`,
 					);
 					this.ctx.statusLine.refresh();
 					// The entry can move the model between window tiers; the open hub's

@@ -3,6 +3,7 @@
  * order, search ranking, and the price/mark facts every model list shows
  * (the alt+p picker, the /models hub, setup, RPC `get_model_picker`).
  */
+import { compareGroups, modelGroup, modelLabel } from "../chrome/format";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import {
@@ -485,11 +486,11 @@ function modelItemComparator(
 	const { roles = {}, mruOrder = [], skipRoleRank = false } = options;
 	const mru = new Map(mruOrder.map((key, i) => [key, i]));
 	const ranks = skipRoleRank ? undefined : roleRanks(roles);
-	const providers = [...new Set(items.map(item => item.provider))].sort((a, b) => a.localeCompare(b));
+	const providers = [...new Set(items.map(item => modelGroup(item.model)))].sort(compareGroups);
 	const providerRank = new Map<string, number>();
 	let rank = 0;
 	for (let i = 0; i < providers.length; i++) {
-		if (i > 0 && providers[i - 1]!.localeCompare(providers[i]!) !== 0) rank++;
+		if (i > 0 && compareGroups(providers[i - 1]!, providers[i]!) !== 0) rank++;
 		providerRank.set(providers[i]!, rank);
 	}
 	const keys = new Map<ModelBrowserItem, OrderKeys>();
@@ -497,7 +498,7 @@ function modelItemComparator(
 		keys.set(item, {
 			roleRank: ranks?.get(modelIdentityKey(item.model)) ?? MODEL_ROLE_IDS.length,
 			mru: mru.get(item.selector) ?? Number.MAX_SAFE_INTEGER,
-			provider: providerRank.get(item.provider)!,
+			provider: providerRank.get(modelGroup(item.model))!,
 			priority: item.model.priority ?? Number.MAX_SAFE_INTEGER,
 			version: versionNumber(item.id),
 			latest: LATEST_ID.test(item.id),
@@ -760,11 +761,13 @@ function searchTier(query: string, id: string, selector: string): number {
 
 /** The fuzzy haystack of a model row: `provider/id`, plus `free` for zero-cost models (the cost column's word). */
 export function modelSearchText(item: ModelBrowserItem): string {
-	return `${item.provider}/${modelIdSearchText(item)}`;
+	return `${modelGroup(item.model)}/${modelIdSearchText(item)}`;
 }
 
 /** {@link modelSearchText} without the provider: what the model part of a `provider/model` query searches. */
 function modelIdSearchText({ id, model }: ModelBrowserItem): string {
+	const label = modelLabel(model);
+	if (label !== id) id = `${label} ${id}`;
 	return isFreeModel(model) ? `${id} free` : id;
 }
 
@@ -875,7 +878,7 @@ export class ModelItemRanker {
 			this.#keys.set(item, {
 				compactId: compactModelSearchText(item.id),
 				compactSelector: compactModelSearchText(item.selector),
-				compactProvider: compactModelSearchText(item.provider),
+				compactProvider: compactModelSearchText(modelGroup(item.model)),
 				modelAffinity: options.affinity.models.get(item.selector.toLowerCase()) ?? Number.MAX_SAFE_INTEGER,
 				providerAffinity: options.affinity.providers.get(item.provider.toLowerCase()) ?? Number.MAX_SAFE_INTEGER,
 				orderGroup: group,

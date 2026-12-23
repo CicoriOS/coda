@@ -12,12 +12,15 @@ import type { UiNode } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
 import { padTo, truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { modelGroup, modelLabel, modelTitle, selectorLabel } from "../../../modes/view-model/chrome/format";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import {
 	COMPACTION_INPUT_HINT,
 	compactionConfirmPending,
+	MODEL_KIND_LABELS,
 	MODEL_KIND_TABS,
 	type ModelHubState,
 	ROLE_TABS,
@@ -124,7 +127,7 @@ function statusRow(theme: Theme, hub: ModelHubState, width: number): string {
 				: `${entry.label} · ${entry.annotation ?? "0"} models${scoped}`;
 			break;
 		default:
-			text = `All available models${scoped}`;
+			text = `${tr("coda.models.available")}${scoped}`;
 	}
 	return cut(theme.style("muted", ` ${text}`));
 }
@@ -186,9 +189,10 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 				continue;
 			}
 			case "chainKey": {
-				const slash = row.role.lastIndexOf("/");
-				const tail = row.role.slice(slash + 1);
-				const key = `${theme.style("dim", row.role.slice(0, slash + 1))}${selected ? theme.style("accent", tail) : tail}`;
+			const display = selectorLabel(row.role);
+			const slash = display.lastIndexOf("/");
+				const tail = display.slice(slash + 1);
+				const key = `${theme.style("dim", display.slice(0, slash + 1))}${selected ? theme.style("accent", tail) : tail}`;
 				lines.push(
 					finishRow(theme, ` ${cursor} ${theme.style("dim", symbol("status.shadowed"))} ${key}`, width, hovered),
 				);
@@ -196,7 +200,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 			}
 			case "fallback": {
 				const branch = theme.style("dim", `${"".padEnd(tagWidth + 3)}↳`);
-				const selector = theme.style(selected ? "accent" : "muted", row.selector);
+				const selector = theme.style(selected ? "accent" : "muted", selectorLabel(row.selector));
 				lines.push(finishRow(theme, ` ${cursor} ${branch} ${selector}`, width, hovered));
 				continue;
 			}
@@ -214,7 +218,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 			const color = info.color ?? "muted";
 			dot = theme.fg(color, symbol("status.enabled"));
 			tagStyled = theme.fg(color, tag);
-			value = `${theme.style("dim", `${assignment.model.provider}/`)}${selected ? theme.style("accent", assignment.model.id) : assignment.model.id}`;
+			value = `${theme.style("dim", `${modelGroup(assignment.model)}/`)}${selected ? theme.style("accent", modelLabel(assignment.model)) : modelLabel(assignment.model)}`;
 			if (assignment.thinkingLevel !== ThinkingLevel.Inherit) {
 				const glyph = themeThinkingGlyph(theme, assignment.thinkingLevel);
 				const label = getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label;
@@ -223,7 +227,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 		} else {
 			dot = theme.style("dim", symbol("status.shadowed"));
 			tagStyled = theme.style("dim", tag);
-			value = theme.style("dim", assignment ? `auto → ${assignment.model.provider}/${assignment.model.id}` : "—");
+			value = theme.style("dim", assignment ? `auto → ${modelTitle(assignment.model)}` : "—");
 		}
 		// Quick-cycle stop (`↻ 2` = second stop of the ctrl+p cycle).
 		const stop = cycle.indexOf(row.role);
@@ -291,10 +295,10 @@ function bodyRows(theme: Theme, hub: ModelHubState, width: number, rows: number)
 	if (hub.rolesView()) lines.push(...rolesView(theme, hub, width, rows - 1));
 	else if (hub.lockedView()) lines.push(...lockedView(theme, hub, entry, width, rows - 1));
 	else {
-		const kinds = segmentTrack(theme, MODEL_KIND_TABS, Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)));
+		const kinds = segmentTrack(theme, MODEL_KIND_TABS.map(kind => MODEL_KIND_LABELS[kind].toLowerCase()), Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)));
 		lines.push(
 			truncate(
-				` ${theme.style("dim", "Kind:")} ${kinds}  ${theme.style("dim", keyLabels(theme, ["alt+left", "alt+right"]))}`,
+				` ${theme.style("dim", tr("coda.models.kind"))} ${kinds}  ${theme.style("dim", keyLabels(theme, ["alt+left", "alt+right"]))}`,
 				width,
 				theme.symbols.ellipsis,
 			),
@@ -373,8 +377,8 @@ export function footerHint(theme: Theme, hub: ModelHubState): string {
 			? `${enter} log in · ${upDown} providers · ${cancel} close`
 			: `${upDown} providers · ${cancel} close`;
 	if (hub.focus === "scope")
-		return `${enterRight} models · ${upDown} providers · type to search · ${kind} kind · ${cancel} close`;
-	return `${enter} assign roles · ${upDown} models · ${left} providers · type to search · ${kind} kind · ${cancel} close`;
+		return tr("coda.models.browse", { enterRight, upDown, kind, cancel });
+	return tr("coda.models.assign", { enter, upDown, left, kind, cancel });
 }
 
 /** The open strip's footer row (and its chips' columns). */
@@ -387,7 +391,7 @@ export function stripRow(
 	if (strip.kind === "name") {
 		const label =
 			strip.purpose === "compaction"
-				? `${strip.model.id} limit:`
+				? `${modelLabel(strip.model)} limit:`
 				: strip.purpose === "preset"
 					? "Preset name:"
 					: "New role name:";
@@ -406,10 +410,10 @@ export function stripRow(
 		};
 	}
 	let prefix: string;
-	if (strip.kind === "role") prefix = `${theme.style("accent", strip.item.id)}${theme.style("dim", " →")} `;
+	if (strip.kind === "role") prefix = `${theme.style("accent", modelLabel(strip.item.model))}${theme.style("dim", " →")} `;
 	else {
 		const info = hub.source.getRoleInfo(strip.role ?? "");
-		prefix = `${theme.fg(info.color ?? "muted", (info.tag ?? strip.role ?? "").toLowerCase())}${theme.style("dim", ` · ${strip.item.id} →`)} `;
+		prefix = `${theme.fg(info.color ?? "muted", (info.tag ?? strip.role ?? "").toLowerCase())}${theme.style("dim", ` · ${modelLabel(strip.item.model)} →`)} `;
 	}
 	const symbol = (key: string): string => theme.symbols.symbol(key);
 	const chips = strip.chips.map(chip => spansText(theme, hub.chipSpans(chip, symbol)));
@@ -456,7 +460,7 @@ function paintHub(node: UiNode, cx: PaintContext) {
 	const footer = strip
 		? stripRow(theme, hub, strip, width - 4).row
 		: truncate(theme.style("dim", footerHint(theme, hub)), width - 4, theme.symbols.ellipsis);
-	const out = hubFrameRows(theme, width, "Models", side, pane, footer, sidebar);
+	const out = hubFrameRows(theme, width, tr("coda.models.models"), side, pane, footer, sidebar);
 	const hits: Hit[] = [{ row: 0, col: 0, width, height: out.length, node }];
 	return { rows: out, hits };
 }

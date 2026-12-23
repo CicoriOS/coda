@@ -89,6 +89,17 @@ describe("ModelPicker", () => {
 		for (const picker of openPickers.splice(0)) picker.dispose();
 	});
 
+	test("shows free Instant chat but selects its original channel and model id", () => {
+		const instant = makeModel("cgs-openai", "cgs-instant");
+		instant.capabilities = { instant: true };
+		const { picker, onPick } = createPicker({ models: [instant], scoped: true });
+		const screen = normalize(picker.render());
+		expect(screen).toContain("free chat");
+		expect(screen).not.toContain("cgs-");
+		picker.handleInput("\n");
+		expect(onPick.mock.calls[0]?.[1]).toBe("cgs-openai/cgs-instant");
+	});
+
 	test("shows kind-role metadata only on accepted model kinds", () => {
 		const chat = makeModel("test", "chat-model");
 		const image = makeModel("test", "image-model", 128_000, "image");

@@ -1,3 +1,5 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { modelTitle, selectorLabel } from "./modes/view-model/chrome/format";
 import * as path from "node:path";
 import { ChangeJournal } from "./commit/selective/journal";
 import { createCommitPrelude } from "./commit/selective/prelude-definition";
@@ -2265,7 +2267,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				failedSessionModel ??= sessionModelStr;
 			}
 			if (failedSessionModel) {
-				modelFallbackMessage = `Could not restore model ${failedSessionModel}`;
+				modelFallbackMessage = `Could not restore model ${selectorLabel(failedSessionModel)}`;
 			}
 		});
 	}
@@ -3470,7 +3472,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				// hint `resolveCliModel` gives before the selector was deferred here.
 				const hint =
 					deferredModelPatterns.length === 1 ? providerModelHint(deferredModelPatterns[0], allEnabledModels) : "";
-				modelFallbackMessage = `Model ${requested} not found${hint ? `.${hint}` : ""}`;
+				modelFallbackMessage = `Model ${selectorLabel(requested)} not found${hint ? `.${hint}` : ""}`;
 				// A subagent whose own patterns match nothing runs on its parent's model
 				// rather than starting with none; the message names the substitution.
 				const parentFallback = options.modelPatternParentFallback
@@ -3602,8 +3604,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							matchPreferences: modelMatchPreferences,
 						}).model;
 						const defaultReason = inCatalog
-							? `Default model ${configuredDefault} is unavailable (no credentials, or not in enabledModels)`
-							: `Default model ${configuredDefault} not found`;
+							? `Default model ${selectorLabel(configuredDefault)} is unavailable (no credentials, or not in enabledModels)`
+							: `Default model ${selectorLabel(configuredDefault)} not found`;
 						// Keep an earlier diagnostic (a saved session model that could not be restored).
 						modelFallbackMessage = modelFallbackMessage
 							? `${modelFallbackMessage}. ${defaultReason}`
@@ -3613,14 +3615,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			}
 			if (model) {
 				if (modelFallbackMessage) {
-					modelFallbackMessage += `. Using ${model.provider}/${model.id}`;
+					modelFallbackMessage += `. Using ${modelTitle(model)}`;
 				}
 			} else {
 				const patterns = cfgEnabledModels.get(settings);
 				modelFallbackMessage =
 					patterns && patterns.length > 0
-						? `No model available matching enabledModels (${patterns.join(", ")}) with usable credentials. Configure auth for an allowed provider or adjust enabledModels.`
-						: "No default model selected. Use /login.";
+						? `No model available matching enabledModels (${patterns.map(selectorLabel).join(", ")}) with usable credentials. Configure auth for an allowed provider or adjust enabledModels.`
+						: tr("coda.models.login");
 			}
 		}
 

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Model lists and pickers show cloud vendor names and put free Instant chat under Chorus Special. Task model selection excludes Instant.
 - `/login` opens Cicori Chorus directly. `/logout` clears the shared Chorus session without touching MCP credentials.
 - Choose English, Simplified Chinese, or system language in Appearance or with `/language`.
 

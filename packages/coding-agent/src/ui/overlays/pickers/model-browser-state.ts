@@ -15,6 +15,8 @@
  * native trees through the picker helpers ({@link ModelBrowserState.pickerItems},
  * {@link ModelBrowserState.pickerOrder}) or the row facts.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { modelGroup, modelLabel, modelTitle } from "../../../modes/view-model/chrome/format";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { batch, type KeyEvent, type Signal, signal } from "@oh-my-pi/pi-tui";
@@ -681,14 +683,14 @@ export class ModelBrowserState {
 		const window = model.contextWindow ?? 0;
 		return {
 			selector: item.selector,
-			provider: item.provider,
-			id: item.id,
+			provider: item.provider ? modelGroup(model) : "",
+			id: item.provider ? modelLabel(model) : item.id,
 			...(item.labelColor ? { labelColor: item.labelColor } : {}),
 			current: item.selector === this.#current(),
 			...(this.isOverContext(item) ? { overContext: tokenCount(window) } : {}),
 			...(intelligenceOf(model) !== undefined ? { intelligence: intelligenceOf(model) } : {}),
 			...(window > 0 ? { ctx: tokenCount(window) } : {}),
-			cost: formatCostPair(model),
+			cost: model.capabilities?.instant ? tr("coda.models.freeChat") : formatCostPair(model),
 			perf: { tps: this.perfCell(item, "tps"), full: this.perfCell(item, "full") },
 		};
 	}
@@ -718,11 +720,11 @@ export class ModelBrowserState {
 			selected: this.#selected(),
 			hovered: this.#hovered(),
 			empty:
-				this.#emptyText?.() ?? (query.text.trim() ? "  No matching models" : "  No models available in this scope"),
+				this.#emptyText?.() ?? `  ${query.text.trim() ? tr("coda.models.noResults") : tr("coda.models.none")}`,
 			detail: selected
 				? {
 						facts: [
-							selected.model.name,
+							selected.model.capabilities?.instant ? modelLabel(selected.model) : selected.model.name,
 							...this.detailFacts(selected, { badges: true, description: true, symbol }),
 						],
 						...(this.isOverContext(selected)
@@ -739,7 +741,8 @@ export class ModelBrowserState {
 
 	/** A picker row's label: the model id, after `provider/` unless the provider shows as a logo. */
 	pickerLabel(item: ModelBrowserItem): string {
-		return item.provider === "" || !this.#pickerProvider() ? item.id : item.selector;
+		if (!item.provider) return item.id;
+		return this.#pickerProvider() ? modelTitle(item.model) : modelLabel(item.model);
 	}
 
 	/** The row store for the inputs as they are now: this browser's, the shared one, or a fresh one. */
@@ -789,7 +792,7 @@ export class ModelBrowserState {
 		facts.price = pickerPrice(model);
 		const badges: { text: string; tone?: "accent" | "warning" | "success"; title?: string }[] = [];
 		if (model.capabilities?.instant === true) {
-			badges.push({ text: "free chat", tone: "success", title: "Web search and model review are billed separately." });
+			badges.push({ text: tr("coda.models.freeChat"), tone: "success", title: tr("coda.models.billed") });
 		}
 		if (overContext) {
 			badges.push({
@@ -800,7 +803,7 @@ export class ModelBrowserState {
 		}
 		if (model.isNew) badges.push({ text: "new", tone: "accent" });
 		if (model.isBeta) badges.push({ text: "beta", tone: "warning" });
-		if (model.capabilities?.instant !== true && isFreeModel(model)) badges.push({ text: "free", tone: "success" });
+		if (model.capabilities?.instant !== true && isFreeModel(model)) badges.push({ text: tr("coda.models.free"), tone: "success" });
 		const chips = (store.held.get(modelIdentityKey(model)) ?? []).map(({ role, assignment }) => {
 			const dot = thinkingDotToken(assignment.thinkingLevel);
 			return {
@@ -813,15 +816,15 @@ export class ModelBrowserState {
 		// Quick-role rows (`@role`) name the role and trail the model they apply.
 		const quickRole = item.provider === "" && item.id.startsWith("@");
 		const title = [
-			...(store.pickerProvider || item.provider === "" ? [] : [item.provider]),
+			...(store.pickerProvider || item.provider === "" ? [] : [modelGroup(model)]),
 			...(model.int != null && Number.isFinite(model.int) ? [`Intelligence ${Math.round(model.int)}`] : []),
 		].join(" · ");
 		const row: TspPickerItem = {
 			id: item.selector,
 			label: this.pickerLabel(item),
-			mark: providerMark(model.provider),
+			mark: providerMark(modelGroup(model)),
 			mono: true,
-			...(quickRole ? { detail: `${model.provider}/${model.id}` } : {}),
+			...(quickRole ? { detail: modelTitle(model) } : {}),
 			facts,
 			...(badges.length > 0 ? { badges: badges.slice(0, 3) } : {}),
 			...(chips.length > 0 ? { chips } : {}),
@@ -920,14 +923,14 @@ export class ModelBrowserState {
 		if (grouping.rest === null) push(visible);
 		else {
 			if (recent.length > 0) {
-				order.push({ group: "recent", label: "Recent", count: recent.length });
+				order.push({ group: "recent", label: tr("coda.models.recent"), count: recent.length });
 				push(recent);
 			}
 			if (grouping.providers) {
 				for (let start = 0; start < rest.length;) {
-					const provider = (rest[start] as ModelBrowserItem).provider;
+					const provider = modelGroup((rest[start] as ModelBrowserItem).model);
 					let end = start + 1;
-					while (end < rest.length && (rest[end] as ModelBrowserItem).provider === provider) end++;
+					while (end < rest.length && modelGroup((rest[end] as ModelBrowserItem).model) === provider) end++;
 					order.push({ group: `provider:${provider}:${start}`, label: provider, count: end - start });
 					push(rest.slice(start, end));
 					start = end;
@@ -945,7 +948,7 @@ export class ModelBrowserState {
 			for (const row of visible) {
 				if (isSeparator(row)) continue;
 				const ranges =
-					scoped && inProviderScope(scoped, row.provider)
+					scoped && inProviderScope(scoped, modelGroup(row.model))
 						? this.#scopedHits(row, scoped.provider, scoped.model)
 						: fuzzyHits(this.pickerLabel(row), query);
 				if (ranges) hits[row.selector] = ranges;
@@ -973,11 +976,13 @@ export class ModelBrowserState {
 	// ─── Internals ──────────────────────────────────────────────────────────
 
 	#scopedHits(item: ModelBrowserItem, provider: string, model: string): [number, number][] | undefined {
-		const idHits = fuzzyHits(item.id, model) ?? [];
-		if (this.pickerLabel(item) === item.id) return idHits.length > 0 ? idHits : undefined;
-		const offset = item.provider.length + 1;
+		const group = modelGroup(item.model);
+		const label = item.provider ? modelLabel(item.model) : item.id;
+		const idHits = fuzzyHits(label, model) ?? [];
+		if (this.pickerLabel(item) === label) return idHits.length > 0 ? idHits : undefined;
+		const offset = group.length + 1;
 		const ranges = [
-			...(fuzzyHits(item.provider, provider) ?? []),
+			...(fuzzyHits(group, provider) ?? []),
 			...idHits.map(([start, end]): [number, number] => [start + offset, end + offset]),
 		];
 		return ranges.length > 0 ? ranges : undefined;

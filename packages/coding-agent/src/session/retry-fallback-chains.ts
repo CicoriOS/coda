@@ -1,3 +1,5 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { selectorLabel } from "../modes/view-model/chrome/format";
 import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import type { ModelRegistry } from "../config/model-registry";
@@ -277,19 +279,19 @@ export function validateRetryFallbackChains(
 					isKnownProvider(modelRegistry, candidate),
 				);
 				if (!isKnownProvider(modelRegistry, provider)) {
-					warn(`retry.fallbackChains wildcard key references unknown provider: ${key}`);
+					warn(`retry.fallbackChains wildcard key references unknown provider: ${selectorLabel(key)}`);
 				}
 			} else {
 				const parsedKey = parseRetryFallbackSelector(key, modelRegistry);
 				if (!parsedKey) {
-					warn(`Invalid model selector key in retry.fallbackChains: ${key}`);
+					warn(`Invalid model selector key in retry.fallbackChains: ${selectorLabel(key)}`);
 				} else if (!resolveRoutedModelSelector(modelRegistry, parsedKey.raw)) {
-					warn(`retry.fallbackChains key references unknown model: ${key}`);
+					warn(`retry.fallbackChains key references unknown model: ${selectorLabel(key)}`);
 				}
 			}
 		}
 		if (!Array.isArray(chain)) {
-			warn(`Fallback chain for ${keyKind} '${key}' must be an array of selector strings.`);
+			warn(`Fallback chain for ${keyKind} '${selectorLabel(key)}' must be an array of selector strings.`);
 			continue;
 		}
 		// Compatibility is a catalog property, independent of credentials and enabled providers.
@@ -304,7 +306,7 @@ export function validateRetryFallbackChains(
 			resolveModelRoleValue(selectorStr, pool.filter(kindRole.accepts), { settings }).model !== undefined;
 		for (const selectorStr of chain) {
 			if (typeof selectorStr !== "string") {
-				warn(`Fallback chain for ${keyKind} '${key}' contains a non-string selector.`);
+				warn(`Fallback chain for ${keyKind} '${selectorLabel(key)}' contains a non-string selector.`);
 				continue;
 			}
 			if (kindRole) {
@@ -312,7 +314,7 @@ export function validateRetryFallbackChains(
 				if (resolvesForKindRole(selectorStr, providerScopedPool(modelRegistry, patterns))) continue;
 				kindRoleCatalog ??= modelRegistry.getAll("all");
 				if (resolvesForKindRole(selectorStr, kindRoleCatalog)) continue;
-				warn(`Fallback chain for role '${key}' does not resolve to a compatible model: ${selectorStr}`);
+				warn(tr("coda.models.incompatible", { key, model: selectorLabel(selectorStr) }));
 				continue;
 			}
 			if (isRetryFallbackWildcardKey(selectorStr)) {
@@ -320,17 +322,23 @@ export function validateRetryFallbackChains(
 					isKnownProvider(modelRegistry, candidate),
 				);
 				if (!isKnownProvider(modelRegistry, provider)) {
-					warn(`Fallback chain for ${keyKind} '${key}' references unknown provider: ${selectorStr}`);
+					warn(tr("coda.models.unknownProvider", {
+					kind: keyKind === "role" ? tr("coda.models.role") : tr("coda.models.kindModel"),
+					key: selectorLabel(key), model: selectorLabel(selectorStr),
+				}));
 				}
 				continue;
 			}
 			const parsed = parseRetryFallbackSelector(selectorStr, modelRegistry);
 			if (!parsed) {
-				warn(`Invalid fallback selector format in ${keyKind} '${key}': ${selectorStr}`);
+				warn(`Invalid fallback selector format in ${keyKind} '${selectorLabel(key)}': ${selectorLabel(selectorStr)}`);
 				continue;
 			}
 			if (!resolveRoutedModelSelector(modelRegistry, parsed.raw)) {
-				warn(`Fallback chain for ${keyKind} '${key}' references unknown model: ${selectorStr}`);
+				warn(tr("coda.models.unknown", {
+					kind: keyKind === "role" ? tr("coda.models.role") : tr("coda.models.kindModel"),
+					key: selectorLabel(key), model: selectorLabel(selectorStr),
+				}));
 			}
 		}
 	}

@@ -482,6 +482,13 @@ describe("retry fallback kind-role validation", () => {
 		expect(warnings).toEqual([]);
 	});
 
+	it("names the missing channel model without exposing its routing prefix", () => {
+		const settings = Settings.isolated({ "retry.fallbackChains": { judge: ["cgs-antigravity/missing"] } });
+		const warnings: string[] = [];
+		validateRetryFallbackChains(settings, registry, warning => warnings.push(warning));
+		expect(warnings[0]).toContain("Google/missing");
+	});
+
 	it("warns when kind-role entries resolve to the wrong kind or no model", () => {
 		const wrongKindSelector = `${imageModel.provider}/${imageModel.id}`;
 		const missingSelector = `${chatModel.provider}/missing-judge`;

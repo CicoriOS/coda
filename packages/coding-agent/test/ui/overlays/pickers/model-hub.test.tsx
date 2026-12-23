@@ -97,6 +97,28 @@ pickerSuite({
 
 describe("model hub flows the corpus does not record", () => {
 	const press = (hub: ModelHubState, raw: string): void => void hub.handleKey(keyFromRaw(raw));
+	test("Instant leads the vendor scopes without taking BYOK rows on the same channel", () => {
+		const instant = mk("cgs-instant", "cgs-openai");
+		instant.capabilities = { instant: true };
+		const paid = mk("opaque", "cgs-openai");
+		paid.name = "Lark";
+		paid.capabilities = { vendorName: "Acme" };
+		const rows = [paid, instant];
+		const hub = new ModelHubState(source, { ...registry, getAvailable: () => rows, getAll: () => rows },
+			rows.map(model => ({ model })), { onAssign: () => true, onUnassign: () => {}, onCancel: () => {} });
+		try {
+			const groups = hub.entries.filter(entry => entry.kind === "provider");
+			expect(groups.map(entry => entry.label)).toEqual(["Chorus Special", "Acme"]);
+			hub.clickSidebarEntry(groups[1]!.id);
+			expect(hub.browser.baseCount).toBe(1);
+			const selected = hub.browser.selected()!;
+			expect(selected.selector).toBe("cgs-openai/opaque");
+			expect(hub.browser.rowView(selected).id).toBe("Lark");
+		} finally {
+			hub.dispose();
+		}
+	});
+
 
 	test("Enter on a model offers its roles, assigning one offers its thinking levels", () => {
 		const assigned: string[] = [];

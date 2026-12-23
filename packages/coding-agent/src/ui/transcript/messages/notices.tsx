@@ -14,6 +14,7 @@
  *
  * Terminal looks: `src/ui/styles/messages/notice.ts`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, nativeRendering, type Reactive, read } from "@oh-my-pi/pi-tui";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
@@ -28,8 +29,8 @@ export type NoticeTone = "info" | "success" | "warning" | "error";
 
 /** The word a warning or error leads with in a text terminal (natively the icon's name for screen readers). */
 const TONE_LABEL: Partial<Record<NoticeTone, string>> = {
-	warning: "Warning",
-	error: "Error",
+	get warning() { return tr("coda.notice.warning"); },
+	get error() { return tr("coda.notice.error"); },
 };
 
 /** A toned notice row. */

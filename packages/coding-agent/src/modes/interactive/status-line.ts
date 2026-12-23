@@ -19,6 +19,7 @@
  * snapshot reads; {@link SessionStatusLine.refresh} does the same for changes
  * that emit no event (a model switch through the API, a settings edit).
  */
+import { modelLabel } from "../view-model/chrome/format";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getNextTimeBasedPricingTransition, getTimeBasedPricingPeriod } from "@oh-my-pi/pi-catalog/models";
@@ -568,8 +569,8 @@ export class SessionStatusLine implements StatusLineModel {
 			...(model
 				? {
 						model: {
-							id: model.id,
-							...(model.name ? { name: model.name } : {}),
+							id: modelLabel(model),
+							...(model.name ? { name: isCgsProvider(model.provider) ? modelLabel(model) : model.name } : {}),
 							thinking: model.thinking !== undefined,
 							...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
 						},

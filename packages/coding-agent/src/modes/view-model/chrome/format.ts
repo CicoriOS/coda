@@ -1,3 +1,4 @@
+import type { Model } from "@oh-my-pi/pi-ai";
 import { isCgsProvider } from "../../../cgs-currency";
 /** Title-case a provider id for display (`openai-codex` → `Openai Codex`). */
 export function formatProviderName(provider: string): string {
@@ -7,6 +8,46 @@ export function formatProviderName(provider: string): string {
 		.split(/[-_]/g)
 		.map(part => (part ? part[0].toUpperCase() + part.slice(1) : ""))
 		.join(" ");
+}
+
+export const SPECIAL = "Chorus Special";
+
+// These labels never participate in registry lookups or persisted selectors.
+export function modelGroup(model: Model): string {
+	if (model.capabilities?.instant) return SPECIAL;
+	return model.capabilities?.vendorName?.replace(/^cgs-/i, "") || channelLabel(model.provider);
+}
+
+function channelLabel(provider: string): string {
+	switch (provider) {
+		case "cgs-claude": return "Anthropic";
+		case "cgs-antigravity": return "Google";
+		case "cgs-codex":
+		case "cgs-openai": return "OpenAI";
+		default: return provider.replace(/^cgs-/, "");
+	}
+}
+
+export function compareGroups(a: string, b: string): number {
+	return Number(b === SPECIAL) - Number(a === SPECIAL) || a.localeCompare(b);
+}
+
+export function modelLabel(model: Model): string {
+	if (!isCgsProvider(model.provider)) return model.id;
+	if (model.capabilities?.instant) return "Instant";
+	return (model.name || model.id).replace(/^cgs-/i, "");
+}
+
+export function modelTitle(model: Model): string {
+	return `${modelGroup(model)}/${modelLabel(model)}`;
+}
+
+/** Missing models have no manifest entry. Keep the selector recognizable without exposing channel ids. */
+export function selectorLabel(value: string): string {
+	return value.replace(/\bcgs-openai\/cgs-instant\b/g, SPECIAL + "/Instant")
+		// The shared completions channel does not identify a missing BYOK vendor.
+		.replace(/\bcgs-openai\//g, "")
+		.replace(/\bcgs-[\w-]+(?=\/)/g, channelLabel).replace(/\bcgs-/g, "");
 }
 
 /** Format a millisecond duration as a coarse-grained human label. */

@@ -4,6 +4,8 @@
  * This file handles CLI argument parsing and translates them into
  * createAgentSession() options. The SDK does the heavy lifting.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { modelLabel } from "./modes/view-model/chrome/format";
 import * as fsSync from "node:fs";
 import * as os from "node:os";
 import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
@@ -410,7 +412,7 @@ export function buildModelScopeNotification(
 		.map(scopedModel => {
 			const thinkingStr =
 				scopedModel.explicitThinkingLevel && scopedModel.thinkingLevel ? `:${scopedModel.thinkingLevel}` : "";
-			return `${scopedModel.model.id}${thinkingStr}`;
+			return `${modelLabel(scopedModel.model)}${thinkingStr}`;
 		})
 		.join(", ");
 	return { kind: "info", message: `Model scope: ${modelList} (${formatKeyHint("ctrl+p")} to cycle)` };
@@ -2750,7 +2752,7 @@ export async function runRootCommand(
 				// started in place of the requested one is reported on stderr, keeping
 				// structured stdout clean. A run with no model reports it below.
 				if (!isInteractive && session.model) {
-					process.stderr.write(`${chalk.yellow(`Warning: ${modelFallbackMessage}`)}\n`);
+					process.stderr.write(`${chalk.yellow(tr("coda.models.warning", { warning: modelFallbackMessage }))}\n`);
 				}
 			}
 

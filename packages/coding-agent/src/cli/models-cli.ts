@@ -1,4 +1,6 @@
 /** `coda models` lists or filters the registered catalog. */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { compareGroups, modelGroup, modelLabel, selectorLabel } from "../modes/view-model/chrome/format";
 import type { Api, Effort, Model } from "@oh-my-pi/pi-ai";
 import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import { getEffectiveTokenCost, getModelPricingStatus } from "@oh-my-pi/pi-catalog/models";
@@ -194,6 +196,7 @@ export function renderProviderModels(
 			filtered = available.filter(
 				model =>
 					model.id.toLowerCase().includes(needle) ||
+					(!json && modelGroup(model).toLowerCase().includes(needle)) ||
 					model.provider.toLowerCase().includes(needle) ||
 					`${model.provider}/${model.id}`.toLowerCase().includes(needle) ||
 					model.name.toLowerCase().includes(needle),
@@ -208,46 +211,48 @@ export function renderProviderModels(
 	}
 
 	if (available.length === 0) {
-		writeLine("No models available.");
+		writeLine(tr("coda.models.empty"));
 		return;
 	}
 	if (filtered.length === 0) {
-		writeLine(`No models matching "${pattern}"`);
+		writeLine(tr("coda.models.noMatch", { name: selectorLabel(pattern ?? "") }));
 		return;
 	}
 
 	// One section per provider: bold heading + a box table of that provider's models.
 	const byProvider = new Map<string, Model<Api>[]>();
 	for (const model of filtered.slice().sort(byProviderThenId)) {
-		let group = byProvider.get(model.provider);
+		const vendor = modelGroup(model);
+		let group = byProvider.get(vendor);
 		if (!group) {
 			group = [];
-			byProvider.set(model.provider, group);
+			byProvider.set(vendor, group);
 		}
 		group.push(model);
 	}
 
 	let firstProvider = true;
-	for (const [provider, models] of byProvider) {
+	for (const provider of [...byProvider.keys()].sort(compareGroups)) {
+		const models = byProvider.get(provider)!;
 		if (!firstProvider) writeLine();
 		firstProvider = false;
 		writeLine(`${chalk.bold.cyan(provider)} ${chalk.dim(`(${models.length})`)}`);
 		const rows = models.map(model => [
-			model.id,
+			model.capabilities?.instant ? `${modelLabel(model)} · ${tr("coda.models.freeChat")}` : modelLabel(model),
 			formatLimit(model.contextWindow),
 			formatLimit(model.maxTokens),
-			model.thinking ? getSupportedEfforts(model).join(",") : model.reasoning ? "yes" : "-",
+			model.thinking ? getSupportedEfforts(model).join(",") : model.reasoning ? tr("coda.models.yes") : "-",
 			// Wire truth, not the declared `input`: the transport drops image parts for
 			// models the catalog marks text-only (`compat.stripImageInput`, #9697).
-			sendsImageInputOnWire(model) ? "yes" : "no",
+			sendsImageInputOnWire(model) ? tr("coda.models.yes") : tr("coda.models.no"),
 		]);
 		for (const line of boxTable(
 			[
-				{ header: "model" },
-				{ header: "context", align: "right" },
-				{ header: "max-out", align: "right" },
-				{ header: "thinking" },
-				{ header: "images" },
+				{ header: tr("coda.models.model") },
+				{ header: tr("coda.models.context"), align: "right" },
+				{ header: tr("coda.models.output"), align: "right" },
+				{ header: tr("coda.models.thinking") },
+				{ header: tr("coda.models.images") },
 			],
 			rows,
 		)) {
