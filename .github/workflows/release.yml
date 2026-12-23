@@ -10,11 +10,28 @@ jobs:
   pack:
     if: github.repository == 'CicoriOS/coda'
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: coda
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: coda
+      - uses: actions/checkout@v4
+        with:
+          repository: CicoriOS/i18n
+          ref: 6843efebf0b9efc99edcd19f7341e74bbd8a5a30
+          path: i18n
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.4'
+      - name: Build shared catalogs
+        working-directory: i18n
+        run: |
+          bun install --frozen-lockfile
+          bun run check
+          bun run build
       - name: Build Coda from the fork tree
         run: |
           bun install --frozen-lockfile
@@ -25,7 +42,7 @@ jobs:
           docker build -f docker/Dockerfile.build -t coda-build "$context"
           rm -r "$context"
           docker/build.sh "$PWD"
-          docker run --rm -v "$PWD":/src -w /src/packages/coding-agent coda-build bun run gen:bundle
+          docker run --rm -v "$PWD":/src -v "$PWD/../i18n":/i18n:ro -w /src/packages/coding-agent coda-build bun run gen:bundle
       - name: Pack
         run: |
           tag="$GITHUB_REF_NAME"
@@ -38,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tarball
-          path: release/*.tgz
+          path: coda/release/*.tgz
           if-no-files-found: error
 
   # A separate job so that a failed publish is retried without rebuilding.
