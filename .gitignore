@@ -3,8 +3,10 @@ node_modules
 .npm/
 
 # Build output
+.build/
 dist/
 packages/*/dist/
+packages/coding-agent/export-assets/
 packages/*/dist-chrome/
 packages/*/dist-firefox/
 target/
