@@ -8,6 +8,7 @@ import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import { initTheme } from "../src/ui/theme/service";
 import { ModelCycleTrack } from "../src/ui/dock";
 import { createModeTerminal, renderRows } from "./helpers/mode-terminal";
@@ -44,8 +45,8 @@ describe("InteractiveMode model-cycle track", () => {
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		const modelRegistry = new ModelRegistry(authStorage);
-		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
-		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Missing Sonnet cycle fixture");
 
 		session = new AgentSession({
 			agent: new Agent({

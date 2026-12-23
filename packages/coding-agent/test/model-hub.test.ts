@@ -404,9 +404,11 @@ describe("ModelHub", () => {
 		});
 
 		test("list rows carry no role chips; only the selected model's detail line is tagged", () => {
-			const settings = Settings.isolated({});
 			const haiku = makeModel("test", "claude-haiku-4.5");
 			const codex = makeModel("test", "gpt-5.1-codex");
+			const settings = Settings.isolated({
+				modelRoles: { default: `test/${haiku.id}`, slow: `test/${codex.id}` },
+			});
 			const { hub } = createHub({
 				models: [codex, haiku],
 				scoped: true,
@@ -414,11 +416,9 @@ describe("ModelHub", () => {
 			});
 
 			const rendered = normalize(hub.render(220));
-			// Auto-selection tags smol → haiku and slow → codex, but only the
-			// selected model's chips render (in the detail line). With row
-			// chips both would appear at once.
-			const hollow = ["○ smol", "○ slow"].filter(chip => rendered.includes(chip));
-			expect(hollow).toHaveLength(1);
+			// Smol inherits default; slow is explicitly assigned to the other model.
+			expect(rendered).toContain("○ smol");
+			expect(rendered).not.toContain("● slow");
 			expect(rendered).not.toContain("● smol");
 		});
 
@@ -1052,7 +1052,8 @@ describe("ModelHub", () => {
 					scoped: true,
 					settings,
 				});
-				expect(normalize(projectDefault.hub.render(220))).toContain("○ smol");
+				// With both roles masked there is no default for smol to inherit.
+				expect(normalize(projectDefault.hub.render(220))).not.toMatch(/[○●] smol/);
 				projectDefault.hub.handleInput("\n"); // Sidebar → model list.
 				projectDefault.hub.handleInput("\n");
 				projectDefault.hub.handleInput("\n");
@@ -1104,7 +1105,10 @@ describe("ModelHub", () => {
 
 		test("auto-selected roles remain assignable when the selected scope has no stored role", () => {
 			const model = makeModel("test", "claude-haiku-4.5");
-			const settings = Settings.isolated({ modelRoleStorage: "project" });
+			const settings = Settings.isolated({
+				modelRoleStorage: "project",
+				modelRoles: { default: `${model.provider}/${model.id}` },
+			});
 			const { hub, onAssign, onUnassign } = createHub({
 				models: [model],
 				scoped: true,
