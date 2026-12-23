@@ -274,7 +274,7 @@ describe("single-instance menus", () => {
 				fetchUsageReports: async () => null,
 				modelRegistry: {
 					authStorage: {
-						credentials: { all: () => ({}) },
+						credentials: { list: () => [] },
 						usage: { providerFor: () => undefined },
 						oauth: { identity: () => undefined },
 					},
