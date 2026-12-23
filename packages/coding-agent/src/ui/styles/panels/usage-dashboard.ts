@@ -6,13 +6,12 @@
  * providers on one line, then draws the activity calendar to the width;
  * Details shows the classic report. The wheel scrolls two rows a notch.
  */
-import { codaLocale, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { codaLocale, formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
 import { fgSgr } from "@oh-my-pi/pi-tui/theme/color";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { padTo, sliceCells, truncate, truncateMiddle, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
-import { formatDuration } from "@oh-my-pi/pi-utils";
 import { colorLuma, hexToRgb, rgbToHex } from "@oh-my-pi/pi-utils/color";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import {
@@ -102,8 +101,8 @@ function cardLines(
 				statusColor(row.status),
 				`${Math.max(0, Math.round((1 - row.fraction) * 100))}%`.padStart(PCT_WIDTH),
 			);
-			const reset = row.resetMs === undefined ? "" : formatDuration(row.resetMs);
-			text = `${bar}${pct}${geometry.resetWidth > 0 ? ` ${theme.fg("dim", reset.padStart(geometry.resetWidth))}` : ""}`;
+			const reset = row.resetMs === undefined ? "" : formatUiDuration(row.resetMs);
+			text = `${bar}${pct}${geometry.resetWidth > 0 ? ` ${theme.fg("dim", reset.padStart(reset.length + geometry.resetWidth - visibleWidth(reset)))}` : ""}`;
 		}
 		for (const line of wrap(`${prefix}${text}`, content)) lines.push(`  ${line}`);
 	}
@@ -132,7 +131,7 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 		const labelWidth = Math.max(0, ...labels.flat().map(label => visibleWidth(label)));
 		const resetWidth = Math.max(
 			0,
-			...windows.flat().map(row => (row.resetMs === undefined ? 0 : formatDuration(row.resetMs).length)),
+			...windows.flat().map(row => (row.resetMs === undefined ? 0 : visibleWidth(formatUiDuration(row.resetMs)))),
 		);
 		const suffix = PCT_WIDTH + (resetWidth > 0 ? resetWidth + 1 : 0);
 		const inlineBar = content - labelWidth - 1 - suffix;
@@ -255,7 +254,7 @@ defineRolePainter("col", "omp.usage.dashboard", (node, cx): Block => {
 	const checked = model.refreshing
 		? tr("coda.term.refreshing")
 		: fetchedAt
-			? tr("coda.term.checked", { time: formatDuration(model.nowMs - fetchedAt) })
+			? tr("coda.term.checked", { time: formatUiDuration(model.nowMs - fetchedAt) })
 			: "";
 	const hints = [
 		maxScroll > 0 && `${selectNavGlyphs()} ${tr("coda.term.scroll")}`,

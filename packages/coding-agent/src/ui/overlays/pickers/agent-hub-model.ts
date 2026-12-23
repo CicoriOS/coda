@@ -4,8 +4,8 @@
  * status glyphs and tones, the model a row's work came from, activity glyphs,
  * clocks and the usage formats.
  */
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
-import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
+import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatNumber } from "@oh-my-pi/pi-utils";
 import { type TspSpan, type TspTone, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplaySingleLine } from "../../../extensibility/inventory/display-text";
 import type { AgentActivityKind, AgentActivityRow } from "../../../modes/view-model/overlays/agent-activity";
@@ -147,7 +147,7 @@ export function formatMetricDuration(metrics: AgentMetrics): string | undefined 
 	const ms = Number.isFinite(metrics.durationMs) ? metrics.durationMs : 0;
 	if (ms <= 0) return undefined;
 	const kind = metrics.durationKind === "active" ? "active" : metrics.durationKind === "span" ? "span" : "duration";
-	return `${formatDuration(ms)} ${kind}`;
+	return `${formatUiDuration(ms)} ${kind}`;
 }
 
 /** `$0.042 · 1m5s active · 4 req · 9 tools · 12K tok`. */

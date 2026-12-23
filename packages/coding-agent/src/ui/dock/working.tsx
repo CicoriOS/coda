@@ -16,7 +16,7 @@
  * A function label is live: it is re-read on every terminal frame and once a
  * second natively, and kept to its first line.
  */
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Accessor,
 	computed,
@@ -27,7 +27,6 @@ import {
 	signal,
 	untrack,
 } from "@oh-my-pi/pi-tui";
-import { formatDuration } from "@oh-my-pi/pi-utils";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import "../styles/dock";
 import type { WorkingTerm } from "../styles/dock/working";
@@ -111,7 +110,7 @@ export function workingMessage(spec: WorkingSpec, now: number, keyLabel: (key: s
 	const cancel = spec.interruptKey === undefined ? "" : tr("coda.ui.view.toCancel", { arg0: String(keyLabel(spec.interruptKey)) });
 	if (variant?.kind === "retry") {
 		const remaining = Math.max(0, variant.delayMs - (now - spec.startedAt));
-		const wait = tr("coda.ui.view.retryingIn", { arg0: String(variant.attempt), arg1: String(variant.max), arg2: String(formatDuration(remaining)) });
+		const wait = tr("coda.ui.view.retryingIn", { arg0: String(variant.attempt), arg1: String(variant.max), arg2: String(formatUiDuration(remaining)) });
 		return `${variant.reason ? `${wait} · ${variant.reason}` : `${wait}…`}${cancel}`;
 	}
 	const label = oneRow(typeof spec.label === "function" ? spec.label() : spec.label);

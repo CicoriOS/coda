@@ -6,9 +6,9 @@
 import { pathToFileURL } from "node:url";
 import type { SymbolSet } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
-import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
+import { formatNumber } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
 import type { StatusLineSegmentId } from "../../config/status-line-schema";
 import { STATUS_LINE_PRESETS } from "../../modes/view-model/status-line/presets";
@@ -678,7 +678,7 @@ export function segmentView(
 		}
 		case "time_spent": {
 			if (facts.activeMs < 1000) return null;
-			const text = formatDuration(facts.activeMs);
+			const text = formatUiDuration(facts.activeMs);
 			const running = facts.turnStartedAt !== undefined;
 			const motion: SegMotion = running
 				? { kind: "elapsed", age: facts.activeMs }

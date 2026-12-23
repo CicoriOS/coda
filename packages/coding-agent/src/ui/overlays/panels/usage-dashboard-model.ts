@@ -5,12 +5,12 @@
  * (`usage-dashboard.tsx`) and the terminal look (`styles/panels/usage-dashboard.ts`)
  * both read {@link UsageDashboardModel}.
  */
-import { codaLocale, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { codaLocale, formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as os from "node:os";
 import { resolveUsedFraction, type UsageLimit, type UsageReport } from "@oh-my-pi/pi-ai";
 import { signal, untrack } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
-import { formatDuration, sanitizeText } from "@oh-my-pi/pi-utils";
+import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { UnavailableUsageAccount } from "../../../modes/view-model/overlays/usage-dashboard";
 import { formatProviderName } from "../../../modes/view-model/chrome/format";
 import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../../slash-commands/helpers/usage-amounts";
@@ -429,7 +429,7 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 	const at = new Date(nowMs + resetMs);
 	const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 	return {
-		text: tr("coda.usage.resetIn", { time: formatDuration(resetMs) }),
+		text: tr("coda.usage.resetIn", { time: formatUiDuration(resetMs) }),
 		title: tr("coda.usage.resetAt", {
 			date: codaLocale() === "en" ? `${shortDate(at)} ${at.getFullYear()}` : calendarDate(at),
 			clock,

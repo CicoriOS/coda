@@ -18,10 +18,9 @@
  * The terminal draws the list and the selected job's facts as plain rows
  * (look `omp.jobs.sheet`, `src/ui/styles/pickers/jobs.ts`).
  */
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, computed, type JSXNode, type KeyEvent, signal, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { formatDuration } from "@oh-my-pi/pi-utils";
 import { ShellVisualization } from "@oh-my-pi/pi-natives";
 import type {
 	ShellTrace,
@@ -353,7 +352,7 @@ export function JobsPanel(props: JobsPanelProps): JSXNode {
 				place: entry,
 				status: job.status,
 				type: job.type,
-				age: formatDuration(jobAge(job, at)),
+				age: formatUiDuration(jobAge(job, at)),
 				label: job.agentId !== undefined && job.intent ? `${job.agentId}: ${job.intent}` : jobTitle(job),
 			};
 		});
@@ -453,7 +452,7 @@ function JobListRow(props: { entry: JobTreeRow<JobsPanelJob>; now: number }): JS
 		return <text key={`agent-${stableKey(entry.agent.id)}`} role="omp.jobs.group" spans={label} wrap="none" />;
 	}
 	const { job } = entry;
-	const age = formatDuration(jobAge(job, props.now));
+	const age = formatUiDuration(jobAge(job, props.now));
 	const title = jobTitle(job);
 	const state = job.status === "completed" ? "done" : job.status;
 	if (job.agentId !== undefined) label.push({ t: `${job.agentId} `, s: "strong" }, { t: title });

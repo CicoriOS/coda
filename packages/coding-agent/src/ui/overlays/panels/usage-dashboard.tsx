@@ -9,10 +9,9 @@
  * (`styles/panels/usage-dashboard.ts`): provider cards in columns, a
  * width-fitted calendar, the classic report under Details.
  */
-import { codaLocale, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { codaLocale, formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { resolveUsedFraction, type UsageReport } from "@oh-my-pi/pi-ai";
 import { type JSXNode, untrack } from "@oh-my-pi/pi-tui";
-import { formatDuration } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTableColumn, TspText, TspTone } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { collapseSharedUsageReports, formatLimitTitle } from "../../../session/usage-display";
@@ -598,8 +597,8 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 				reset:
 					resetsAt !== undefined && resetsAt > nowMs
 				? dim(limit.window?.resetLabel
-					? tr("coda.usage.window", { event: limit.window.resetLabel, time: formatDuration(resetsAt - nowMs) })
-					: tr("coda.usage.resetIn", { time: formatDuration(resetsAt - nowMs) }))
+					? tr("coda.usage.window", { event: limit.window.resetLabel, time: formatUiDuration(resetsAt - nowMs) })
+					: tr("coda.usage.resetIn", { time: formatUiDuration(resetsAt - nowMs) }))
 						: "",
 			});
 			for (const note of limit.notes ?? []) limitNotes.add(sanitizeDisplayLine(note));

@@ -1,3 +1,4 @@
+import { formatDuration } from "./format";
 import { type CatalogLocale, createI18n, resolveLocale } from "@cicorios/i18n";
 import en from "@cicorios/i18n/messages/en/coda.json" with { type: "json" };
 import enCommon from "@cicorios/i18n/messages/en/common.json" with { type: "json" };
@@ -45,4 +46,11 @@ export const t: Translate = (key, params) => translator(codaLocale())(key, param
 export function catalogText(key: string, fallback: string): string {
 	const catalog = catalogs[codaLocale()];
 	return catalog.has(key) ? catalog.t(key) : fallback;
+}
+
+/** Keep the shared rounding rules and localize units only on display surfaces. */
+export function formatUiDuration(ms: number): string {
+	const compact = formatDuration(ms);
+	if (codaLocale() === "en") return compact;
+	return compact.replace(/ms|[smhd]/g, unit => t(`coda.duration.${unit}` as CodaMessage));
 }
