@@ -1,5 +1,4 @@
 // Direct-first API routing with relay tunnel fallback (port of new-api tunnelkit/agent: route.go, agent.go).
-import dns from "node:dns/promises";
 import http2 from "node:http2";
 import fs from "node:fs";
 import path from "node:path";
@@ -8,10 +7,10 @@ import { inferenceStore, permits } from "../providers/inference.ts";
 import { PRODUCTION_ROOT_KEYS, rootsFromHex, verifyBundle, type Roots, type TunnelConfig } from "./bundle.ts";
 import { defaultCarrierUrl, dialTunnel, HEALTH_PATH, makeWsCarrier, ORIGIN_HEADER, targetKey, type Carrier, type Target } from "./tunnel.ts";
 import { bootstrap } from "./bootstrap.ts";
-import { BUILTIN_RANGES, isCloudflareHeaders, isCloudflareHost, isIpInRanges, loadRanges, pinnedFetch, preferIps, probeIp, type CloudflarePreset, type PreferOptions } from "./cloudflare.ts";
+import { isCloudflareHeaders, loadRanges, pinnedFetch, preferIps, probeIp, type CloudflarePreset, type PreferOptions } from "./cloudflare.ts";
 import { HOP, h2Request, http2Connection, openDirectConnection, type Connection } from "./connection.ts";
 import { proxyFor } from "./proxy.ts";
-import { fetchSiteDomains, probeTlsHandshake, selectDashboardOrigin, TLS_PROBE_TIMEOUT_MS, type TlsProbe } from "../site-domains.ts";
+import { fetchSiteDomains, type SiteDomains } from "../site-domains.ts";
 
 export const CONTROL_PREFIX = "/_cgs-agent/";
 const MAX_REQUEST_BODY = 64 << 20;
@@ -51,11 +50,8 @@ export interface RouterOptions {
   webSocket?: (url: string, init: SocketInit) => WebSocket;
   /** How long a socket handshake may stay unopened before it is abandoned (default 15 s; test seam). */
   socketOpenTimeoutMs?: number;
-  /** Fetch `/cgi/domains` on startup, prefer a healthy dashboard origin, and prioritize Cloudflare-fronted API-only domains. */
+  /** Race dashboard discovery, then rank the advertised API origins. */
   discoverDomains?: boolean;
-  /** Test seam for the TLS handshake reachability probe of the production dashboard panels. */
-  tlsProbe?: TlsProbe;
-  tlsTimeoutMs?: number;
 }
 
 /** The options Bun's WebSocket takes that the Router sets: headers, an http(s) proxy, or the name to verify when it connects to a pinned IP. */
@@ -85,6 +81,8 @@ export interface RouterImpl extends Router {
   ready(): Promise<void>;
   /** Origin currently used for direct requests. */
   upstream(): string;
+  /** Selected origin first, then alternatives for a new inference connection. */
+  gatewayOrigins(): string[];
   /**
    * Opens a WebSocket to `path` on the API server (the device relay; ADR 0036 section 4). It leaves like every request does: through the
    * proxy the environment names, or to the Cloudflare IP the Router pinned. The tunnel cannot carry it (it strips `Upgrade`), so only the
@@ -557,34 +555,41 @@ export function createRouter(o: RouterOptions): RouterImpl {
     return candidates.find((c) => c.hostname === win.h)!;
   }
 
-  const plainFetch = (input: string | URL | Request, init?: RequestInit) => plainDirect(new Request(input, init));
+  const seeds = candidates;
+  async function discover(): Promise<{ seed: URL; domains: SiteDomains } | null> {
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(Math.min(3000, probeTimeout))]);
+    const result = Promise.withResolvers<{ seed: URL; domains: SiteDomains } | null>();
+    let next = 0;
+    let pending = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      clearTimeout(timer);
+      if (signal.aborted) return;
+      const seed = seeds[next++];
+      if (!seed) {
+        if (!pending) result.resolve(null);
+        return;
+      }
+      pending++;
+      if (next < seeds.length) timer = setTimeout(start, 300);
+      void fetchSiteDomains((input, init) => plainDirect(new Request(input, { ...init, redirect: "error" })), seed.origin, signal)
+        .then(domains => {
+          pending--;
+          if (domains) result.resolve({ seed, domains });
+          else start();
+        });
+    };
+    signal.addEventListener("abort", () => result.resolve(null), { once: true });
+    start();
+    try { return await result.promise; }
+    finally { clearTimeout(timer); stop.abort(); }
+  }
 
   async function discoverAndPrioritize(): Promise<URL | null> {
-    const tlsProbes = new Map<string, Promise<boolean>>();
-    const cachedTlsProbe: TlsProbe = (origin, options) => {
-      let pending = tlsProbes.get(origin);
-      if (!pending) {
-        pending = Promise.resolve((o.tlsProbe ?? probeTlsHandshake)(origin, options)).catch(() => false);
-        tlsProbes.set(origin, pending);
-      }
-      return pending;
-    };
-    const selectOptions = {
-      fetch: plainFetch,
-      env,
-      timeoutMs: probeTimeout,
-      tlsProbe: cachedTlsProbe,
-      tlsTimeoutMs: o.tlsTimeoutMs ?? TLS_PROBE_TIMEOUT_MS,
-    };
-    const seedStr = await selectDashboardOrigin(
-      candidates[0]!.origin,
-      null,
-      candidates.map((c) => c.origin),
-      selectOptions,
-    );
-    const seed = new URL(seedStr);
-    const domains = await fetchSiteDomains(plainFetch, seed.origin);
-    if (!domains) return null;
+    const discovery = await discover();
+    if (!discovery) return null;
+    const { seed, domains } = discovery;
 
     const dashSet = new Set(domains.dashboard);
     const toUrl = (pattern: string) => {
@@ -598,76 +603,61 @@ export function createRouter(o: RouterOptions): RouterImpl {
     const apiUrls = dedupeUrls(
       domains.api.filter((p) => !p.startsWith("*.") && !dashSet.has(p)).map(toUrl).filter((u): u is URL => u !== null),
     );
-    const preferredDash = await selectDashboardOrigin(
-      seed.origin,
-      domains,
-      candidates.map((c) => c.origin),
-      selectOptions,
-    );
     const dashUrls = dedupeUrls([
-      new URL(preferredDash),
+      seed,
       ...domains.dashboard.filter((p) => !p.startsWith("*.")).map(toUrl).filter((u): u is URL => u !== null),
-      ...candidates,
+      ...seeds,
     ]);
 
     if (apiUrls.length === 0) {
       candidates = dashUrls;
-      return null;
+      return seed;
     }
 
-    const cfApi: URL[] = [];
-    const otherApi: URL[] = [];
-    const cfEligibleHosts: string[] = [];
-    const resolveHost = o.cloudflareHooks?.resolve ?? (async (h: string) => (await dns.lookup(h, { all: true })).map((e) => e.address));
-    const probes = await Promise.all(
-      apiUrls.map(async (u) => {
-        const nonCnHttps = u.protocol === "https:" && !u.hostname.endsWith(".cn");
-        try {
-          const r = await direct(new Request(new URL(HEALTH_PATH, u), { signal: AbortSignal.timeout(probeTimeout) }));
-          await r.arrayBuffer().catch(() => {});
-          if (r.status >= 300 || !r.headers.get(ORIGIN_HEADER)) {
-            if (nonCnHttps) {
-              const ips = await resolveHost(u.hostname).catch(() => [] as string[]);
-              if (!ips.some((ip) => isIpInRanges(ip, BUILTIN_RANGES))) cfEligibleHosts.push(u.hostname);
-            }
-            return { u, ok: false as const, cf: false };
-          }
-          const cfHeader = isCloudflareHeaders(r.headers);
-          if (nonCnHttps && cfHeader) cfEligibleHosts.push(u.hostname);
-          const isCf = cfHeader || await isCloudflareHost(u, r.headers, o.cloudflareHooks?.resolve, BUILTIN_RANGES);
-          return { u, ok: true as const, cf: isCf };
-        } catch {
-          if (nonCnHttps) {
-            const ips = await resolveHost(u.hostname).catch(() => [] as string[]);
-            if (!ips.some((ip) => isIpInRanges(ip, BUILTIN_RANGES))) cfEligibleHosts.push(u.hostname);
-          }
-          return { u, ok: false as const, cf: false };
-        }
-      }),
-    );
-    for (const p of probes) {
-      if (!p.ok) continue;
-      if (p.cf) cfApi.push(p.u);
-      else otherApi.push(p.u);
-    }
-
-    candidates = dedupeUrls([...cfApi, ...otherApi, ...apiUrls, ...dashUrls]);
-    if (cf && cfEligibleHosts.length > 0) {
+    const hits: { url: URL; ms: number; cf: boolean }[] = [];
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(probeTimeout)]);
+    const finished = Promise.withResolvers<void>();
+    signal.addEventListener("abort", () => finished.resolve(), { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const probes = apiUrls.map(async url => {
+      const started = performance.now();
       try {
-        const pinned = await cloudflareSelect(cfEligibleHosts);
+        const r = await plainDirect(new Request(new URL(HEALTH_PATH, url), { signal, redirect: "error" }));
+        await r.arrayBuffer();
+        if (signal.aborted || !r.ok || !r.headers.get(ORIGIN_HEADER)) return;
+        hits.push({ url, ms: Math.round(performance.now() - started), cf: isCloudflareHeaders(r.headers) });
+        timer ??= setTimeout(() => finished.resolve(), o.patienceMs ?? 100);
+      } catch { /* Unreachable candidates remain available for later recovery. */ }
+    });
+    await Promise.race([Promise.all(probes), finished.promise]);
+    clearTimeout(timer);
+    stop.abort();
+    hits.sort((a, b) => a.ms - b.ms || Number(b.cf) - Number(a.cf));
+    candidates = dedupeUrls([...hits.map(hit => hit.url), ...dashUrls, ...apiUrls]);
+    pin = null;
+    if (hits.length) return hits[0]!.url;
+    if (cf) {
+      try {
+        const pinned = await cloudflareSelect(apiUrls.filter(u => u.protocol === "https:" && !u.hostname.endsWith(".cn")).map(u => u.hostname));
         if (pinned) return pinned;
       } catch (error) {
         log(`cloudflare selection failed: ${error instanceof Error ? error.message : error}`);
       }
     }
-    return cfApi[0] ?? otherApi[0] ?? null;
+    return seed;
   }
 
   function rebootstrap(): Promise<void> {
     if (!o.discoverDomains && candidates.length < 2 && !cf) return Promise.resolve();
     booting ??= (async () => {
+      const started = performance.now();
       let won = o.discoverDomains ? await discoverAndPrioritize().catch(() => null) : null;
-      if (!won) won = await bootstrap(candidates, { direct, log, patienceMs: o.patienceMs });
+      // Older sites may serve health but not domains. Never restart the entry deadline.
+      if (!won) {
+        const timeoutMs = o.discoverDomains ? Math.floor(Math.min(3000, probeTimeout) - (performance.now() - started)) : 5000;
+        if (timeoutMs > 0) won = await bootstrap(candidates, { direct, log, timeoutMs, patienceMs: o.patienceMs });
+      }
       if (!won && cf) {
         try { won = await cloudflareSelect(); }
         catch (error) { log(`cloudflare selection failed: ${error instanceof Error ? error.message : error}`); }
@@ -767,6 +757,7 @@ export function createRouter(o: RouterOptions): RouterImpl {
     startConnection,
     ready: () => firstBoot,
     upstream: () => up.origin,
+    gatewayOrigins: () => [up.origin, ...candidates.filter(c => c.origin !== up.origin).map(c => c.origin)],
     socket,
     status,
     controlStatus,

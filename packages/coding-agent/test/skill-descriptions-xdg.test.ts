@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as agentCore from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
+import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { __resetProfileSnapshotForTests, APP_NAME, getAgentDir, Snowflake, setAgentDir } from "@oh-my-pi/pi-utils";
 import { cfgOffline } from "../src/config/auxiliary-model-policy";
 import { ModelRegistry } from "../src/config/model-registry";
@@ -23,7 +24,7 @@ import type { Skill } from "../src/extensibility/skills";
 import type { AuthStorage } from "../src/session/auth-storage";
 import { CostCapError, type CostGateApi } from "../src/session/cost-gate";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
-import { registerTestModels } from "./helpers/model-fixtures";
+import { registerCacheModel, registerTestModels } from "./helpers/model-fixtures";
 
 const ENV_KEYS = ["PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME"] as const;
 
@@ -554,6 +555,26 @@ describe("skill description compressor model selection", () => {
 		registerTestModels(registry, "anthropic");
 		return { registry, settings, authStorage, compressor: createSkillDescriptionCompressor(registry, settings) };
 	}
+
+	it("sends required Codex instructions without promoting skill content to system instructions", async () => {
+		const { registry, compressor } = fixture({ smol: "skill-codex/probe" });
+		registerCacheModel(registry, "skill-codex", "probe", "openai-codex-responses");
+		const complete = spyOn(agentCore, "instrumentedCompleteSimple").mockResolvedValue(
+			createAssistantMessage("Plan migrations."),
+		);
+		const request = "Skill: migrations\nDescription: migrate legacy data";
+		await compressor.compress("migrations", "migrate legacy data", request);
+		const [model, context] = complete.mock.calls[0];
+		const body = await buildTransformedCodexRequestBody(model as Model<"openai-codex-responses">, context, undefined);
+		expect(body.input).toMatchObject([
+			{
+				role: "developer",
+				content: [{ type: "input_text", text: expect.not.stringContaining("migrate legacy data") }],
+				internal_chat_message_metadata_passthrough: { content_item_kinds: ["model.base_instructions"] },
+			},
+			{ role: "user", content: [{ type: "input_text", text: request }] },
+		]);
+	});
 
 	it("does not materialize unrelated catalogs for the first exact role selection", () => {
 		const { registry, compressor } = fixture({ default: "anthropic/claude-opus-4-5" });

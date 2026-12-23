@@ -78,10 +78,10 @@ bun run typecheck
 
 ```sh
 bun run build:native
-bun --cwd packages/coding-agent run build
-bun --cwd packages/coding-agent run gen:bundle
-bun scripts/pack-release.ts 1.0.0 --omp-dir . --out-dir .build/release
-bun scripts/smoke-release.ts .build/release/cicori-coda-1.0.0.tgz
+bun run --cwd packages/coding-agent build
+bun run --cwd packages/coding-agent gen:bundle
+bun scripts/pack-release.ts 1.1.0 --omp-dir . --out-dir .build/release
+bun scripts/smoke-release.ts .build/release/cicori-coda-1.1.0.tgz
 ```
 
 发行号独立于 omp，以 `scripts/release-package.json` 为准。没有所有者授权不得打 tag 或发布。旧线过渡包只从已核准的旧包目录生成：`bun scripts/pack-transition.ts <解包目录> <输出目录>`。核验新包可用后才能交接。

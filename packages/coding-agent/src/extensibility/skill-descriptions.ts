@@ -29,6 +29,7 @@ import { trackStep } from "../downloads/activity";
 import { CostCapError, type CostGateApi } from "../session/cost-gate";
 import { journalCompletion, type ModelUsageLedger } from "../session/model-usage-journal";
 import compressDescriptionPrompt from "../prompts/skills/compress-description.md" with { type: "text" };
+import routingHintSystem from "../prompts/skills/routing-hint-system.md" with { type: "text" };
 import { Semaphore } from "../task/parallel";
 import type { Skill } from "./skills";
 
@@ -141,6 +142,8 @@ export function createSkillDescriptionCompressor(
 				response = await instrumentedCompleteSimple(
 					model,
 					{
+						// Codex requires instructions even for one-shot requests without tools.
+						systemPrompt: [routingHintSystem],
 						messages: [{ role: "user", content: request, timestamp: Date.now() }],
 					},
 					{

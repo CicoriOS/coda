@@ -79,7 +79,39 @@ test("even a server preference for cicori.com falls back when its TLS probe fail
   expect(fetches).toEqual(["https://ai.cubegarden.cn/cgi/tunnel/health"]);
 });
 
-test("router discovers API domains from cubegarden.cn after cicori.com TLS fails", async () => {
+test("a stalled primary loses to the backup and slow CF routes do not outrank a faster API", async () => {
+  let primary: AbortSignal | undefined;
+  const router = createRouter({
+    upstream: ["https://primary.test", "https://backup.test"],
+    discoverDomains: true,
+    env: {},
+    directFetch: async req => {
+      const { hostname } = new URL(req.url);
+      if (hostname === "primary.test") {
+        primary = req.signal;
+        const stalled = Promise.withResolvers<Response>();
+        req.signal.addEventListener("abort", () => stalled.reject(req.signal.reason));
+        return stalled.promise;
+      }
+      if (hostname === "backup.test") return Response.json({ api: ["slow.test", "cdn.test", "fast.test"] });
+      if (hostname === "cdn.test") return new Response("not the origin");
+      if (hostname === "slow.test") {
+        await Bun.sleep(25);
+        return new Response("ok", { headers: { [ORIGIN_HEADER]: "1", "cf-ray": "test" } });
+      }
+      return new Response("ok", { headers: { [ORIGIN_HEADER]: "1" } });
+    },
+  });
+  try {
+    await router.ready();
+    expect(primary?.aborted).toBe(true);
+    expect(router.gatewayOrigins().slice(0, 2)).toEqual(["https://fast.test", "https://slow.test"]);
+  } finally {
+    router.stop();
+  }
+});
+
+test("a reset during discovery switches both HTTP and inference to the reachable API", async () => {
   const fetched: string[] = [];
   const router = createRouter({
     upstream: ["https://ai.cicori.com", "https://ai.cubegarden.cn"],
@@ -87,10 +119,9 @@ test("router discovers API domains from cubegarden.cn after cicori.com TLS fails
     cloudflare: { enabled: false },
     cloudflareHooks: { resolve: async () => [] },
     env: {},
-    tlsProbe: async (origin) => origin !== "https://ai.cicori.com",
     directFetch: async (req) => {
       fetched.push(req.url);
-      if (req.url.startsWith("https://ai.cicori.com/")) throw new Error("cicori.com must not be fetched after TLS failure");
+      if (req.url === "https://ai.cicori.com/cgi/domains") throw new Error("ECONNRESET");
       const health = { status: 200, headers: { [ORIGIN_HEADER]: "1", "cf-ray": "test" } };
       if (req.url === "https://ai.cubegarden.cn/cgi/tunnel/health") return new Response("ok", health);
       if (req.url === "https://ai.cubegarden.cn/cgi/domains") {
@@ -108,7 +139,8 @@ test("router discovers API domains from cubegarden.cn after cicori.com TLS fails
     await router.ready();
     expect(router.upstream()).toBe("https://api.cubegarden.cn");
     expect(fetched).toContain("https://ai.cubegarden.cn/cgi/domains");
-    expect(fetched.some((url) => url.startsWith("https://ai.cicori.com/"))).toBe(false);
+    expect(router.gatewayOrigins()[0]).toBe("https://api.cubegarden.cn");
+    expect(fetched.slice(0, 2)).toEqual(["https://ai.cicori.com/cgi/domains", "https://ai.cubegarden.cn/cgi/domains"]);
   } finally {
     router.stop();
   }

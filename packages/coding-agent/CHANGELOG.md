@@ -22,6 +22,10 @@
 - `/login` opens Cicori Chorus directly. `/logout` clears the shared Chorus session without touching MCP credentials.
 - Choose English, Simplified Chinese, or system language in Appearance or with `/language`.
 
+### Fixed
+
+- Fixed recurring skill optimization failures at startup when using Codex for routing hints.
+
 ### Removed
 
 - Fast mode and model-browser tier labels no longer assume a direct subscription or unadvertised ultrafast access.

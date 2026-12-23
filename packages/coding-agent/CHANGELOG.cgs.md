@@ -2,6 +2,25 @@
 
 Cicori Coda. Upstream's changelog is `CHANGELOG.md`; this file is what the startup changelog and `/changelog` show.
 
+## [Unreleased]
+
+## [1.1.0]
+
+### Added
+
+- Coda now supports nine interface languages across settings, commands, dialogs and usage reports. Mainland accounts use Simplified Chinese.
+
+### Changed
+
+- First launch opens Chorus sign-in directly. Press Enter to sign in or Esc to quit.
+- Model tabs skip empty categories. Links, shortcuts and context counters are easier to distinguish.
+
+### Fixed
+
+- Signed-out RPC UI sessions can run local commands such as `/login`.
+- Fixed repeated skill optimization failures when starting Coda with Codex.
+- Coda switches to a reachable Chorus entry faster and uses the selected API for model updates and new inference connections.
+
 ## [1.0.0]
 
 ### Added

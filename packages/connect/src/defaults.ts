@@ -1,7 +1,6 @@
 // Build-time default seeds shared by the omp extension and the desktop sidecar (ADR 0015, ADR 0093). The list is
 // generated from the server's `GET /cgi/domains` and committed (`scripts/gen-domains.ts`); a fork changes it there.
-// Every seed is a bootstrap entry: the Router probes all of them in parallel, then fetches `/cgi/domains` again and
-// keeps prioritizing Cloudflare-fronted API-only domains. One unreachable entry must never be the only entry.
+// The first seed gets a head start on `/cgi/domains`; later seeds cover a slow or unreachable entry.
 import { DISCOVERED_SEEDS } from "./domains.generated.ts";
 
 /** The server's own name: what a credential records as its origin, whichever candidate carried the login. Never generated. */

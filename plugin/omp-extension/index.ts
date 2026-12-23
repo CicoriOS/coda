@@ -602,6 +602,8 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
   // omp rebinds this extension for each in-process subagent. The transport is process-owned: a child can disappear
   // while the parent is still consuming its response stream (ADR 0088).
   const gateway = sharedGatewayLifetime().acquire(async () => {
+    await connect.router.ready();
+    const upstream = connect.router.gatewayOrigins();
     let probe = await openDaemonInferTunnel(remoteStateFile(agentDir), `infer:${randomUUID()}`).catch(() => null);
     if (!probe) {
       const mux = new GatewayMuxClient({ upstream, cloudflare, dataDir: connectDir, env: process.env, tokenManager, log: (msg) => pi.logger.warn(msg) });
@@ -625,6 +627,7 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
 
   const connect = createConnect({
     upstream,
+    discoverDomains: !hasCustomBaseUrl(),
     cloudflare,
     dataDir: connectDir,
     tokenManager,
@@ -706,6 +709,7 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
   let signingOut = false;
   async function refresh() {
     try {
+      await connect.router.ready();
       const account = await getFreshAccount({ agentDir, via: routerFetch, env: process.env });
       if (account && !signingOut && !pendingSync && readAccount(agentDir)?.accessToken === account.accessToken) await sync(account, "refresh");
     } catch (error) {
