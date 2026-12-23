@@ -1,18 +1,16 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 import { getOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
-import { signal, untrack } from "@oh-my-pi/pi-tui";
+import { nativeRendering, signal, untrack } from "@oh-my-pi/pi-tui";
 import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { listKeyId } from "../../../config/keybindings/matchers";
-import { actionKeyId } from "../../keys/hints";
 import { LoginDialog, LoginDialogState } from "../../overlays/panels/login-dialog";
 import type { SetupScene } from "../types";
-import { keyLabel } from "./choice";
 
 export const signInScene: SetupScene = {
 	id: "providers",
 	get title() { return t("coda.auth.login", { brand: CHORUS }); },
 	get subtitle() {
-		return t("coda.auth.setup", { key: keyLabel(actionKeyId("tui.select.cancel", "escape")) });
+		return t("coda.auth.setup");
 	},
 	get step() { return t("coda.auth.step"); },
 	minVersion: 1,
@@ -64,7 +62,7 @@ export const signInScene: SetupScene = {
 								else return false;
 								return true;
 							}}>
-								<button text={t("coda.auth.login", { brand: CHORUS })} variant="primary" keys={["enter"]} onAction={() => void login()} />
+								{nativeRendering() ? <button text={t("coda.auth.login", { brand: CHORUS })} variant="primary" keys={["enter"]} onAction={() => void login()} /> : null}
 								{() => error() ? <text tone="error" wrap="word" text={error} /> : null}
 							</col>
 						);

@@ -90,7 +90,8 @@ function setupContext(shell: Shell, models: readonly Model[] = []): Context {
 		keys: { source: () => undefined },
 		oauth: {
 			login: async (_provider: string, callbacks: { onPrompt(prompt: { message: string }): Promise<string> }) => {
-				await callbacks.onPrompt({ message: "Paste your API key" });
+				await callbacks.onPrompt({ message: "Code" });
+				return { accountId: "test" };
 			},
 		},
 	};
@@ -98,6 +99,7 @@ function setupContext(shell: Shell, models: readonly Model[] = []): Context {
 		settings,
 		shell,
 		playWelcomeIntro: () => void events.push("intro"),
+		shutdown: async () => void events.push("quit"),
 		openInBrowser: () => {},
 		showError: (message: string) => void events.push(`error ${message}`),
 		session: {
@@ -232,18 +234,34 @@ describe("the setup page in Tern", () => {
 		}
 	});
 
-	it("walks the first run: sign-in skipped, a chat model saved, the outro naming it, then the session", async () => {
+	it("exits the first screen without recording setup or opening the session", async () => {
+		await using ui = await nativeShell();
+		const { ctx, settings, events } = setupContext(ui.shell);
+		const done = runSetupWizard(ctx, ALL_SCENES);
+		ui.type(ESCAPE);
+		await done;
+		expect(events).toEqual(["quit"]);
+		expect(cfgSetupVersion.get(settings)).toBe(0);
+	});
+
+	it("walks the first run: one Enter starts sign-in, a chat model saved, the outro naming it, then the session", async () => {
 		await using ui = await nativeShell();
 		const { ctx, settings, events } = setupContext(ui.shell, [
 			model("alpha", "Alpha Local"),
 			model("beta", "Beta Local"),
 		]);
 		const scenes = ALL_SCENES.filter(scene => scene.id === "providers" || scene.id === "model");
+		registerOAuthProvider({ id: "cgs", name: "Chorus", login: callbacks => callbacks.onPrompt({ message: "Code" }) });
 		const done = runSetupWizard(ctx, scenes);
-
-		ui.type(ENTER);
-		await settle();
-		ui.type(ESCAPE);
+		try {
+			ui.type(ENTER);
+			await settle();
+			expect(names(region(ui.page(), "layer"))).toEqual(["overlay:omp.overlay.login"]);
+			ui.type("code");
+			ui.type(ENTER);
+		} finally {
+			unregisterOAuthProvider("cgs");
+		}
 		await settle();
 		const sheet = region(ui.page(), "layer")[0];
 		expect(sheet?.k).toBe("picker");

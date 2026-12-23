@@ -67,6 +67,8 @@ type Phase =
 	| { readonly kind: "done" };
 
 export interface SetupWizardProps {
+	/** Only first-run authentication owns the application lifetime. */
+	onQuit?(): void;
 	readonly host: SetupHost;
 	readonly scenes: readonly SetupScene[];
 	readonly version: string;
@@ -94,6 +96,7 @@ export class SetupWizardModel {
 	constructor(props: SetupWizardProps) {
 		this.#props = props;
 		this.start = untrack(props.now);
+		if (props.onQuit && props.scenes[0]?.id === "providers") this.splashEnd.set(this.start - DISSOLVE_MS);
 	}
 
 	get scenes(): readonly SetupScene[] {
@@ -121,7 +124,11 @@ export class SetupWizardModel {
 	}
 
 	/** A scene ended: the next one, or the outro after the last. */
-	advance(_result: SceneResult): void {
+	advance(result: SceneResult): void {
+		if (result === "skipped" && this.#props.onQuit && this.scenes[untrack(this.index)]?.id === "providers") {
+			this.#props.onQuit();
+			return;
+		}
 		const next = untrack(this.index) + 1;
 		if (next < this.#props.scenes.length) this.index.set(next);
 		else this.exit();
@@ -172,7 +179,7 @@ export function SetupWizard(props: SetupWizardProps & { readonly ref?: (model: S
 			skip: keyLabel(actionKeyId("tui.select.cancel", "escape")),
 			exit: keyLabel("ctrl+c"),
 		};
-		if (model.scenes[model.index()]?.id === "providers") return t("coda.setup.signInFooter", keys);
+		if (model.scenes[model.index()]?.id === "providers") return t(props.onQuit ? "coda.setup.signInFooter" : "coda.setup.manualLogin", keys);
 		const move = `${keyLabel(actionKeyId("tui.select.up", "up"))}/${keyLabel(actionKeyId("tui.select.down", "down"))}`;
 		return t("coda.setup.footer", { ...keys, move });
 	};

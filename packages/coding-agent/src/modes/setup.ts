@@ -15,7 +15,7 @@ import { CURRENT_SETUP_VERSION } from "../config/setup-version";
 import { presentFullscreen } from "../ui/apps/fullscreen";
 import { StartupSplash } from "../ui/setup/splash";
 import type { GlyphPreset, SetupHost, SetupScene, ThemeLook } from "../ui/setup/types";
-import { ALL_SCENES, SetupWizard } from "../ui/setup/wizard";
+import { ALL_SCENES, SetupWizard, wizardFocus } from "../ui/setup/wizard";
 import {
 	endThemePreview,
 	getAvailableThemesWithPaths,
@@ -192,8 +192,8 @@ export async function runSetupWizard(
 	if (shown.length > 0) {
 		const host = createSetupHost(ctx);
 		const clock = setupClock();
-		await presentFullscreen<void>(ctx.shell, screen => {
-			const { promise, resolve } = Promise.withResolvers<void>();
+		const result = await presentFullscreen<"done" | "quit">(ctx.shell, screen => {
+			const { promise, resolve } = Promise.withResolvers<"done" | "quit">();
 			return {
 				view: (): JSXNode =>
 					jsx(SetupWizard, {
@@ -203,14 +203,17 @@ export async function runSetupWizard(
 						now: clock.now,
 						rows: screen.rows,
 						focus: (node: UiNode) => ctx.shell.focus(node),
-						onDone: () => resolve(),
+						onDone: () => resolve("done"),
+						onQuit: options.markComplete === false ? undefined : () => resolve("quit"),
 					}),
+				focus: overlay => wizardFocus(overlay.children()[0] ?? overlay),
 				done: promise,
 				page: SETUP_PAGE,
 				mouse: "click",
 				dispose: () => clock.stop(),
 			};
 		});
+		if (result === "quit") return ctx.shutdown({ cancellable: false });
 	}
 	if (options.markComplete !== false) await markSetupWizardComplete(ctx.settings);
 	if (options.playWelcomeIntro !== false) ctx.playWelcomeIntro();
