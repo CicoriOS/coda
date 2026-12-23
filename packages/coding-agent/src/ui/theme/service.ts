@@ -35,7 +35,7 @@ import {
 	type ThemeResult,
 } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { ColorValue, SymbolPreset, ThemeJson } from "@oh-my-pi/pi-tui/theme/schema";
-import { type ResolvedTheme, resolveColorValue } from "@oh-my-pi/pi-tui/theme/theme";
+import { createTheme, type ResolvedTheme, resolveColorValue } from "@oh-my-pi/pi-tui/theme/theme";
 
 /** Capabilities the theme follows: color support and the background's appearance. */
 export type ThemeCapabilities = Pick<TerminalCapabilities, "truecolor" | "colors" | "dark">;
@@ -220,6 +220,12 @@ export async function setSymbolPreset(preset: SymbolPreset | undefined): Promise
 export async function setColorBlindMode(enabled: boolean): Promise<void> {
 	preferences = { ...preferences, colorBlindMode: enabled };
 	await controller?.setColorBlindMode(enabled);
+}
+
+/** Rebuild cached colors in place, without changing the active slot or ending a preview. */
+export function refreshRegionTheme(): void {
+	const theme = untrack(currentTheme);
+	publish(createTheme(theme.json, controller?.options ?? { depth: theme.depth }), "settings");
 }
 
 /** Listen to published theme switches; returns the unsubscribe. */

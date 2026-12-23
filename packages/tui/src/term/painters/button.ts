@@ -1,11 +1,12 @@
 /**
  * `button`: a bracketed label (icon, text, keycaps) in the variant's color:
- * primary bold accent, danger red, quiet muted, a pressed toggle on the
+ * primary white on accent, danger red, quiet muted, a pressed toggle on the
  * selection band; disabled and busy buttons are dim. A click runs its
  * `actions.click` (else `click`) through the backend's hit routing.
  */
 import type { TspButtonProps, TspCommonProps } from "@oh-my-pi/pi-wire";
 import type { UiNode } from "../../node";
+import { bgSgr, BG_DEFAULT, fgSgr, FG_DEFAULT } from "../../theme/color";
 import type { Theme } from "../../theme/contract";
 import { truncate, visibleWidth } from "../../text/width";
 import { type Block, definePainter, EMPTY_BLOCK } from "../paint";
@@ -50,8 +51,9 @@ export function buttonLabel(theme: Theme, props: TspButtonProps, focused = false
 	let styled: string;
 	switch (props.variant) {
 		case "primary":
-			styled = theme.style("strong", theme.fg("accent", text));
-			break;
+			styled = bgSgr(theme.hex("accent"), theme.depth) + fgSgr("#ffffff", theme.depth)
+				+ theme.style(focused || props.on ? "strong underline" : "strong", text) + FG_DEFAULT + BG_DEFAULT;
+			return styled;
 		case "danger":
 			styled = theme.fg("error", text);
 			break;

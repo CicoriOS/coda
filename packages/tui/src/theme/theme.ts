@@ -152,6 +152,22 @@ export class ResolvedTheme implements Theme {
 			if (value !== undefined) colors[key] = resolveColorValue(value, vars);
 		}
 		const light = isLightColor(colors.statusLineBg);
+		// Resolve before deriving extension links and caching SGR, so every renderer sees one palette.
+		if (json.name === "dark" || json.name === "light" || json.name === "titanium") {
+			const accent = Reflect.get(globalThis, Symbol.for("cicori.mainland")) ? "#009E66" : light ? "#8F49C6" : "#B270E7";
+			colors.accent = accent;
+			for (const key of [
+				"border", "borderAccent", "mdLink", "link", "mdHeading", "mdListBullet", "customMessageLabel",
+				"statusLineModel", "statusLinePath", "statusLineSubagents", "statusLineOutput", "btwMode", "bashMode",
+			]) colors[key] = accent;
+			const surface = colorHex(colors.statusLineBg ?? "", light);
+			colors.selectedBg = mixHex(surface, accent, 0.18);
+			colors.thinkingMinimal = mixHex(surface, accent, 0.5);
+			colors.thinkingLow = mixHex(surface, accent, 0.7);
+			colors.thinkingMedium = mixHex(surface, accent, 0.85);
+			colors.thinkingHigh = accent;
+			colors.thinkingXhigh = mixHex(accent, light ? "#000000" : "#ffffff", 0.2);
+		}
 		const ansi = json.terminal?.ansi?.map(value => resolveColorValue(value, vars));
 		if (options.colorBlindMode) {
 			const added = colors.toolDiffAdded;
@@ -199,7 +215,6 @@ export class ResolvedTheme implements Theme {
 
 	/** Foreground SGR of a color key; throws for unknown keys. */
 	fgSgr(color: string): string {
-		if (color === "accent") return fgSgr(this.hex(color), this.depth);
 		const sgr = this.#fg[color];
 		if (sgr === undefined) throw new Error(`Unknown theme color: ${color}`);
 		return sgr;
@@ -214,7 +229,6 @@ export class ResolvedTheme implements Theme {
 
 	/** Hex a color key stands for (terminal-default colors guess black/near-white by theme brightness). */
 	hex(color: string): string {
-		if (color === "accent") return Reflect.get(globalThis, Symbol.for("cicori.mainland")) ? "#A0CA65" : "#5129B8";
 		const value = this.#colors[color];
 		if (value === undefined) throw new Error(`Unknown theme color: ${color}`);
 		if (value === "" && BACKGROUND_KEY_SET[color]) return this.dark ? "#000000" : "#ffffff";
@@ -231,7 +245,6 @@ export class ResolvedTheme implements Theme {
 	}
 
 	fgResolved(color: string, text: string): string {
-		if (color === "accent") return this.fg(color, text);
 		const sgr = this.#fgResolved[color];
 		if (sgr === undefined) throw new Error(`Unknown theme color: ${color}`);
 		return wrapForeground(sgr, text);

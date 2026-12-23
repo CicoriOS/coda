@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Links, selection, active thinking, and primary buttons now follow the account’s light or dark Chorus palette.
+
 ## [19.2.1] - 2026-11-25
 
 ### Breaking Changes

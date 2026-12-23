@@ -4,6 +4,31 @@ import { builtinThemes, createTheme, type ThemeJson } from "@oh-my-pi/pi-tui/the
 const dark = createTheme(builtinThemes().dark!);
 const light = createTheme(builtinThemes().light!);
 
+describe("regional appearance", () => {
+	it("recolors links, selections and active thinking without changing syntax or ANSI slots", () => {
+		const region = Symbol.for("cicori.mainland");
+		const previous = Reflect.get(globalThis, region);
+		try {
+			Reflect.set(globalThis, region, false);
+			const international = createTheme(builtinThemes().titanium!);
+			const day = createTheme(builtinThemes().light!);
+			Reflect.set(globalThis, region, true);
+			const mainland = createTheme(international.json);
+			expect(mainland.fgSgr("mdLink")).toBe("\x1b[38;2;0;158;102m");
+			expect(mainland.fgSgr("thinkingHigh")).toBe(mainland.fgSgr("accent"));
+			expect(createTheme(day.json).fgSgr("borderAccent")).toBe(mainland.fgSgr("accent"));
+			expect(international.fgSgr("accent")).toBe("\x1b[38;2;178;112;231m");
+			expect(day.fgSgr("border")).toBe("\x1b[38;2;143;73;198m");
+			expect(mainland.bgSgr("selectedBg")).not.toBe(international.bgSgr("selectedBg"));
+			expect(mainland.fgSgr("syntaxKeyword")).toBe(international.fgSgr("syntaxKeyword"));
+			expect(mainland.paletteHex(4)).toBe(international.paletteHex(4));
+		} finally {
+			if (previous === undefined) Reflect.deleteProperty(globalThis, region);
+			else Reflect.set(globalThis, region, previous);
+		}
+	});
+});
+
 describe("fg / bg", () => {
 	it("keeps the outer color after a nested color ends", () => {
 		const footer = dark.fg("dim", `${dark.fg("success", "+2")} · 3 more lines`);
@@ -18,8 +43,9 @@ describe("fg / bg", () => {
 	});
 
 	it("resets only the background after a background", () => {
-		expect(dark.bg("selectedBg", "x")).toBe("\x1b[48;2;49;54;63mx\x1b[49m");
-		expect(dark.bgFill("selectedBg", "a\x1b[0mb")).toBe("\x1b[48;2;49;54;63ma\x1b[0m\x1b[48;2;49;54;63mb\x1b[49m");
+		const bg = dark.bgSgr("selectedBg");
+		expect(dark.bg("selectedBg", "x")).toBe(`${bg}x\x1b[49m`);
+		expect(dark.bgFill("selectedBg", "a\x1b[0mb")).toBe(`${bg}a\x1b[0m${bg}b\x1b[49m`);
 	});
 
 	it("throws for unknown keys", () => {
@@ -84,7 +110,7 @@ describe("style tokens", () => {
 		expect(dark.style("strong accent em", "x")).toBe(
 			`${dark.fgSgr("accent")}\x1b[1m\x1b[3mx\x1b[23m\x1b[22m\x1b[39m`,
 		);
-		expect(dark.style("selectedBg accent", "x")).toBe(`\x1b[48;2;49;54;63m${dark.fgSgr("accent")}x\x1b[39m\x1b[49m`);
+		expect(dark.style("selectedBg accent", "x")).toBe(`${dark.bgSgr("selectedBg")}${dark.fgSgr("accent")}x\x1b[39m\x1b[49m`);
 	});
 
 	it("treats dim as the theme color", () => {

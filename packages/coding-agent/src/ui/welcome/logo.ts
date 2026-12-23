@@ -1,9 +1,6 @@
-/**
- * The omp brand mark for terminals: a block-grid logo painted with a diagonal
- * pink → violet → cyan gradient, the half-block `omp` wordmark, and the
- * intro animation (the gradient sweeping round while a highlight crosses it).
- */
-import type { ColorDepth } from "@oh-my-pi/pi-tui/theme/color";
+import { type ColorDepth, fgSgr } from "@oh-my-pi/pi-tui/theme/color";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { mixHex } from "@oh-my-pi/pi-utils/color";
 
 /**
  * Cicori Coda: two facing folds in half-blocks.
@@ -27,14 +24,18 @@ export const WORDMARK: readonly string[] = ["            █","▄▀▀ ▄▀�
 /** Columns of {@link WORDMARK}. */
 export const WORDMARK_WIDTH = 18;
 
-/** Gradient stops along the diagonal (truecolor). */
-const PURPLE = [[176, 140, 240], [81, 41, 184], [148, 120, 255]] as const;
-const GREEN = [[204, 228, 153], [160, 202, 101], [89, 147, 66]] as const;
-
-/** The gradient on the 256-color palette. */
-const PURPLE_256 = [141, 99, 55, 99, 141];
-const GREEN_256 = [193, 150, 149, 107, 71];
-
+// Each gradient is reused across cells and intro frames at a given depth and account color.
+const ramps = new Map<string, string[]>();
+function gradient(depth: ColorDepth): string[] {
+	const accent = currentTheme().hex("accent");
+	const key = accent + depth;
+	let ramp = ramps.get(key);
+	if (!ramp) {
+		ramp = Array.from({ length: 101 }, (_, i) => fgSgr(mixHex(accent, "#ffffff", i / 100), depth));
+		ramps.set(key, ramp);
+	}
+	return ramp;
+}
 /** Half-width of the highlight band along the diagonal. */
 const SHINE_HALF_WIDTH = 0.18;
 
@@ -45,33 +46,16 @@ export interface Shine {
 }
 
 /** Foreground SGR of the gradient at diagonal position `t` in [0, 1], under an optional highlight. */
-export function gradientSgr(t: number, depth: ColorDepth, shine?: Shine): string {
-	const mainland = Reflect.get(globalThis, Symbol.for("cicori.mainland"));
-	const STOPS = mainland ? GREEN : PURPLE;
-	const RAMP_256 = mainland ? GREEN_256 : PURPLE_256;
+function gradientSgr(t: number, ramp: readonly string[], shine?: Shine): string {
 	const intensity =
 		shine && shine.strength > 0 ? Math.max(0, 1 - Math.abs(t - shine.pos) / SHINE_HALF_WIDTH) * shine.strength : 0;
-	if (depth === "truecolor") {
-		const at = t * (STOPS.length - 1);
-		const i = Math.min(STOPS.length - 2, Math.floor(at));
-		const f = at - i;
-		const from = STOPS[i]!;
-		const to = STOPS[i + 1]!;
-		const channel = (c: number) => {
-			const value = from[c]! + (to[c]! - from[c]!) * f;
-			return Math.round(value + (255 - value) * intensity);
-		};
-		return `\x1b[38;2;${channel(0)};${channel(1)};${channel(2)}m`;
-	}
-	const index =
-		intensity > 0.5
-			? RAMP_256.length - 1
-			: Math.min(RAMP_256.length - 1, Math.max(0, Math.floor(t * (RAMP_256.length - 1) + 0.5)));
-	return `\x1b[38;5;${RAMP_256[index]}m`;
+	const tint = 0.35 * Math.abs(2 * t - 1);
+	return ramp[Math.round(100 * (tint + (1 - tint) * intensity))]!;
 }
 
 /** `art` painted with the gradient running top-left to bottom-right, shifted by `phase` (wrapping at 1). */
 export function gradientArt(art: readonly string[], depth: ColorDepth, phase = 0, shine?: Shine): string[] {
+	const ramp = gradient(depth);
 	const width = Math.max(...art.map(row => row.length));
 	const xSpan = Math.max(1, width - 1);
 	const ySpan = Math.max(1, art.length - 1);
@@ -85,7 +69,7 @@ export function gradientArt(art: readonly string[], depth: ColorDepth, phase = 0
 				continue;
 			}
 			const base = (x / xSpan + y / ySpan) / 2;
-			out += `${gradientSgr(shift === 0 ? base : (base + shift) % 1, depth, shine)}${ch}\x1b[0m`;
+			out += `${gradientSgr(shift === 0 ? base : (base + shift) % 1, ramp, shine)}${ch}\x1b[0m`;
 		}
 		return out;
 	});
