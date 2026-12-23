@@ -1,5 +1,8 @@
 {
 	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"allowImportingTsExtensions": true
+	},
 	"include": [
 		"*/src",
 		"*/test",
@@ -7,7 +10,8 @@
 		"*/scripts",
 		"*/bench",
 		"*/bin",
-		"*/native"
+		"*/native",
+		"../plugin/omp-extension"
 	],
 	"exclude": [
 		"*/node_modules",
