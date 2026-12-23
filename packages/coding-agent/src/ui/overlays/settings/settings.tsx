@@ -14,6 +14,7 @@
  * natively (a click places the caret; ⇧-arrows, ⌘A and drags select), its
  * edits arriving as `edit` events (`onSearchEdit`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Accessor,
 	batch,
@@ -343,7 +344,7 @@ export function SettingsWindow(props: {
 	const limitsValue = (value: unknown): string => {
 		const limits = settings.normalizeProviderLimits(value);
 		const pairs = Object.entries(limits).sort(([a], [b]) => a.localeCompare(b));
-		if (pairs.length === 0) return "Unlimited";
+		if (pairs.length === 0) return tr("coda.settings.unlimited");
 		return pairs.map(([provider, limit]) => `${provider}: ${limit}`).join(", ");
 	};
 
@@ -351,7 +352,7 @@ export function SettingsWindow(props: {
 		const value: unknown = def.defaultValue;
 		switch (def.type) {
 			case "boolean":
-				return value ? "On" : "Off";
+				return value ? tr("coda.settings.on") : tr("coda.settings.off");
 			case "submenu": {
 				const raw = submenuValue(def.path, value);
 				return submenuOptions(def).find(option => option.value === raw)?.label ?? raw;
@@ -553,19 +554,19 @@ export function SettingsWindow(props: {
 			try {
 				parsed = JSON.parse(value);
 			} catch {
-				throw new Error(`Invalid array JSON for ${path}`);
+				throw new Error(tr("coda.settings.array", { path }));
 			}
-			if (!Array.isArray(parsed)) throw new Error(`Invalid array JSON for ${path}`);
+			if (!Array.isArray(parsed)) throw new Error(tr("coda.settings.array", { path }));
 			settings.set(path, parsed);
 		} else if (def?.schemaType === "record") {
 			let parsed: unknown;
 			try {
 				parsed = JSON.parse(value || "{}");
 			} catch {
-				throw new Error(`Invalid record JSON for ${path}`);
+				throw new Error(tr("coda.settings.record", { path }));
 			}
 			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-				throw new Error(`Invalid record JSON for ${path}`);
+				throw new Error(tr("coda.settings.record", { path }));
 			settings.set(
 				path,
 				path === "providers.maxInFlightRequests" ? settings.validateProviderLimits(parsed) : parsed,
@@ -1076,7 +1077,7 @@ export function SettingsWindow(props: {
 			const changed = changedCount(id);
 			return { id, label: SETTINGS_PAGES[id].label, icon: id, changed: changed > 0 ? changed : undefined };
 		});
-		out.push({ id: PLUGINS_PAGE, label: "Installed", icon: "plugins", group: "Plugins" });
+		out.push({ id: PLUGINS_PAGE, label: tr("coda.settings.installed"), icon: "plugins", group: tr("coda.settings.plugins") });
 		return out;
 	});
 
@@ -1115,7 +1116,7 @@ export function SettingsWindow(props: {
 					mono: !def.secret && MONO_TEXT_SETTING.test(def.path) ? true : undefined,
 				};
 			case "providerLimits":
-				return { k: "action", label: "Edit…", act: "edit" };
+				return { k: "action", label: tr("coda.settings.edit"), act: "edit" };
 			case "multiselect":
 				return {
 					k: "multi",
@@ -1154,9 +1155,10 @@ export function SettingsWindow(props: {
 			if (!row) continue;
 			const group = item.def!.group ?? "General";
 			const slug = slugify(group);
+			const title = item.def!.group ?? tr("coda.settings.general");
 			const ref = item.page
-				? { id: `${item.page}/${slug}`, title: group, page: item.page }
-				: { id: slug, title: group };
+				? { id: `${item.page}/${slug}`, title, page: item.page }
+				: { id: slug, title };
 			const section = out.find(candidate => candidate.id === ref.id);
 			if (section) section.rows.push(row);
 			else out.push({ ...ref, rows: [row] });
@@ -1214,7 +1216,7 @@ export function SettingsWindow(props: {
 		const open = editing();
 		const page = pluginsPage();
 		return {
-			title: "Settings",
+			get title() { return tr("coda.settings.title"); },
 			values,
 			headless,
 			sidebar,
@@ -1291,7 +1293,7 @@ export function SettingsWindow(props: {
 				role={PREFS_SEARCH_ROLE}
 				text={() => query().text}
 				cursor={() => query().cursor}
-				placeholder="Search settings"
+				placeholder={tr("coda.settings.search")}
 				onEdit={onSearchEdit}
 				// A click into the field asks for the focus; the keys stay the window's (`onKey`), whose
 				// first field this is: a click elsewhere in the window takes them back from the composer.
@@ -1309,7 +1311,7 @@ export function SettingsWindow(props: {
 			lead={() => {
 				if (searching()) return undefined;
 				const id = tab();
-				if (id === PLUGINS_PAGE) return plugins()?.lead ?? "Loading installed plugins…";
+				if (id === PLUGINS_PAGE) return plugins()?.lead ?? tr("coda.settings.loading");
 				return SETTINGS_PAGES[id].lead;
 			}}
 			query={() => (searching() ? query().text : undefined)}

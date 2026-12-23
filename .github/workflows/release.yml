@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CicoriOS/i18n
-          ref: 11f65059367949010e173c5c210fc0322657c4fb
+          ref: bf83e9afa9f20a83bd980cdcf9ea158ec4d28c7b
           path: i18n
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2

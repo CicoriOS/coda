@@ -3,6 +3,7 @@
  * Glyph mode: pick the symbol preset whose sample row renders cleanly. The
  * highlighted preset previews across the whole UI; Enter saves it.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import "../../styles/setup";
 import type { GlyphPreset, SetupScene } from "../types";
 import { type Choice, ChoiceList, ChoiceModel } from "./choice";
@@ -17,9 +18,9 @@ const GLYPH_CHOICES: readonly Choice<GlyphPreset>[] = [
 
 export const glyphScene: SetupScene = {
 	id: "glyph-mode",
-	title: "Choose glyph mode",
-	subtitle: "Pick the row that renders cleanly in your terminal.",
-	step: "Symbols",
+	get title() { return tr("coda.setup.glyphTitle"); },
+	get subtitle() { return tr("coda.setup.glyphIntro"); },
+	get step() { return tr("coda.setup.glyph"); },
 	minVersion: 1,
 	mount(context) {
 		const host = context.host;
@@ -38,7 +39,7 @@ export const glyphScene: SetupScene = {
 					term={() => ({ maxLines: context.maxLines() })}
 					onKey={key => model.key(key)}
 				>
-					<text spans={[{ s: "muted", t: "If a row shows boxes, tofu, or misaligned icons, pick another." }]} />
+					<text spans={[{ s: "muted", t: tr("coda.setup.glyphHint") }]} />
 					<ChoiceList model={model} />
 				</col>
 			),

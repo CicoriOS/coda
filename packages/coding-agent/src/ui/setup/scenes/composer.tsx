@@ -4,6 +4,7 @@
  * shape previews below the list (natively the preview is the composer's own
  * rendering, sent as `ansi` at 80 columns).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import "../../styles/setup";
 import { composerShape } from "../../styles/composer/shapes";
@@ -20,9 +21,9 @@ const NATIVE_PREVIEW_COLS = 80;
 
 export const composerScene: SetupScene = {
 	id: "composer-shape",
-	title: "Choose composer shape",
-	subtitle: "Pick the prompt and status line layout for your workflow.",
-	step: "Composer",
+	get title() { return tr("coda.setup.layoutTitle"); },
+	get subtitle() { return tr("coda.setup.layoutIntro"); },
+	get step() { return tr("coda.setup.layout"); },
 	minVersion: 2,
 	mount(context) {
 		const host = context.host;
@@ -37,7 +38,7 @@ export const composerScene: SetupScene = {
 			initial: configured,
 			commit: shape => host.saveComposerShape(shape),
 		});
-		const intro = `Select a layout; live preview updates below. Press ${keyLabel(actionKeyId("tui.select.confirm", "enter"))} to confirm.`;
+		const intro = tr("coda.setup.layoutHint", { key: keyLabel(actionKeyId("tui.select.confirm", "enter")) });
 		return {
 			body: (
 				<col
@@ -49,7 +50,7 @@ export const composerScene: SetupScene = {
 					<text spans={[{ s: "muted", t: intro }]} />
 					<ChoiceList model={model} />
 					<col term={() => ({ shape: model.selected() })}>
-						<text spans={[{ s: "muted", t: "Preview:" }]} />
+						<text spans={[{ s: "muted", t: tr("coda.setup.previewLabel") }]} />
 						<ansi
 							cols={NATIVE_PREVIEW_COLS}
 							text={() =>

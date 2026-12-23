@@ -15,6 +15,7 @@
  * prompt, a chip docked on the top rule) and/or as a bar under the composer
  * (`bottomBar`, after a blank row when `bottomBarGap`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import type { BoxGlyphs, Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
@@ -186,8 +187,8 @@ function rightCells(cx: ComposerRowContext): number {
 /** The classic frame: rounded box, status in the top border, the last row merged into the bottom border. */
 const box: ComposerShape = {
 	id: "box",
-	label: "Rounded Box",
-	description: "Status line embedded in top border, compact 2-line prompt",
+	get label() { return tr("coda.shape.box"); },
+	get description() { return tr("coda.shape.boxHint"); },
 	statusAttachment: "top-border",
 	bottomBar: "none",
 	sideBorders: true,
@@ -221,8 +222,8 @@ const box: ComposerShape = {
 /** The status as a band above the input, the prompt as a corner gutter. */
 const band: ComposerShape = {
 	id: "band",
-	label: "Status Band (Default)",
-	description: "Flush soft-capped status band above a curved prompt, no frame",
+	get label() { return tr("coda.shape.band"); },
+	get description() { return tr("coda.shape.bandHint"); },
 	statusAttachment: "top-band",
 	bottomBar: "none",
 	sideBorders: false,
@@ -241,7 +242,7 @@ const band: ComposerShape = {
 const claude: ComposerShape = {
 	id: "claude",
 	label: "Claude Code",
-	description: "Full-width horizontal rules above and below, status line at bottom",
+	get description() { return tr("coda.shape.claudeHint"); },
 	statusAttachment: "top-rule-chip",
 	bottomBar: "left",
 	sideBorders: false,
@@ -257,7 +258,7 @@ const claude: ComposerShape = {
 const pi: ComposerShape = {
 	id: "pi",
 	label: "Pi",
-	description: "Framed horizontal rules with status line at bottom",
+	get description() { return tr("coda.shape.piHint"); },
 	bottomBar: "full",
 	sideBorders: false,
 	paddingX: 1,
@@ -270,8 +271,8 @@ const pi: ComposerShape = {
 /** No chrome, a `❯` prompt. */
 const borderless: ComposerShape = {
 	id: "borderless",
-	label: "Borderless",
-	description: "Clean prompt glyph with status line at bottom, no box borders",
+	get label() { return tr("coda.shape.borderless"); },
+	get description() { return tr("coda.shape.borderlessHint"); },
 	bottomBar: "full",
 	sideBorders: false,
 	gutter: "❯ ",
@@ -283,8 +284,8 @@ const borderless: ComposerShape = {
 /** One rule above (status docked on it), a `❯` prompt. */
 const rule: ComposerShape = {
 	id: "rule",
-	label: "Top Rule Dock",
-	description: "Single top rule with status docked onto it and below",
+	get label() { return tr("coda.shape.rule"); },
+	get description() { return tr("coda.shape.ruleHint"); },
 	statusAttachment: "top-rule-chip",
 	bottomBar: "left",
 	bottomBarGap: true,
@@ -299,8 +300,8 @@ const rule: ComposerShape = {
 /** A filled field between accent caps. */
 const field: ComposerShape = {
 	id: "field",
-	label: "Compact Field",
-	description: "Filled one-row field with accent end caps",
+	get label() { return tr("coda.shape.field"); },
+	get description() { return tr("coda.shape.fieldHint"); },
 	bottomBar: "full",
 	bottomBarGap: true,
 	filled: true,
@@ -316,8 +317,8 @@ const field: ComposerShape = {
 /** A filled surface behind an accent rail. */
 const rail: ComposerShape = {
 	id: "rail",
-	label: "Accent Rail",
-	description: "Filled one-row field anchored by a single accent rail",
+	get label() { return tr("coda.shape.rail"); },
+	get description() { return tr("coda.shape.railHint"); },
 	bottomBar: "full",
 	bottomBarGap: true,
 	filled: true,

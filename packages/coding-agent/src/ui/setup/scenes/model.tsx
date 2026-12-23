@@ -4,8 +4,10 @@
  * natively); Enter saves the highlighted one as the default for new
  * sessions.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { batch, computed, signal, untrack } from "@oh-my-pi/pi-tui";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
+import { modelTitle, selectorLabel } from "../../../modes/view-model/chrome/format";
 import { errorMessage } from "@oh-my-pi/pi-utils";
 import type { TspPickerAction, TspText } from "@oh-my-pi/pi-wire";
 import {
@@ -29,9 +31,9 @@ const LIST_ROWS = 10;
 
 export const modelScene: SetupScene = {
 	id: "model",
-	title: "Choose your default model",
-	subtitle: "Search configured models and save the model used for new sessions.",
-	step: "Model",
+	get title() { return tr("coda.setup.modelTitle"); },
+	get subtitle() { return tr("coda.setup.modelIntro"); },
+	get step() { return tr("coda.roles.model"); },
 	minVersion: 1,
 	mount(context) {
 		const host = context.host;
@@ -62,7 +64,7 @@ export const modelScene: SetupScene = {
 			const item = browser.selected();
 			if (!item || untrack(saving) !== undefined || finished) return;
 			batch(() => {
-				saving.set(item.selector);
+				saving.set(modelTitle(item.model));
 				saveError.set(undefined);
 			});
 			try {
@@ -72,7 +74,7 @@ export const modelScene: SetupScene = {
 			} catch (error) {
 				batch(() => {
 					saving.set(undefined);
-					saveError.set(errorMessage(error));
+					saveError.set(selectorLabel(errorMessage(error)));
 				});
 			}
 		};
@@ -86,25 +88,22 @@ export const modelScene: SetupScene = {
 
 		const head = (): string => {
 			const target = saving();
-			if (target !== undefined) return `Saving ${target} as the default model…`;
-			return (
-				saveError() ??
-				`Type to search. ${keyLabel(actionKeyId("tui.select.confirm", "enter"))} saves the highlighted model as your default.`
-			);
+			if (target !== undefined) return tr("coda.setup.savingModel", { model: target });
+			return saveError() ?? tr("coda.setup.modelHint", { key: keyLabel(actionKeyId("tui.select.confirm", "enter")) });
 		};
 		const actions = (): TspPickerAction[] => {
-			const skipAction = pickerAction("skip", "Skip", cancelKbd(), { end: true });
-			const save = pickerAction("save", "Set as default", confirmKbd(), { primary: true });
+			const skipAction = pickerAction("skip", tr("coda.setup.skipStep"), cancelKbd(), { end: true });
+			const save = pickerAction("save", tr("coda.setup.setDefault"), confirmKbd(), { primary: true });
 			if (saving() !== undefined)
-				return [skipAction, { ...save, label: "Saving…", disabled: "Saving the default model" }];
-			return [skipAction, browser.selected() ? save : { ...save, disabled: "No model highlighted" }];
+				return [skipAction, { ...save, label: tr("coda.setup.saving"), disabled: tr("coda.setup.savingDefault") }];
+			return [skipAction, browser.selected() ? save : { ...save, disabled: tr("coda.setup.noSelection") }];
 		};
 		// Provider groups while browsing; one ranked "Matches" block while searching.
 		const rows = computed(() => {
 			const filtering = browser.query.trim().length > 0;
 			return browser.pickerRows(
 				browser.pickerItems(items),
-				{ providers: !filtering, rest: filtering ? "Matches" : "All models" },
+				{ providers: !filtering, rest: filtering ? tr("coda.models.matches") : tr("coda.models.all") },
 				current,
 			);
 		});
@@ -116,11 +115,10 @@ export const modelScene: SetupScene = {
 		});
 		const subtitle = (): TspText => {
 			const target = saving();
-			if (target !== undefined)
-				return [{ t: "Saving " }, { s: "mono", t: target }, { t: " as your default model…" }];
+			if (target !== undefined) return tr("coda.setup.savingModel", { model: target });
 			const error = saveError();
-			if (error !== undefined) return [{ s: "error", t: `Couldn't save the default model: ${error}` }];
-			return "Used by new sessions. Change it with /model.";
+			if (error !== undefined) return [{ s: "error", t: tr("coda.setup.saveError", { error }) }];
+			return tr("coda.setup.modelUsage");
 		};
 		return {
 			body: (
@@ -128,15 +126,15 @@ export const modelScene: SetupScene = {
 					<picker
 						key="picker"
 						role="omp.setup.sheet"
-						title="Choose your default model"
+						title={tr("coda.setup.modelTitle")}
 						subtitle={subtitle}
 						icon="cpu"
-						noun="models"
+						noun={tr("coda.models.models")}
 						size="lg"
 						layout="rows"
 						preview="side"
-						placeholder="Search models…"
-						empty="No models yet. Skip this step and run /login to sign in to a provider."
+						placeholder={tr("coda.models.search")}
+						empty={tr("coda.setup.noModels")}
 						actions={actions}
 						query={() => rows().query}
 						cursor={() => rows().cursor}

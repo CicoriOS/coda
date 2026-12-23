@@ -6,6 +6,7 @@
  * the original look and skips (from the full list it goes back to the
  * curated choices).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	batch,
 	computed,
@@ -35,13 +36,13 @@ interface ThemeItem {
 	readonly detail?: string;
 }
 
-const CURATED: readonly ThemeItem[] = [
-	{ value: "auto", label: "Match terminal", detail: "Titanium in dark terminals, Light in light terminals" },
-	{ value: "theme:titanium", label: "Titanium", detail: "Default dark theme" },
-	{ value: "theme:light", label: "Light", detail: "Default light theme" },
-	{ value: "colorblind", label: "Colorblind colors", detail: "Adjust red/green contrast" },
-	{ value: "ansi", label: "ANSI-safe", detail: "ASCII glyphs with the dark terminal theme" },
-	{ value: "browse", label: "Browse all…", detail: "Show every built-in and custom theme" },
+const curatedThemes = (): readonly ThemeItem[] => [
+	{ value: "auto", label: tr("coda.setup.match"), detail: tr("coda.setup.matchHint") },
+	{ value: "theme:titanium", label: "Titanium", detail: tr("coda.setup.dark") },
+	{ value: "theme:light", label: "Light", detail: tr("coda.setup.light") },
+	{ value: "colorblind", label: tr("coda.setup.contrast"), detail: tr("coda.setup.contrastHint") },
+	{ value: "ansi", label: tr("coda.setup.ansi"), detail: tr("coda.setup.ansiHint") },
+	{ value: "browse", label: tr("coda.setup.browse"), detail: tr("coda.setup.browseHint") },
 ];
 
 /** Rows of the full theme list before it scrolls (and type-to-search turns on). */
@@ -56,7 +57,6 @@ const MIN_LIST_ROWS = 5;
 /** Columns the native list window is fitted at. */
 const NATIVE_COLS = 80;
 
-const PREVIEW_PROMPT = "Ask anything, edit files, run tools";
 
 /** The UI look a list value stands for (the host's configured glyphs and colors unless the value changes them). */
 function lookOf(value: string, context: SceneContext): ThemeLook | undefined {
@@ -70,6 +70,7 @@ function lookOf(value: string, context: SceneContext): ThemeLook | undefined {
 }
 
 class ThemeSceneModel {
+	readonly #curated = curatedThemes();
 	readonly mode = signal<"curated" | "all">("curated");
 	readonly loading = signal(false);
 	readonly message = signal<string | undefined>(undefined);
@@ -77,7 +78,7 @@ class ThemeSceneModel {
 	readonly query = signal("");
 	readonly selected: Signal<string>;
 	readonly items = computed((): readonly ThemeItem[] => {
-		if (this.mode() === "curated") return CURATED;
+		if (this.mode() === "curated") return this.#curated;
 		const query = this.query().trim();
 		const all = this.allThemes();
 		return query ? fuzzyFilter([...all], query, item => `${item.label} ${item.detail ?? ""}`) : all;
@@ -153,7 +154,7 @@ class ThemeSceneModel {
 					names.map(name => ({
 						value: `theme:${name}`,
 						label: name,
-						...(name === original ? { detail: "current" } : {}),
+						...(name === original ? { detail: tr("coda.setup.current") } : {}),
 					})),
 				);
 				this.query.set("");
@@ -161,7 +162,7 @@ class ThemeSceneModel {
 				this.selected.set(`theme:${names.includes(original) ? original : (names[0] ?? "")}`);
 			});
 		} catch (error) {
-			this.message.set(`Failed to load themes: ${error instanceof Error ? error.message : String(error)}`);
+			this.message.set(tr("coda.setup.themeError", { error: error instanceof Error ? error.message : String(error) }));
 		} finally {
 			this.loading.set(false);
 		}
@@ -230,7 +231,7 @@ class ThemeSceneModel {
 		}
 		if (untrack(this.mode) === "curated") {
 			// A digit past the last row picks the last row.
-			const item = /^[1-9]$/.test(key.id) ? CURATED[Math.min(Number(key.id), CURATED.length) - 1] : undefined;
+			const item = /^[1-9]$/.test(key.id) ? this.#curated[Math.min(Number(key.id), this.#curated.length) - 1] : undefined;
 			if (!item) return false;
 			this.highlight(item.value);
 			return true;
@@ -244,21 +245,22 @@ class ThemeSceneModel {
 
 /** The live sample: semantic colors, a status line and an editor in the previewed look. */
 function ThemePreview(): JSXNode {
+	const previewPrompt = tr("coda.setup.previewPrompt");
 	const symbol = (key: string): string => currentTheme().symbols.symbol(key);
 	const samples = (): TspSpan[] => [
-		{ s: "success", t: `${symbol("status.success")} success` },
+		{ s: "success", t: `${symbol("status.success")} ${tr("coda.setup.success")}` },
 		{ t: "  " },
-		{ s: "warning", t: `${symbol("status.warning")} warning` },
+		{ s: "warning", t: `${symbol("status.warning")} ${tr("coda.setup.warning")}` },
 		{ t: "  " },
-		{ s: "error", t: `${symbol("status.error")} error` },
+		{ s: "error", t: `${symbol("status.error")} ${tr("coda.setup.error")}` },
 		{ t: "  " },
 		{ s: "accent", t: "accent" },
 	];
 	return (
 		<col role="omp.setup.theme.preview">
-			<text spans={[{ s: "strong", t: "Preview" }]} />
+			<text spans={[{ s: "strong", t: tr("coda.setup.preview") }]} />
 			<text spans={samples} />
-			<text spans={[{ s: "muted", t: "Status line" }]} />
+			<text spans={[{ s: "muted", t: tr("coda.setup.status") }]} />
 			<status>
 				<seg side="left" spans={() => [{ s: "statusLineModel", t: `${symbol("icon.model")} sonnet` }]} />
 				<seg side="left" spans={[{ s: "statusLinePath", t: "~/project" }]} />
@@ -266,11 +268,11 @@ function ThemePreview(): JSXNode {
 				<seg side="right" spans={() => [{ s: "statusLineContext", t: `${symbol("icon.context")} 42%` }]} />
 				<seg side="right" spans={() => [{ s: "statusLineCost", t: `${symbol("icon.cost")} 0.18` }]} />
 			</status>
-			<text spans={[{ s: "muted", t: "Editor" }]} />
-			<input prompt={[{ s: "accent", t: ">" }]} readonly text={PREVIEW_PROMPT} cursor={PREVIEW_PROMPT.length} />
+			<text spans={[{ s: "muted", t: tr("coda.setup.editor") }]} />
+			<input prompt={[{ s: "accent", t: ">" }]} readonly text={previewPrompt} cursor={previewPrompt.length} />
 			<text
 				spans={() => [
-					{ s: "dim", t: `${keyLabel("enter")} send · ${keyLabel("shift+enter")} newline · / commands` },
+				{ s: "dim", t: tr("coda.setup.keys", { send: keyLabel("enter"), newline: keyLabel("shift+enter") }) },
 				]}
 			/>
 		</col>
@@ -279,20 +281,20 @@ function ThemePreview(): JSXNode {
 
 export const themeScene: SetupScene = {
 	id: "theme",
-	title: "Pick a theme",
-	subtitle: "Move through the list to preview; Enter saves the highlighted choice.",
-	step: "Theme",
+	get title() { return tr("coda.setup.themeTitle"); },
+	get subtitle() { return tr("coda.setup.themeIntro"); },
+	get step() { return tr("coda.setup.theme"); },
 	minVersion: 1,
 	mount(context) {
 		const model = new ThemeSceneModel(context);
 		const pointer = listPointer();
 		const intro = (): string =>
-			`Theme changes preview live. Nothing is saved until you press ${keyLabel(actionKeyId("tui.select.confirm", "enter"))}.`;
+			tr("coda.setup.themeHint", { key: keyLabel(actionKeyId("tui.select.confirm", "enter")) });
 		const listRows = computed(() => model.listRows(wrap(intro(), NATIVE_COLS).length + 1));
 		const hint = (): string =>
 			model.mode() === "all"
-				? `Browsing all themes · ${keyLabel(actionKeyId("tui.select.cancel", "escape"))} returns to curated choices`
-				: `${keyLabel(actionKeyId("tui.select.cancel", "escape"))} skips this step`;
+				? tr("coda.setup.back", { key: keyLabel(actionKeyId("tui.select.cancel", "escape")) })
+				: tr("coda.setup.skipHint", { key: keyLabel(actionKeyId("tui.select.cancel", "escape")) });
 		return {
 			body: (
 				<col
@@ -312,7 +314,7 @@ export const themeScene: SetupScene = {
 							<col role="omp.select" term={{ pointer: pointer }}>
 								<list
 									key="list"
-									empty={() => (model.query() ? "No matching items" : "No items")}
+									empty={() => (model.query() ? tr("coda.setup.noMatch") : tr("coda.setup.empty"))}
 									filter={() => model.query() || undefined}
 									max={() => ({ lines: listRows() })}
 									selected={model.selected}
@@ -338,7 +340,7 @@ export const themeScene: SetupScene = {
 											key="status"
 											wrap="none"
 											spans={() => [
-												{ s: "muted", t: model.query() ? `Search: ${model.query()}` : "Type to search" },
+												{ s: "muted", t: model.query() ? tr("coda.setup.query", { query: model.query() }) : tr("coda.setup.search") },
 											]}
 										/>
 									) : null
@@ -346,7 +348,7 @@ export const themeScene: SetupScene = {
 							</col>
 						}
 					>
-						<spinner key="loading" label={[{ s: "dim", t: "Loading themes…" }]} />
+						<spinner key="loading" label={[{ s: "dim", t: tr("coda.setup.loading") }]} />
 					</Show>
 					{() => {
 						const message = model.message();

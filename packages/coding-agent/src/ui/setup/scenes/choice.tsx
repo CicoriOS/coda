@@ -5,6 +5,7 @@
  * Enter commits the highlighted choice, Escape skips the step. Moving the
  * highlight may preview the choice live.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { batch, For, type JSXNode, type KeyEvent, signal, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatKey } from "../../keys/format";
@@ -119,7 +120,7 @@ export function ChoiceList<T extends string>(props: { readonly model: ChoiceMode
 		<col role="omp.select" term={{ pointer: listPointer() }}>
 			<list
 				key="list"
-				empty="No items"
+				empty={tr("coda.setup.empty")}
 				max={{ lines: model.choices.length }}
 				selected={model.selected}
 				onSelect={item => model.highlight(item as T)}
