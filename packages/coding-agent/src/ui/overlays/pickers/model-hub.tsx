@@ -52,9 +52,9 @@ import { closeAction, pickerAction } from "./select-sheet";
 import { confirmKbd } from "../../keys/hints";
 
 /** Fact columns of the Roles view. */
-const ROLE_PICKER_COLUMNS: readonly TspPickerColumn[] = [
-	{ id: "model", head: "Model", format: "text", priority: 2 },
-	{ id: "thinking", head: "Thinking", format: "dim", priority: 1 },
+const rolePickerColumns = (): readonly TspPickerColumn[] => [
+	{ id: "model", head: tr("coda.roles.model"), format: "text", priority: 2 },
+	{ id: "thinking", head: tr("coda.models.thinking"), format: "dim", priority: 1 },
 ];
 
 export interface ModelHubProps {
@@ -104,8 +104,8 @@ function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 						id: entry.id,
 						label: entry.label,
 						mark,
-						group: "Not signed in",
-						disabled: entry.oauth ? "Sign in with /login" : hub.lockedMessage(entry),
+						group: tr("coda.roles.signedOut"),
+						disabled: entry.oauth ? tr("coda.roles.signIn") : hub.lockedMessage(entry),
 						dot: "muted",
 					});
 					break;
@@ -135,34 +135,34 @@ function pickerActions(hub: ModelHubState): TspPickerAction[] {
 				? strip.purpose === "compaction"
 					? pickerAction(
 							"compactionPoint",
-							compactionConfirmPending(strip) ? "Accept compaction point" : "Set compaction point",
+							compactionConfirmPending(strip) ? tr("coda.roles.acceptPoint") : tr("coda.roles.setPoint"),
 							"enter",
 							{ primary: true },
 						)
 					: pickerAction(
 							strip.purpose === "preset" ? "presetName" : "roleName",
-							strip.purpose === "preset" ? "Save preset" : "Create role",
+							strip.purpose === "preset" ? tr("coda.roles.savePreset") : tr("coda.roles.create"),
 							"enter",
 							{ primary: true },
 						)
 				: pickerAction(
 						"stripApply",
-						strip.kind === "thinking" ? "Apply" : strip.kind === "scope" ? "Save to scope" : "Assign / clear",
+						strip.kind === "thinking" ? tr("coda.roles.apply") : strip.kind === "scope" ? tr("coda.roles.scope") : tr("coda.roles.assignClear"),
 						"enter",
 						{ primary: true },
 					);
-		return [apply, cancel(strip.kind === "thinking" ? "Keep" : "Cancel")];
+		return [apply, cancel(strip.kind === "thinking" ? tr("coda.roles.keep") : tr("common.action.cancel"))];
 	}
 	const entry = hub.activeEntry();
 	const assigning = hub.assigning;
 	if (assigning !== null) {
 		const label =
 			assigning.kind === "fallback"
-				? "Pick fallback"
+				? tr("coda.roles.pickFallback")
 				: assigning.kind === "fallbackKey"
-					? "Pick protected model"
-					: "Assign";
-		return [pickerAction("assign", label, confirmKbd(), { primary: true }), cancel("Cancel")];
+					? tr("coda.roles.pickProtected")
+					: tr("coda.roles.assign");
+		return [pickerAction("assign", label, confirmKbd(), { primary: true }), cancel(tr("common.action.cancel"))];
 	}
 	if (hub.rolesView()) {
 		const row = hub.rolesRows[hub.roleIndex];
@@ -177,60 +177,60 @@ function pickerActions(hub: ModelHubState): TspPickerAction[] {
 			);
 		const compaction =
 			hub.callbacks.onCompactionPointChange && hub.roleRowModel()
-				? action("compaction", "Compaction limit", "k")
+				? action("compaction", tr("coda.roles.limit"), "k")
 				: undefined;
 		const actions: (TspPickerAction | undefined)[] = [];
 		switch (row?.kind) {
 			case "role": {
 				const assigned = hub.roles[row.role];
 				actions.push(
-					action("pick", "Pick model", "enter", true),
-					action("fallback", "Add fallback", "f"),
-					assigned && !assigned.autoSelected ? action("clear", "Clear", "x") : undefined,
-					hub.roleThinkingTarget(row.role) ? action("thinking", "Thinking", "t") : undefined,
+					action("pick", tr("coda.roles.pick"), "enter", true),
+					action("fallback", tr("coda.roles.add"), "f"),
+					assigned && !assigned.autoSelected ? action("clear", tr("coda.roles.clear"), "x") : undefined,
+					hub.roleThinkingTarget(row.role) ? action("thinking", tr("coda.models.thinking"), "t") : undefined,
 					compaction,
-					action("cycle", hub.cycleOrder().includes(row.role) ? "Leave cycle" : "Add to cycle", "c"),
-					action("new", "New role", "n"),
-					hub.callbacks.onSavePreset ? action("save", "Save preset", "s") : undefined,
-					hub.presets().names.length > 0 ? action("nextPreset", "Next preset", "p") : undefined,
+					action("cycle", hub.cycleOrder().includes(row.role) ? tr("coda.roles.leave") : tr("coda.roles.join"), "c"),
+					action("new", tr("coda.roles.new"), "n"),
+					hub.callbacks.onSavePreset ? action("save", tr("coda.roles.savePreset"), "s") : undefined,
+					hub.presets().names.length > 0 ? action("nextPreset", tr("coda.roles.next"), "p") : undefined,
 				);
 				break;
 			}
 			case "fallback":
 				actions.push(
-					action("pick", "Replace", "enter", true),
-					action("fallback", "Add another", "f"),
-					action("clear", "Remove", "x"),
-					hub.resolveFallbackEntry(row.role, row.chainIndex) ? action("thinking", "Thinking", "t") : undefined,
+					action("pick", tr("coda.roles.replace"), "enter", true),
+					action("fallback", tr("coda.roles.another"), "f"),
+					action("clear", tr("coda.roles.remove"), "x"),
+					hub.resolveFallbackEntry(row.role, row.chainIndex) ? action("thinking", tr("coda.models.thinking"), "t") : undefined,
 					compaction,
-					action("earlier", "Earlier", "["),
-					action("later", "Later", "]"),
+					action("earlier", tr("coda.roles.earlier"), "["),
+					action("later", tr("coda.roles.later"), "]"),
 				);
 				break;
 			case "chainKey":
-				actions.push(action("pick", "Add fallback", "enter", true), action("clear", "Clear chain", "x"));
+				actions.push(action("pick", tr("coda.roles.add"), "enter", true), action("clear", tr("coda.roles.clearChain"), "x"));
 				break;
 			case "newFallback":
-				actions.push(action("pick", "New fallback chain", "enter", true));
+				actions.push(action("pick", tr("coda.roles.newChain"), "enter", true));
 				break;
 			case "newRole":
-				actions.push(action("pick", "New role", "enter", true));
+				actions.push(action("pick", tr("coda.roles.new"), "enter", true));
 				break;
 		}
 		return [...actions, closeAction()].filter((value): value is TspPickerAction => value !== undefined);
 	}
 	if (hub.lockedView())
 		return entry.oauth
-			? [pickerAction("login", "Log in", confirmKbd(), { primary: true }), closeAction()]
+			? [pickerAction("login", tr("coda.roles.login"), confirmKbd(), { primary: true }), closeAction()]
 			: [closeAction()];
 	return [
 		pickerAction(
 			"assign",
-			"Assign role",
+			tr("coda.roles.assignRole"),
 			"enter",
-			hub.browser.pickerSelected ? { primary: true } : { primary: true, disabled: "No model selected" },
+			hub.browser.pickerSelected ? { primary: true } : { primary: true, disabled: tr("coda.roles.noSelection") },
 		),
-		hub.browser.query.length > 0 ? cancel("Clear search") : closeAction(),
+		hub.browser.query.length > 0 ? cancel(tr("coda.roles.clearSearch")) : closeAction(),
 	];
 }
 
@@ -252,7 +252,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 		}
 		return {
 			label: [
-				{ s: "muted", t: strip.purpose === "preset" ? "Preset name " : "New role name " },
+				{ s: "muted", t: strip.purpose === "preset" ? tr("coda.roles.presetName") + " " : tr("coda.roles.roleName") + " " },
 				{ s: "mono", t: strip.field.text },
 				{ s: "accent", t: "▏" },
 			],
@@ -261,18 +261,18 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 	}
 	let label: TspSpan[];
 	if (strip.kind === "role") {
-		// The second step of "New fallback chain…" reuses the role strip with key chips only.
+		// The second step of tr("coda.roles.newChain") + "…" reuses the role strip with key chips only.
 		label = strip.chips.every(chip => chip.label.startsWith("for "))
-			? [{ s: "muted", t: "New fallback chain" }]
+			? [{ s: "muted", t: tr("coda.roles.newChain") }]
 			: [
-					{ s: "muted", t: "Assign " },
+					{ s: "muted", t: tr("coda.roles.assign") + " " },
 					{ s: "mono", t: modelLabel(strip.item.model) },
 					{ s: "muted", t: " to" },
 				];
 	} else {
 		const info = hub.source.getRoleInfo(strip.role ?? "");
 		label = [
-			{ s: "muted", t: strip.kind === "thinking" ? "Thinking for " : "Save " },
+			{ s: "muted", t: strip.kind === "thinking" ? tr("coda.roles.thinkingFor") + " " : tr("coda.roles.save") + " " },
 			{ s: "strong", t: (info.tag ?? strip.role ?? "").toLowerCase() },
 			{ s: "muted", t: " · " },
 			{ s: "mono", t: modelLabel(strip.item.model) },
@@ -311,16 +311,16 @@ function rolePickerItems(hub: ModelHubState): TspPickerItem[] {
 			case "separator":
 				return;
 			case "newRole":
-				items.push({ id, label: "New role…", icon: "plus", tone: "muted" });
+				items.push({ id, label: tr("coda.roles.new") + "…", icon: "plus", tone: "muted" });
 				return;
 			case "newFallback":
-				items.push({ id, label: "New fallback chain…", icon: "plus", tone: "muted" });
+				items.push({ id, label: tr("coda.roles.newChain") + "…", icon: "plus", tone: "muted" });
 				return;
 			case "chainKey":
-				items.push({ id, label: selectorLabel(row.role), mono: true, icon: "git-branch", detail: "fallback chain" });
+				items.push({ id, label: selectorLabel(row.role), mono: true, icon: "git-branch", detail: tr("coda.roles.chainDetail") });
 				return;
 			case "fallback":
-				items.push({ id, label: selectorLabel(row.selector), mono: true, depth: 1, detail: `fallback ${row.chainIndex + 1}` });
+				items.push({ id, label: selectorLabel(row.selector), mono: true, depth: 1, detail: tr("coda.roles.fallback", { index: row.chainIndex + 1 }) });
 				return;
 			case "role":
 				break;
@@ -331,7 +331,7 @@ function rolePickerItems(hub: ModelHubState): TspPickerItem[] {
 		const facts: Record<string, string> = {};
 		if (assignment) {
 			const selector = modelTitle(assignment.model);
-			facts.model = assignment.autoSelected ? `auto → ${selector}` : selector;
+			facts.model = assignment.autoSelected ? tr("coda.roles.auto", { model: selector }) : selector;
 			if (assignment.thinkingLevel !== ThinkingLevel.Inherit)
 				facts.thinking = getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label;
 		} else facts.model = "—";
@@ -346,9 +346,9 @@ function rolePickerItems(hub: ModelHubState): TspPickerItem[] {
 				? {
 						badges: [
 							{
-								text: `cycle ${stop + 1}`,
+								text: tr("coda.roles.cycle", { index: stop + 1 }),
 								tone: "accent" as const,
-								title: `Stop ${stop + 1} of the quick-switch cycle`,
+								title: tr("coda.roles.stop", { index: stop + 1 }),
 							},
 						],
 					}
@@ -366,11 +366,11 @@ function rolePickerOrder(hub: ModelHubState): (string | TspPickerGroup)[] {
 		head = { group, label, count: 0 };
 		order.push(head);
 	};
-	open(hub.roleTab === "kind" ? "kind" : "chat", hub.roleTab === "kind" ? "Kind roles" : "Chat roles");
+	open(hub.roleTab === "kind" ? "kind" : "chat", hub.roleTab === "kind" ? tr("coda.roles.kinds") : tr("coda.roles.chats"));
 	hub.rolesRows.forEach((row, index) => {
 		if (row.kind === "separator") {
-			if (hub.rolesRows[index - 1]?.kind === "newRole") open("chains", "Model fallback chains");
-			else open("kind", "Kind roles");
+			if (hub.rolesRows[index - 1]?.kind === "newRole") open("chains", tr("coda.roles.chains"));
+			else open("kind", tr("coda.roles.kinds"));
 			return;
 		}
 		order.push(rolesRowKey(row, index));
@@ -391,7 +391,7 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 		const entries = hub.fallbackChains()[key] ?? [];
 		if (entries.length === 0) return;
 		children.push(
-			<section head="Fallback chain">
+			<section head={tr("coda.roles.chain")}>
 				<md text={entries.map((selector, index) => `${index + 1}. \`${selectorLabel(selector)}\``).join("\n")} />
 			</section>,
 		);
@@ -405,19 +405,19 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 				children.push(
 					<kv
 						items={[
-							{ k: [{ s: "muted", t: "Role" }], v: info.name },
+							{ k: [{ s: "muted", t: tr("coda.roles.role") }], v: info.name },
 							{
-								k: [{ s: "muted", t: "Thinking" }],
+								k: [{ s: "muted", t: tr("coda.models.thinking") }],
 								v: getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label,
 							},
-							{ k: [{ s: "muted", t: "Source" }], v: assignment.autoSelected ? "auto-selected" : "configured" },
+							{ k: [{ s: "muted", t: tr("coda.roles.source") }], v: assignment.autoSelected ? tr("coda.roles.autoSelected") : tr("coda.roles.configured") },
 						]}
 					/>,
 				);
 			} else {
 				children.push(
 					<text role="omp.picker.title" text={info.name} />,
-					<text spans={[{ s: "muted", t: "Not assigned; no available model fits this role." }]} wrap="word" />,
+					<text spans={[{ s: "muted", t: tr("coda.roles.unassigned") }]} wrap="word" />,
 				);
 			}
 			chain(row.role);
@@ -436,15 +436,15 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 			break;
 		case "newRole":
 			children.push(
-				<text role="omp.picker.title" text="New role" />,
-				<text spans={[{ s: "muted", t: "Name a custom role, then pick the model it runs on." }]} wrap="word" />,
+				<text role="omp.picker.title" text={tr("coda.roles.new")} />,
+				<text spans={[{ s: "muted", t: tr("coda.roles.createHint") }]} wrap="word" />,
 			);
 			break;
 		case "newFallback":
 			children.push(
-				<text role="omp.picker.title" text="New fallback chain" />,
+				<text role="omp.picker.title" text={tr("coda.roles.newChain")} />,
 				<text
-					spans={[{ s: "muted", t: "Pick the model (or provider) a new retry fallback chain protects." }]}
+					spans={[{ s: "muted", t: tr("coda.roles.chainHint") }]}
 					wrap="word"
 				/>,
 			);
@@ -464,7 +464,7 @@ function lockedPreview(hub: ModelHubState): JSXNode[] {
 	const models = hub.lockedCatalog(entry);
 	if (count > 0 && !hub.scoped)
 		children.push(
-			<section head={`${count} models in catalog`}>
+			<section head={tr("coda.roles.catalog", { count })}>
 				<md text={models.map(model => `- \`${modelLabel(model)}\``).join("\n")} />
 			</section>,
 		);
@@ -478,36 +478,36 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 	const rolesView = hub.rolesView();
 	const strip = hub.strip;
 	const subtitle = (): TspPickerProps["subtitle"] => {
-		if (hub.assignmentPending) return "Applying model…";
+		if (hub.assignmentPending) return tr("coda.roles.applying");
 		const assigning = hub.assigning;
 		if (assigning !== null) {
-			if (assigning.kind === "fallbackKey") return "New fallback chain — pick the model it protects";
+			if (assigning.kind === "fallbackKey") return tr("coda.roles.protect");
 			const info = hub.source.getRoleInfo(assigning.role);
 			const verb =
 				assigning.kind === "role"
-					? "Assigning"
+					? tr("coda.roles.assigning")
 					: assigning.index === null
-						? "Adding fallback for"
-						: "Replacing fallback of";
+						? tr("coda.roles.adding")
+						: tr("coda.roles.replacing");
 			return [{ t: `${verb} ` }, { s: "strong", t: info.tag ?? info.name ?? assigning.role }];
 		}
 		if (hub.configError && entry.kind !== "provider") return [{ s: "error", t: hub.configError }];
 		const presets = rolesView ? hub.presets() : undefined;
 		if (presets && presets.names.length > 0)
 			return [
-				{ s: "muted", t: "Preset " },
-				presets.active ? { s: "strong", t: presets.active } : { s: "muted", t: "custom" },
+				{ s: "muted", t: tr("coda.roles.preset") + " " },
+				presets.active ? { s: "strong", t: presets.active } : { s: "muted", t: tr("coda.roles.custom") },
 				{ s: "muted", t: hub.scoped ? " · --models scope" : " · Cleared roles fall back to auto-selection" },
 			];
 		if (hub.scoped) return "--models scope";
-		if (rolesView) return "Cleared roles fall back to auto-selection";
+		if (rolesView) return tr("coda.roles.resetHint");
 		return undefined;
 	};
 	const base: TspPickerProps = {
 		title: tr("coda.models.models"),
 		subtitle: subtitle(),
 		icon: "cpu",
-		noun: rolesView ? "roles" : "models",
+		noun: rolesView ? tr("coda.models.roles") : tr("coda.models.models"),
 		size: "lg",
 		layout: "rows",
 		preview: "side",
@@ -527,12 +527,12 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 			...base,
 			tabs: ROLE_TABS.map(tab => ({
 				id: tab,
-				label: tab === "all" ? "All" : tab === "chat" ? "Chat" : "Kinds",
+				label: tab === "all" ? tr("coda.models.kind.all") : tab === "chat" ? tr("coda.models.kind.chat") : tr("coda.roles.types"),
 				count: hub.visibleRoleIds().filter(role => tab === "all" || hub.source.getRoleInfo(role).section === tab)
 					.length,
 			})),
 			tab: hub.roleTab,
-			columns: ROLE_PICKER_COLUMNS,
+			columns: rolePickerColumns(),
 			items: rolePickerItems(hub),
 			order: rolePickerOrder(hub),
 			selected: row && row.kind !== "separator" ? rolesRowKey(row, hub.roleIndex) : null,
