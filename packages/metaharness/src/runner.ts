@@ -2,7 +2,6 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
 /**
  * Harbor benchmark runner for the local `omp` build.
  *
@@ -1258,27 +1257,15 @@ function buildMountsJson(source: SourceMount | null): string | null {
 /** Neutralized upstream system prompt template uploaded into `pi` trials (see pi_upstream.py). */
 const PI_UPSTREAM_SYSTEM_PROMPT = path.join(AGENT_DIR, "pi-upstream-system.md");
 
-/**
- * Catalog facts for each `provider/model` the upstream agent needs in its
- * `models.json`: wire api, limits, modalities and cost, so its usage accounting
- * matches omp's for the same model.
- */
+/** Only pass the selected model metadata to the external pi benchmark. */
 function upstreamModelSpecs(cfg: Config): Array<Record<string, unknown>> {
+	const rows: unknown = JSON.parse(process.env.OMP_BENCH_PI_MODELS ?? "[]");
+	if (!Array.isArray(rows)) throw new Error("OMP_BENCH_PI_MODELS must be a JSON array");
 	return cfg.models.map(spec => {
-		const slash = spec.indexOf("/");
-		const provider = spec.slice(0, slash) as GeneratedProvider;
-		const id = spec.slice(slash + 1);
-		const model = getBundledModel(provider, id);
-		return {
-			provider,
-			id,
-			api: model.api,
-			reasoning: model.reasoning,
-			input: model.input,
-			contextWindow: model.contextWindow,
-			maxTokens: model.maxTokens,
-			cost: model.cost,
-		};
+		const model = rows.find(row => row && `${row.provider}/${row.id}` === spec);
+		if (!model?.api) throw new Error(`Missing OMP_BENCH_PI_MODELS entry for ${spec}`);
+		const { provider, id, api, reasoning, input, contextWindow, maxTokens, cost } = model;
+		return { provider, id, api, reasoning, input, contextWindow, maxTokens, cost };
 	});
 }
 

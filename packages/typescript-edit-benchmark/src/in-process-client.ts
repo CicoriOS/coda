@@ -63,8 +63,8 @@ export async function discoverSharedInfra(options: DiscoverSharedInfraOptions = 
 	if (options.editFuzzyThreshold !== undefined && options.editFuzzyThreshold !== "auto") {
 		overrides["edit.fuzzyThreshold"] = options.editFuzzyThreshold;
 	}
-	const settings = await Settings.init({ cwd: options.cwd, overrides });
-	const authStorage = await discoverAuthStorage(undefined, { settings });
+	await Settings.init({ cwd: options.cwd, overrides });
+	const authStorage = await discoverAuthStorage();
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
 		return { authStorage, modelRegistry };
