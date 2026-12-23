@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Usage: bun scripts/smoke-release.ts TARBALL
 // Check the installed launcher, daemon and extension loader without a signed-in account.
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -11,7 +11,6 @@ if (!tarball || !(await Bun.file(tarball).exists())) throw new Error("usage: smo
 const TIMEOUT_MS = 90_000;
 const home = await mkdtemp(path.join(os.tmpdir(), "cgs-smoke-"));
 const bunInstall = path.join(home, "bun");
-const agentDir = path.join(home, ".cicori/agent");
 const log: string[] = [];
 let child: Bun.Subprocess<"pipe", "pipe", "pipe"> | undefined;
 
@@ -36,10 +35,10 @@ try {
   const daemon = await run([cgs, "--smoke-test"], env, 120_000);
   if (!daemon.includes("smoke-test: ok")) throw new Error(`coda --smoke-test did not report ok:\n${daemon}`);
 
-  await mkdir(agentDir, { recursive: true });
-  await writeFile(path.join(agentDir, "models.yml"), "providers:\n  fake:\n    baseUrl: http://127.0.0.1:9/v1\n    apiKey: x\n    api: openai-completions\n    models:\n      - id: echo\n        name: Echo\n        contextWindow: 32000\n        maxTokens: 4096\n");
   const messages = Promise.withResolvers<string>();
-  child = Bun.spawn([cgs, "--mode", "rpc-ui", "--model", "fake/echo"], { env, cwd: home, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  child = Bun.spawn([cgs, "--mode", "rpc-ui"], { env, cwd: home, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const stderr = new Response(child.stderr).text();
+  void child.exited.then(async code => messages.reject(new Error(`RPC UI exited ${code}: ${await stderr}`)));
   void (async () => {
     const decoder = new TextDecoder();
     let buffered = "";

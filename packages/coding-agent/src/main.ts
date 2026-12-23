@@ -2756,7 +2756,8 @@ export async function runRootCommand(
 				}
 			}
 
-			if (!isInteractive && !session.model) {
+			// RPC UI hosts need local commands (notably /login) before a manifest exists.
+			if (!isInteractive && mode !== "rpc-ui" && !session.model) {
 				if (modelFallbackMessage) {
 					process.stderr.write(`${chalk.red(modelFallbackMessage)}\n`);
 				} else {

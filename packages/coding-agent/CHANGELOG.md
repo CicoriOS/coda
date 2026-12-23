@@ -4,6 +4,7 @@
 
 ### Changed
 
+- RPC UI sessions can run local commands such as `/login` before an account has supplied any models.
 - Model role assignment, presets and fallback chains now follow the interface language.
 - Signing out in a headless SDK session now removes the account’s models immediately.
 - Models without a vendor label on the shared channel appear under Cicori Chorus instead of OpenAI.
