@@ -20,6 +20,8 @@ import {
 import { formatProviderName, selectorLabel } from "../modes/view-model/chrome/format";
 import { cgsCurrencyPrefix } from "../cgs-currency";
 import { peakBuckets, sparkline } from "@oh-my-pi/pi-tui/term/painters/chart";
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { formatDuration, formatNumber, getProjectDir, sanitizeText } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { ModelRegistry } from "../config/model-registry";
@@ -205,12 +207,16 @@ function formatUnitValue(value: number, unit: UsageUnit): string {
 	return formatNumber(value, 2);
 }
 
+function accountCountLabel(count: number): string {
+	return tr(count === 1 ? "coda.usage.one" : "coda.usage.many", { count });
+}
+
 const UNIT_SUFFIX: Record<UsageUnit, string> = {
-	tokens: " tokens",
-	requests: " requests",
-	credits: " credits",
-	minutes: " min",
-	bytes: " bytes",
+	get tokens() { return tr("coda.usage.tokens"); },
+	get requests() { return tr("coda.usage.requests"); },
+	get credits() { return tr("coda.usage.credits"); },
+	get minutes() { return tr("coda.usage.minutes"); },
+	get bytes() { return tr("coda.usage.bytes"); },
 	percent: "",
 	usd: "",
 	currency: "",
@@ -227,7 +233,7 @@ function describeAmount(limit: UsageLimit): string {
 			`${formatUnitValue(amount.used, amount.unit)} / ${formatUnitValue(amount.limit, amount.unit)}${UNIT_SUFFIX[amount.unit]}`,
 		);
 	} else if (absoluteUnit && amount.remaining !== undefined) {
-		parts.push(`${formatUnitValue(amount.remaining, amount.unit)}${UNIT_SUFFIX[amount.unit]} left`);
+		parts.push(tr("coda.usage.left", { amount: `${formatUnitValue(amount.remaining, amount.unit)}${UNIT_SUFFIX[amount.unit]}` }));
 	} else if (
 		absoluteUnit &&
 		amount.used !== undefined &&
@@ -236,14 +242,14 @@ function describeAmount(limit: UsageLimit): string {
 		amount.remaining === undefined &&
 		fraction === undefined
 	) {
-		parts.push(`${formatUnitValue(amount.used, amount.unit)}${UNIT_SUFFIX[amount.unit]} used`);
+		parts.push(tr("coda.usage.used", { amount: `${formatUnitValue(amount.used, amount.unit)}${UNIT_SUFFIX[amount.unit]}` }));
 	}
 	if (fraction !== undefined) {
-		parts.push(`${(fraction * 100).toFixed(1)}% used`);
+		parts.push(tr("coda.usage.used", { amount: `${(fraction * 100).toFixed(1)}%` }));
 	} else if (amount.remainingFraction !== undefined) {
-		parts.push(`${(amount.remainingFraction * 100).toFixed(1)}% left`);
+		parts.push(tr("coda.usage.left", { amount: `${(amount.remainingFraction * 100).toFixed(1)}%` }));
 	}
-	if (parts.length === 0) parts.push("no data");
+	if (parts.length === 0) parts.push(tr("coda.usage.empty"));
 	return parts.join(" · ");
 }
 
@@ -278,7 +284,7 @@ function reportAccountLabel(report: UsageReport, index: number): string {
 		const scoped = limit.scope.accountId ?? limit.scope.projectId;
 		if (scoped) return scoped;
 	}
-	return `account ${index + 1}`;
+	return tr("coda.usage.account", { index: index + 1 });
 }
 
 /** Bold identity plus the dim same-email qualifier and plan the main view shows. */
@@ -308,7 +314,7 @@ function formatReportIdentity(
 	const org = typeof metaOrgName === "string" && metaOrgName ? metaOrgName : metaOrgId;
 	if (typeof org === "string" && org && org !== label) identity += chalk.dim(` · ${redaction?.get(org) ?? org}`);
 	const plan = usageSubscriptionPlan(report) ?? report.metadata?.planType;
-	if (typeof plan === "string" && plan.trim()) identity += chalk.dim(` · plan: ${plan.trim()}`);
+	if (typeof plan === "string" && plan.trim()) identity += chalk.dim(` · ${tr("coda.usage.plan", { plan: plan.trim() })}`);
 	return identity;
 }
 
@@ -322,7 +328,7 @@ function formatAccountHeader(
 	const status = aggregateStatus(report.limits);
 	let header = `${STATUS_COLOR[status]("●")} ${formatReportIdentity(report, peers, index, redaction)}`;
 	if (report.fetchedAt && nowMs - report.fetchedAt > 90_000) {
-		header += chalk.dim(` · fetched ${formatDuration(nowMs - report.fetchedAt)} ago`);
+		header += chalk.dim(` · ${tr("coda.usage.fetched", { duration: formatDuration(nowMs - report.fetchedAt) })}`);
 	}
 	return header;
 }
@@ -330,11 +336,11 @@ function formatAccountHeader(
 function formatLimitLine(limit: UsageLimit, labelWidth: number, nowMs: number): string[] {
 	const status = resolveStatus(limit);
 	const title = limitTitle(limit);
-	const padded = title.padEnd(labelWidth);
+	const padded = truncate(title, labelWidth, "", true);
 	const details: string[] = [describeAmount(limit)];
 	const resetsAt = limit.window?.resetsAt;
 	if (resetsAt !== undefined && resetsAt > nowMs) {
-		details.push(`${limit.window?.resetLabel ?? "resets"} in ${formatDuration(resetsAt - nowMs)}`);
+		details.push(tr("coda.usage.reset", { label: limit.window?.resetLabel ?? tr("coda.usage.resets"), duration: formatDuration(resetsAt - nowMs) }));
 	}
 	const lines = [
 		`      ${STATUS_COLOR[status]("●")} ${padded}  ${renderBar(limit)}  ${chalk.dim(details.join(" · "))}`,
@@ -400,8 +406,8 @@ function collectProviderLimitTemplates(
 }
 
 function formatMissingLimitLine(template: ProviderLimitTemplate, labelWidth: number): string {
-	const padded = template.title.padEnd(labelWidth);
-	return `      ${chalk.dim("○")} ${padded}  ${chalk.dim("·".repeat(BAR_WIDTH))}  ${chalk.dim("not reported")}`;
+	const padded = truncate(template.title, labelWidth, "", true);
+	return `      ${chalk.dim("○")} ${padded}  ${chalk.dim("·".repeat(BAR_WIDTH))}  ${chalk.dim(tr("coda.usage.missing"))}`;
 }
 
 /** Per-window capacity stat: how much account quota is burned and left. */
@@ -533,7 +539,7 @@ function shortDisableCause(cause: string): string {
 
 /** Label for a disabled tombstone, masking each identity part under `--redact`. */
 function disabledIdentityLabel(summary: DisabledCredentialSummary, redaction?: Map<string, string>): string {
-	const base = summary.email ?? summary.accountId ?? "OAuth account";
+	const base = summary.email ?? summary.accountId ?? tr("coda.usage.oauth");
 	const masked = redaction?.get(base) ?? base;
 	const org = summary.orgName ?? summary.orgId;
 	if (!org || org === base) return masked;
@@ -580,8 +586,8 @@ export function formatUsageBreakdown(
 
 	const lines: string[] = [];
 	const latestFetchedAt = Math.max(0, ...displayReports.map(report => report.fetchedAt ?? 0));
-	const headerSuffix = latestFetchedAt ? chalk.dim(` · fetched ${formatDuration(nowMs - latestFetchedAt)} ago`) : "";
-	lines.push(`${chalk.bold("Usage")}${headerSuffix}`);
+	const headerSuffix = latestFetchedAt ? chalk.dim(` · ${tr("coda.usage.fetched", { duration: formatDuration(nowMs - latestFetchedAt) })}`) : "";
+	lines.push(`${chalk.bold(tr("coda.usage.title"))}${headerSuffix}`);
 
 	for (const provider of providers) {
 		const providerReports = reportsByProvider.get(provider) ?? [];
@@ -589,7 +595,7 @@ export function formatUsageBreakdown(
 		const accountCount = providerReports.length + providerUnreported.length;
 		lines.push("");
 		lines.push(
-			`${chalk.bold.cyan(formatProviderName(provider))} ${chalk.dim(`— ${accountCount} ${accountCount === 1 ? "account" : "accounts"}`)}`,
+			`${chalk.bold.cyan(formatProviderName(provider))} ${chalk.dim(`— ${accountCountLabel(accountCount)}`)}`,
 		);
 		// Provider-wide disclaimers render once per provider, not per limit.
 		const providerNotes = [...new Set(providerReports.flatMap(report => report.notes ?? []))];
@@ -601,14 +607,14 @@ export function formatUsageBreakdown(
 		// Rows sharing a key can carry different titles (plan tiers), so measure every rendered title.
 		const labelWidth = Math.max(
 			0,
-			...providerLimitTemplates.map(template => template.title.length),
-			...providerReports.flatMap(report => report.limits.map(limit => limitTitle(limit).length)),
+			...providerLimitTemplates.map(template => visibleWidth(template.title)),
+			...providerReports.flatMap(report => report.limits.map(limit => visibleWidth(limitTitle(limit)))),
 		);
 
 		providerReports.forEach((report, index) => {
 			lines.push(`  ${formatAccountHeader(report, providerReports, index, nowMs, redaction)}`);
 			if (report.limits.length === 0) {
-				lines.push(`      ${chalk.dim("no limits reported")}`);
+				lines.push(`      ${chalk.dim(tr("coda.usage.noLimits"))}`);
 				return;
 			}
 			const limitsByKey = Map.groupBy(report.limits, limitRowKey);
@@ -624,14 +630,14 @@ export function formatUsageBreakdown(
 
 		for (const account of providerUnreported) {
 			const label = accountIdentityLabel(account, redaction);
-			lines.push(`  ${chalk.dim("○")} ${chalk.dim(`${label} — no usage data`)}`);
+			lines.push(`  ${chalk.dim("○")} ${chalk.dim(`${label} — ${tr("coda.usage.noUsage")}`)}`);
 		}
 
 		for (const summary of disabledByProvider.get(provider) ?? []) {
 			const label = disabledIdentityLabel(summary, redaction);
-			const ago = summary.disabledAtMs !== undefined ? ` ${formatDuration(nowMs - summary.disabledAtMs)} ago` : "";
+			const ago = summary.disabledAtMs !== undefined ? tr("coda.usage.ago", { duration: formatDuration(nowMs - summary.disabledAtMs) }) : "";
 			lines.push(
-				`  ${chalk.red(`✗ ${label} — disabled${ago}: ${sanitizeText(shortDisableCause(summary.cause))}`)} ${chalk.dim("(re-login to restore)")}`,
+				`  ${chalk.red(`✗ ${label} — ${tr("coda.usage.disabled", { ago, reason: sanitizeText(shortDisableCause(summary.cause)) })}`)} ${chalk.dim(tr("coda.usage.restore"))}`,
 			);
 		}
 
@@ -639,9 +645,9 @@ export function formatUsageBreakdown(
 		if (stats.length > 0) {
 			const parts = stats.map(stat => {
 				const meterLabel = stat.meter ? ` (${stat.meter.charAt(0).toUpperCase()}${stat.meter.slice(1)})` : "";
-				return `${stat.window}${meterLabel} → ${stat.usedAccounts.toFixed(2)}/${stat.accounts} ${stat.accounts === 1 ? "account" : "accounts"} used (${stat.remainingAccounts.toFixed(2)}× quota left)`;
+				return `${stat.window}${meterLabel} → ${tr("coda.usage.capacityUsed", { used: stat.usedAccounts.toFixed(2), accounts: accountCountLabel(stat.accounts), remaining: stat.remainingAccounts.toFixed(2) })}`;
 			});
-			lines.push(`  ${chalk.dim(`capacity: ${parts.join(" · ")}`)}`);
+			lines.push(`  ${chalk.dim(tr("coda.usage.capacity", { summary: parts.join(" · ") }))}`);
 		}
 	}
 
@@ -762,14 +768,14 @@ export function formatUsageHistory(
 
 	const lines: string[] = [];
 	lines.push(
-		`${chalk.bold("Usage history")}${chalk.dim(` · last ${formatDuration(nowMs - sinceMs)} · peak per bucket`)}`,
+		`${chalk.bold(tr("coda.usage.history"))}${chalk.dim(` · ${tr("coda.usage.period", { duration: formatDuration(nowMs - sinceMs) })}`)}`,
 	);
 
 	for (const provider of [...providers.keys()].sort((a, b) => a.localeCompare(b))) {
 		const accounts = providers.get(provider) ?? new Map<string, HistoryAccount>();
 		lines.push("");
 		lines.push(
-			`${chalk.bold.cyan(formatProviderName(provider))} ${chalk.dim(`— ${accounts.size} ${accounts.size === 1 ? "account" : "accounts"}`)}`,
+			`${chalk.bold.cyan(formatProviderName(provider))} ${chalk.dim(`— ${accountCountLabel(accounts.size)}`)}`,
 		);
 		const sortedAccounts = [...accounts.values()].sort((a, b) => a.label.localeCompare(b.label));
 		const reports = provider === "openai-codex" ? sortedAccounts.map(historyIdentityReport) : undefined;
@@ -778,7 +784,7 @@ export function formatUsageHistory(
 				? formatQualifiedIdentity(reports[index], reports, account.label, redaction)
 				: chalk.bold(redaction?.get(account.label) ?? account.label);
 			lines.push(`  ${identity}`);
-			const labelWidth = [...account.series.values()].reduce((max, series) => Math.max(max, series.title.length), 0);
+			const labelWidth = [...account.series.values()].reduce((max, series) => Math.max(max, visibleWidth(series.title)), 0);
 			const sortedSeries = [...account.series.values()].sort((a, b) => a.title.localeCompare(b.title));
 			for (const series of sortedSeries) {
 				const fractions = series.entries
@@ -789,11 +795,11 @@ export function formatUsageHistory(
 				const peakFraction = fractions.length > 0 ? Math.max(...fractions) : undefined;
 				const status = historyStatus(latestFraction, latestEntry?.status);
 				const details: string[] = [];
-				if (latestFraction !== undefined) details.push(`latest ${(latestFraction * 100).toFixed(1)}%`);
-				if (peakFraction !== undefined) details.push(`peak ${(peakFraction * 100).toFixed(1)}%`);
+				if (latestFraction !== undefined) details.push(tr("coda.usage.latest", { value: (latestFraction * 100).toFixed(1) }));
+				if (peakFraction !== undefined) details.push(tr("coda.usage.peak", { value: (peakFraction * 100).toFixed(1) }));
 				details.push(`${series.entries.length} snapshot${series.entries.length === 1 ? "" : "s"}`);
 				lines.push(
-					`      ${STATUS_COLOR[status]("●")} ${series.title.padEnd(labelWidth)}  ${renderHistorySparkline(series.entries, sinceMs, nowMs)}  ${chalk.dim(details.join(" · "))}`,
+					`      ${STATUS_COLOR[status]("●")} ${truncate(series.title, labelWidth, "", true)}  ${renderHistorySparkline(series.entries, sinceMs, nowMs)}  ${chalk.dim(details.join(" · "))}`,
 				);
 			}
 		}
@@ -824,9 +830,9 @@ function formatNoProviderCredentials(provider: string, storedAccounts: UsageAcco
 	const stored = [...new Set(storedAccounts.map(account => selectorLabel(account.provider)))].sort();
 	const hint =
 		stored.length > 0
-			? `Providers with stored credentials: ${stored.join(", ")}.`
-			: "Run `coda` and use /login to add accounts.";
-	return `No credentials stored for provider "${selectorLabel(provider)}". ${hint}\n`;
+			? tr("coda.usage.providers", { names: stored.join(", ") })
+			: tr("coda.usage.login");
+	return `${tr("coda.usage.noProvider", { name: selectorLabel(provider), hint })}\n`;
 }
 
 /** Apply a redaction mask to an optional identity field. */
@@ -893,9 +899,9 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 			}
 			await authStorage.usage.invalidate(provider);
 			if (provider) {
-				process.stdout.write(`Invalidated cached usage reports for provider "${selectorLabel(provider)}".\n`);
+				process.stdout.write(`${tr("coda.usage.cleared", { name: selectorLabel(provider) })}\n`);
 			} else {
-				process.stdout.write("Invalidated cached usage reports for all providers.\n");
+				process.stdout.write(`${tr("coda.usage.clearedAll")}\n`);
 			}
 			return;
 		}
@@ -919,10 +925,10 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 				return;
 			}
 			if (entries.length === 0) {
-				const scope = cmd.provider ? ` for provider "${selectorLabel(cmd.provider)}"` : "";
+				const scope = cmd.provider ? tr("coda.usage.scope", { name: selectorLabel(cmd.provider) }) : "";
 				process.stderr.write(
 					chalk.yellow(
-						`No usage history recorded${scope} yet. Snapshots accumulate whenever usage is fetched (TUI footer, /usage, omp usage).\n`,
+						`${tr("coda.usage.noHistory", { scope })}\n`,
 					),
 				);
 				process.exitCode = 1;
@@ -1003,9 +1009,9 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 			if (cmd.provider) {
 				message = formatNoProviderCredentials(cmd.provider, storedAccounts);
 			} else if (storedAccounts.length > 0) {
-				message = "No usage data. Stored credentials are for providers without a usage endpoint.\n";
+				message = `${tr("coda.usage.noEndpoint")}\n`;
 			} else {
-				message = "No credentials found. Run `coda` and use /login to add accounts.\n";
+				message = `${tr("coda.usage.noAuth")}\n`;
 			}
 			process.stderr.write(chalk.yellow(message));
 			process.exitCode = 1;

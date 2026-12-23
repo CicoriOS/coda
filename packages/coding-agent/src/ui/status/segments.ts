@@ -6,6 +6,8 @@
 import { pathToFileURL } from "node:url";
 import type { SymbolSet } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
 import type { StatusLineSegmentId } from "../../config/status-line-schema";
@@ -111,14 +113,14 @@ function thinkingPieces(facts: StatusFacts, s: string): [] | [IconPiece, ...Text
 		if (resolved) return [{ icon: `thinking.${resolved}`, else: resolved, s, space: "none" }];
 		return [
 			{ icon: "thinking.autoPending", s },
-			{ t: "auto", s },
+			{ t: tr("coda.status.auto"), s },
 		];
 	}
 	const level = facts.thinkingLevel ?? "off";
 	if (level === "off")
 		return [
 			{ icon: "status.disabled", s },
-			{ t: "off", s },
+			{ t: tr("coda.status.off"), s },
 		];
 	return [{ icon: `thinking.${level}`, else: level, s, space: "none" }];
 }
@@ -221,10 +223,10 @@ function loopLimit(limit: NonNullable<StatusFacts["loop"]>["limit"], now: number
 
 /** Loop condition as `until: <command>`, cut to 40 columns. */
 function loopCondition(condition: NonNullable<NonNullable<StatusFacts["loop"]>["condition"]>): string {
-	const label = condition.until ? "until" : "while";
+	const label = tr(condition.until ? "coda.status.until" : "coda.status.while");
 	const command = sanitizeStatusText(condition.command);
-	const room = Math.max(1, 40 - label.length - 2);
-	return `${label}: ${command.length > room ? `${command.slice(0, Math.max(0, room - 1))}…` : command}`;
+
+	return truncate(`${label}: ${command}`, 40);
 }
 
 function modeSeg(input: SegInput): SegView | null {
@@ -235,11 +237,11 @@ function modeSeg(input: SegInput): SegView | null {
 		if (plan.paused) {
 			return view(
 				input,
-				[span("Plan (paused)", "warning")],
+				[span(tr("coda.status.pausedPlan"), "warning")],
 				[
 					{ icon: "plan", s: "warning" },
-					{ t: "Plan", s: "warning" },
-					{ icon: "pause", s: "warning", space: "before", else: " (paused)" },
+					{ t: tr("coda.status.plan"), s: "warning" },
+					{ icon: "pause", s: "warning", space: "before", else: tr("coda.status.paused") },
 				],
 				"plan",
 				"warning",
@@ -247,10 +249,10 @@ function modeSeg(input: SegInput): SegView | null {
 		}
 		return view(
 			input,
-			[span("Plan", nativeAccent(input, "accent"))],
+			[span(tr("coda.status.plan"), nativeAccent(input, "accent"))],
 			[
 				{ icon: "plan", s: accent },
-				{ t: "Plan", s: accent },
+				{ t: tr("coda.status.plan"), s: accent },
 			],
 			"plan",
 		);
@@ -258,10 +260,10 @@ function modeSeg(input: SegInput): SegView | null {
 	if (facts.prewalk) {
 		return view(
 			input,
-			[span("Prewalk", nativeAccent(input, "accent"))],
+			[span(tr("coda.status.prewalk"), nativeAccent(input, "accent"))],
 			[
 				{ icon: "prewalk", s: accent },
-				{ t: "Prewalk", s: accent },
+				{ t: tr("coda.status.prewalk"), s: accent },
 			],
 			"prewalk",
 		);
@@ -277,7 +279,7 @@ function modeSeg(input: SegInput): SegView | null {
 			dropped: { icon: ["status.aborted"], native: "aborted", color: "dim" },
 		};
 		const goalLook = looks[status] ?? looks.active!;
-		let label = "Goal";
+		let label = tr("coda.status.goal");
 		if (goal.showBudget && goal.tokensUsed !== undefined) {
 			label += ` ${formatNumber(goal.tokensUsed)}${goal.tokenBudget !== undefined ? `/${formatNumber(goal.tokenBudget)}` : ""}`;
 		}
@@ -308,8 +310,8 @@ function modeSeg(input: SegInput): SegView | null {
 	if (loop) {
 		const paused = loop.state === "paused";
 		const color = paused ? "warning" : "customMessageLabel";
-		const state = loop.state === "waiting" ? "next prompt repeats" : loop.state;
-		const parts = [`Loop${loop.state === "waiting" ? ":" : ""} ${state}`];
+		const state = loop.state === "paused" ? "loopPaused" : loop.state;
+		const parts = [tr(`coda.status.${state}`)];
 		const limit = loopLimit(loop.limit, facts.now);
 		if (limit) parts.push(limit);
 		if (loop.condition) parts.push(loopCondition(loop.condition));
@@ -515,10 +517,10 @@ function usageSeg(input: SegInput): SegView | null {
 		if (reset !== undefined) spans.push(span(` (${resetSpan(reset, unit)})`, "muted"));
 		groups.push(spans);
 	};
-	if (quota.fiveHour) window("5h", quota.fiveHour.percent, quota.fiveHour.resetMinutes, "m", false);
-	if (quota.daily) window("1d", quota.daily.percent, quota.daily.resetMinutes, "m", false);
-	if (quota.sevenDay) window("7d", quota.sevenDay.percent, quota.sevenDay.resetHours, "h", false);
-	if (quota.monthly) window("mo", quota.monthly.percent, quota.monthly.resetHours, "h", true);
+	if (quota.fiveHour) window(tr("coda.status.five"), quota.fiveHour.percent, quota.fiveHour.resetMinutes, "m", false);
+	if (quota.daily) window(tr("coda.status.day"), quota.daily.percent, quota.daily.resetMinutes, "m", false);
+	if (quota.sevenDay) window(tr("coda.status.week"), quota.sevenDay.percent, quota.sevenDay.resetHours, "h", false);
+	if (quota.monthly) window(tr("coda.status.month"), quota.monthly.percent, quota.monthly.resetHours, "h", true);
 	const spans: TspSpan[] = [];
 	const pieces: LookPiece[] = [{ icon: "time" }];
 	for (const group of groups) {
@@ -583,12 +585,12 @@ function treeSeg(input: SegInput): SegView | null {
 	if (!position) return null;
 	const parts: string[] = [];
 	if (position.branch) parts.push(`${position.branch.index}/${position.branch.count}`);
-	if (position.ahead > 0) parts.push(`${position.ahead} ahead`);
+	if (position.ahead > 0) parts.push(tr("coda.status.ahead", { count: position.ahead }));
 	const label = parts.join(" · ");
 	if (!label) return null;
 	const facts: string[] = [];
-	if (position.branch) facts.push(`branch ${position.branch.index} of ${position.branch.count}`);
-	if (position.ahead > 0) facts.push(`${position.ahead} ${position.ahead === 1 ? "turn" : "turns"} ahead`);
+	if (position.branch) facts.push(tr("coda.status.branch", { index: position.branch.index, count: position.branch.count }));
+	if (position.ahead > 0) facts.push(tr(position.ahead === 1 ? "coda.status.turn" : "coda.status.turns", { count: position.ahead }));
 	return {
 		...view(
 			input,
@@ -596,7 +598,7 @@ function treeSeg(input: SegInput): SegView | null {
 			[{ icon: "tree", s: "accent" }, { t: label, s: "accent" }, { t: " " }, { t: "/tree", s: "dim" }],
 			"tree",
 		),
-		title: `Session tree: ${facts.join(", ")}\nOpen /tree to move between branches`,
+		title: tr("coda.status.tree", { facts: facts.join(", ") }),
 	};
 }
 
