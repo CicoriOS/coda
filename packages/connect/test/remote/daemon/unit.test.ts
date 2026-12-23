@@ -349,20 +349,24 @@ describe("the device switch", () => {
     expect(w.links[1]!.stopped).toBe(false);
   });
 
-  test("relay identity ignores token rotation and API entry changes but follows verified device and site", async () => {
+  test("relay rotation requires a matching identity and never reuses an unverifiable link", async () => {
     const w = await enabledWorld();
     const logicalSite = CFG.baseUrl;
     await w.unit.configure({ ...CFG, logicalSite, baseUrl: "https://other-entry.example", accessToken: "cgc_rotated" });
     expect(w.links).toHaveLength(1);
     expect(w.links[0]!.stopped).toBe(false);
     await w.unit.configure({ ...CFG, logicalSite, deviceId: undefined, accessToken: "cgc_legacy" });
-    expect(w.links).toHaveLength(1);
-    await w.unit.configure({ ...CFG, logicalSite, deviceId: 2 });
     expect(w.links).toHaveLength(2);
     expect(w.links[0]!.stopped).toBe(true);
-    await w.unit.configure({ ...CFG, logicalSite: "https://other-site.example", deviceId: 2 });
+    await w.unit.configure({ ...CFG, logicalSite, deviceId: 2 });
     expect(w.links).toHaveLength(3);
     expect(w.links[1]!.stopped).toBe(true);
+    await w.unit.configure({ ...CFG, logicalSite, deviceId: 3 });
+    expect(w.links).toHaveLength(4);
+    expect(w.links[2]!.stopped).toBe(true);
+    await w.unit.configure({ ...CFG, logicalSite: "https://other-site.example", deviceId: 3 });
+    expect(w.links).toHaveLength(5);
+    expect(w.links[3]!.stopped).toBe(true);
     await w.unit.stop();
   });
 

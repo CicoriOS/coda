@@ -232,9 +232,11 @@ test("settings.usage prices with credentials.json and reports its currency", asy
     JSON.stringify(assistant("e1", "2026-11-20T10:00:00.000Z", "gpt-5", { input: 1_000_000, output: 0 })),
   ]);
   const ctx = context(agentDir);
-  const registry = await createCalls(ctx, [createHandlers]);
+  const registry = await createCalls(ctx, [context => createHandlers(context, {
+    fetch: async () => new Response(null, { status: 503 }),
+  })]);
   const report = await registry.call("settings.usage", undefined);
-  expect(report).toMatchObject({ currency: "CNY" });
+  expect(report).toMatchObject({ currency: "CNY", serverStatus: "error" });
   expect((report as { entries: { cost: number }[] }).entries[0]!.cost).toBeCloseTo(10, 10);
 });
 
