@@ -29,7 +29,7 @@ import type {
 } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import * as snapcompact from "@oh-my-pi/snapcompact";
 
@@ -1049,7 +1049,7 @@ describe("compact() Anthropic native lane", () => {
 	});
 
 	describe("budgets thinking for the effort in force, not one selected since the last turn", () => {
-		const model = getBundledModel("anthropic", "claude-opus-5-5") as Model<"anthropic-messages">;
+		const model = getFixtureModel("anthropic", "claude-opus-5-5") as Model<"anthropic-messages">;
 		const cases: Array<{
 			name: string;
 			recorded: AnthropicRequestControls["effort"];

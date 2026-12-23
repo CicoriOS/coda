@@ -8,7 +8,7 @@ import {
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Model, Usage } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 const MODEL: Model = buildModel({
 	id: "mock-model",
@@ -296,7 +296,7 @@ describe("branch summarization", () => {
 	// turn's native reasoning, charged at its reported tokens when the same model
 	// replays it, never takes up the selection budget.
 	test("replayed reasoning does not consume the text-only summary budget", async () => {
-		const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
+		const codex = getFixtureModel("openai-codex", "gpt-6.1-sol");
 		const reasoningItem = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "e".repeat(16_000) };
 		const conclusion = "BRANCH_CONCLUSION_5000: keep the retry loop.";
 		const answerItem = {

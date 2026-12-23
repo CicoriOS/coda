@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AssistantMessage, Context, Message, Model } from "@oh-my-pi/pi-ai";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import {
 	countContextOverrun,
 	fitOutputTokensToContextWindow,
@@ -45,7 +45,7 @@ function reported(promptTokens: number, timestamp: number): AssistantMessage {
 }
 
 const deepseek: Model = {
-	...getBundledModel("deepseek", "deepseek-v4-pro"),
+	...getFixtureModel("deepseek", "deepseek-v4-pro"),
 	contextWindow: 1_000_000,
 	maxTokens: 384_000,
 };
@@ -135,10 +135,10 @@ describe("fitOutputTokensToContextWindow", () => {
 		// Claude 4.5+ on the Claude API ends at the window with
 		// `model_context_window_exceeded` instead of a 400, so fitting only
 		// takes output room away; older Claude still 400s and is fitted.
-		const opus = getBundledModel("anthropic", "claude-opus-5-5");
+		const opus = getFixtureModel("anthropic", "claude-opus-5-5");
 		expect(fitOutputTokensToContextWindow(opus, promptOf(990_000), undefined, tokenizer)).toBeUndefined();
 		// Same model on an unverified host keeps the fit.
-		const bedrockOpus = getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-5-5");
+		const bedrockOpus = getFixtureModel("amazon-bedrock", "global.anthropic.claude-opus-5-5");
 		expect(fitOutputTokensToContextWindow(bedrockOpus, promptOf(990_000), undefined, tokenizer)).toBe(
 			MIN_FITTED_OUTPUT_TOKENS,
 		);
@@ -174,7 +174,7 @@ describe("fitOutputTokensToContextWindow", () => {
 		// counting the visible text, or the signature's 2,000 byte-tokens, leaves
 		// the 32k cap in place and overflows the window.
 		const model: Model = {
-			...getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-5"),
+			...getFixtureModel("amazon-bedrock", "global.anthropic.claude-opus-5"),
 			contextWindow: 40_000,
 		};
 		const signature = "s".repeat(8_000);

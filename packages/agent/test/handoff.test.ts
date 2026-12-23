@@ -11,7 +11,7 @@ import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
 import type { AssistantMessage, Model, ToolCall } from "@oh-my-pi/pi-ai";
 import * as ai from "@oh-my-pi/pi-ai";
 import { Effort } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function createAssistantMessage(content: AssistantMessage["content"]): AssistantMessage {
 	return {
@@ -56,7 +56,7 @@ function createHandoffTool(): AgentTool<typeof handoffToolSchema> {
 }
 
 function getTestModel(): Model {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) {
 		throw new Error("Expected built-in anthropic model to exist");
 	}

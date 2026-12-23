@@ -36,7 +36,7 @@ for (const branch of ["prepare", "execute"] as const) {
 		const usage = { input_tokens: 10, output_tokens: 8 };
 		const requestBodies: unknown[] = [];
 		const fetch: FetchImpl = async (input, init) => {
-			const body: unknown = await new Request(input, init).json();
+			const body: unknown = await (input instanceof Request ? new Request(input, init) : new Request(String(input), init)).json();
 			requestBodies.push(body);
 			return sse([
 				{ type: "message_start", message: { id: "msg", model: model.id, usage } },

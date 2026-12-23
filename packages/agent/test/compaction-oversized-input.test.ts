@@ -10,7 +10,7 @@ import {
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
 import * as ai from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 function createAssistantMessage(text: string): AssistantMessage {
 	return {
@@ -33,7 +33,7 @@ function createAssistantMessage(text: string): AssistantMessage {
 }
 
 function getModel(contextWindow: number): Model {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected built-in anthropic/claude-sonnet-4-5 to exist");
 	return { ...model, contextWindow };
 }
@@ -200,13 +200,13 @@ describe("readable compaction boundary", () => {
 	const entries = [local, remote];
 
 	test("skips a provider-native compaction another provider cannot replay", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected built-in anthropic/claude-sonnet-4-5 to exist");
 		expect(findReadableCompactionIndex(entries, DEFAULT_COMPACTION_SETTINGS, model)).toBe(0);
 	});
 
 	test("keeps a provider-native compaction the same provider can replay", () => {
-		const model = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const model = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!model) throw new Error("Expected built-in openai-codex/gpt-5.6-sol to exist");
 		expect(findReadableCompactionIndex(entries, DEFAULT_COMPACTION_SETTINGS, model)).toBe(1);
 	});
@@ -216,8 +216,8 @@ describe("readable compaction boundary", () => {
 	});
 
 	test("re-expands a trailing compaction the active model cannot replay", () => {
-		const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const codex = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const claude = getFixtureModel("anthropic", "claude-sonnet-4-5");
+		const codex = getFixtureModel("openai-codex", "gpt-5.6-sol");
 		if (!claude || !codex) throw new Error("Expected built-in models to exist");
 		const messages: SessionEntry[] = Array.from({ length: 30 }, (_, i) => turn(i, 4_000))
 			.flat()
@@ -239,9 +239,9 @@ describe("readable compaction boundary", () => {
 });
 
 describe("canReplayRemoteCompactionFrom", () => {
-	const codex = getBundledModel("openai-codex", "gpt-5.6-sol");
-	const openai = getBundledModel("openai", "gpt-5.4");
-	const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const codex = getFixtureModel("openai-codex", "gpt-5.6-sol");
+	const openai = getFixtureModel("openai", "gpt-5.4");
+	const claude = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!codex || !openai || !claude) throw new Error("Expected built-in models to exist");
 
 	test("an OpenAI lane's payload replays only on the same provider", () => {

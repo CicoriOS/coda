@@ -4,7 +4,7 @@ import { type CompactionPreparation, compact, DEFAULT_COMPACTION_SETTINGS } from
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import * as snapcompact from "@oh-my-pi/snapcompact";
 import { type AssistantMessage, Effort, type Model, type StopReason } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 // The short summary is a display-only field. These tests pin that its failure
 // modes no longer discard a completed full summary, while cancellation still
@@ -34,7 +34,7 @@ function reply(stopReason: StopReason, content: AssistantMessage["content"], err
 }
 
 function getModel(): Model {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
 	if (!model) throw new Error("Expected built-in anthropic/claude-sonnet-4-5 to exist");
 	return model;
 }
@@ -150,7 +150,7 @@ describe("compaction short summary isolation", () => {
 
 describe("compaction short summary isolation on a remote summarization endpoint", () => {
 	const remote = { remoteEnabled: true, remoteEndpoint: "https://remote.invalid/compact" };
-	const remoteModel = getBundledModel("google", "gemini-2.5-flash");
+	const remoteModel = getFixtureModel("google", "gemini-2.5-flash");
 
 	/** The remote endpoint serves the full summary first, then the short summary via `shortResponse`. */
 	function remoteFetch(shortResponse: () => Response) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import * as snapcompact from "@oh-my-pi/snapcompact";
 import { Agent } from "../src/agent";
 import { createCompactionSummaryMessage, defaultConvertToLlm } from "../src/compaction/messages";
@@ -10,7 +10,7 @@ import { Tokenizer } from "../src/tokenizer";
 const tokenizer = new Tokenizer();
 
 function bundled(provider: "anthropic" | "openai-codex", id: string): Model {
-	const model = getBundledModel(provider, id);
+	const model = getFixtureModel(provider, id);
 	if (!model) throw new Error(`Expected bundled ${provider}/${id}`);
 	return model;
 }

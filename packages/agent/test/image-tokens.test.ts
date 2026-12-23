@@ -6,7 +6,7 @@ import {
 } from "@oh-my-pi/pi-agent-core/compaction/openai";
 import { estimateImageTokens } from "@oh-my-pi/pi-agent-core/image-tokens";
 import type { Model, UserMessage } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 
 /** Base64 PNG whose IHDR declares `width`x`height`; the pixel data is irrelevant to sizing. */
 function pngWithSize(width: number, height: number): string {
@@ -38,7 +38,7 @@ describe("estimateImageTokens", () => {
 
 describe("image pricing by the reading model", () => {
 	function reader(provider: "anthropic" | "google" | "openai-codex", id: string): Model {
-		const model = getBundledModel(provider, id);
+		const model = getFixtureModel(provider, id);
 		if (!model) throw new Error(`missing bundled model ${provider}/${id}`);
 		return model as Model;
 	}

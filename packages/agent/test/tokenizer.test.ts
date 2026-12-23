@@ -5,7 +5,7 @@ import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getFixtureModel } from "../../catalog/test/model-fixtures";
 import type { OpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import * as natives from "@oh-my-pi/pi-natives";
 import { Agent } from "../src/agent";
@@ -112,7 +112,7 @@ describe("countTokens with modes", () => {
 	});
 
 	test("counts GPT-4 in cl100k_base, not the o200k_base default", () => {
-		const gpt4 = getBundledModel("openai", "gpt-4");
+		const gpt4 = getFixtureModel("openai", "gpt-4");
 		const text = "Привет, как дела? Сегодня хорошая погода.";
 		const counted = new Tokenizer(gpt4).countTokens(text, "strict");
 		expect(counted).toBe(natives.countTokens(text, natives.Encoding.Cl100kBase));
@@ -382,7 +382,7 @@ describe("countMessage replayed thinking", () => {
 	const OUTPUT_TOKENS = 3000;
 
 	function reader(provider: "anthropic" | "openrouter" | "amazon-bedrock" | "google", id: string): Model {
-		const model = getBundledModel(provider, id);
+		const model = getFixtureModel(provider, id);
 		if (!model) throw new Error(`missing bundled model ${provider}/${id}`);
 		return model as Model;
 	}
@@ -552,15 +552,15 @@ describe("countMessage replayed thinking", () => {
 		);
 	}
 	const gemini = reader("google", "gemini-3-pro-preview");
-	const glm = getBundledModel("zai", "glm-5.3") as Model;
+	const glm = getFixtureModel("zai", "glm-5.3") as Model;
 	test.each([
 		["a Claude turn to Gemini", gemini, reader("anthropic", "claude-opus-5-5"), false],
 		["another Gemini model's turn to Gemini", gemini, reader("google", "gemini-3-flash-preview"), false],
-		["another GLM's turn to a compatible Anthropic endpoint", glm, getBundledModel("zai", "glm-5.2") as Model, true],
+		["another GLM's turn to a compatible Anthropic endpoint", glm, getFixtureModel("zai", "glm-5.2") as Model, true],
 		[
 			"a MiniMax turn to a compatible Anthropic endpoint",
 			glm,
-			getBundledModel("minimax", "MiniMax-M3") as Model,
+			getFixtureModel("minimax", "MiniMax-M3") as Model,
 			true,
 		],
 	] as const)("charges the signature of %s only when the request keeps it", (_case, model, from, kept) => {
@@ -745,7 +745,7 @@ function bundledModel<TApi extends Api = Api>(
 	provider: "openai" | "openai-codex" | "openrouter",
 	id: string,
 ): Model<TApi> {
-	const model = getBundledModel<TApi>(provider, id);
+	const model = getFixtureModel<TApi>(provider, id);
 	if (!model) throw new Error(`Expected bundled ${provider}/${id}`);
 	return model;
 }
