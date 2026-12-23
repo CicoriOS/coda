@@ -1,3 +1,5 @@
+import { codaLocale } from "@oh-my-pi/pi-utils/coda-i18n";
+
 export type SettingTab =
 	| "appearance"
 	| "model"
@@ -260,19 +262,19 @@ function entryToSettingDef(entry: SettingsDisplayEntry): SettingDef | null {
 	return null;
 }
 
-const definitions = new WeakMap<readonly SettingsDisplayEntry[], SettingDef[]>();
+const definitions = new WeakMap<readonly SettingsDisplayEntry[], { locale: string; defs: SettingDef[] }>();
 
 /** Get all setting definitions with UI, retaining live host visibility predicates. */
 export function getAllSettingDefs(entries: readonly SettingsDisplayEntry[]): SettingDef[] {
-	let defs = definitions.get(entries);
-	if (!defs) {
-		defs = [];
-		for (const entry of entries) {
-			const def = entryToSettingDef(entry);
-			if (def) defs.push(def);
-		}
-		definitions.set(entries, defs);
+	const locale = codaLocale();
+	const cached = definitions.get(entries);
+	if (cached?.locale === locale) return cached.defs;
+	const defs: SettingDef[] = [];
+	for (const entry of entries) {
+		const def = entryToSettingDef(entry);
+		if (def) defs.push(def);
 	}
+	definitions.set(entries, { locale, defs });
 	return defs;
 }
 
