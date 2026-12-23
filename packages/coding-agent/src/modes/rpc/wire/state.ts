@@ -10,6 +10,12 @@ import { absentAs, doc, type WireDefs } from "./dsl";
 const JSON_OBJECT = "Record<string, unknown>";
 
 export const stateDefs = {
+	DesktopPolicy: {
+		threshold_percent: "number",
+		tool_use_threshold: "number",
+		idle_seconds: "number",
+		mode: "'snapcompact' | 'soft'",
+	},
 	QueueMode: "'all' | 'one-at-a-time'",
 	InterruptMode: "'immediate' | 'wait'",
 	StreamingBehavior: "'steer' | 'followUp'",

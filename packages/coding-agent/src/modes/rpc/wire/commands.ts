@@ -268,6 +268,11 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 		params: { "customInstructions?": "string" },
 		result: "CompactionResult",
 	},
+	{
+		name: "set_smart_compact",
+		doc: "Configure desktop smart compaction and its per-model policies.",
+		params: { enabled: "boolean", reopen: "boolean", policies: "Record<string, DesktopPolicy>" },
+	},
 	{ name: "set_auto_compaction", doc: "Enable or disable auto-compaction.", params: { enabled: "boolean" } },
 	{
 		name: "set_cache_warming",

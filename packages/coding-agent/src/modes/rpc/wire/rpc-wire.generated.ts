@@ -378,6 +378,13 @@ export interface ModelInfo {
 	compat?: Record<string, unknown>;
 }
 
+export interface DesktopPolicy {
+	threshold_percent: number;
+	tool_use_threshold: number;
+	idle_seconds: number;
+	mode: "snapcompact" | "soft";
+}
+
 export type QueueMode = "all" | "one-at-a-time";
 
 export type InterruptMode = "immediate" | "wait";
@@ -1791,6 +1798,12 @@ export interface CompactParams {
 	customInstructions?: string;
 }
 
+export interface SetSmartCompactParams {
+	enabled: boolean;
+	reopen: boolean;
+	policies: Record<string, DesktopPolicy>;
+}
+
 export interface SetAutoCompactionParams {
 	enabled: boolean;
 }
@@ -1994,6 +2007,7 @@ export interface RpcWireCommands {
 	set_follow_up_mode: { params: SetFollowUpModeParams; result: undefined };
 	set_interrupt_mode: { params: SetInterruptModeParams; result: undefined };
 	compact: { params: CompactParams; result: CompactionResult };
+	set_smart_compact: { params: SetSmartCompactParams; result: undefined };
 	set_auto_compaction: { params: SetAutoCompactionParams; result: undefined };
 	set_cache_warming: { params: SetCacheWarmingParams; result: SetCacheWarmingResult };
 	set_auto_retry: { params: SetAutoRetryParams; result: undefined };

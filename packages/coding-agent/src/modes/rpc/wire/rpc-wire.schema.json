@@ -518,6 +518,17 @@
 				"clientOmit": []
 			},
 			{
+				"name": "set_smart_compact",
+				"doc": "Configure desktop smart compaction and its per-model policies.",
+				"params": "SetSmartCompactParams",
+				"result": null,
+				"nullable": false,
+				"unwrap": null,
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
 				"name": "set_auto_compaction",
 				"doc": "Enable or disable auto-compaction.",
 				"params": "SetAutoCompactionParams",
@@ -2271,6 +2282,33 @@
 				"maxTokens"
 			],
 			"description": "Model descriptor: the client-relevant subset of the server's model record."
+		},
+		"DesktopPolicy": {
+			"type": "object",
+			"properties": {
+				"threshold_percent": {
+					"type": "number"
+				},
+				"tool_use_threshold": {
+					"type": "number"
+				},
+				"idle_seconds": {
+					"type": "number"
+				},
+				"mode": {
+					"enum": [
+						"snapcompact",
+						"soft"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"threshold_percent",
+				"tool_use_threshold",
+				"idle_seconds",
+				"mode"
+			]
 		},
 		"QueueMode": {
 			"enum": [
@@ -6844,6 +6882,29 @@
 					"type": "string"
 				}
 			}
+		},
+		"SetSmartCompactParams": {
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"type": "boolean"
+				},
+				"reopen": {
+					"type": "boolean"
+				},
+				"policies": {
+					"type": "object",
+					"properties": {},
+					"additionalProperties": {
+						"$ref": "#/$defs/DesktopPolicy"
+					}
+				}
+			},
+			"required": [
+				"enabled",
+				"reopen",
+				"policies"
+			]
 		},
 		"SetAutoCompactionParams": {
 			"type": "object",

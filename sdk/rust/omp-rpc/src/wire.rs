@@ -2645,6 +2645,14 @@ pub struct ModelInfo {
 	pub compat: Option<Map<String, Value>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DesktopPolicy {
+	pub threshold_percent: f64,
+	pub tool_use_threshold: f64,
+	pub idle_seconds: f64,
+	pub mode: DesktopPolicyMode,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum QueueMode {
 	#[serde(rename = "all")]
@@ -5501,6 +5509,13 @@ pub struct CompactParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetSmartCompactParams {
+	pub enabled: bool,
+	pub reopen: bool,
+	pub policies: BTreeMap<String, DesktopPolicy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetAutoCompactionParams {
 	pub enabled: bool,
 }
@@ -5899,6 +5914,24 @@ impl AssistantErrorEventReason {
 		match self {
 			Self::Aborted => "aborted",
 			Self::Error => "error",
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DesktopPolicyMode {
+	#[serde(rename = "snapcompact")]
+	Snapcompact,
+	#[serde(rename = "soft")]
+	Soft,
+}
+
+impl DesktopPolicyMode {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Snapcompact => "snapcompact",
+			Self::Soft => "soft",
 		}
 	}
 }
@@ -6999,6 +7032,25 @@ impl Command for CompactCommand {
 
 	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
 		serde_json::from_value::<CompactionResult>(data.unwrap_or_else(|| Value::Object(Map::new())))
+	}
+}
+
+/// Configure desktop smart compaction and its per-model policies.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetSmartCompactCommand {
+	pub enabled: bool,
+	pub reopen: bool,
+	pub policies: BTreeMap<String, DesktopPolicy>,
+}
+
+impl Command for SetSmartCompactCommand {
+	const NAME: &'static str = "set_smart_compact";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = ();
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		let _ = data;
+		Ok(())
 	}
 }
 

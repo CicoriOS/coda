@@ -549,6 +549,14 @@ class ModelInfo:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class DesktopPolicy:
+    threshold_percent: float
+    tool_use_threshold: float
+    idle_seconds: float
+    mode: Literal["snapcompact", "soft"]
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class TodoItem:
     content: str
     status: TodoStatus
@@ -1957,6 +1965,16 @@ def parse_model_info(value: object, path: str = "ModelInfo") -> ModelInfo:
         priority=optional(payload, "priority", decode_int, path),
         thinking=optional(payload, "thinking", parse_thinking_config, path),
         compat=optional(payload, "compat", decode_json_object, path),
+    )
+
+
+def parse_desktop_policy(value: object, path: str = "DesktopPolicy") -> DesktopPolicy:
+    payload = expect_object(value, path)
+    return DesktopPolicy(
+        threshold_percent=required(payload, "threshold_percent", decode_float, path),
+        tool_use_threshold=required(payload, "tool_use_threshold", decode_float, path),
+        idle_seconds=required(payload, "idle_seconds", decode_float, path),
+        mode=required(payload, "mode", cast('Decoder[Literal["snapcompact", "soft"]]', literal(frozenset({"snapcompact", "soft"}))), path),
     )
 
 
@@ -3638,6 +3656,14 @@ class WireClient:
             params["customInstructions"] = custom_instructions
         return parse_compaction_result(self._command("compact", params), "compact")
 
+    def set_smart_compact(self, *, enabled: bool, reopen: bool, policies: dict[str, DesktopPolicy]) -> None:
+        """Configure desktop smart compaction and its per-model policies."""
+        params: dict[str, object] = {}
+        params["enabled"] = enabled
+        params["reopen"] = reopen
+        params["policies"] = policies
+        self._command("set_smart_compact", params)
+
     def set_auto_compaction(self, enabled: bool) -> None:
         """Enable or disable auto-compaction."""
         params: dict[str, object] = {}
@@ -4094,6 +4120,7 @@ __all__ = [
     "CustomMessage",
     "DesktopAutoMode",
     "DesktopAutoState",
+    "DesktopPolicy",
     "DeveloperMessage",
     "EditorUiRequest",
     "Effort",
@@ -4285,6 +4312,7 @@ __all__ = [
     "parse_context_usage",
     "parse_custom_message",
     "parse_desktop_auto_state",
+    "parse_desktop_policy",
     "parse_developer_message",
     "parse_editor_ui_request",
     "parse_extension_error",

@@ -1888,6 +1888,51 @@ func (v *ModelInfo) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type DesktopPolicy struct {
+	ThresholdPercent float64           `json:"threshold_percent"`
+	ToolUseThreshold float64           `json:"tool_use_threshold"`
+	IdleSeconds      float64           `json:"idle_seconds"`
+	Mode             DesktopPolicyMode `json:"mode"`
+}
+
+func (v *DesktopPolicy) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "DesktopPolicy", v.decodeFrom)
+}
+
+func (v *DesktopPolicy) decodeFrom(raw map[string]json.RawMessage) error {
+	var out DesktopPolicy
+	d := fieldDecoder{raw: raw, owner: "DesktopPolicy"}
+	d.required("threshold_percent", &out.ThresholdPercent)
+	d.required("tool_use_threshold", &out.ToolUseThreshold)
+	d.required("idle_seconds", &out.IdleSeconds)
+	d.required("mode", &out.Mode)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type DesktopPolicyMode string
+
+const (
+	DesktopPolicyModeSnapcompact DesktopPolicyMode = "snapcompact"
+	DesktopPolicyModeSoft        DesktopPolicyMode = "soft"
+)
+
+func (v *DesktopPolicyMode) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "DesktopPolicyMode")
+	if err != nil {
+		return err
+	}
+	switch value := DesktopPolicyMode(s); value {
+	case DesktopPolicyModeSnapcompact, DesktopPolicyModeSoft:
+		*v = value
+		return nil
+	}
+	return unknownValue("DesktopPolicyMode", s)
+}
+
 type QueueMode string
 
 const (
@@ -8148,6 +8193,18 @@ func (c Commands) Compact(ctx context.Context, p CompactCommand) (CompactionResu
 	var out CompactionResult
 	err := c.call(ctx, "compact", p, 0, &out)
 	return out, err
+}
+
+// SetSmartCompactCommand holds the parameters of "set_smart_compact".
+type SetSmartCompactCommand struct {
+	Enabled  bool                     `json:"enabled"`
+	Reopen   bool                     `json:"reopen"`
+	Policies map[string]DesktopPolicy `json:"policies"`
+}
+
+// SetSmartCompact sends "set_smart_compact": Configure desktop smart compaction and its per-model policies.
+func (c Commands) SetSmartCompact(ctx context.Context, p SetSmartCompactCommand) error {
+	return c.call(ctx, "set_smart_compact", p, 0, nil)
 }
 
 // SetAutoCompactionCommand holds the parameters of "set_auto_compaction".
