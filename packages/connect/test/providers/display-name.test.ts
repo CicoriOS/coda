@@ -1,3 +1,4 @@
+import { parseBootstrapPayload, parseModelCapabilities } from "../../src/account.ts";
 import { expect, test } from "bun:test";
 import { buildManifest, displayName } from "../../src/index.ts";
 
@@ -19,4 +20,14 @@ test("model ids read as proper names", () => {
 test("the manifest shows the alias but keeps the id", () => {
   const m = buildManifest("http://x", ["claude-sonnet-5-5"]);
   expect(m.providers[0]!.models[0]).toMatchObject({ id: "claude-sonnet-5-5", name: "Sonnet 5.5" });
+});
+
+
+test("a cached BYOK model keeps its own vendor and alias on a shared channel", () => {
+  const boot = parseBootstrapPayload({ models: { opaque: { family: "other", vendor_display_name: "Acme", display_name: "Lark" } } });
+  const cached = parseModelCapabilities(boot.capabilities);
+  const manifest = buildManifest("http://x", boot.models, {}, cached ?? {}, boot.modelFamilies, boot.displayNames);
+  expect(manifest.providers[0]).toMatchObject({ id: "cgs-openai", models: [
+    { id: "opaque", name: "Lark", capabilities: { vendorName: "Acme" } },
+  ] });
 });

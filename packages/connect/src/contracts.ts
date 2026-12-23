@@ -23,6 +23,7 @@ export interface DesktopCompactPolicy {
 }
 
 export interface ModelCapability {
+  vendorName?: string;
   instant?: true;
   subagents_allowed?: false;
   tools?: boolean;

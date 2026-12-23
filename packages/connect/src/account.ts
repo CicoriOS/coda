@@ -308,6 +308,7 @@ function parseCapabilityEntry(
         : undefined;
 
   const out: ModelCapability = {
+    ...(typeof cap.vendorName === "string" && cap.vendorName.trim() ? { vendorName: cap.vendorName.trim() } : {}),
     ...(modalities.size ? { input: [...modalities] } : {}),
     ...(levels.length ? { thinking_levels: levels } : {}),
     ...(typeof cap.source === "string" && cap.source ? { source: cap.source } : {}),
@@ -724,8 +725,10 @@ export function parseBootstrapPayload(raw: unknown, etag?: string): BootstrapDat
     const entry = entryRaw as Record<string, unknown>;
     const cleanId = rawId.trim();
     if (!cleanId || modelIds.includes(cleanId)) continue;
-    const cap = parseCapabilityEntry(cleanId, entry.capabilities, entry.max_context_tokens, entry.max_output_tokens);
+    let cap = parseCapabilityEntry(cleanId, entry.capabilities, entry.max_context_tokens, entry.max_output_tokens);
     if (cleanId === "cgs-instant" && (entry.family !== "openai" || !cap?.instant)) continue;
+    const vendor = entry.vendor_display_name ?? entry.vendor_name;
+    if (typeof vendor === "string" && vendor.trim()) (cap ??= {}).vendorName = vendor.trim();
     modelIds.push(cleanId);
     if (typeof entry.family === "string" && Object.hasOwn(VENDOR_FAMILIES, entry.family)) {
       modelFamilies[cleanId] = entry.family as VendorFamily;

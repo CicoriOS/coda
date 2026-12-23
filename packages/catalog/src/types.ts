@@ -1565,6 +1565,7 @@ export interface AntigravityModelWireProfile {
 export interface Model<TApi extends Api = Api> {
 	id: string;
 	capabilities?: {
+		vendorName?: string;
 		instant?: boolean;
 		auto_compact?: { idle_seconds: number; tool_use_threshold: number };
 		auto_compact_threshold?: number;

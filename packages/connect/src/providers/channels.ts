@@ -72,7 +72,7 @@ export function buildManifest(
     const list = by.get(ch) ?? [];
     list.push({
       id,
-      ...(declared?.instant ? { capabilities: declared } : {}),
+      ...(declared?.instant ? { capabilities: declared } : declared?.vendorName ? { capabilities: { vendorName: declared.vendorName } } : {}),
       name: displayNames[id]?.trim() || displayName(id),
       ...(declared?.context_window ? { contextWindow: declared.context_window } : {}),
       ...(declared?.max_output_tokens ? { maxTokens: declared.max_output_tokens } : {}),
