@@ -21,7 +21,6 @@ import {
 	compactionInputHint,
 	compactionConfirmPending,
 	MODEL_KIND_LABELS,
-	MODEL_KIND_TABS,
 	type ModelHubState,
 	ROLE_TABS,
 	type SidebarEntry,
@@ -295,7 +294,7 @@ function bodyRows(theme: Theme, hub: ModelHubState, width: number, rows: number)
 	if (hub.rolesView()) lines.push(...rolesView(theme, hub, width, rows - 1));
 	else if (hub.lockedView()) lines.push(...lockedView(theme, hub, entry, width, rows - 1));
 	else {
-		const kinds = segmentTrack(theme, MODEL_KIND_TABS.map(kind => MODEL_KIND_LABELS[kind].toLowerCase()), Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)));
+		const kinds = segmentTrack(theme, hub.modelKindTabs.map(kind => MODEL_KIND_LABELS[kind].toLowerCase()), Math.max(0, hub.modelKindTabs.indexOf(hub.modelKindTab)));
 		lines.push(
 			truncate(
 				` ${theme.style("dim", tr("coda.models.kind"))} ${kinds}  ${theme.style("dim", keyLabels(theme, ["alt+left", "alt+right"]))}`,

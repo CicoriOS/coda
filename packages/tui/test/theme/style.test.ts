@@ -14,7 +14,11 @@ describe("regional appearance", () => {
 			const day = createTheme(builtinThemes().light!);
 			Reflect.set(globalThis, region, true);
 			const mainland = createTheme(international.json);
-			expect(mainland.fgSgr("mdLink")).toBe("\x1b[38;2;0;158;102m");
+			expect(mainland.fgSgr("accent")).toBe("\x1b[38;2;0;158;102m");
+			expect(mainland.hex("mdLink").toUpperCase()).toBe("#C4A1F2");
+			expect(createTheme(day.json).hex("statusLineContext").toUpperCase()).toBe("#8042AA");
+			expect(international.hex("statusLineContext").toUpperCase()).toBe("#55D6BE");
+			expect(day.hex("mdLink").toUpperCase()).toBe("#007F70");
 			expect(mainland.fgSgr("thinkingHigh")).toBe(mainland.fgSgr("accent"));
 			expect(createTheme(day.json).fgSgr("borderAccent")).toBe(mainland.fgSgr("accent"));
 			expect(international.fgSgr("accent")).toBe("\x1b[38;2;178;112;231m");

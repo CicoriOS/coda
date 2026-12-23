@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Model tabs skip empty categories. Titles use ◇, and links, shortcuts and context counters use a contrasting regional color.
 - Settings, session and model pickers, review panels and command feedback now follow the interface language.
 - First launch goes straight to Chorus: Enter starts sign-in and Esc exits without completing setup.
 - Command descriptions, live menu status and welcome tips follow the interface language. Terminal titles now use ◆.

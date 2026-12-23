@@ -510,7 +510,7 @@ describe("ModelHub", () => {
 			expect(initial).toContain("all");
 			expect(initial).toContain("chat");
 			expect(initial).toContain("image");
-			hub.handleInput(ALT_RIGHT);
+			expect(initial).not.toMatch(/\b(tiny|tts|embedding)\b/i);
 			hub.handleInput(ALT_RIGHT);
 			hub.handleInput(ALT_RIGHT);
 

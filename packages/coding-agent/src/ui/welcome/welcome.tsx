@@ -45,9 +45,9 @@ export function updateTone(update: VersionUpdate): "accent" | "success" | "warni
 function updateSpans(update: VersionUpdate): TspSpan[] {
 	const tone = updateTone(update);
 	const head: TspSpan = { t: ` → v${update.version}`, s: `${tone} mono` };
-	if (update.phase === "ready") return [head, { t: " next launch", s: tone }];
-	if (update.phase === "failed") return [head, { t: " update failed", s: tone }];
-	if (update.fraction === undefined) return [head, { t: " updating…", s: "muted" }];
+	if (update.phase === "ready") return [head, { t: ` ${t("coda.welcome.nextLaunch")}`, s: tone }];
+	if (update.phase === "failed") return [head, { t: ` ${t("coda.welcome.updateFailed")}`, s: tone }];
+	if (update.fraction === undefined) return [head, { t: ` ${t("coda.welcome.updating")}`, s: "muted" }];
 	return [head, { t: ` ${updatePercent(update.fraction)}`, s: `${tone} mono` }];
 }
 

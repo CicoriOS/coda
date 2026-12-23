@@ -46,11 +46,11 @@ function centered(lines: readonly string[], width: number): string[] {
 function updateForms(theme: Theme, update: VersionUpdate): string[] {
 	const head = theme.style(updateTone(update), `→ v${update.version}`);
 	if (update.phase === "ready")
-		return [`${head} ${theme.style("success", `${theme.symbols.symbol("status.success")} next launch`)}`, head];
+		return [`${head} ${theme.style("success", `${theme.symbols.symbol("status.success")} ${t("coda.welcome.nextLaunch")}`)}`, head];
 	if (update.phase === "failed") {
-		return [`${head} ${theme.style("warning", `${theme.symbols.symbol("status.warning")} update failed`)}`, head];
+		return [`${head} ${theme.style("warning", `${theme.symbols.symbol("status.warning")} ${t("coda.welcome.updateFailed")}`)}`, head];
 	}
-	if (update.fraction === undefined) return [`${head} ${theme.style("muted", "updating…")}`, head];
+	if (update.fraction === undefined) return [`${head} ${theme.style("muted", t("coda.welcome.updating"))}`, head];
 	const fraction = Math.min(1, Math.max(0, update.fraction));
 	const filled = Math.round(fraction * UPDATE_BAR);
 	const bar =
@@ -89,12 +89,13 @@ function tipRows(look: WelcomeLook, width: number, cx: PaintContext, phase: numb
 	if (look.tip === undefined || width - visibleWidth(label) < 8) return [];
 	const { theme } = cx;
 	const lines = wrap(replaceTabs(`${label}${tipBody(look.tip, cx)}`), width).map(line => line.trimEnd());
+	const body = (text: string) => theme.style("muted", text).replace(/(?<![\w/:])\/[a-z][\w-]*/g, command => theme.style("mdLink", command) + theme.fgSgr("muted"));
 	const rows = lines.map((line, index) =>
 		theme.style(
 			"em",
 			index === 0 && line.startsWith(label)
-				? `${theme.style("customMessageLabel", label)}${theme.style("muted", line.slice(label.length))}`
-				: theme.style("muted", line),
+				? `${theme.style("customMessageLabel", label)}${body(line.slice(label.length))}`
+				: body(line),
 		),
 	);
 	if (look.isNew && rows.length > 0) {

@@ -138,6 +138,7 @@ function gauge(look: StatusTopLook, width: number, embedded: boolean, cx: PaintC
 
 	const dimmed = fgSgr(adjustHsv(accentHex ?? theme.hex("borderAccent"), { s: 0.7, v: 0.75 }), theme.depth);
 	const unused = theme.fgSgr("border");
+	const counter = theme.fgSgr("statusLineContext");
 	const percentEnd = percentStart >= 0 ? percentStart + percentLabel.length : -1;
 	const windowEnd = windowStart >= 0 ? windowStart + windowLabel.length : -1;
 	let out = BG_DEFAULT;
@@ -148,7 +149,7 @@ function gauge(look: StatusTopLook, width: number, embedded: boolean, cx: PaintC
 		let text: string;
 		if (i >= percentStart && i < percentEnd) {
 			const end = Math.min(percentEnd, width);
-			color = overflow ? theme.fgSgr("error") : lit;
+			color = overflow ? theme.fgSgr("error") : counter;
 			text = percentLabel.slice(i - percentStart, end - percentStart);
 			i = end;
 		} else if (i === thresholdAt) {
@@ -166,7 +167,7 @@ function gauge(look: StatusTopLook, width: number, embedded: boolean, cx: PaintC
 				if (mark > i && mark < end) end = mark;
 			}
 			if (inWindow) {
-				color = dimmed;
+				color = counter;
 				text = windowLabel.slice(i - windowStart, end - windowStart);
 			} else {
 				color = i < used ? lit : unused;

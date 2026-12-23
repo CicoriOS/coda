@@ -143,7 +143,6 @@ const ROLES_ACTION_KEYS: Readonly<Record<string, RolesAction>> = {
 	P: "prevPreset",
 };
 
-export const MODEL_KIND_TABS: ReadonlyArray<"all" | ModelKind> = ["all", ...MODEL_KINDS];
 export const ROLE_TABS = ["all", "chat", "kind"] as const;
 export type RoleTab = (typeof ROLE_TABS)[number];
 
@@ -210,6 +209,8 @@ export class ModelHubState {
 	#recentItems: ModelBrowserItem[] = [];
 	#recentSelectors: ReadonlySet<string> = new Set();
 	#candidateItems: ModelBrowserItem[] = [];
+	#kindCounts = new Map<ModelKind, number>();
+	#kindTabs: ("all" | ModelKind)[] = ["all"];
 	#modelKindTab: "all" | ModelKind = "all";
 	#roleTab: RoleTab = "all";
 	#configError: string | undefined;
@@ -347,8 +348,12 @@ export class ModelHubState {
 		return this.#availableItems;
 	}
 
-	get candidateItems(): readonly ModelBrowserItem[] {
-		return this.#candidateItems;
+	get modelKindTabs(): readonly ("all" | ModelKind)[] {
+		return this.#kindTabs;
+	}
+
+	modelKindCount(kind: "all" | ModelKind): number {
+		return kind === "all" ? this.#candidateItems.length : (this.#kindCounts.get(kind) ?? 0);
 	}
 
 	get recentItems(): readonly ModelBrowserItem[] {
@@ -748,6 +753,13 @@ export class ModelHubState {
 				: undefined;
 		this.#candidateItems =
 			role !== undefined ? items.filter(item => this.source.getRoleInfo(role).accepts(item.model)) : [...items];
+		this.#kindCounts.clear();
+		for (const item of this.#candidateItems) {
+			const kind = modelKind(item.model);
+			this.#kindCounts.set(kind, this.modelKindCount(kind) + 1);
+		}
+		this.#kindTabs = ["all", ...MODEL_KINDS.filter(kind => this.#kindCounts.has(kind))];
+		if (!this.#kindTabs.includes(this.#modelKindTab)) this.#modelKindTab = "all";
 		this.#applyModelKind();
 	}
 
@@ -1465,8 +1477,8 @@ export class ModelHubState {
 	}
 
 	#moveModelKind(delta: -1 | 1): void {
-		const at = Math.max(0, MODEL_KIND_TABS.indexOf(this.#modelKindTab));
-		this.#modelKindTab = MODEL_KIND_TABS[(at + delta + MODEL_KIND_TABS.length) % MODEL_KIND_TABS.length] ?? "all";
+		const at = Math.max(0, this.#kindTabs.indexOf(this.#modelKindTab));
+		this.#modelKindTab = this.#kindTabs[(at + delta + this.#kindTabs.length) % this.#kindTabs.length] ?? "all";
 		this.#applyModelKind();
 	}
 
@@ -1484,7 +1496,7 @@ export class ModelHubState {
 
 	/** Pick the kind tab `id` (unknown ids are ignored). */
 	setModelKind(id: string | undefined): void {
-		const kind = MODEL_KIND_TABS.find(candidate => candidate === id);
+		const kind = this.#kindTabs.find(candidate => candidate === id);
 		if (!kind) return;
 		this.#modelKindTab = kind;
 		this.#applyModelKind();

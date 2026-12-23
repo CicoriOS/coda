@@ -9,7 +9,6 @@
 import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { modelLabel, modelTitle, selectorLabel } from "../../../modes/view-model/chrome/format";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import { computed, effect, type JSXNode, onCleanup } from "@oh-my-pi/pi-tui";
 import type {
 	TspPickerAction,
@@ -40,7 +39,6 @@ import { modelPreview } from "./model-browser";
 import {
 	compactionConfirmPending,
 	MODEL_KIND_LABELS,
-	MODEL_KIND_TABS,
 	ModelHubState,
 	ROLE_TABS,
 	type RolesAction,
@@ -559,17 +557,12 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 	};
 	const view = hub.browser.pickerOrder(grouping);
 	const state = view.count === 0 && !query && hub.configError && !hub.assigning ? "error" : "ready";
-	const kindCounts = new Map<string, number>();
-	for (const item of hub.candidateItems) {
-		const kind = modelKind(item.model);
-		kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
-	}
 	return {
 		...base,
-		tabs: MODEL_KIND_TABS.map(kind => ({
+		tabs: hub.modelKindTabs.map(kind => ({
 			id: kind,
 			label: MODEL_KIND_LABELS[kind],
-			count: kind === "all" ? hub.candidateItems.length : (kindCounts.get(kind) ?? 0),
+			count: hub.modelKindCount(kind),
 		})),
 		tab: hub.modelKindTab,
 		...hub.browser.pickerRows(catalogue, grouping, current),

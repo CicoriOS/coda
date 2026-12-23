@@ -61,12 +61,12 @@ const COMPOSER_HINTS: readonly ComposerHint[] = [
 	},
 ];
 
-/** The highest-priority applicable, not yet learned hint: the key in accent, the label dim italic (`em`). */
+/** The highest-priority applicable, not yet learned hint: the key in link color, the label dim italic (`em`). */
 export function resolveComposerHint(ctx: ComposerHintContext): TspSpan[] | undefined {
 	for (const hint of COMPOSER_HINTS) {
 		if (ctx.uses(hint.id) >= hint.learnedAfter) continue;
 		const resolved = hint.resolve(ctx);
-		if (resolved) return [{ t: resolved.key, s: "accent" }, { t: " " }, { t: resolved.label, s: "dim em" }];
+		if (resolved) return [{ t: resolved.key, s: "mdLink" }, { t: " " }, { t: resolved.label, s: "dim em" }];
 	}
 	return undefined;
 }

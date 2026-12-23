@@ -154,10 +154,15 @@ export class ResolvedTheme implements Theme {
 		const light = isLightColor(colors.statusLineBg);
 		// Resolve before deriving extension links and caching SGR, so every renderer sees one palette.
 		if (json.name === "dark" || json.name === "light" || json.name === "titanium") {
-			const accent = Reflect.get(globalThis, Symbol.for("cicori.mainland")) ? "#009E66" : light ? "#8F49C6" : "#B270E7";
+			const mainland = Reflect.get(globalThis, Symbol.for("cicori.mainland"));
+			const secondary = mainland ? (light ? "#8042AA" : "#C4A1F2") : (light ? "#007F70" : "#55D6BE");
+			colors.statusLineContext = secondary;
+			colors.mdLink = secondary;
+			colors.link = secondary;
+			const accent = mainland ? "#009E66" : light ? "#8F49C6" : "#B270E7";
 			colors.accent = accent;
 			for (const key of [
-				"border", "borderAccent", "mdLink", "link", "mdHeading", "mdListBullet", "customMessageLabel",
+				"border", "borderAccent", "mdHeading", "mdListBullet", "customMessageLabel",
 				"statusLineModel", "statusLinePath", "statusLineSubagents", "statusLineOutput", "btwMode", "bashMode",
 			]) colors[key] = accent;
 			const surface = colorHex(colors.statusLineBg ?? "", light);
