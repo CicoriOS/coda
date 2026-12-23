@@ -9,7 +9,7 @@
  * (`styles/panels/usage-dashboard.ts`): provider cards in columns, a
  * width-fitted calendar, the classic report under Details.
  */
-import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr, tp as trp } from "@oh-my-pi/pi-utils/coda-i18n";
 import { resolveUsedFraction, type UsageReport } from "@oh-my-pi/pi-ai";
 import { type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan, TspTableColumn, TspText, TspTone } from "@oh-my-pi/pi-wire";
@@ -216,7 +216,7 @@ function Stats(props: {
 		{ t: figures.priced ? formatCost(cost) : compactCount(requests) },
 	];
 	const counted = (requests: number) =>
-		figures.priced ? requestsText(requests) : tr(requests === 1 ? "coda.usage.one" : "coda.usage.many");
+		figures.priced ? requestsText(requests) : trp("coda.usage", requests);
 	const spark =
 		figures.monthCost > 0 || figures.monthRequests > 0 ? (
 			<chart
@@ -254,7 +254,7 @@ function Stats(props: {
 					sub={dim(
 						figures.priced
 							? `${shortDate(busiest.date)} · ${requestsText(busiest.requests)}`
-							: `${tr("coda.usage.many")} · ${shortDate(busiest.date)}`,
+							: `${trp("coda.usage", busiest.requests)} · ${shortDate(busiest.date)}`,
 					)}
 				/>
 			) : (
@@ -297,7 +297,7 @@ function QuotaWindow(props: { readonly model: UsageDashboardModel; readonly row:
 function Provider(props: { readonly model: UsageDashboardModel; readonly card: ProviderCard }): JSXNode {
 	const { model, card } = props;
 	const who: JSXNode[] = [];
-	if (card.accounts > 1) who.push(<text role="omp.usage.provider.meta" spans={dim(tr("coda.usage.accounts", { count: card.accounts }))} />);
+	if (card.accounts > 1) who.push(<text role="omp.usage.provider.meta" spans={dim(trp("coda.usage.accounts", card.accounts, { count: card.accounts }))} />);
 	for (const account of card.daybreakAccounts ?? []) {
 		const name = sanitizeDisplayLine(account);
 		who.push(
@@ -419,8 +419,8 @@ function Activity(props: {
 			calendar.totalRequests > 0 || calendar.totalCost > 0
 				? `${activityTotals(calendar)} · ${tr("coda.usage.weeks", { weeks: CALENDAR_WEEKS })}`
 				: quiet;
-		const active = tr(figures.activeDays === 1 ? "coda.usage.activeOne" : "coda.usage.active", { count: figures.activeDays });
-		const longest = tr(figures.longestStreak === 1 ? "coda.usage.streakOne" : "coda.usage.streak", { count: figures.longestStreak });
+		const active = trp("coda.usage.active", figures.activeDays, { count: figures.activeDays });
+		const longest = trp("coda.usage.streak", figures.longestStreak, { count: figures.longestStreak });
 		const streak = `${active} · ${longest}`;
 		body = [
 			<Heatmap calendar={calendar} points={model.activity} summary={summary} />,
@@ -506,8 +506,8 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 		);
 	}
 	const accounts = framed.reduce((sum, card) => sum + card.accounts, 0);
-	const meta = [tr(framed.length === 1 ? "coda.usage.provider" : "coda.usage.providers", { count: framed.length })];
-	if (accounts > framed.length) meta.push(tr("coda.usage.accounts", { count: accounts }));
+	const meta = [trp("coda.usage.providers", framed.length, { count: framed.length })];
+	if (accounts > framed.length) meta.push(trp("coda.usage.accounts", accounts, { count: accounts }));
 	return [
 		<Stats model={model} framed={framed} calendar={calendar} figures={figures} />,
 		<col key="quotas" role="omp.usage.quotas">
@@ -617,7 +617,7 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 			<row key="head" role="omp.usage.report.head" gap="sm" align="baseline">
 				<StatusDot status={cardStatus(card)} />
 				<text role="omp.usage.provider.name" spans={[{ t: card.name }]} truncate="end" />
-				{card.accounts > 1 && <text role="omp.usage.provider.meta" spans={dim(tr("coda.usage.accounts", { count: card.accounts }))} />}
+				{card.accounts > 1 && <text role="omp.usage.provider.meta" spans={dim(trp("coda.usage.accounts", card.accounts, { count: card.accounts }))} />}
 			</row>
 			{unavailable.map(account => (
 				<text spans={[{ s: "muted", t: tr("coda.usage.missingFor", { account: sanitizeDisplayLine(account.label) }) }]} wrap="word" />

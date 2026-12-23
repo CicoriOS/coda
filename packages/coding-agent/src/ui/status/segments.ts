@@ -6,7 +6,7 @@
 import { pathToFileURL } from "node:url";
 import type { SymbolSet } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { formatUiDuration, t as tr, tp as trp } from "@oh-my-pi/pi-utils/coda-i18n";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { formatNumber } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
@@ -590,7 +590,7 @@ function treeSeg(input: SegInput): SegView | null {
 	if (!label) return null;
 	const facts: string[] = [];
 	if (position.branch) facts.push(tr("coda.status.branch", { index: position.branch.index, count: position.branch.count }));
-	if (position.ahead > 0) facts.push(tr(position.ahead === 1 ? "coda.status.turn" : "coda.status.turns", { count: position.ahead }));
+	if (position.ahead > 0) facts.push(trp("coda.status.turns", position.ahead, { count: position.ahead }));
 	return {
 		...view(
 			input,

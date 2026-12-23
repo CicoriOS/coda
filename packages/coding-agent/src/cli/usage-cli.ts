@@ -20,7 +20,7 @@ import {
 import { formatProviderName, selectorLabel } from "../modes/view-model/chrome/format";
 import { cgsCurrencyPrefix } from "../cgs-currency";
 import { peakBuckets, sparkline } from "@oh-my-pi/pi-tui/term/painters/chart";
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { t as tr, tp as trp } from "@oh-my-pi/pi-utils/coda-i18n";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { formatDuration, formatNumber, getProjectDir, sanitizeText } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
@@ -208,12 +208,12 @@ function formatUnitValue(value: number, unit: UsageUnit): string {
 }
 
 function accountCountLabel(count: number): string {
-	return tr(count === 1 ? "coda.usage.one" : "coda.usage.many", { count });
+	return trp("coda.usage.accounts", count, { count });
 }
 
 const UNIT_SUFFIX: Record<UsageUnit, string> = {
 	get tokens() { return tr("coda.usage.tokens"); },
-	get requests() { return tr("coda.usage.requests"); },
+	get requests() { return tr("coda.usage.requestsUnit"); },
 	get credits() { return tr("coda.usage.credits"); },
 	get minutes() { return tr("coda.usage.minutes"); },
 	get bytes() { return tr("coda.usage.bytes"); },
@@ -830,7 +830,7 @@ function formatNoProviderCredentials(provider: string, storedAccounts: UsageAcco
 	const stored = [...new Set(storedAccounts.map(account => selectorLabel(account.provider)))].sort();
 	const hint =
 		stored.length > 0
-			? tr("coda.usage.providers", { names: stored.join(", ") })
+			? tr("coda.usage.providersAvailable", { names: stored.join(", ") })
 			: tr("coda.usage.login");
 	return `${tr("coda.usage.noProvider", { name: selectorLabel(provider), hint })}\n`;
 }

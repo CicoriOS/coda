@@ -1,4 +1,4 @@
-import { codaLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { codaLocale, t, tp as trp } from "@oh-my-pi/pi-utils/coda-i18n";
 import { resolveUsedFraction, type UsageLimit } from "@oh-my-pi/pi-ai/usage";
 import { cgsCurrencyPrefix } from "../../cgs-currency";
 
@@ -43,7 +43,7 @@ function formatQuantity(value: number, unit: UsageLimit["amount"]["unit"]): stri
 	if (unit === "usd") return `$${value.toFixed(2)}`;
 	if (unit === "currency") return `${cgsCurrencyPrefix()}${value.toFixed(2)}`;
 	const formatted = new Intl.NumberFormat(codaLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(value);
-	if (unit === "requests") return t(value === 1 ? "coda.usage.request" : "coda.usage.requests", { count: formatted });
+	if (unit === "requests") return trp("coda.usage.requests", value, { count: formatted });
 	return `${formatted} ${unit}`;
 }
 

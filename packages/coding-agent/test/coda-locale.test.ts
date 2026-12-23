@@ -1,11 +1,13 @@
 import { expect, it } from "bun:test";
-import { codaLocale, setCodaLocale, systemLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { CATALOG_LOCALES, codaLocale, setCodaLocale, systemLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { lookupBuiltinSlashCommand } from "../src/slash-commands/builtin-registry";
 
 it("resolves the first available system locale and never guesses Chinese from an unrelated tag", () => {
 	expect(systemLocale({ LC_ALL: "en_US", LC_MESSAGES: "zh_CN" }, "zh")).toBe("en");
 	expect(systemLocale({ LC_ALL: "", LC_MESSAGES: "zh_CN.UTF-8", LANG: "C" }, "en")).toBe("zh-Hans");
 	expect(systemLocale({ LANG: "zh-TW" }, "en")).toBe("zh-Hant");
+	expect(systemLocale({ LANG: "ar_SA" }, "en")).toBe("en");
+	expect(CATALOG_LOCALES).not.toContain("ar");
 	expect(systemLocale({}, "zh-Hans")).toBe("zh-Hans");
 	expect(systemLocale({}, "")).toBe("zh-Hans");
 });

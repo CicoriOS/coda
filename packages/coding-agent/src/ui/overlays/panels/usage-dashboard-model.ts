@@ -5,7 +5,7 @@
  * (`usage-dashboard.tsx`) and the terminal look (`styles/panels/usage-dashboard.ts`)
  * both read {@link UsageDashboardModel}.
  */
-import { codaLocale, formatUiDuration, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { codaLocale, formatUiDuration, t as tr, tp as trp } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as os from "node:os";
 import { resolveUsedFraction, type UsageLimit, type UsageReport } from "@oh-my-pi/pi-ai";
 import { signal, untrack } from "@oh-my-pi/pi-tui";
@@ -427,7 +427,7 @@ export function formatCost(cost: number): string {
 }
 
 export function requestsText(requests: number): string {
-	return tr(requests === 1 ? "coda.usage.request" : "coda.usage.requests", { count: compactCount(requests) });
+	return trp("coda.usage.requests", requests, { count: compactCount(requests) });
 }
 
 /** An activity error on one line: no controls, tabs or runs of space, home as `~`, no trailing dots. */

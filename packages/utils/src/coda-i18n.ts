@@ -1,5 +1,5 @@
 import { formatDuration } from "./format";
-import { CATALOG_LOCALES, type CatalogLocale, createI18n, isCatalogLocale, resolveLocale } from "@cicorios/i18n";
+import { createI18n, resolveLocale } from "@cicorios/i18n";
 import en from "@cicorios/i18n/messages/en/coda.json" with { type: "json" };
 import enCommon from "@cicorios/i18n/messages/en/common.json" with { type: "json" };
 import zh from "@cicorios/i18n/messages/zh-Hans/coda.json" with { type: "json" };
@@ -20,17 +20,22 @@ import common5 from "@cicorios/i18n/messages/kk-Cyrl/common.json" with { type: "
 import locale6 from "@cicorios/i18n/messages/tr/coda.json" with { type: "json" };
 import common6 from "@cicorios/i18n/messages/tr/common.json" with { type: "json" };
 
-export { CATALOG_LOCALES, isCatalogLocale };
+/** Coda stays on the base locales; RTL (Arabic) is enabled per product only. */
+export const CATALOG_LOCALES = ["zh-Hans", "en", "yue-Hant", "zh-Hant", "ru", "uk", "uz-Latn", "kk-Cyrl", "tr"] as const;
+export type CatalogLocale = (typeof CATALOG_LOCALES)[number];
+export function isCatalogLocale(value: string): value is CatalogLocale {
+	return (CATALOG_LOCALES as readonly string[]).includes(value);
+}
 export const languageNames: Record<CatalogLocale, string> = {
 	"zh-Hans": "简体中文",
 	"en": "English",
-	"yue-Hant": "繁體中文（粵語）",
+	"yue-Hant": "繁体中文（粤）",
 	"zh-Hant": "繁體中文",
 	"ru": "Русский",
 	"uk": "Українська",
 	"uz-Latn": "Oʻzbekcha",
 	"kk-Cyrl": "Қазақша",
-	"tr": "Türkçe"
+	"tr": "Türkçe",
 };
 export const CHORUS = "Cicori Chorus";
 export type CodaMessage = keyof typeof zh | keyof typeof zhCommon;
@@ -60,7 +65,9 @@ export function isMainland(): boolean {
 }
 
 export function systemLocale(env: NodeJS.ProcessEnv, fallback: string): CatalogLocale {
-	return resolveLocale("system", env.LC_ALL || env.LC_MESSAGES || env.LANG || fallback, "zh-Hans");
+	const base = isCatalogLocale(fallback) ? fallback : "zh-Hans";
+	const matched = resolveLocale("system", env.LC_ALL || env.LC_MESSAGES || env.LANG || fallback, base);
+	return isCatalogLocale(matched) ? matched : base;
 }
 
 // The CLI and its separately bundled extension share the preference, not a copy of the settings store.
@@ -78,13 +85,20 @@ export function setCodaLocale(preference: LocalePreference): void {
 }
 
 export type Translate = (key: CodaMessage, params?: Record<string, string | number>) => string;
+export type TranslatePlural = (key: CodaMessage, count: number, params?: Record<string, string | number>) => string;
 
 export function translator(locale: CatalogLocale): Translate {
 	if (isMainland()) return catalogs["zh-Hans"]!.t;
 	return locale === "zh-Hans" ? internationalChinese.t : catalogs[locale]!.t;
 }
 
+export function pluralTranslator(locale: CatalogLocale): TranslatePlural {
+	if (isMainland()) return catalogs["zh-Hans"]!.tp;
+	return locale === "zh-Hans" ? internationalChinese.tp : catalogs[locale]!.tp;
+}
+
 export const t: Translate = (key, params) => translator(codaLocale())(key, params);
+export const tp: TranslatePlural = (key, count, params) => pluralTranslator(codaLocale())(key, count, params);
 
 /** Resolve an optional catalog entry for a schema id; extension metadata stays verbatim. */
 export function catalogText(key: string, fallback: string): string {
