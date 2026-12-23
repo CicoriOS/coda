@@ -10,6 +10,7 @@
  * while the session loads; the interactive mode adopts it. Otherwise the mode
  * builds its own.
  */
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, computed, type JSXNode, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import type { ResizeScrollback, TerminalDriverOptions } from "@oh-my-pi/pi-tui/driver/index";
 import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
@@ -228,7 +229,7 @@ export class AppFrame {
 					align="center"
 					gap="xs"
 					tone={facts.modelTone}
-					title={live ? () => keyedTitle("Switch model", "app.model.selectTemporary") : undefined}
+					title={live ? () => keyedTitle(t("coda.frame.model"), "app.model.selectTemporary") : undefined}
 					actions={click("status.model")}
 				>
 					{() => {
@@ -238,7 +239,7 @@ export class AppFrame {
 								key="effort"
 								level={level}
 								role="omp.composer.model.effort"
-								title={keyedTitle(`Thinking effort: ${level}`, "app.thinking.cycle")}
+								title={keyedTitle(t("coda.frame.level", { level }), "app.thinking.cycle")}
 								actions={click("thinking.cycle")}
 							/>
 						) : (
@@ -258,7 +259,7 @@ export class AppFrame {
 						role="omp.composer.effort"
 						align="center"
 						gap="xs"
-						title={keyedTitle("Thinking effort", "app.thinking.cycle")}
+						title={keyedTitle(t("coda.frame.effort"), "app.thinking.cycle")}
 						actions={click("thinking.cycle")}
 					>
 						<effort key="glyph" level={level} />
@@ -269,7 +270,7 @@ export class AppFrame {
 			rate: () => {
 				const value = live?.rate?.();
 				return value === undefined ? undefined : (
-					<rate key="rate" role="omp.composer.rate" value={value} unit="tok/s" title="Generation rate" />
+					<rate key="rate" role="omp.composer.rate" value={value} unit="tok/s" title={t("coda.frame.rate")} />
 				);
 			},
 			extras: facts.extras,

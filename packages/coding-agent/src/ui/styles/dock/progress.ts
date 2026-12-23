@@ -6,6 +6,7 @@
  * ` · 2 failed` (warning, ` +2!` when tight); a background compaction's its
  * run time.
  */
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
@@ -49,7 +50,7 @@ function styled(theme: Theme, piece: TailText, width: number): string {
 
 function judgmentTail(theme: Theme, judgment: NonNullable<ProgressTerm["judgment"]>, width: number): string {
 	const { count, cost, failed } = judgment;
-	let failure = failed > 0 ? ` · ${failed} failed` : "";
+	let failure = failed > 0 ? ` · ${t("coda.frame.failures", { count: failed })}` : "";
 	const compact = failed > 0 ? ` +${failed}!` : "";
 	const fixed = visibleWidth(count) + visibleWidth(cost);
 	if (failure && fixed + visibleWidth(failure) + MIN_BAR_WIDTH + 1 > width && fixed + visibleWidth(compact) <= width)

@@ -6955,7 +6955,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#beginClose(): AbortSignal {
 		this.#isShuttingDown = true;
 		this.#closeAttempt = new AbortController();
-		this.showStatus("Closing session…");
+		this.showStatus(tr("coda.frame.closing"));
 		return this.#closeAttempt.signal;
 	}
 
@@ -6977,7 +6977,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// `#beginClose()` already acknowledged the close; escalate only once the
 		// teardown itself lingers, so time spent in exit prompts never counts.
 		const stillClosingTimer = setTimeout(() => {
-			this.showStatus("Still closing… (flushing memory backend / network)");
+			this.showStatus(tr("coda.frame.flushing"));
 		}, STILL_CLOSING_DELAY_MS);
 		try {
 			await this.#recorder?.stop();
@@ -7010,7 +7010,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// hands Bash the cursor immediately after visible OMP content.
 		// Stop the run-state spinner interval BEFORE restoring the shell title, so a
 		// pending tick cannot re-emit an OSC title after `popTerminalTitle` hands the
-		// terminal back (which would leave the parent shell with a `π ⠋ …` tab).
+		// terminal back (which would leave the parent shell with a `◆ ⠋ …` tab).
 		disposeTerminalTitleState();
 		disposeProgramStatus();
 		popTerminalTitle();

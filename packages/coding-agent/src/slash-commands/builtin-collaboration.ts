@@ -1,3 +1,5 @@
+import { modelGroup, modelLabel } from "../modes/view-model/chrome/format";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as fs from "node:fs/promises";
 import { errorMessage } from "@oh-my-pi/pi-utils";
 import { formatKeyHint } from "../ui/keys/hints";
@@ -20,7 +22,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 	{
 		name: "advisor",
 		icon: "advisor",
-		description: "Toggle the advisor (a second model that reviews each turn and injects notes)",
+		get description() { return t("coda.cmd.collaboration.advisor"); },
 		acpDescription: "Toggle advisor",
 		acpInputHint: "[on|off|status|dump [raw]|configure]",
 		subcommands: [
@@ -33,10 +35,10 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
 			const stats = runtime.ctx.session.getAdvisorStats();
-			if (stats.active && stats.advisors.length > 1) return `Advisor: on (${stats.advisors.length} advisors)`;
-			if (stats.active && stats.model) return `Advisor: on (${stats.model.provider}/${stats.model.id})`;
-			if (stats.configured) return "Advisor: configured, no model";
-			return "Advisor: off";
+			if (stats.active && stats.advisors.length > 1) return t("coda.cmd.state.advisors", { count: stats.advisors.length });
+			if (stats.active && stats.model) return t("coda.cmd.state.advisor", { provider: modelGroup(stats.model), id: modelLabel(stats.model) });
+			if (stats.configured) return t("coda.cmd.state.advisorMissing");
+			return t("coda.cmd.state.advisorOff");
 		},
 		handle: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
@@ -137,7 +139,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 	{
 		name: "trace",
 		icon: "stats",
-		description: "Open this session's trace in the stats dashboard",
+		get description() { return t("coda.cmd.collaboration.trace"); },
 		handle: async (_command, runtime) => {
 			const sessionFile = runtime.session.sessionFile;
 			if (!sessionFile) {
@@ -164,17 +166,17 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 	{
 		name: "dump",
 		icon: "clipboard",
-		description: "Copy session transcript to clipboard (and write LLM request JSON to tmp)",
+		get description() { return t("coda.cmd.collaboration.dump"); },
 		acpDescription: "Return full transcript as plain text, with LLM request JSON path",
 		acpInputHint: "[all|anon]",
 		subcommands: [
 			{
 				name: "all",
-				description: "Write a zip with the main transcript, LLM request JSON, and one file per subagent",
+				get description() { return t("coda.cmd.collaboration.all"); },
 			},
 			{
 				name: "anon",
-				description: "Write a zip of anonymized session JSONL (contents redacted, metadata kept) plus subagents",
+				get description() { return t("coda.cmd.collaboration.anon"); },
 			},
 		],
 		allowArgs: true,
@@ -229,7 +231,7 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 	{
 		name: "browser",
 		icon: "globe",
-		description: "Toggle browser eval-prelude headless vs visible mode",
+		get description() { return t("coda.cmd.collaboration.browser"); },
 		acpInputHint: "[headless|visible]",
 		subcommands: [
 			{ name: "headless", description: "Switch to headless mode" },
@@ -237,8 +239,8 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			if (!cfgBrowserEnabled.get(runtime.ctx.settings)) return "Browser: disabled";
-			return cfgBrowserHeadless.get(runtime.ctx.settings) ? "Browser: headless" : "Browser: visible";
+			if (!cfgBrowserEnabled.get(runtime.ctx.settings)) return t("coda.cmd.state.browserDisabled");
+			return cfgBrowserHeadless.get(runtime.ctx.settings) ? t("coda.cmd.state.headless") : t("coda.cmd.state.visible");
 		},
 		handle: async (command, runtime) => {
 			const arg = command.args.toLowerCase();
@@ -299,7 +301,7 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 	{
 		name: "copy",
 		icon: "copy",
-		description: "Pick text or code from the conversation to copy",
+		get description() { return t("coda.cmd.collaboration.copy"); },
 		allowArgs: true,
 		handleTui: async (command, runtime) => {
 			const arg = command.args.trim().toLowerCase();
@@ -360,7 +362,7 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 	{
 		name: "open",
 		icon: "globe",
-		description: "Open the last link from the conversation in your browser (or pick one with /copy)",
+		get description() { return t("coda.cmd.collaboration.open"); },
 		allowArgs: true,
 		handleTui: async (command, runtime) => {
 			const arg = command.args.trim().toLowerCase();

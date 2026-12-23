@@ -1,3 +1,4 @@
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { errorMessage } from "@oh-my-pi/pi-utils";
 import { clearSubmittedText } from "./helpers/draft";
 import { reset as resetCapabilities } from "../capability";
@@ -51,7 +52,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 	{
 		name: "marketplace",
 		icon: "cart",
-		description: "Manage marketplace plugin sources and installed plugins",
+		get description() { return t("coda.cmd.marketplace.marketplace"); },
 		acpDescription: "Manage plugins from marketplaces",
 		acpInputHint: "<subcommand>",
 		subcommands: [
@@ -62,7 +63,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 			{ name: "discover", description: "Browse available plugins", usage: "[marketplace]" },
 			{
 				name: "install",
-				description: "Install a plugin (interactive browser if no args)",
+				get description() { return t("coda.cmd.marketplace.install"); },
 				usage: "[--force] [name@marketplace]",
 			},
 			{ name: "uninstall", description: "Uninstall a plugin (selector if no args)", usage: "[name@marketplace]" },
@@ -441,7 +442,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		name: "plugins",
 		aliases: ["plugin"],
 		icon: "package",
-		description: "View and manage installed plugins",
+		get description() { return t("coda.cmd.marketplace.plugins"); },
 		acpDescription: "Manage plugins",
 		acpInputHint: "[list|enable|disable]",
 		subcommands: [
@@ -513,7 +514,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 	{
 		name: "reload-plugins",
 		icon: "restart",
-		description: "Reload all plugins (skills, commands, hooks, tools, agents, MCP)",
+		get description() { return t("coda.cmd.marketplace.reloadPlugins"); },
 		acpDescription: "Reload all plugins",
 		handle: async (_command, runtime) => {
 			await runtime.reloadPlugins();

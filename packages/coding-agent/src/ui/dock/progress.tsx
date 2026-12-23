@@ -15,6 +15,7 @@
  * A download shows once it has run 150 ms (quick fetches never flash) and
  * stays 1.5 s once done, 10 s once failed.
  */
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, For, type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatBytes } from "@oh-my-pi/pi-utils";
@@ -168,7 +169,7 @@ function JudgmentRow(props: { readonly batch: JudgmentBatchProgress }): JSXNode 
 	const cost = batch.cost > 0 ? ` · ${formatCost(batch.cost)}` : "";
 	const tail: TspSpan[] = [{ t: count, s: "strong" }];
 	if (cost) tail.push({ t: cost, s: "dim" });
-	if (batch.failed > 0) tail.push({ t: ` · ${batch.failed} failed`, s: "warning" });
+	if (batch.failed > 0) tail.push({ t: ` · ${t("coda.frame.failures", { count: batch.failed })}`, s: "warning" });
 	return (
 		<HudRow
 			nodeKey={batch.id}
@@ -193,7 +194,7 @@ function DownloadRowNode(props: { readonly activity: DownloadActivity }): JSXNod
 	const activity = props.activity;
 	const key = `${activity.id}`;
 	if (activity.state === "failed") {
-		const reason = `failed: ${statusText(activity.error ?? "unknown error")}`;
+		const reason = t("coda.frame.failed", { reason: statusText(activity.error ?? t("coda.frame.unknown")) });
 		return (
 			<HudRow
 				nodeKey={key}
@@ -207,15 +208,16 @@ function DownloadRowNode(props: { readonly activity: DownloadActivity }): JSXNod
 		);
 	}
 	if (activity.state === "done") {
+		const ready = t("coda.frame.ready");
 		return (
 			<HudRow
 				nodeKey={key}
 				label={activity.label}
-				tail={[{ t: "ready", s: "success" }]}
+				tail={[{ t: ready, s: "success" }]}
 				term={{
 					label: activity.label,
-					tail: { text: "ready", color: "success" },
-					fallback: { text: `${activity.label} ready`, color: "success" },
+					tail: { text: ready, color: "success" },
+					fallback: { text: `${activity.label} ${ready}`, color: "success" },
 				}}
 			/>
 		);
@@ -281,7 +283,7 @@ export function ProgressHud(props: { readonly model: ProgressHudModel }): JSXNod
 					const label =
 						run.interruptKey === undefined
 							? run.label
-							: `${run.label} (${keyLabel(currentTheme(), run.interruptKey)} to cancel)`;
+							: t("coda.frame.cancel", { label: run.label, key: keyLabel(currentTheme(), run.interruptKey) });
 					return (
 						<HudRow
 							nodeKey="run"

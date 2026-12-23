@@ -9,6 +9,7 @@
  * logo's gradient on the terminal clock for {@link INTRO_MS} from
  * `introStart`; a native terminal animates its own builtin mark.
  */
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, computed, type JSXNode, Show, type Signal, signal } from "@oh-my-pi/pi-tui";
 import type { TspSpan, TspText } from "@oh-my-pi/pi-wire";
 import type { VersionUpdate } from "../../modes/view-model/prompt/welcome";
@@ -53,7 +54,7 @@ function updateSpans(update: VersionUpdate): TspSpan[] {
 export interface WelcomeProps {
 	readonly version: Accessor<string>;
 	readonly update: Accessor<VersionUpdate | null>;
-	/** The tips.txt line of the session (see `welcomeTip`); undefined shows none. */
+	/** The localized tip of the session (see `welcomeTip`); undefined shows none. */
 	readonly tip: Accessor<string | undefined>;
 	/** How the tip's keys read. */
 	readonly keys: Accessor<TipKeyStyle>;
@@ -115,7 +116,7 @@ export function Welcome(props: WelcomeProps): JSXNode {
 						wrap="word"
 					/>
 					<Show when={() => isNewTip(props.tip() ?? "")}>
-						<shimmer role="omp.welcome.new" text="New" />
+						<shimmer role="omp.welcome.new" text={t("coda.tip.new")} />
 					</Show>
 				</row>
 			</Show>

@@ -1,5 +1,5 @@
 /**
- * Welcome tips: one line of `tips.txt` per tip, picked once per session.
+ * Welcome tips: localized at render time, picked once per session.
  *
  * A tip may carry markers and placeholders:
  * - `[NO-TERN] ` (leading): a Tern pitch, left out while a TSP surface is live.
@@ -8,26 +8,38 @@
  *   keys, formatted through the symbol preset.
  * - `[label](url)`: a link.
  */
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { formatKey, formatKeys, formatKeyTwice, type KeyStyle } from "../keys/format";
 import type { TspSpan, TspText } from "@oh-my-pi/pi-wire";
-import tipsText from "./tips.txt" with { type: "text" };
 
 const NO_TERN = /^\[NO-TERN\]\s*/;
 const NEW = /\s*\[NEW\]\s*$/;
 /** Pick weight of a `[NEW]` tip; others weigh 1. */
 const NEW_WEIGHT = 4;
 
-const LINES: readonly string[] = tipsText
-	.split("\n")
-	.map(line => line.trim())
-	.filter(line => line.length > 0);
-
-/** The nag shown instead of a tip to one in ten sessions on the plain unicode preset. */
-export const NERD_FONT_NAG = "Please use nerdfont 😭.";
-
-/** Every tip with its markers resolved for the renderer: Tern pitches dropped under Tern, unmarked otherwise. */
+/** Keep the same roll when switching interface languages. */
 export function tipPool(tern: boolean): string[] {
-	return tern ? LINES.filter(line => !NO_TERN.test(line)) : LINES.map(line => line.replace(NO_TERN, ""));
+	return [
+		t("coda.tip.continue"),
+		t("coda.tip.actions"),
+		t("coda.tip.commands"),
+		t("coda.tip.shell"),
+		t("coda.tip.python"),
+		t("coda.tip.btw"),
+		t("coda.tip.tan"),
+		t("coda.tip.keys"),
+		t("coda.tip.stats"),
+		t("coda.tip.resume"),
+		t("coda.tip.model"),
+		t("coda.tip.history", { key: "{key:ctrl+r}" }),
+		t("coda.tip.force"),
+		t("coda.tip.copy"),
+		t("coda.tip.shake"),
+		t("coda.tip.advisor"),
+		t("coda.tip.effort", { key: "{key:shift+tab}" }),
+		t("coda.tip.cleanse"),
+		t("coda.tip.terminal"),
+	].filter(line => !tern || !NO_TERN.test(line)).map(line => line.replace(NO_TERN, ""));
 }
 
 /** A tip from `tips` for the uniform sample `roll` in [0, 1), `[NEW]` tips weighted up; "" when empty. */
@@ -49,7 +61,7 @@ export function welcomeTip(options: {
 	readonly preset: string;
 	readonly tern: boolean;
 }): string | undefined {
-	if (options.preset === "unicode" && options.nagRoll < 0.1) return NERD_FONT_NAG;
+	if (options.preset === "unicode" && options.nagRoll < 0.1) return t("coda.tip.font");
 	return pickTip(tipPool(options.tern), options.tipRoll) || undefined;
 }
 

@@ -4,6 +4,9 @@
 
 ### Changed
 
+- First launch goes straight to Chorus: Enter starts sign-in and Esc exits without completing setup.
+- Command descriptions, live menu status and welcome tips follow the interface language. Terminal titles now use ◆.
+
 - Setup, settings navigation, keyboard shortcuts, approval dialogs and usage summaries now follow the interface language.
 - RPC UI sessions can run local commands such as `/login` before an account has supplied any models.
 - Model role assignment, presets and fallback chains now follow the interface language.

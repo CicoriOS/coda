@@ -1,3 +1,4 @@
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { Database, type Statement } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -569,7 +570,7 @@ export class SkillDescriptionCatalog {
 						name: skill.name,
 						description: skill.description,
 						placeholder: previewSkillDescription(skill.description),
-						activity: "Optimizing skills",
+						activity: t("coda.frame.optimizing"),
 						render: () =>
 							prompt.render(compressDescriptionPrompt, { name: skill.name, description: skill.description }),
 					},

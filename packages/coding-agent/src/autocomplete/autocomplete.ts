@@ -1,3 +1,4 @@
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -385,7 +386,7 @@ function buildSlashCommandCompletions(
 	if (skillCount) {
 		const group = {
 			name: SKILL_NAMESPACE,
-			description: `${skillCount} skill${skillCount === 1 ? "" : "s"}`,
+			description: skillCount === 1 ? t("coda.frame.skill") : t("coda.frame.skills", { count: skillCount }),
 			...(skillIcon && { icon: skillIcon }),
 			...(skillIconName && { iconName: skillIconName }),
 		};
