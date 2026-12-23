@@ -4,6 +4,7 @@
  * four rows then a muted `… +N more lines` hint), the muted dismissal note,
  * and a closing rule.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { wrap } from "@oh-my-pi/pi-tui/text/width";
 import { terminalPaddingX } from "../terminal-padding";
@@ -47,10 +48,10 @@ defineRolePainter("row", "omp.errorBanner", (node, cx): Block => {
 	const rows = ["", rule, ...body.slice(0, MAX_ROWS)];
 	if (body.length > MAX_ROWS) {
 		// A cut headline leaves its bold open over the hint.
-		const hint = theme.fg("dim", `  … +${body.length - MAX_ROWS} more lines (${expandKeyLabel(theme)} to expand)`);
+		const hint = theme.fg("dim", tr("coda.ui.view.moreLinesToExpand", { arg0: String(body.length - MAX_ROWS), arg1: String(expandKeyLabel(theme)) }));
 		rows.push(`${pad}${headRows.length > MAX_ROWS ? theme.style("strong", hint) : hint}`);
 	}
-	for (const row of wrap(theme.fg("dim", "Dismissed when you send your next message."), inner)) {
+	for (const row of wrap(theme.fg("dim", tr("coda.ui.view.dismissedWhenYouSendYourNextMessage")), inner)) {
 		rows.push(pad + row);
 	}
 	rows.push(rule);

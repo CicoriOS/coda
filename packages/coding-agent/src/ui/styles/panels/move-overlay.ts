@@ -3,6 +3,7 @@
  * path field, the suggestions (`▶` and the accent on the highlighted one) or
  * the empty notice, and the dim key hints.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { inputLine } from "@oh-my-pi/pi-tui/term/painters/prefs";
@@ -18,7 +19,7 @@ defineRolePainter("card", "omp.dialog.move", (node, cx): Block => {
 	const input = findNode(node, child => child.kind === "input");
 	const field = input ? propsOf<TspInputProps>(input) : {};
 	const text = field.text ?? "";
-	const prompt = theme.fg("dim", "Path: ");
+	const prompt = theme.fg("dim", tr("coda.ui.view.path2"));
 	const content = [
 		`${prompt}${inputLine(text, field.cursor ?? text.length, Math.max(1, inner - 6), "").trimEnd()}`,
 		"",
@@ -42,7 +43,7 @@ defineRolePainter("card", "omp.dialog.move", (node, cx): Block => {
 		truncate(
 			theme.fg(
 				"dim",
-				`Type to filter · ${selectNavGlyphs(theme)} navigate · ${keyLabel(theme, "tab")} accept · ${bindingGlyph("tui.select.confirm", "enter", theme)} confirm · ${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`,
+				tr("coda.ui.view.typeToFilterNavigateAcceptConfirmCancel", { arg0: String(selectNavGlyphs(theme)), arg1: String(keyLabel(theme, "tab")), arg2: String(bindingGlyph("tui.select.confirm", "enter", theme)), arg3: String(bindingGlyph("tui.select.cancel", "escape", theme)) }),
 			),
 			inner,
 			"…",

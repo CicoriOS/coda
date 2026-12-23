@@ -7,6 +7,7 @@
  * - when even that does not fit, the most important lines first (status,
  *   keys, session, title, clock), and on one row `Paused · ⎋ to resume`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { formatDuration } from "@oh-my-pi/pi-tui/term/painters/elapsed";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -26,8 +27,8 @@ const FULL_MIN_WIDTH = 64;
 const GLYPH_ROWS = 7;
 const GLYPH = "█████    █████";
 const FACT_LINES = [
-	"Main agent, subagents, and advisor hold at their next step.",
-	"In-flight calls finish; nothing new starts until you resume.",
+	tr("coda.ui.view.mainAgentSubagentsAndAdvisorHoldAt"),
+	tr("coda.ui.view.inFlightCallsFinishNothingNewStarts"),
 ];
 
 function center(text: string, width: number): string {
@@ -39,12 +40,12 @@ function center(text: string, width: number): string {
 function settlementLines(theme: Theme, term: Partial<PauseTerm>): string[] {
 	const work = term.work ?? { unsettledTurns: 0, unfinishedJobs: 0 };
 	if (work.unsettledTurns === 0 && work.unfinishedJobs === 0) {
-		return [theme.fg("success", "Paused — ready to suspend")];
+		return [theme.fg("success", tr("coda.ui.panel.pausedReadyToSuspend"))];
 	}
 	return [
-		theme.fg("warning", "Pausing — waiting for work to settle"),
-		theme.fg("muted", `Unsettled turns: ${work.unsettledTurns}`),
-		theme.fg("muted", `Unfinished jobs: ${work.unfinishedJobs}`),
+		theme.fg("warning", tr("coda.ui.panel.pausingWaitingForWorkToSettle")),
+		theme.fg("muted", tr("coda.ui.panel.unsettledTurns", { arg0: String(work.unsettledTurns) })),
+		theme.fg("muted", tr("coda.ui.panel.unfinishedJobs", { arg0: String(work.unfinishedJobs) })),
 	];
 }
 
@@ -54,7 +55,7 @@ defineRolePainter("col", "omp.pause", (node, cx): Block => {
 	const height = cx.height ?? 24;
 	const term = termOf<PauseTerm>(node);
 	const session = term.session?.replace(/\s+/g, " ").trim();
-	const clock = theme.fg("dim", `paused for ${formatDuration(cx.now() - (term.since ?? cx.now()), "clock")}`);
+	const clock = theme.fg("dim", tr("coda.ui.view.pausedFor", { arg0: String(formatDuration(cx.now() - (term.since ?? cx.now()), "clock")) }));
 	const settlement = settlementLines(theme, term);
 	const sessionLine = session ? theme.style("strong", session) : undefined;
 	const interrupt = keyLabel(theme, appInterruptKeys()[0] ?? "escape");
@@ -67,11 +68,11 @@ defineRolePainter("col", "omp.pause", (node, cx): Block => {
 	const factLead = " ".repeat(Math.max(0, Math.floor((width - factWidth) / 2)));
 	for (const fact of FACT_LINES) full.push(`${factLead}${theme.fg("muted", fact)}`);
 	for (const line of settlement) full.push(center(line, width));
-	const resumeHint = `${interrupt} · ${keyLabel(theme, "enter")} · ${keyLabel(theme, "space")} — resume`;
+	const resumeHint = tr("coda.ui.view.resume2", { arg0: String(interrupt), arg1: String(keyLabel(theme, "enter")), arg2: String(keyLabel(theme, "space")) });
 	full.push(center(clock, width), "", center(theme.fg("dim", resumeHint), width));
 
 	const title = center(theme.style("strong", theme.fg("accent", "▌▌ P A U S E D")), width);
-	const resume = center(theme.fg("dim", `${interrupt} to resume`), width);
+	const resume = center(theme.fg("dim", tr("coda.ui.view.toResume", { arg0: String(interrupt) })), width);
 	const compact: string[] = [];
 	if (sessionLine) compact.push(center(sessionLine, width));
 	compact.push(title, "", center(clock, width), ...settlement.map(line => center(line, width)), resume);
@@ -82,7 +83,7 @@ defineRolePainter("col", "omp.pause", (node, cx): Block => {
 		const settled = (term.work?.unsettledTurns ?? 0) === 0 && (term.work?.unfinishedJobs ?? 0) === 0;
 		lines.push(
 			center(
-				theme.fg(settled ? "success" : "warning", `${settled ? "Paused" : "Pausing"} · ${interrupt} to resume`),
+				theme.fg(settled ? "success" : "warning", tr("coda.ui.view.toResume2", { arg0: String(settled ? "Paused" : "Pausing"), arg1: String(interrupt) })),
 				width,
 			),
 		);

@@ -8,6 +8,7 @@
  * the terminal painter records the geometry it drew (list rows per page,
  * reader rows) that paging and the wheel use.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { type KeyEvent, type ScrollRequest, signal, untrack } from "@oh-my-pi/pi-tui";
 import type { BtwInjectState } from "../../../modes/view-model/overlays/btw-inject";
@@ -90,11 +91,11 @@ export interface InjectBlock {
 }
 
 export const BTW_STATUS: Readonly<Record<BtwHistoryTurn["status"], { label: string; color: string }>> = {
-	running: { label: "Running", color: "accent" },
-	complete: { label: "Complete", color: "success" },
-	cancelled: { label: "Cancelled", color: "warning" },
-	error: { label: "Error", color: "error" },
-	interrupted: { label: "Interrupted", color: "warning" },
+	running: { label: tr("coda.ui.panel.running"), color: "accent" },
+	complete: { label: tr("coda.ui.panel.complete"), color: "success" },
+	cancelled: { label: tr("coda.ui.panel.cancelled"), color: "warning" },
+	error: { label: tr("coda.ui.panel.error"), color: "error" },
+	interrupted: { label: tr("coda.ui.panel.interrupted"), color: "warning" },
 };
 
 /** The topic's heading: its title (`/sitrep`), else the opening question. */
@@ -354,18 +355,18 @@ export class BtwHistoryModel {
 		if (!composer || this.followUpPending) return;
 		let question = composer.draft.text.trim();
 		if (!question) {
-			composer.notice = "Enter a follow-up question.";
+			composer.notice = tr("coda.ui.view.enterAFollowUpQuestion");
 			this.touch();
 			return;
 		}
 		const record = this.records.find(record => record.id === composer.recordId);
 		if (!record || !this.canFollowUp(record)) {
-			composer.notice = "A BTW request is busy. Try again when it finishes.";
+			composer.notice = tr("coda.ui.view.aBTWRequestIsBusyTryAgain");
 			this.touch();
 			return;
 		}
 		this.followUpPending = true;
-		composer.notice = "Starting follow-up…";
+		composer.notice = tr("coda.ui.view.startingFollowUp");
 		this.touch();
 		let images: ImageContent[] | undefined;
 		if (composer.images.length > 0) {
@@ -387,11 +388,11 @@ export class BtwHistoryModel {
 				this.focus = "answer";
 				this.#jumpToEnd();
 			} else {
-				composer.notice = `Follow-up was not started. Your draft is kept; ${actionKey("tui.input.submit")} to retry.`;
+				composer.notice = tr("coda.ui.view.followUpWasNotStartedYourDraft", { arg0: String(actionKey("tui.input.submit")) });
 			}
 		} catch {
 			if (this.composer === composer)
-				composer.notice = `Could not start the follow-up. Your draft is kept; ${actionKey("tui.input.submit")} to retry.`;
+				composer.notice = tr("coda.ui.view.couldNotStartTheFollowUpYour", { arg0: String(actionKey("tui.input.submit")) });
 		} finally {
 			this.followUpPending = false;
 			this.touch();

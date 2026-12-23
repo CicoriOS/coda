@@ -40,3 +40,9 @@ export function translator(locale: CatalogLocale): Translate {
 }
 
 export const t: Translate = (key, params) => translator(codaLocale())(key, params);
+
+/** Resolve an optional catalog entry for a schema id; extension metadata stays verbatim. */
+export function catalogText(key: string, fallback: string): string {
+	const catalog = catalogs[codaLocale()];
+	return catalog.has(key) ? catalog.t(key) : fallback;
+}

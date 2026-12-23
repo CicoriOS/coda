@@ -7,6 +7,7 @@
  * its metadata and content, scrolled. Short terminals keep the top border,
  * the hints and the bottom border, in that priority.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { padTo, truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -221,12 +222,12 @@ function hints(model: ContextViewerModel): string {
 		state === "overview"
 			? !!model.rows.find(row => row.key === model.overviewKey)?.category
 			: state === "category" && model.selectedEntry() !== undefined;
-	const movement = state === "overview" ? "select/scroll" : state === "category" ? "select" : "scroll";
+	const movement = state === "overview" ? tr("coda.ui.view.selectScroll") : state === "category" ? "select" : "scroll";
 	return [
 		`${selectNavGlyphs()} ${movement}`,
 		state === "entry" &&
-			`${bindingGlyph("tui.select.pageUp", "pageUp")}/${bindingGlyph("tui.select.pageDown", "pageDown")} page`,
-		canOpen && `${bindingGlyph("tui.select.confirm", "enter")} open`,
+			tr("coda.ui.view.page", { arg0: String(bindingGlyph("tui.select.pageUp", "pageUp")), arg1: String(bindingGlyph("tui.select.pageDown", "pageDown")) }),
+		canOpen && tr("coda.ui.view.open2", { arg0: String(bindingGlyph("tui.select.confirm", "enter")) }),
 		`${bindingGlyph("tui.select.cancel", "escape")} ${state === "overview" ? "close" : "back"}`,
 	]
 		.filter(Boolean)
@@ -248,7 +249,7 @@ defineRolePainter("col", "omp.context", (node, cx): Block => {
 				? categoryBody(theme, model, width, height)
 				: entryBody(theme, model, width, height);
 	const title =
-		model.state === "overview" ? `Context · ${model.modelLabel}` : model.category!.label.replace(/\n/g, " ");
+		model.state === "overview" ? tr("coda.ui.view.context", { arg0: String(model.modelLabel) }) : model.category!.label.replace(/\n/g, " ");
 	const content = [
 		...summary.map(line => truncate(theme.fg("dim", line), width)),
 		...body.slice(0, height),

@@ -92,7 +92,7 @@ async function handleCompactTui(command: ParsedSlashCommand, runtime: TuiSlashCo
 	if (origin && ctx.session.isSessionTransitioning) await ctx.session.waitForSessionTransition();
 	if (origin && !continuesConversation(ctx.sessionManager, origin)) {
 		restoreDetachedDraft(ctx.composer, command.text, runtime.input?.images, runtime.input?.imageLinks);
-		ctx.showWarning(`Conversation changed before /${command.name} ran; returned it to the editor`);
+		ctx.showWarning(t("coda.ui.slash.conversationChangedBeforeRanReturnedItTo", { arg0: String(command.name) }));
 		return;
 	}
 	const background = parsed.mode && findCompactMode(parsed.mode)?.background;
@@ -102,7 +102,7 @@ async function handleCompactTui(command: ParsedSlashCommand, runtime: TuiSlashCo
 	} else if (origin && ctx.session.isStreaming) {
 		ctx.yieldCompaction = { ...origin, text: command.text, instructions: parsed.instructions, mode: parsed.mode };
 		ctx.updatePendingMessagesDisplay();
-		ctx.showStatus("Queued compaction for when the agent yields");
+		ctx.showStatus(t("coda.ui.slash.queuedCompactionForWhenTheAgentYields"));
 		ctx.runYieldCompaction();
 	} else {
 		await ctx.handleCompactCommand(parsed.instructions, parsed.mode);
@@ -238,9 +238,9 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				get description() { return t("coda.cmd.lifecycle.add"); },
 				usage: "<name> --host <host> [--user <user>] [--port <port>] [--key <keyPath>] [--scope project|user]",
 			},
-			{ name: "list", description: "List all configured SSH hosts" },
-			{ name: "remove", description: "Remove an SSH host", usage: "<name> [--scope project|user]" },
-			{ name: "help", description: "Show help message" },
+			{ name: "list", get description() { return t("coda.ui.slash.listAllConfiguredSSHHosts"); } },
+			{ name: "remove", get description() { return t("coda.ui.slash.removeAnSSHHost"); }, usage: "<name> [--scope project|user]" },
+			{ name: "help", get description() { return t("coda.ui.slash.showHelpMessage"); } },
 		],
 		allowArgs: true,
 		handle: handleSshAcp,
@@ -325,9 +325,9 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		get description() { return t("coda.cmd.lifecycle.shake"); },
 		acpDescription: "Shake heavy content out of the conversation context",
 		subcommands: [
-			{ name: "elide", description: "Strip tool results + large blocks (default)" },
-			{ name: "images", description: "Strip image blocks" },
-			{ name: "thinking", description: "Drop all thinking blocks" },
+			{ name: "elide", get description() { return t("coda.ui.slash.stripToolResultsLargeBlocksDefault"); } },
+			{ name: "images", get description() { return t("coda.ui.slash.stripImageBlocks"); } },
+			{ name: "thinking", get description() { return t("coda.ui.slash.dropAllThinkingBlocks"); } },
 		],
 		acpInputHint: "[elide|images|thinking]",
 		allowArgs: true,
@@ -382,7 +382,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				{ allowGlobalFallback: true },
 			);
 			if (!target) {
-				runtime.ctx.showError(`Session "${sessionArg}" not found`);
+				runtime.ctx.showError(t("coda.ui.slash.sessionNotFound", { arg0: String(sessionArg) }));
 				return;
 			}
 			try {
@@ -508,7 +508,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handleTui: async (_command, runtime) => {
 			const didRetry = await runtime.ctx.session.retry();
 			if (!didRetry) {
-				runtime.ctx.showStatus("Nothing to retry");
+				runtime.ctx.showStatus(t("coda.ui.notice.nothingToRetry"));
 			}
 			clearSubmittedText(runtime);
 		},
@@ -529,25 +529,25 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		acpDescription: "Manage memory",
 		acpInputHint: "<subcommand>",
 		subcommands: [
-			{ name: "view", description: "Show current memory injection payload" },
-			{ name: "stats", description: "Show memory backend statistics" },
-			{ name: "diagnose", description: "Run memory backend diagnostics" },
-			{ name: "queue", description: "Show pending memory deltas awaiting consolidation" },
-			{ name: "sync", description: "Run memory consolidation now" },
-			{ name: "clear", description: "Clear persisted memory data and artifacts" },
-			{ name: "reset", description: "Alias for clear" },
-			{ name: "enqueue", description: "Enqueue memory consolidation maintenance" },
-			{ name: "rebuild", description: "Alias for enqueue" },
-			{ name: "mm list", description: "List mental models on the active bank" },
-			{ name: "mm show", description: "Show one mental model (id required)" },
+			{ name: "view", get description() { return t("coda.ui.slash.showCurrentMemoryInjectionPayload"); } },
+			{ name: "stats", get description() { return t("coda.ui.slash.showMemoryBackendStatistics"); } },
+			{ name: "diagnose", get description() { return t("coda.ui.slash.runMemoryBackendDiagnostics"); } },
+			{ name: "queue", get description() { return t("coda.ui.slash.showPendingMemoryDeltasAwaitingConsolidation"); } },
+			{ name: "sync", get description() { return t("coda.ui.slash.runMemoryConsolidationNow"); } },
+			{ name: "clear", get description() { return t("coda.ui.slash.clearPersistedMemoryDataAndArtifacts"); } },
+			{ name: "reset", get description() { return t("coda.ui.slash.aliasForClear"); } },
+			{ name: "enqueue", get description() { return t("coda.ui.slash.enqueueMemoryConsolidationMaintenance"); } },
+			{ name: "rebuild", get description() { return t("coda.ui.slash.aliasForEnqueue"); } },
+			{ name: "mm list", get description() { return t("coda.ui.slash.listMentalModelsOnTheActiveBank"); } },
+			{ name: "mm show", get description() { return t("coda.ui.slash.showOneMentalModelIdRequired"); } },
 			{
 				name: "mm refresh",
 				get description() { return t("coda.cmd.lifecycle.mmRefresh"); },
 			},
-			{ name: "mm history", description: "Diff the change history of a mental model" },
-			{ name: "mm seed", description: "Create any built-in mental models that are missing" },
-			{ name: "mm delete", description: "Delete a mental model from the bank (id required)" },
-			{ name: "mm reload", description: "Re-pull the cached <mental_models> block" },
+			{ name: "mm history", get description() { return t("coda.ui.slash.diffTheChangeHistoryOfAMental"); } },
+			{ name: "mm seed", get description() { return t("coda.ui.slash.createAnyBuiltInMentalModelsThat"); } },
+			{ name: "mm delete", get description() { return t("coda.ui.slash.deleteAMentalModelFromTheBank"); } },
+			{ name: "mm reload", get description() { return t("coda.ui.slash.rePullTheCachedMentalModelsBlock"); } },
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -684,7 +684,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 			)
 				return;
 			if (!title) {
-				runtime.ctx.showStatus("Could not generate a session title. Use /rename <title> to set one.");
+				runtime.ctx.showStatus(t("coda.ui.slash.couldNotGenerateASessionTitleUse"));
 				return;
 			}
 			await runtime.ctx.handleRenameCommand(title);

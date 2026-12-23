@@ -17,6 +17,7 @@
  * wide terminal, the roster alone (Tab swaps in the inspector) on a narrow
  * one, and the activity table.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Accessor,
 	computed,
@@ -179,14 +180,14 @@ export interface AgentHubHandle {
 }
 
 const STATUS_SCOPES: readonly { id: StatusScope; label: string; icon: string; status?: AgentStatus }[] = [
-	{ id: "all", label: "All", icon: "list" },
-	{ id: "running", label: "Running", icon: "play", status: "running" },
-	{ id: "done", label: "Done", icon: "check", status: "idle" },
-	{ id: "parked", label: "Parked", icon: "pause", status: "parked" },
+	{ id: "all", label: tr("coda.ui.panel.all2"), icon: "list" },
+	{ id: "running", label: tr("coda.ui.panel.running"), icon: "play", status: "running" },
+	{ id: "done", label: tr("coda.ui.panel.done"), icon: "check", status: "idle" },
+	{ id: "parked", label: tr("coda.ui.panel.parked"), icon: "pause", status: "parked" },
 ];
 const PICKER_TABS = [
-	{ id: "agents", label: "Agents" },
-	{ id: "activity", label: "Activity" },
+	{ id: "agents", label: tr("coda.ui.panel.agents") },
+	{ id: "activity", label: tr("coda.ui.panel.activity") },
 ];
 const AGENT_COLUMNS: readonly TspPickerColumn[] = [
 	{ id: "cost", head: "Cost", format: "price", priority: 6 },
@@ -202,14 +203,14 @@ const ACTIVITY_COLUMNS: readonly TspPickerColumn[] = [
 ];
 const ACTIVITY_FILTERS: readonly ActivityFilter[] = ["all", "errors", "responses", "tools"];
 const ACTIVITY_FILTER_SCOPES: readonly TspPickerScope[] = [
-	{ id: "all", label: "All", icon: "list", group: "Show" },
-	{ id: "errors", label: "Errors", icon: "x-circle", group: "Show" },
-	{ id: "responses", label: "Responses", icon: "message", group: "Show" },
-	{ id: "tools", label: "Tools", icon: "wrench", group: "Show" },
+	{ id: "all", label: tr("coda.ui.panel.all2"), icon: "list", group: "Show" },
+	{ id: "errors", label: tr("coda.ui.panel.errors"), icon: "x-circle", group: "Show" },
+	{ id: "responses", label: tr("coda.ui.panel.responses"), icon: "message", group: "Show" },
+	{ id: "tools", label: tr("coda.ui.panel.tools"), icon: "wrench", group: "Show" },
 ];
 const ACTIVITY_SCOPES: readonly ActivityScope[] = ["all", "agent", "subtree"];
 const EMPTY_AGENTS =
-	"No agents in this session. Finished, parked and killed subagents stay with the session that created them.";
+	tr("coda.ui.view.noAgentsInThisSessionFinishedParked");
 const SEP = " · ";
 
 /** Recent-activity entries the preview lists for the selected agent. */
@@ -559,9 +560,9 @@ export function AgentHub<T extends AgentRecordLike>(
 	const revive = (): void => {
 		const ref = rows[selectedRow];
 		if (!ref) return;
-		if (ref.kind === "advisor") notice = `"${ref.id}" is a read-only advisor transcript — nothing to revive.`;
+		if (ref.kind === "advisor") notice = tr("coda.ui.view.isAReadOnlyAdvisorTranscriptNothing", { arg0: String(ref.id) });
 		else if (ref.status !== "parked" && ref.status !== "aborted")
-			notice = `Agent "${ref.id}" is ${ref.status} — only parked or killed agents can be revived.`;
+			notice = tr("coda.ui.view.agentIsOnlyParkedOrKilledAgents", { arg0: String(ref.id), arg1: String(ref.status) });
 		else {
 			notice = undefined;
 			if (props.remote) props.remote.revive(ref.id);
@@ -581,7 +582,7 @@ export function AgentHub<T extends AgentRecordLike>(
 		const ref = rows[selectedRow];
 		if (!ref) return;
 		if (ref.kind === "advisor") {
-			notice = `"${ref.id}" is a read-only advisor transcript — cannot be killed.`;
+			notice = tr("coda.ui.view.isAReadOnlyAdvisorTranscriptCannot", { arg0: String(ref.id) });
 			touch();
 			return;
 		}
@@ -916,12 +917,12 @@ export function AgentHub<T extends AgentRecordLike>(
 		const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 		const role = session?.progress?.modelRole ?? ref.history?.modelRole;
 		if (role && props.getRoleInfo)
-			badges.push({ text: roleBadge(role, props.getRoleInfo(role)).text, title: "Model role" });
-		if (ref.kind === "advisor") badges.push({ text: "read-only", tone: "warning" });
+			badges.push({ text: roleBadge(role, props.getRoleInfo(role)).text, title: tr("coda.ui.panel.modelRole") });
+		if (ref.kind === "advisor") badges.push({ text: tr("coda.ui.view.readOnly"), tone: "warning" });
 		const unread = props.irc.unreadCount(ref.id);
-		if (unread > 0) badges.push({ text: `${unread} unread`, tone: "warning" });
+		if (unread > 0) badges.push({ text: tr("coda.ui.view.unread", { arg0: String(unread) }), tone: "warning" });
 		if (viewMode === "roster" && ref.parentId && ref.parentId !== MAIN_AGENT_ID)
-			badges.push({ text: `↳ ${sanitizeDisplaySingleLine(ref.parentId)}`, tone: "muted", title: "Spawned by" });
+			badges.push({ text: `↳ ${sanitizeDisplaySingleLine(ref.parentId)}`, tone: "muted", title: tr("coda.ui.panel.spawnedBy") });
 		const model = hubModel(ref, session);
 		let item: TspPickerItem = {
 			id: ref.id,
@@ -930,7 +931,7 @@ export function AgentHub<T extends AgentRecordLike>(
 			dot: STATUS_DOT[ref.status],
 			detail: task ? taskSummary(task) : undefined,
 			chips: model
-				? [{ text: model.fallback ? `fallback → ${model.text}` : model.text, dot: model.levelColor }]
+				? [{ text: model.fallback ? tr("coda.ui.view.fallback", { arg0: String(model.text) }) : model.text, dot: model.levelColor }]
 				: undefined,
 			badges: badges.length > 0 ? badges.slice(0, 3) : undefined,
 		};
@@ -948,7 +949,7 @@ export function AgentHub<T extends AgentRecordLike>(
 			cost: formatCost(metrics.cost),
 			time: clocked
 				? metrics.durationMs + (progressAt === undefined ? 0 : Math.max(0, at - progressAt))
-				: (formatMetricDuration(metrics)?.replace(/ \w+$/, "") ?? "0ms"),
+				: (formatMetricDuration(metrics)?.replace(/ \w+$/, "") ?? tr("coda.ui.view.0ms")),
 			req: metrics.requests,
 			tools: metrics.tools,
 			tok: metrics.tokens,
@@ -956,7 +957,7 @@ export function AgentHub<T extends AgentRecordLike>(
 		let title: string | undefined;
 		if (metrics.contextTokens !== undefined && metrics.contextWindow) {
 			facts.ctx = Math.max(0, Math.min(1, metrics.contextTokens / metrics.contextWindow));
-			title = `Context ${formatNumber(metrics.contextTokens)} / ${formatNumber(metrics.contextWindow)}`;
+			title = tr("coda.ui.view.context2", { arg0: String(formatNumber(metrics.contextTokens)), arg1: String(formatNumber(metrics.contextWindow)) });
 		}
 		return { ...item, facts, title };
 	};
@@ -1000,8 +1001,8 @@ export function AgentHub<T extends AgentRecordLike>(
 			v: [
 				span(
 					ref.kind === "advisor" || ref.history?.readOnly
-						? "Read-only · 0 LoC"
-						: "Shared workspace · per-agent LoC not attributable",
+						? tr("coda.ui.view.readOnly0LoC")
+						: tr("coda.ui.view.sharedWorkspacePerAgentLoCNotAttributable"),
 					"dim",
 				),
 			],
@@ -1070,7 +1071,7 @@ export function AgentHub<T extends AgentRecordLike>(
 					gap="sm"
 					align="baseline"
 					actions={{ click: "transcript" }}
-					title="Open in transcript"
+					title={tr("coda.ui.panel.openInTranscript")}
 				>
 					<text spans={[span(activityClock(row.timestamp), "mono dim")]} />
 					<text
@@ -1103,24 +1104,24 @@ export function AgentHub<T extends AgentRecordLike>(
 
 	const activityScopeLabel = (capitalized: boolean): string => {
 		const agent = rows[selectedRow]?.id;
-		if (activityScope === "all") return capitalized ? "All agents" : "all agents";
-		if (activityScope === "agent") return agent ?? (capitalized ? "Selected agent" : "selected agent");
-		return `${agent ?? (capitalized ? "Selected" : "selected")} subtree`;
+		if (activityScope === "all") return capitalized ? tr("coda.ui.panel.allAgents") : tr("coda.ui.view.allAgents");
+		if (activityScope === "agent") return agent ?? (capitalized ? tr("coda.ui.view.selectedAgent") : tr("coda.ui.view.selectedAgent2"));
+		return tr("coda.ui.view.subtree", { arg0: String(agent ?? (capitalized ? "Selected" : "selected")) });
 	};
 
 	const pickerProps = computed((): TspPickerProps => {
 		revision();
 		const at = untrack(now);
 		const head: TspPickerProps = {
-			title: "Agents",
+			title: tr("coda.ui.panel.agents"),
 			subtitle:
 				aggregate.reportedAgents === 0
-					? "No usage reported yet"
+					? tr("coda.ui.view.noUsageReportedYet")
 					: [
 							formatCost(aggregate.cost),
 							...(aggregate.durationMs > 0 ? [formatMetricDuration(aggregate)!.replace(/ \w+$/, "")] : []),
-							`${formatNumber(aggregate.requests)} req`,
-							`${formatNumber(aggregate.tokens)} tok`,
+							tr("coda.ui.view.req", { arg0: String(formatNumber(aggregate.requests)) }),
+							tr("coda.ui.view.tok", { arg0: String(formatNumber(aggregate.tokens)) }),
 						].join(SEP),
 			icon: "users",
 			size: "lg",
@@ -1135,31 +1136,31 @@ export function AgentHub<T extends AgentRecordLike>(
 				layout: "rows",
 				preview: "none",
 				...pickerQuery(search),
-				placeholder: "Search activity…",
+				placeholder: tr("coda.ui.panel.searchActivity"),
 				scopes: ACTIVITY_FILTER_SCOPES,
 				scope: activityFilter,
 				columns: ACTIVITY_COLUMNS,
 				items: activityRows.map(activityItem),
 				selected: selected?.id ?? null,
-				empty: "No agent activity recorded yet",
+				empty: tr("coda.ui.panel.noAgentActivityRecordedYet"),
 				actions: [
 					{
 						id: "open",
-						label: "Open transcript",
+						label: tr("coda.ui.panel.openTranscript"),
 						keys: confirmKbd(),
 						primary: true,
 						disabled: selected ? undefined : true,
 					},
-					{ id: "follow", label: "Follow", keys: ["space"], on: follow },
+					{ id: "follow", label: tr("coda.ui.panel.follow"), keys: ["space"], on: follow },
 					{ id: "agents", label: sanitizeDisplaySingleLine(activityScopeLabel(true)), keys: ["s"] },
-					{ id: "filter", label: "Search", keys: ["/"] },
+					{ id: "filter", label: tr("coda.ui.panel.search"), keys: ["/"] },
 					closeAction(),
 				],
 				focus: "list",
 			};
 		}
 		const selected = rows[selectedRow];
-		const readOnly = selected?.kind === "advisor" ? "Read-only advisor transcript" : undefined;
+		const readOnly = selected?.kind === "advisor" ? tr("coda.ui.view.readOnlyAdvisorTranscript") : undefined;
 		const refs = sessionRefs();
 		return {
 			...head,
@@ -1167,7 +1168,7 @@ export function AgentHub<T extends AgentRecordLike>(
 			layout: viewMode === "tree" ? "tree" : "rows",
 			preview: "side",
 			...pickerQuery(filter),
-			placeholder: "Filter agents…",
+			placeholder: tr("coda.ui.panel.filterAgents"),
 			scopes: STATUS_SCOPES.map(scope => ({
 				id: scope.id,
 				label: scope.label,
@@ -1184,30 +1185,30 @@ export function AgentHub<T extends AgentRecordLike>(
 			actions: [
 				{
 					id: "open",
-					label: "Open transcript",
+					label: tr("coda.ui.panel.openTranscript"),
 					keys: confirmKbd(),
 					primary: true,
 					disabled: selected ? undefined : true,
 				},
 				{
 					id: "revive",
-					label: "Revive",
+					label: tr("coda.ui.panel.revive"),
 					keys: ["r"],
 					disabled:
 						readOnly ??
 						(selected?.status === "parked" || selected?.status === "aborted"
 							? undefined
-							: "Only parked or killed agents can be revived"),
+							: tr("coda.ui.view.onlyParkedOrKilledAgentsCanBe")),
 				},
 				{
 					id: "kill",
-					label: "Kill",
+					label: tr("coda.ui.panel.kill"),
 					keys: ["x"],
 					danger: true,
 					disabled: readOnly ?? (selected ? undefined : true),
 				},
-				{ id: "view", label: "By parent", keys: ["t"], on: viewMode === "tree" },
-				{ id: "filter", label: "Filter", keys: ["/"] },
+				{ id: "view", label: tr("coda.ui.panel.byParent"), keys: ["t"], on: viewMode === "tree" },
+				{ id: "filter", label: tr("coda.ui.panel.filter"), keys: ["/"] },
 				closeAction(),
 			],
 			focus: "list",
@@ -1277,7 +1278,7 @@ export function AgentHub<T extends AgentRecordLike>(
 			task: agentTask(ref, session),
 			current: agentCurrent(ref, session, SEP),
 			retry: progress?.retryState
-				? `retry ${progress.retryState.attempt}/${progress.retryState.maxAttempts}`
+				? tr("coda.ui.view.retry", { arg0: String(progress.retryState.attempt), arg1: String(progress.retryState.maxAttempts) })
 				: undefined,
 			metrics,
 			parent: ref.parentId ?? MAIN_AGENT_ID,
@@ -1285,10 +1286,10 @@ export function AgentHub<T extends AgentRecordLike>(
 			registered: localDateTime(ref.createdAt),
 			readOnly: ref.kind === "advisor" || ref.history?.readOnly === true,
 			artifacts: [
-				...(artifacts?.outputPath ? [`Output ${shortenPath(artifacts.outputPath)}`] : []),
-				...(artifacts?.patchPath ? [`Patch ${shortenPath(artifacts.patchPath)}`] : []),
-				...(artifacts?.nestedPatchPaths ?? []).map(nested => `Nested patch ${shortenPath(nested)}`),
-				...(artifacts?.branchName ? [`Worktree branch ${artifacts.branchName}`] : []),
+				...(artifacts?.outputPath ? [tr("coda.ui.view.output", { arg0: String(shortenPath(artifacts.outputPath)) })] : []),
+				...(artifacts?.patchPath ? [tr("coda.ui.view.patch", { arg0: String(shortenPath(artifacts.patchPath)) })] : []),
+				...(artifacts?.nestedPatchPaths ?? []).map(nested => tr("coda.ui.view.nestedPatch", { arg0: String(shortenPath(nested)) })),
+				...(artifacts?.branchName ? [tr("coda.ui.view.worktreeBranch", { arg0: String(artifacts.branchName) })] : []),
 			],
 			recent: props.activity.recent(ref.id, Math.max(1, props.rows())).map(recentLine),
 		};
@@ -1340,7 +1341,7 @@ export function AgentHub<T extends AgentRecordLike>(
 
 	return (
 		<picker
-			title="Agents"
+			title={tr("coda.ui.panel.agents")}
 			subtitle={() => pickerProps().subtitle}
 			icon="users"
 			size="lg"

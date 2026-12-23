@@ -6,12 +6,13 @@
  * (Cancel) run. The terminal draws the step in a box (role look
  * `omp.mcpAddWizard`); see {@link MCPAddWizardModel}.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { computed, type JSXNode, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan, TspText, TspTone } from "@oh-my-pi/pi-wire";
 import { findNode, keyGlyph } from "../../styles/panels/common";
 import "../../styles/panels/mcp-add-wizard";
 import { ActionButton, feedField } from "./common";
-import { type MCPAddWizardModel, PHASE_AUTH, PHASES, type WizardStatus } from "./mcp-add-wizard-model";
+import { type MCPAddWizardModel, PHASE_AUTH, phaseLabels, type WizardStatus } from "./mcp-add-wizard-model";
 import { actionKeyId } from "../../keys/hints";
 
 const STATUS_ICON = {
@@ -77,7 +78,7 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 
 	const progress = () => (
 		<row key="progress" role="omp.mcpAdd.progress" gap="xs">
-			{PHASES.map((label, index) => (
+			{phaseLabels().map((label, index) => (
 				<col
 					key={label}
 					role="omp.mcpAdd.phase"
@@ -90,7 +91,7 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 					}}
 					title={() => (
 						rev(),
-						index === PHASE_AUTH && model.authSkipped(model.view.phase) ? "Auth · not needed" : undefined
+						index === PHASE_AUTH && model.authSkipped(model.view.phase) ? tr("coda.ui.view.authNotNeeded") : undefined
 					)}
 				>
 					<text text={label} />
@@ -187,15 +188,15 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 		const backKey = view.kind === "input" ? model.cancelKey : actionKeyId("tui.select.cancel", "escape");
 		const next =
 			view.kind === "input" || view.kind === "choice"
-				? "Continue"
+				? tr("coda.ui.view.continue")
 				: view.kind === "confirm"
-					? "Save server"
+					? tr("coda.ui.view.saveServer")
 					: undefined;
 		return (
 			<row key="actions" role="omp.actions" gap="sm" align="center">
-				<Button act="cancel" label="Cancel" keys={named ? backKey : "ctrl+c"} />
+				<Button act="cancel" label={tr("coda.ui.panel.cancel")} keys={named ? backKey : "ctrl+c"} />
 				<spacer grow={1} />
-				{!named && <Button act="back" label={view.kind === "async" ? view.back : "Back"} keys={backKey} />}
+				{!named && <Button act="back" label={view.kind === "async" ? view.back : tr("coda.ui.panel.back2")} keys={backKey} />}
 				{next && (
 					<Button
 						act="next"
@@ -214,13 +215,13 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 
 	const head = () => {
 		const view = model.view;
-		const title = view.kind === "confirm" ? "Review and save" : view.title;
-		const lead = view.kind === "confirm" ? "omp connects to the server as soon as it is saved." : view.lead;
+		const title = view.kind === "confirm" ? tr("coda.ui.view.reviewAndSave") : view.title;
+		const lead = view.kind === "confirm" ? tr("coda.ui.view.ompConnectsToTheServerAsSoon") : view.lead;
 		return (
 			<col key="head" role="omp.mcpAdd.head" gap="xs">
 				<row gap="sm" align="center">
 					<text role="omp.mcpAdd.title" wrap="word" text={title} />
-					{view.kind === "input" && view.optional && <text role="omp.mcpAdd.tag" text="Optional" />}
+					{view.kind === "input" && view.optional && <text role="omp.mcpAdd.tag" text={tr("coda.ui.view.optional")} />}
 				</row>
 				{lead && <text role="omp.mcpAdd.lead" wrap="word" text={lead} />}
 			</col>

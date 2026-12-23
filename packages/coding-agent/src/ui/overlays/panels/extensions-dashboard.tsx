@@ -6,6 +6,7 @@
  * Close actions. The terminal draws it as a box (role look
  * `omp.extensions`); the list and the inspector also draw alone.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as os from "node:os";
 import type { JSXNode, UiNode } from "@oh-my-pi/pi-tui";
 import type { TspPickerAction, TspPickerScope, TspSpan, TspText } from "@oh-my-pi/pi-wire";
@@ -92,10 +93,10 @@ export function inspectorPreview(
 ): JSXNode[] {
 	const ext = inspector.extension;
 	if (!ext)
-		return [<text wrap="word" scroll={scroll} spans={[{ s: "muted", t: "Select an extension to view details" }]} />];
+		return [<text wrap="word" scroll={scroll} spans={[{ s: "muted", t: tr("coda.ui.panel.selectAnExtensionToViewDetails") }]} />];
 	const expanded = inspector.expanded;
 	const more = (hidden: number, noun: string) => (
-		<text spans={[{ s: "dim", t: `… ${hidden} more ${noun} (${expandGlyph} to expand)` }]} />
+		<text spans={[{ s: "dim", t: tr("coda.ui.panel.moreToExpand", { arg0: String(hidden), arg1: String(noun), arg2: String(expandGlyph) }) }]} />
 	);
 	const shortText = (value: string | undefined, key: string) => {
 		const cleaned = sanitizeDisplayField(value);
@@ -110,7 +111,7 @@ export function inspectorPreview(
 	};
 	const paramsNode = (list: ToolParam[]) =>
 		list.length === 0 ? (
-			<text spans={[{ s: "dim", t: "(no arguments)" }]} />
+			<text spans={[{ s: "dim", t: tr("coda.ui.panel.noArguments") }]} />
 		) : (
 			<kv
 				items={list.map(param => ({
@@ -139,7 +140,7 @@ export function inspectorPreview(
 				{expanded || list.length <= INLINE_ARGS ? (
 					paramsNode(list)
 				) : (
-					<text spans={[{ s: "dim", t: `${list.length} args (${expandGlyph} to expand)` }]} />
+					<text spans={[{ s: "dim", t: tr("coda.ui.panel.argsToExpand", { arg0: String(list.length), arg1: String(expandGlyph) }) }]} />
 				)}
 			</col>
 		);
@@ -160,7 +161,7 @@ export function inspectorPreview(
 		const shown = items.slice(0, expanded ? items.length : LIST_ITEMS).map(item => sanitizeDisplayText(item));
 		const spans: TspSpan[] = [{ s: "accent", t: shown.join("\n") }];
 		if (items.length > shown.length)
-			spans.push({ s: "dim", t: `\n… ${items.length - shown.length} more (${expandGlyph} to expand)` });
+			spans.push({ s: "dim", t: tr("coda.ui.panel.moreToExpand2", { arg0: String(items.length - shown.length), arg1: String(expandGlyph) }) });
 		return spans;
 	};
 
@@ -181,7 +182,7 @@ export function inspectorPreview(
 					isDiscoveredMcpServer(ext.raw) && ext.raw.command
 						? shortenPath(sanitizeDisplayText(ext.raw.command), os.homedir())
 						: undefined;
-				config = [["Command", command ? [{ s: "mono", t: command }] : undefined]];
+				config = [[tr("coda.ui.panel.command"), command ? [{ s: "mono", t: command }] : undefined]];
 				break;
 			}
 			const snap = isDiscoveredMcpServer(ext.raw)
@@ -190,7 +191,7 @@ export function inspectorPreview(
 			const state: MCPConnectionHealth = snap?.health ?? "disconnected";
 			runtime = [
 				[
-					"Health",
+					tr("coda.ui.view.health"),
 					[
 						{ s: MCP_HEALTH_STYLE[state], t: `${glyph(MCP_HEALTH_GLYPH[state])} ${mcpHealthLabel(state)}` },
 						{ s: "muted", t: `  ${snap?.transport ?? "stdio"}` },
@@ -199,7 +200,7 @@ export function inspectorPreview(
 			];
 			if (snap?.implementationName) {
 				runtime.push([
-					"Server",
+					tr("coda.ui.view.server"),
 					[
 						{
 							s: "dim",
@@ -207,7 +208,7 @@ export function inspectorPreview(
 						},
 					],
 				]);
-				if (snap.websiteUrl) runtime.push(["Website", [{ s: "dim", t: snap.websiteUrl, href: snap.websiteUrl }]]);
+				if (snap.websiteUrl) runtime.push([tr("coda.ui.view.website"), [{ s: "dim", t: snap.websiteUrl, href: snap.websiteUrl }]]);
 			}
 			health = true;
 			title = snap?.title;
@@ -225,10 +226,10 @@ export function inspectorPreview(
 			if (snap && snap.resources.length > 0) sections.push(nameList("Resources", snap.resources));
 			if (snap && snap.prompts.length > 0) sections.push(nameList("Prompts", snap.prompts));
 			config = [
-				["Command", snap?.command ? [{ s: "mono", t: shortenPath(snap.command, os.homedir()) }] : undefined],
-				["URL", snap?.url ? [{ s: "mono", t: snap.url, href: snap.url }] : undefined],
-				["Args", snap?.args?.length ? [{ s: "mono dim", t: snap.args.join(" ") }] : undefined],
-				["Env vars", snap && snap.envCount > 0 ? [{ s: "dim", t: `${snap.envCount} defined` }] : undefined],
+				[tr("coda.ui.panel.command"), snap?.command ? [{ s: "mono", t: shortenPath(snap.command, os.homedir()) }] : undefined],
+				[tr("coda.ui.view.url"), snap?.url ? [{ s: "mono", t: snap.url, href: snap.url }] : undefined],
+				[tr("coda.ui.view.args"), snap?.args?.length ? [{ s: "mono dim", t: snap.args.join(" ") }] : undefined],
+				[tr("coda.ui.view.envVars"), snap && snap.envCount > 0 ? [{ s: "dim", t: tr("coda.ui.panel.defined", { arg0: String(snap.envCount) }) }] : undefined],
 			];
 			break;
 		}
@@ -252,7 +253,7 @@ export function inspectorPreview(
 			const data = ruleData(ext, inspector.source);
 			description = data.description;
 			const applies: Pair[] = [
-				["always", data.alwaysApply ? [{ s: "accent", t: "always" }] : undefined],
+				["always", data.alwaysApply ? [{ s: "accent", t: tr("coda.ui.panel.always") }] : undefined],
 				["globs", data.globs?.join(", ")],
 				["condition", list(data.condition)],
 				["ast", list(data.astCondition)],
@@ -265,11 +266,11 @@ export function inspectorPreview(
 					{hasFacts(applies) ? (
 						<Facts pairs={applies} />
 					) : (
-						<text spans={[{ s: "dim", t: "(no apply conditions)" }]} />
+						<text spans={[{ s: "dim", t: tr("coda.ui.panel.noApplyConditions") }]} />
 					)}
 				</Section>,
 			];
-			preview = { heading: "Rule", text: data.content };
+			preview = { heading: tr("coda.ui.panel.rule"), text: data.content };
 			break;
 		}
 		case "skill": {
@@ -277,14 +278,14 @@ export function inspectorPreview(
 			description = data.description;
 			if (data.hidden)
 				runtime = [
-					["Visibility", [{ s: "warning", t: "hidden" }, { t: "  omitted from the system-prompt skill list" }]],
+					[tr("coda.ui.view.visibility"), [{ s: "warning", t: tr("coda.ui.panel.hidden") }, { t: tr("coda.ui.panel.omittedFromTheSystemPromptSkillList") }]],
 				];
 			const surface: Pair[] = [
-				["apply", data.alwaysApply ? [{ s: "accent", t: "always apply" }] : undefined],
+				["apply", data.alwaysApply ? [{ s: "accent", t: tr("coda.ui.panel.alwaysApply") }] : undefined],
 				["globs", data.globs?.join(", ")],
 			];
 			if (hasFacts(surface)) sections = [<Facts nodeKey="surface" pairs={surface} />];
-			preview = { heading: "Instruction", text: data.content };
+			preview = { heading: tr("coda.ui.panel.instruction"), text: data.content };
 			break;
 		}
 		case "slash-command": {
@@ -297,10 +298,10 @@ export function inspectorPreview(
 				<Section head="Invocation">
 					<text spans={[{ s: "accent mono", t: `/${sanitizeDisplayText(ext.name)}` }]} />
 					{hasFacts(hint) && <Facts pairs={hint} />}
-					{data.usesArguments && <text spans={[{ s: "dim", t: "accepts $ARGUMENTS" }]} />}
+					{data.usesArguments && <text spans={[{ s: "dim", t: tr("coda.ui.panel.acceptsARGUMENTS") }]} />}
 				</Section>,
 			];
-			preview = { heading: "Template", text: data.body };
+			preview = { heading: tr("coda.ui.panel.template"), text: data.body };
 			break;
 		}
 		case "hook": {
@@ -314,7 +315,7 @@ export function inspectorPreview(
 		}
 		case "prompt":
 		case "context-file":
-			preview = { heading: ext.kind === "prompt" ? "Prompt" : "Preview", text: contentData(ext).content };
+			preview = { heading: ext.kind === "prompt" ? tr("coda.ui.view.prompt") : tr("coda.ui.view.preview"), text: contentData(ext).content };
 			break;
 		case "instruction": {
 			const data = contentData(ext);
@@ -324,7 +325,7 @@ export function inspectorPreview(
 						<Facts pairs={[["files", data.applyTo]]} />
 					</Section>,
 				];
-			preview = { heading: "Instruction", text: data.content };
+			preview = { heading: tr("coda.ui.panel.instruction"), text: data.content };
 			break;
 		}
 		default:
@@ -338,14 +339,14 @@ export function inspectorPreview(
 
 	const name = sanitizeDisplayLine(ext.displayName);
 	const subtitle = sanitizeDisplayLineField(title);
-	const level = ext.source.level === "user" ? "User" : ext.source.level === "project" ? "Project" : "Native";
+	const level = ext.source.level === "user" ? tr("coda.ui.view.user") : ext.source.level === "project" ? tr("coda.ui.view.project") : tr("coda.ui.notice.native");
 	const filePath = sanitizeDisplayText(ext.path);
 	const facts: Pair[] = [
 		...runtime,
-		["Status", health && ext.state === "active" ? undefined : status(ext, glyph)],
-		["Origin", `via ${sanitizeDisplayLine(ext.source.providerName)} (${level})`],
+		[tr("coda.ui.panel.status"), health && ext.state === "active" ? undefined : status(ext, glyph)],
+		[tr("coda.ui.view.origin"), tr("coda.ui.view.via", { arg0: String(sanitizeDisplayLine(ext.source.providerName)), arg1: String(level) })],
 		[
-			"Path",
+			tr("coda.ui.view.path"),
 			[
 				{
 					s: "path dim",
@@ -365,7 +366,7 @@ export function inspectorPreview(
 	];
 	if (preview) {
 		if (!preview.text)
-			out.push(<Section head={preview.heading}>{<text spans={[{ s: "dim", t: "(empty)" }]} />}</Section>);
+			out.push(<Section head={preview.heading}>{<text spans={[{ s: "dim", t: tr("coda.ui.panel.empty") }]} />}</Section>);
 		else {
 			const lines = sanitizeDisplayText(preview.text).split("\n");
 			const cut = !expanded && lines.length > PREVIEW_LINES;
@@ -415,7 +416,7 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 	const root = (
 		<picker
 			term={() => ({ role: "omp.extensions", dashboard: model, rev: rev() })}
-			title="Extension Control Center"
+			title={tr("coda.ui.panel.extensionControlCenter")}
 			icon="extension"
 			noun="extensions"
 			size="lg"
@@ -423,11 +424,11 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 			preview="side"
 			query={() => (rev(), model.list.rev(), model.list.search.text)}
 			cursor={() => (rev(), model.list.rev(), model.list.search.cursor)}
-			placeholder="Search extensions…"
+			placeholder={tr("coda.ui.panel.searchExtensions")}
 			scopes={() => {
 				rev();
 				return model.tabs.map((tab): TspPickerScope => {
-					if (tab.id === "all") return { id: tab.id, label: "All", icon: "extension", count: tab.count };
+					if (tab.id === "all") return { id: tab.id, label: tr("coda.ui.panel.all2"), icon: "extension", count: tab.count };
 					const emptyEnabled = tab.count === 0 && tab.enabled;
 					return {
 						id: tab.id,
@@ -436,7 +437,7 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 						count: tab.count,
 						group: "Providers",
 						dot: !tab.enabled ? "muted" : emptyEnabled ? "warning" : "success",
-						disabled: emptyEnabled ? "No extensions" : undefined,
+						disabled: emptyEnabled ? tr("coda.ui.view.noExtensions") : undefined,
 					};
 				});
 			}}
@@ -447,7 +448,7 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 			hits={() => view().hits}
 			selected={() => view().selected}
 			total={() => (rev(), model.tabFiltered.length)}
-			empty="No extensions found for this provider."
+			empty={tr("coda.ui.panel.noExtensionsFoundForThisProvider")}
 			actions={() => {
 				rev();
 				model.list.rev();
@@ -457,19 +458,19 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 				return [
 					{
 						id: "toggle",
-						label: "Toggle",
+						label: tr("coda.ui.panel.toggle"),
 						keys: ["space"],
 						primary: true,
 						on: selected?.on,
-						disabled: selected ? selected.blocked : "Select an extension",
+						disabled: selected ? selected.blocked : tr("coda.ui.view.selectAnExtension"),
 					},
 					{
 						id: "expand",
-						label: expanded ? "Collapse" : "Expand",
+						label: expanded ? tr("coda.ui.view.collapse") : tr("coda.ui.notice.expand"),
 						keys: model.expandKey.split("+"),
 						on: expanded,
 					},
-					pickerAction("close", "Close", interruptKbd(), { end: true }),
+					pickerAction("close", tr("coda.ui.panel.close"), interruptKbd(), { end: true }),
 				] satisfies TspPickerAction[];
 			}}
 			focus="list"

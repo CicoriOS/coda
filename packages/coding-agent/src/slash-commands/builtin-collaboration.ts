@@ -26,11 +26,11 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 		acpDescription: "Toggle advisor",
 		acpInputHint: "[on|off|status|dump [raw]|configure]",
 		subcommands: [
-			{ name: "on", description: "Enable the advisor" },
-			{ name: "off", description: "Disable the advisor" },
-			{ name: "status", description: "Show advisor status" },
-			{ name: "dump", description: "Copy the advisor's transcript to clipboard", usage: "[raw]" },
-			{ name: "configure", description: "Open the advisor configuration editor (TUI)" },
+			{ name: "on", get description() { return t("coda.ui.slash.enableTheAdvisor"); } },
+			{ name: "off", get description() { return t("coda.ui.slash.disableTheAdvisor"); } },
+			{ name: "status", get description() { return t("coda.ui.slash.showAdvisorStatus"); } },
+			{ name: "dump", get description() { return t("coda.ui.slash.copyTheAdvisorSTranscriptToClipboard"); }, usage: "[raw]" },
+			{ name: "configure", get description() { return t("coda.ui.slash.openTheAdvisorConfigurationEditorTUI"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -90,11 +90,11 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 				const active = runtime.ctx.session.toggleAdvisorEnabled();
 				const configured = runtime.ctx.session.isAdvisorEnabled();
 				if (active) {
-					runtime.ctx.showStatus("Advisor enabled.");
+					runtime.ctx.showStatus(t("coda.ui.slash.advisorEnabled"));
 				} else if (configured) {
-					runtime.ctx.showStatus("Advisor setting enabled, but no model is assigned to the 'advisor' role.");
+					runtime.ctx.showStatus(t("coda.ui.slash.advisorSettingEnabledButNoModelIs"));
 				} else {
-					runtime.ctx.showStatus("Advisor disabled.");
+					runtime.ctx.showStatus(t("coda.ui.slash.advisorDisabled"));
 				}
 				refreshStatusLine(runtime.ctx);
 				clearSubmittedText(runtime);
@@ -111,7 +111,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			}
 			if (verb === "off") {
 				runtime.ctx.session.setAdvisorEnabled(false);
-				runtime.ctx.showStatus("Advisor disabled.");
+				runtime.ctx.showStatus(t("coda.ui.slash.advisorDisabled"));
 				refreshStatusLine(runtime.ctx);
 				clearSubmittedText(runtime);
 				return;
@@ -132,7 +132,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus("Usage: /advisor [on|off|status|dump [raw]|configure]");
+			runtime.ctx.showStatus(t("coda.ui.slash.usageAdvisorOnOffStatusDumpRaw"));
 			clearSubmittedText(runtime);
 		},
 	},
@@ -220,7 +220,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			const { verb } = parseSubcommand(command.args);
 			if (verb === "all") await runtime.ctx.handleDumpAllCommand();
 			else if (verb === "anon") await runtime.ctx.handleDumpAnonCommand();
-			else if (verb) runtime.ctx.showStatus("Usage: /dump [all|anon]");
+			else if (verb) runtime.ctx.showStatus(t("coda.ui.slash.usageDumpAllAnon"));
 			else await runtime.ctx.handleDumpCommand();
 			clearSubmittedText(runtime);
 		},
@@ -234,8 +234,8 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 		get description() { return t("coda.cmd.collaboration.browser"); },
 		acpInputHint: "[headless|visible]",
 		subcommands: [
-			{ name: "headless", description: "Switch to headless mode" },
-			{ name: "visible", description: "Switch to visible mode" },
+			{ name: "headless", get description() { return t("coda.ui.slash.switchToHeadlessMode"); } },
+			{ name: "visible", get description() { return t("coda.ui.slash.switchToVisibleMode"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -271,7 +271,7 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 			const current = cfgBrowserHeadless.get(settings);
 			let next = current;
 			if (!cfgBrowserEnabled.get(settings)) {
-				runtime.ctx.showWarning("Browser capability is disabled (enable in settings)");
+				runtime.ctx.showWarning(t("coda.ui.slash.browserCapabilityIsDisabledEnableInSettings"));
 				clearSubmittedText(runtime);
 				return;
 			}
@@ -282,7 +282,7 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 			} else if (arg === "visible" || arg === "show" || arg === "headful") {
 				next = false;
 			} else {
-				runtime.ctx.showStatus("Usage: /browser [headless|visible]");
+				runtime.ctx.showStatus(t("coda.ui.slash.usageBrowserHeadlessVisible"));
 				clearSubmittedText(runtime);
 				return;
 			}
@@ -290,11 +290,11 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 			try {
 				await applyBrowserModeChange(next);
 			} catch (error) {
-				runtime.ctx.showWarning(`Failed to apply the browser mode: ${errorMessage(error)}`);
+				runtime.ctx.showWarning(t("coda.ui.slash.failedToApplyTheBrowserMode", { arg0: String(errorMessage(error)) }));
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus(`Browser mode: ${next ? "headless" : "visible"}`);
+			runtime.ctx.showStatus(t("coda.ui.slash.browserMode", { arg0: String(next ? t("coda.ui.state.headless") : t("coda.ui.state.visible")) }));
 			clearSubmittedText(runtime);
 		},
 	},
@@ -313,36 +313,36 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 			if (arg === "code") {
 				const block = extractLastCodeBlock(runtime.ctx.viewSession.messages);
 				if (!block) {
-					runtime.ctx.showStatus("No code block to copy.");
+					runtime.ctx.showStatus(t("coda.ui.slash.noCodeBlockToCopy"));
 					clearSubmittedText(runtime);
 					return;
 				}
 				await copyToClipboard(block.code);
-				runtime.ctx.showStatus("Copied code block to clipboard");
+				runtime.ctx.showStatus(t("coda.ui.slash.copiedCodeBlockToClipboard"));
 				clearSubmittedText(runtime);
 				return;
 			}
 			if (arg === "cmd" || arg === "command") {
 				const lastCommand = extractLastCommand(runtime.ctx.viewSession.messages);
 				if (!lastCommand) {
-					runtime.ctx.showStatus("No command to copy.");
+					runtime.ctx.showStatus(t("coda.ui.slash.noCommandToCopy"));
 					clearSubmittedText(runtime);
 					return;
 				}
 				await copyToClipboard(lastCommand.code);
-				runtime.ctx.showStatus(`Copied ${lastCommand.kind === "bash" ? "bash command" : "eval code"} to clipboard`);
+				runtime.ctx.showStatus(t("coda.ui.notice.copiedToClipboard", { arg0: String(lastCommand.kind === "bash" ? "bash command" : "eval code") }));
 				clearSubmittedText(runtime);
 				return;
 			}
 			if (arg === "link" || arg === "url") {
 				const link = extractLastLink(runtime.ctx.viewSession.messages);
 				if (!link) {
-					runtime.ctx.showStatus("No link to copy.");
+					runtime.ctx.showStatus(t("coda.ui.slash.noLinkToCopy"));
 					clearSubmittedText(runtime);
 					return;
 				}
 				await copyToClipboard(link.href);
-				runtime.ctx.showStatus("Copied link to clipboard");
+				runtime.ctx.showStatus(t("coda.ui.slash.copiedLinkToClipboard"));
 				clearSubmittedText(runtime);
 				return;
 			}
@@ -351,11 +351,11 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 				const localRoot = runtime.ctx.session.localRoot;
 				await fs.mkdir(localRoot, { recursive: true });
 				await copyToClipboard(localRoot);
-				runtime.ctx.showStatus(`Copied ${shortenPath(localRoot)} to clipboard`);
+				runtime.ctx.showStatus(t("coda.ui.notice.copiedToClipboard", { arg0: String(shortenPath(localRoot)) }));
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus("Usage: /copy [code|cmd|link|local]");
+			runtime.ctx.showStatus(t("coda.ui.slash.usageCopyCodeCmdLinkLocal"));
 			clearSubmittedText(runtime);
 		},
 	},
@@ -368,19 +368,19 @@ export const BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS: ReadonlyArray<SlashComman
 			const arg = command.args.trim().toLowerCase();
 			if (arg && arg !== "link" && arg !== "url") {
 				runtime.ctx.showStatus(
-					`Usage: /open [link]  (pick a specific link: /copy, ${formatKeyHint("right")} blocks, ${formatKeyHint("o")})`,
+					t("coda.ui.slash.usageOpenLinkPickASpecificLink", { arg0: String(formatKeyHint("right")), arg1: String(formatKeyHint("o")) }),
 				);
 				clearSubmittedText(runtime);
 				return;
 			}
 			const link = extractLastLink(runtime.ctx.session.messages);
 			if (!link) {
-				runtime.ctx.showStatus("No link to open.");
+				runtime.ctx.showStatus(t("coda.ui.slash.noLinkToOpen"));
 				clearSubmittedText(runtime);
 				return;
 			}
 			openPath(link.href);
-			runtime.ctx.showStatus(`Opening ${link.href}`);
+			runtime.ctx.showStatus(t("coda.ui.slash.opening", { arg0: String(link.href) }));
 			clearSubmittedText(runtime);
 		},
 	},

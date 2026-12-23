@@ -13,6 +13,7 @@
  * blocks (`./transcript-turns`; ^O expands them), the outlined turn boxed, or
  * the turn's blocks in its place once descended.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { type Accessor, batch, computed, type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
 import { lexMarkdown } from "@oh-my-pi/pi-tui/text/markdown/lexer";
@@ -179,7 +180,7 @@ function markdownBlocks(text: string, entry: TranscriptEntryLike): CopyBlock[] {
 			if (top && token.type === "code" && token.codeBlockStyle !== "indented") {
 				const lang = (token.lang ?? "").trim();
 				blocks.push({
-					label: lang ? `${lang} code` : "code",
+					label: lang ? tr("coda.ui.view.code", { arg0: String(lang) }) : "code",
 					content: token.text ?? "",
 					entry,
 					kind: "code",
@@ -188,7 +189,7 @@ function markdownBlocks(text: string, entry: TranscriptEntryLike): CopyBlock[] {
 				continue;
 			}
 			if (top && token.type === "blockquote") {
-				blocks.push({ label: "quote", content: (token.text ?? "").replace(/\n+$/, ""), entry, kind: "quote" });
+				blocks.push({ label: tr("coda.ui.panel.quote"), content: (token.text ?? "").replace(/\n+$/, ""), entry, kind: "quote" });
 				walk(token.tokens, false);
 				continue;
 			}
@@ -196,7 +197,7 @@ function markdownBlocks(text: string, entry: TranscriptEntryLike): CopyBlock[] {
 				seen.add(token.href);
 				const label = (token.text ?? "").replace(/\s+/g, " ").trim() || token.href;
 				links.push({
-					label: label !== token.href ? `link · ${label}` : "link",
+					label: label !== token.href ? tr("coda.ui.view.link", { arg0: String(label) }) : "link",
 					content: token.href,
 					entry,
 					href: token.href,
@@ -231,7 +232,7 @@ export function collectBlocks(target: Target): CopyBlock[] {
 				const command = commandFromToolCall(part);
 				if (command)
 					blocks.push({
-						label: command.kind === "bash" ? "bash command" : "eval code",
+						label: command.kind === "bash" ? tr("coda.ui.view.bashCommand") : tr("coda.ui.panel.evalCode"),
 						content: command.code,
 						entry,
 						kind: "command",
@@ -242,13 +243,13 @@ export function collectBlocks(target: Target): CopyBlock[] {
 			if (message.isError !== true && replyCalls.has(message.toolCallId)) continue;
 			for (const reply of toolResultReplies(message.details)) blocks.push(...markdownBlocks(reply, entry));
 			const text = toolResultText(entry);
-			if (text) blocks.push({ label: `${message.toolName} result`, content: text, entry });
+			if (text) blocks.push({ label: tr("coda.ui.panel.result", { arg0: String(message.toolName) }), content: text, entry });
 		} else if (message.role === "bashExecution") {
-			blocks.push({ label: "command", content: message.command, entry, language: "bash" });
-			if (message.output.trim()) blocks.push({ label: "output", content: message.output, entry });
+			blocks.push({ label: tr("coda.ui.panel.command2"), content: message.command, entry, language: "bash" });
+			if (message.output.trim()) blocks.push({ label: tr("coda.ui.panel.output"), content: message.output, entry });
 		} else if (message.role === "pythonExecution") {
-			blocks.push({ label: "eval code", content: message.code, entry, language: "python" });
-			if (message.output.trim()) blocks.push({ label: "output", content: message.output, entry });
+			blocks.push({ label: tr("coda.ui.panel.evalCode"), content: message.code, entry, language: "python" });
+			if (message.output.trim()) blocks.push({ label: tr("coda.ui.panel.output"), content: message.output, entry });
 		}
 	}
 	return blocks;
@@ -260,43 +261,43 @@ export function targetCopy(target: Target, blocks: readonly CopyBlock[]): { cont
 	const message = transcriptEntryMessage(entry);
 	switch (message?.role) {
 		case "user":
-			return { content: textContent(message.content as never, "\n"), label: "user message" };
+			return { content: textContent(message.content as never, "\n"), label: tr("coda.ui.panel.userMessage") };
 		case "assistant": {
 			const text = turnProse(target);
-			if (text) return { content: text, label: "assistant message" };
+			if (text) return { content: text, label: tr("coda.ui.panel.assistantMessage") };
 			break;
 		}
 		case "toolResult": {
 			const content = [...toolResultReplies(message.details), toolResultText(entry)]
 				.filter(part => part.trim())
 				.join("\n\n");
-			if (content) return { content, label: `${message.toolName} result` };
+			if (content) return { content, label: tr("coda.ui.panel.result", { arg0: String(message.toolName) }) };
 			break;
 		}
 		case "bashExecution":
 			return {
 				content: [message.command, message.output].filter(part => part.trim()).join("\n"),
-				label: "bash execution",
+				label: tr("coda.ui.panel.bashExecution"),
 			};
 		case "pythonExecution":
 			return {
 				content: [message.code, message.output].filter(part => part.trim()).join("\n"),
-				label: "eval execution",
+				label: tr("coda.ui.panel.evalExecution"),
 			};
 		case "compactionSummary":
 		case "branchSummary":
-			return { content: message.summary, label: "summary" };
+			return { content: message.summary, label: tr("coda.ui.panel.summary") };
 		case "custom":
 		case "hookMessage": {
 			// A user-invoked skill/collab prompt copies as what the user typed, not the expanded body.
 			const draft = message.role === "custom" ? userTurnDraft(entry) : undefined;
-			if (draft?.trim()) return { content: draft, label: "user message" };
+			if (draft?.trim()) return { content: draft, label: tr("coda.ui.panel.userMessage") };
 			const content = textContent(message.content as never, "\n");
-			if (content.trim()) return { content, label: "message" };
+			if (content.trim()) return { content, label: tr("coda.ui.panel.message") };
 			break;
 		}
 	}
-	return { content: blocks.map(block => block.content).join("\n\n"), label: "turn content" };
+	return { content: blocks.map(block => block.content).join("\n\n"), label: tr("coda.ui.panel.turnContent") };
 }
 
 /** Everything a turn (`entries`: its entry and folded tool results) says, lowercased: its text, commands and tool output. */
@@ -351,7 +352,7 @@ function timelineItem(target: Target): TspPickerItem {
 		};
 	}
 	if (message?.role === "toolResult")
-		return { id, label: `${message.toolName} result`, node: "tool", role: `omp.tool.${message.toolName}` };
+		return { id, label: tr("coda.ui.panel.result", { arg0: String(message.toolName) }), node: "tool", role: `omp.tool.${message.toolName}` };
 	return { id, label: id, node: "marker" };
 }
 
@@ -359,7 +360,7 @@ function blockCaption(block: CopyBlock): string {
 	if (block.href || block.kind === "quote") return block.label;
 	const lines = block.content.split("\n").length;
 	const kind = block.kind === "code" ? (block.language ?? "code") : block.label;
-	return `${kind} · ${lines} line${lines === 1 ? "" : "s"}`;
+	return tr("coda.ui.panel.lines", { arg0: String(kind), arg1: String(lines) });
 }
 
 function blockBody(block: CopyBlock): JSXNode {
@@ -370,7 +371,7 @@ function blockBody(block: CopyBlock): JSXNode {
 	return (
 		<col gap="xs">
 			<code text={lines.slice(0, PREVIEW_BLOCK_LINES).join("\n")} lang={block.language} wrap={true} />
-			<text spans={[{ t: `… +${lines.length - PREVIEW_BLOCK_LINES} more lines`, s: "dim" }]} />
+			<text spans={[{ t: tr("coda.ui.panel.moreLines", { arg0: String(lines.length - PREVIEW_BLOCK_LINES) }), s: "dim" }]} />
 		</col>
 	);
 }
@@ -383,7 +384,7 @@ function terminalBlockBody(block: CopyBlock): JSXNode {
 		<>
 			<code text={lines.slice(0, TERMINAL_BLOCK_LINES).join("\n")} lang={block.language} wrap={true} />
 			{lines.length > TERMINAL_BLOCK_LINES && (
-				<text spans={[{ t: `… +${lines.length - TERMINAL_BLOCK_LINES} more lines`, s: "dim" }]} />
+				<text spans={[{ t: tr("coda.ui.panel.moreLines", { arg0: String(lines.length - TERMINAL_BLOCK_LINES) }), s: "dim" }]} />
 			)}
 		</>
 	);
@@ -417,7 +418,7 @@ function previewSection(
 
 /** Preview of a turn's text: prose as markdown, command and tool output as a plain code block. */
 export function turnPreview(target: Target, content: string): JSXNode {
-	if (!content.trim()) return <text spans={[{ t: "(no text)", s: "muted" }]} />;
+	if (!content.trim()) return <text spans={[{ t: tr("coda.ui.panel.noText"), s: "muted" }]} />;
 	const message = transcriptEntryMessage(target.entries[0]!);
 	switch (message?.role) {
 		case "assistant":
@@ -596,9 +597,9 @@ export function CopySelector(props: CopySelectorProps): JSXNode {
 		const at = blockAt();
 		const focused = at === undefined ? undefined : blocks[at];
 		const out = [pickerAction("pick", `${action[0]!.toUpperCase()}${action.slice(1)}`, "enter", { primary: true })];
-		if (at === undefined && blocks.length > 0) out.push(pickerAction("blocks", "Blocks", "right"));
-		if (focused?.href && props.onOpen) out.push(pickerAction("open-link", "Open link", "o"));
-		if (at === undefined && truncated()) out.push(pickerAction("earlier", "Earlier turns", "a"));
+		if (at === undefined && blocks.length > 0) out.push(pickerAction("blocks", tr("coda.ui.view.blocks"), "right"));
+		if (focused?.href && props.onOpen) out.push(pickerAction("open-link", tr("coda.ui.view.openLink"), "o"));
+		if (at === undefined && truncated()) out.push(pickerAction("earlier", tr("coda.ui.view.earlierTurns"), "a"));
 		out.push(at !== undefined ? closeAction("Back") : closeAction());
 		return out;
 	};
@@ -612,7 +613,7 @@ export function CopySelector(props: CopySelectorProps): JSXNode {
 			out.push(
 				previewSection(
 					"whole",
-					"Whole message",
+					tr("coda.ui.view.wholeMessage"),
 					turnPreview(current, whole.content),
 					whole.content,
 					false,
@@ -655,7 +656,7 @@ export function CopySelector(props: CopySelectorProps): JSXNode {
 							blocks: blocks.map((block, index) => {
 								const lines = block.content.split("\n");
 								return {
-									caption: `${block.label} · ${lines.length} line${lines.length === 1 ? "" : "s"}`,
+									caption: tr("coda.ui.panel.lines", { arg0: String(block.label), arg1: String(lines.length) }),
 									body: views.nodes(`${current.turnId}/b${index}`, () => terminalBlockBody(block)),
 									focused: index === at,
 									link: block.href !== undefined,
@@ -677,8 +678,8 @@ export function CopySelector(props: CopySelectorProps): JSXNode {
 
 	return (
 		<picker
-			title={props.title ?? "Copy"}
-			subtitle={props.title ? undefined : "Pick what to put on the clipboard"}
+			title={props.title ?? tr("coda.ui.view.copy2")}
+			subtitle={props.title ? undefined : tr("coda.ui.view.pickWhatToPutOnTheClipboard")}
 			icon="clipboard"
 			noun="turns"
 			size="lg"
@@ -689,7 +690,7 @@ export function CopySelector(props: CopySelectorProps): JSXNode {
 			items={items}
 			selected={() => target()?.turnId ?? null}
 			total={() => targets().length}
-			empty="Nothing to copy"
+			empty={tr("coda.ui.panel.nothingToCopy")}
 			focus={() => (blockAt() !== undefined ? "preview" : "list")}
 			actions={actions}
 			term={term}

@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { type AgentLifecycleApi, AgentLifecycleManager } from "../../registry/agent-lifecycle";
@@ -198,7 +199,7 @@ export class SessionFocusController {
 		const dead = event.type === "status_changed" && (event.ref.status === "parked" || event.ref.status === "aborted");
 		if (!gone && !dead) return;
 		void this.#detachToMain().then(() => {
-			this.ctx.showStatus(`Agent ${event.ref.id} is ${gone ? "gone" : event.ref.status}; returned to main session`);
+			this.ctx.showStatus(tr("coda.ui.notice.agentIsReturnedToMainSession", { arg0: String(event.ref.id), arg1: String(gone ? tr("coda.ui.state.gone") : event.ref.status) }));
 		});
 	}
 

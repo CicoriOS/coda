@@ -188,7 +188,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 	})();
 
 	const browser = pickerBrowser(source, options.currentContextTokens, () =>
-		roleMode() ? `  No quick roles in the ${cycleKey} cycle` : undefined,
+		roleMode() ? tr("coda.ui.view.noQuickRolesInTheCycle", { arg0: String(cycleKey) }) : undefined,
 	);
 
 	const mode = (): Mode => (taskMode() ? "task" : roleMode() ? "role" : "session");
@@ -493,11 +493,11 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 				const error = configError();
 				return error ? [{ s: "error", t: error }] : undefined;
 			}}
-			empty={() => (mode() === "role" ? `No quick roles in the ${cycleKey} cycle` : tr("coda.models.empty"))}
+			empty={() => (mode() === "role" ? tr("coda.ui.view.noQuickRolesInTheCycle2", { arg0: String(cycleKey) }) : tr("coda.models.empty"))}
 			actions={() =>
 				taskKey !== undefined && mode() !== "role"
 					? [
-							pickerAction("task", "Task / Main", taskKey.split("+"), {
+							pickerAction("task", tr("coda.ui.view.taskMain"), taskKey.split("+"), {
 								on: mode() === "task",
 								head: true,
 								icon: "users",

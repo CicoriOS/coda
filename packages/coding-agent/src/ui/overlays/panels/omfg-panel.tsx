@@ -8,6 +8,7 @@
  *
  * {@link OmfgPanelState} holds what the controller drives.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspTone } from "@oh-my-pi/pi-wire";
@@ -45,15 +46,15 @@ export class OmfgPanelState {
 		this.end.set(undefined);
 	}
 	markRejected(): void {
-		this.#finish("rejected", "Rule was not saved.");
+		this.#finish("rejected", tr("coda.ui.view.ruleWasNotSaved"));
 	}
 	markAborted(): void {
-		this.#finish("aborted", "Cancelled.");
+		this.#finish("aborted", tr("coda.ui.view.cancelled"));
 	}
 	markError(error: string): void {
 		if (this.#closed) return;
 		this.error.set(error);
-		this.#finish("error", "Could not create rule.");
+		this.#finish("error", tr("coda.ui.view.couldNotCreateRule"));
 	}
 	/** Freeze the sheet: later updates are ignored. */
 	close(): void {
@@ -67,9 +68,9 @@ export class OmfgPanelState {
 }
 
 const ENDINGS: Readonly<Record<OmfgEnd, { readonly tone: TspTone; readonly label: string }>> = {
-	rejected: { tone: "warning", label: "Not saved" },
-	aborted: { tone: "warning", label: "Cancelled" },
-	error: { tone: "error", label: "Error" },
+	rejected: { tone: "warning", label: tr("coda.ui.panel.notSaved") },
+	aborted: { tone: "warning", label: tr("coda.ui.panel.cancelled") },
+	error: { tone: "error", label: tr("coda.ui.panel.error") },
 };
 
 export interface OmfgPanelProps {
@@ -113,19 +114,19 @@ export function OmfgPanel(props: OmfgPanelProps): JSXNode {
 				const candidate = sanitizeDisplayText(state.candidate()).trim();
 				if (!candidate) {
 					const pending = currentTheme().symbols.symbol("status.pending");
-					return <text spans={[{ s: "dim", t: `${pending} Waiting for candidate rule…` }]} />;
+					return <text spans={[{ s: "dim", t: tr("coda.ui.panel.waitingForCandidateRule", { arg0: String(pending) }) }]} />;
 				}
 				return <md text={candidate} stream={!state.end() && state.work() === "generating"} />;
 			}}
 			{() => {
 				const end = ending();
-				if (!end) return <Hints hints={[{ keys: interruptKbd(), label: "cancel /omfg" }]} />;
+				if (!end) return <Hints hints={[{ keys: interruptKbd(), label: tr("coda.ui.panel.cancelOmfg") }]} />;
 				return (
 					<row align="center" gap="md" wrap>
 						<text
 							spans={[{ s: end.tone, t: `${currentTheme().symbols.symbol(`status.${end.tone}`)} ${end.label}` }]}
 						/>
-						<Hints hints={[{ keys: interruptKbd(), label: "dismiss" }]} />
+						<Hints hints={[{ keys: interruptKbd(), label: tr("coda.ui.panel.dismiss") }]} />
 					</row>
 				);
 			}}

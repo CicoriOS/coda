@@ -4,6 +4,7 @@
  * status glyphs and tones, the model a row's work came from, activity glyphs,
  * clocks and the usage formats.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { type TspSpan, type TspTone, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplaySingleLine } from "../../../extensibility/inventory/display-text";
@@ -153,10 +154,10 @@ export function formatMetricDuration(metrics: AgentMetrics): string | undefined 
 export function metricsText(metrics: AgentMetrics, sep: string): string {
 	return [
 		formatCost(metrics.cost),
-		formatMetricDuration(metrics) ?? "time —",
-		`${formatNumber(metrics.requests)} req`,
-		`${formatNumber(metrics.tools)} tools`,
-		`${formatNumber(metrics.tokens)} tok`,
+		formatMetricDuration(metrics) ?? tr("coda.ui.view.time"),
+		tr("coda.ui.view.req", { arg0: String(formatNumber(metrics.requests)) }),
+		tr("coda.ui.view.tools", { arg0: String(formatNumber(metrics.tools)) }),
+		tr("coda.ui.view.tok", { arg0: String(formatNumber(metrics.tokens)) }),
 	].join(sep);
 }
 

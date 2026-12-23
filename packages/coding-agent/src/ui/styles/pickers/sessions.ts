@@ -9,6 +9,7 @@
  * last rows in the fullscreen picker. The list scrolls at its edge; a new
  * search or scope opens it centred on the selection.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import {
@@ -187,12 +188,12 @@ function listRows(
 function confirmRows(cx: PaintContext, width: number, confirm: NonNullable<SessionsLookTerm["confirm"]>): string[] {
 	return paintHookPanel(cx.theme, width, {
 		look: "omp.hook",
-		title: "Delete session?",
+		title: tr("coda.ui.panel.deleteSession"),
 		details: [confirm.name],
 		outline: false,
 		options: [
-			{ label: "Yes", disabled: false },
-			{ label: "No", disabled: false },
+			{ label: tr("coda.ui.panel.yes"), disabled: false },
+			{ label: tr("coda.ui.panel.no"), disabled: false },
 		],
 		cursor: confirm.answer === "yes" ? 0 : 1,
 		total: 2,
@@ -206,13 +207,13 @@ function confirmRows(cx: PaintContext, width: number, confirm: NonNullable<Sessi
 function renameRows(cx: PaintContext, width: number, line: NonNullable<SessionsLookTerm["rename"]>): string[] {
 	const theme = cx.theme;
 	const body = [
-		theme.style("strong accent", "Rename session"),
+		theme.style("strong accent", tr("coda.ui.panel.renameSession")),
 		"",
 		caretField(theme, "> ", line.text, line.cursor, width - 4),
 		"",
 	];
 	return [
-		boxTop(theme, width, "Rename Session"),
+		boxTop(theme, width, tr("coda.ui.view.renameSession")),
 		...body.map(row => boxRow(theme, width, row)),
 		boxBottom(theme, width),
 	];

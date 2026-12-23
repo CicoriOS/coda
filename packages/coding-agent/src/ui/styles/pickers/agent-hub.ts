@@ -14,6 +14,7 @@
  * The key hints sit under a rule. Row hits name the agent or event under the
  * pointer; the hovered entry is highlighted.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { formatNumber } from "@oh-my-pi/pi-utils";
 import type { Hit, PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { definePickerLook, PICKER_HOVER, pickerState, sheetHit } from "@oh-my-pi/pi-tui/term/painters/picker";
@@ -300,18 +301,18 @@ function summaryLines(pen: Pen, view: HubAgentsView, width: number): string[] {
 	const lines = wrap(head, Math.max(1, width));
 	const metrics = view.aggregate;
 	if (metrics.reportedAgents === 0) {
-		lines.push(...wrap(theme.fg("dim", `Usage —${pen.sep}0/${view.entries.length} measured`), Math.max(1, width)));
+		lines.push(...wrap(theme.fg("dim", tr("coda.ui.view.usage0Measured", { arg0: String(pen.sep), arg1: String(view.entries.length) })), Math.max(1, width)));
 		return lines;
 	}
 	const time = formatMetricDuration(metrics);
 	const usage = [
 		theme.fg("statusLineCost", formatCost(metrics.cost)),
-		theme.fg("dim", time ? `${time} agent time` : "agent time —"),
-		theme.fg("dim", `${formatNumber(metrics.requests)} req`),
-		theme.fg("dim", `${formatNumber(metrics.tools)} tools`),
-		theme.fg("dim", `${formatNumber(metrics.tokens)} tok`),
-		theme.fg("dim", `${metrics.activeDurationAgents}/${metrics.reportedAgents} timed`),
-		theme.fg("dim", `${metrics.reportedAgents}/${view.entries.length} measured`),
+		theme.fg("dim", time ? tr("coda.ui.view.agentTime", { arg0: String(time) }) : tr("coda.ui.view.agentTime2")),
+		theme.fg("dim", tr("coda.ui.view.req", { arg0: String(formatNumber(metrics.requests)) })),
+		theme.fg("dim", tr("coda.ui.view.tools", { arg0: String(formatNumber(metrics.tools)) })),
+		theme.fg("dim", tr("coda.ui.view.tok", { arg0: String(formatNumber(metrics.tokens)) })),
+		theme.fg("dim", tr("coda.ui.view.timed", { arg0: String(metrics.activeDurationAgents), arg1: String(metrics.reportedAgents) })),
+		theme.fg("dim", tr("coda.ui.view.measured", { arg0: String(metrics.reportedAgents), arg1: String(view.entries.length) })),
 	].join(dimSep);
 	lines.push(...wrap(usage, Math.max(1, width)));
 	return lines;
@@ -329,9 +330,9 @@ function treePrefix(pen: Pen, segments: readonly string[], width: number, contin
 function metricColumns(metrics: AgentMetrics, age: string): string {
 	const cells: [string, number][] = [
 		[formatMetricDuration(metrics) ?? "—", 13],
-		[`${formatNumber(metrics.requests)} req`, 8],
-		[`${formatNumber(metrics.tools)} tools`, 9],
-		[`${formatNumber(metrics.tokens)} tok`, 8],
+		[tr("coda.ui.view.req", { arg0: String(formatNumber(metrics.requests)) }), 8],
+		[tr("coda.ui.view.tools", { arg0: String(formatNumber(metrics.tools)) }), 9],
+		[tr("coda.ui.view.tok", { arg0: String(formatNumber(metrics.tokens)) }), 8],
 		[age, 8],
 	];
 	const cost = formatCost(metrics.cost);
@@ -382,7 +383,7 @@ function entryRows(
 	const metadataPrefix = railed ? continuation + spaces(metadataIndent - detailIndent) : spaces(metadataIndent);
 	const detailWidth = Math.max(1, max - detailIndent);
 	if (entry.task) rows.push(`${indent}${theme.fg("muted", truncate(oneLine(entry.task, detailWidth), detailWidth))}`);
-	const metadata = entry.metrics ? metricColumns(entry.metrics, entry.age) : `usage ${pen.sep} ${entry.age}`;
+	const metadata = entry.metrics ? metricColumns(entry.metrics, entry.age) : tr("coda.ui.view.usage", { arg0: String(pen.sep), arg1: String(entry.age) });
 	rows.push(`${metadataPrefix}${theme.fg("dim", metadata)}`);
 	if (!hovered) return rows;
 	return rows.map(line => theme.bg("selectedBg", padTo(line, Math.max(max, visibleWidth(line)))));
@@ -453,12 +454,12 @@ function rosterWindow(
 	const top = start > 0 && used < budget;
 	const bottom = end < entries.length && used + Number(top) < budget;
 	if (top) {
-		lines.push(pen.theme.fg("dim", `… ${start} more`));
+		lines.push(pen.theme.fg("dim", tr("coda.ui.view.more", { arg0: String(start) })));
 		items.push(undefined);
 	}
 	for (let index = start; index < end; index++) append(index);
 	if (bottom) {
-		lines.push(pen.theme.fg("dim", `… ${entries.length - end} more`));
+		lines.push(pen.theme.fg("dim", tr("coda.ui.view.more", { arg0: String(entries.length - end) })));
 		items.push(undefined);
 	}
 	return { lines, items };
@@ -485,8 +486,8 @@ function rosterPanel(
 			? [`${statusGlyph(pen, "running")} ${theme.fg("accent", "Loading saved agents…")}`]
 			: [
 					`${theme.fg("muted", pen.glyph("status.shadowed"))} ${theme.style("strong", "No agents in this session")}`,
-					theme.fg("dim", "Finished, parked, and killed subagents remain with the session that created them."),
-					theme.fg("dim", "Resume that session with omp-dev --continue, or spawn a task here."),
+					theme.fg("dim", tr("coda.ui.view.finishedParkedAndKilledSubagentsRemainWith")),
+					theme.fg("dim", tr("coda.ui.view.resumeThatSessionWithOmpDevContinue")),
 				];
 		for (const line of empty.slice(0, budget)) {
 			lines.push(line);
@@ -545,7 +546,7 @@ function detailPanel(
 	const { theme } = pen;
 	if (!detail)
 		return {
-			lines: [theme.fg("dim", "Select an agent to inspect"), ...Array.from({ length: rows - 1 }, () => "")],
+			lines: [theme.fg("dim", tr("coda.ui.view.selectAnAgentToInspect")), ...Array.from({ length: rows - 1 }, () => "")],
 			max: 0,
 		};
 	const lines: string[] = [];
@@ -563,7 +564,7 @@ function detailPanel(
 		`${statusGlyph(pen, detail.status)} ${theme.style("strong", sanitizeDisplaySingleLine(detail.name || detail.id))}`,
 	);
 	if (detail.name && detail.name !== detail.id) add(theme.fg("dim", sanitizeDisplaySingleLine(detail.id)));
-	const lifecycle = [detail.duration, `active ${detail.active}`].filter(Boolean).join(pen.sep);
+	const lifecycle = [detail.duration, tr("coda.ui.view.active2", { arg0: String(detail.active) })].filter(Boolean).join(pen.sep);
 	add(`${theme.fg(STATUS_COLOR[detail.status], detail.status)}${theme.fg("dim", `${pen.sep}${lifecycle}`)}`);
 	const model = modelLine(pen, detail.role, detail.model);
 	if (model) add(model);
@@ -581,22 +582,22 @@ function detailPanel(
 		addWrapped(metricsText(detail.metrics, pen.sep), 3);
 		if (detail.metrics.contextTokens !== undefined && detail.metrics.contextWindow)
 			add(contextGauge(theme, detail.metrics.contextTokens, detail.metrics.contextWindow));
-	} else add(theme.fg("dim", "usage —"));
+	} else add(theme.fg("dim", tr("coda.ui.view.usage2")));
 	section("Lineage");
 	const children = detail.children;
 	add(
 		`Spawned by ${sanitizeDisplaySingleLine(detail.parent)}${children.length > 0 ? ` · ${children.length} children` : ""}`,
 	);
 	if (children.length > 0) add(theme.fg("dim", childIds(children, width)));
-	add(theme.fg("dim", `Registered ${detail.registered}`));
+	add(theme.fg("dim", tr("coda.ui.view.registered", { arg0: String(detail.registered) })));
 	section("Changes");
-	add(theme.fg("dim", detail.readOnly ? "Read-only · 0 LoC" : "Shared workspace · per-agent LoC not attributable"));
+	add(theme.fg("dim", detail.readOnly ? tr("coda.ui.view.readOnly0LoC") : tr("coda.ui.view.sharedWorkspacePerAgentLoCNotAttributable")));
 	for (const artifact of detail.artifacts) addWrapped(artifact);
 	if (lines.length < rows) add();
-	if (lines.length < rows) add(theme.style("strong", theme.fg("accent", "Recent activity")));
+	if (lines.length < rows) add(theme.style("strong", theme.fg("accent", tr("coda.ui.view.recentActivity"))));
 	const budget = Math.max(0, rows - lines.length);
 	const recent = budget > 0 ? detail.recent.slice(-budget) : [];
-	if (recent.length === 0 && budget > 0) add(theme.fg("muted", "No response or tool activity yet"));
+	if (recent.length === 0 && budget > 0) add(theme.fg("muted", tr("coda.ui.view.noResponseOrToolActivityYet")));
 	for (const event of recent) {
 		const prefix = `${theme.fg("dim", event.clock)} ${glyphText(pen, event.glyph)} ${theme.fg("muted", oneLine(event.title, width))} `;
 		add(`${prefix}${oneLine(event.summary, Math.max(1, width - visibleWidth(prefix)))}`);
@@ -611,7 +612,7 @@ function detailPanel(
 // ─── Sections ───────────────────────────────────────────────────────────────
 
 function keyHints(pen: Pen, view: HubAgentsView, narrowDetails: boolean, inner: number): string {
-	const next = view.viewMode === "roster" ? "by parent" : "flat";
+	const next = view.viewMode === "roster" ? tr("coda.ui.view.byParent") : "flat";
 	const filter = view.filter.editing
 		? `/${fieldText(view.filter)}  ·  `
 		: view.filter.text
@@ -625,16 +626,16 @@ function keyHints(pen: Pen, view: HubAgentsView, narrowDetails: boolean, inner: 
 	if (narrowDetails)
 		return pen.theme.fg(
 			"dim",
-			`${filter}1:agents  2:activity  ${tab}:roster  ${pages}:scroll  ${ok}:open  t:${next}  ${esc}:roster`,
+			tr("coda.ui.view.1Agents2ActivityRosterScrollOpen", { arg0: String(filter), arg1: String(tab), arg2: String(pages), arg3: String(ok), arg4: String(next), arg5: String(esc) }),
 		);
 	if (inner < FULL_HINTS_WIDTH)
 		return pen.theme.fg(
 			"dim",
-			`${filter}j/k:select  ${ok}:open  t:${next}  ${tab}:details  r/x:manage  ${esc}:close`,
+			tr("coda.ui.view.jKSelectOpenTDetailsR", { arg0: String(filter), arg1: String(ok), arg2: String(next), arg3: String(tab), arg4: String(esc) }),
 		);
 	return pen.theme.fg(
 		"dim",
-		`${filter}1:agents  2:activity  j/k/wheel:select  ${pages}:details  ${ok}/click:open  t:${next}  r:revive  x:kill  ${esc}:close`,
+		tr("coda.ui.view.1Agents2ActivityJKWheel", { arg0: String(filter), arg1: String(pages), arg2: String(ok), arg3: String(next), arg4: String(esc) }),
 	);
 }
 
@@ -687,7 +688,7 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 				if (item !== undefined) hits.push({ row: 1 + index, col: 2, width: inner, height: 1, item });
 			});
 		}
-		top = topBorder(pen, width, details ? `Agent Hub · ${view.detail!.id}` : "Agent Hub");
+		top = topBorder(pen, width, details ? tr("coda.ui.view.agentHub2", { arg0: String(view.detail!.id) }) : tr("coda.ui.panel.agentHub"));
 		divider = rule(pen, width);
 	}
 	const hints = keyHints(pen, view, !split && view.narrowDetails, inner);
@@ -720,24 +721,24 @@ function paintActivity(pen: Pen, view: HubActivityView, width: number, height: n
 	const contentRows = Math.max(1, height - FRAME_ROWS);
 	const body = [sectionTabs(pen, "activity")];
 	const search = view.search.editing
-		? theme.fg("accent", `search: ${fieldText(view.search)}`)
+		? theme.fg("accent", tr("coda.ui.view.search2", { arg0: String(fieldText(view.search)) }))
 		: view.search.text
-			? `search: ${view.search.text}`
-			: "search: —";
+			? tr("coda.ui.view.search2", { arg0: String(view.search.text) })
+			: tr("coda.ui.view.search3");
 	body.push(theme.fg("dim", [view.scope, view.filter, view.follow ? "following" : "paused", search].join(pen.sep)));
 	if (contentRows >= 8) body.push("");
 	const hits: RowHit[] = [];
 	const budget = Math.max(0, contentRows - body.length);
 	const rows = view.rows;
 	if (rows.length === 0 && budget > 0) {
-		body.push(theme.fg("muted", view.search.text ? "No matching activity" : "No agent activity recorded yet"));
+		body.push(theme.fg("muted", view.search.text ? tr("coda.ui.view.noMatchingActivity") : tr("coda.ui.panel.noAgentActivityRecordedYet")));
 	} else if (budget > 0) {
 		const selected = Math.min(view.selected, rows.length - 1);
 		const start = view.follow
 			? Math.max(0, rows.length - budget)
 			: Math.max(0, Math.min(selected - Math.floor(budget / 2), rows.length - budget));
 		const end = Math.min(rows.length, start + budget);
-		if (start > 0) body.push(theme.fg("dim", `… ${start} earlier`));
+		if (start > 0) body.push(theme.fg("dim", tr("coda.ui.view.earlier2", { arg0: String(start) })));
 		for (let index = start + Number(start > 0); index < end; index++) {
 			hits.push({ row: 1 + body.length, col: 2, width: inner, height: 1, item: rows[index]!.id });
 			body.push(activityRow(pen, rows[index]!, index === selected, inner));
@@ -745,7 +746,7 @@ function paintActivity(pen: Pen, view: HubActivityView, width: number, height: n
 	}
 	while (body.length < contentRows) body.push("");
 	const lines = [
-		topBorder(pen, width, "Agent Hub"),
+		topBorder(pen, width, tr("coda.ui.panel.agentHub")),
 		...body.slice(0, contentRows).map(line => frameRow(pen, line, width)),
 	];
 	lines.push(rule(pen, width));
@@ -754,7 +755,7 @@ function paintActivity(pen: Pen, view: HubActivityView, width: number, height: n
 			pen,
 			theme.fg(
 				"dim",
-				`1:agents  j/k:select  ${bindingGlyph("tui.select.confirm", "enter", theme)}:transcript  ${keyLabel(theme, "space")}:follow  f:filter  s:scope  /:search  ${bindingGlyph("tui.select.cancel", "escape", theme)}:close`,
+				tr("coda.ui.view.1AgentsJKSelectTranscriptFollow", { arg0: String(bindingGlyph("tui.select.confirm", "enter", theme)), arg1: String(keyLabel(theme, "space")), arg2: String(bindingGlyph("tui.select.cancel", "escape", theme)) }),
 			),
 			width,
 		),

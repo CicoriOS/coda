@@ -397,7 +397,7 @@ export class SelectorController {
 			provider => authStorage.usage.providerFor(provider) !== undefined,
 		);
 		if (reports.length === 0 && accounts.length === 0) {
-			this.ctx.showWarning("No usage data available.");
+			this.ctx.showWarning(t("coda.ui.notice.noUsageDataAvailable"));
 			return;
 		}
 		const unavailableAccounts = collectUnreportedAccounts(reports, accounts).map(account => ({
@@ -677,7 +677,7 @@ export class SelectorController {
 	/** `todo.backend` choices: `Native`, then every backend an enabled extension registered. */
 	#todoBackendOptions(): SubmenuOption[] {
 		const options: SubmenuOption[] = [
-			{ value: NATIVE_TODO_BACKEND, label: "Native", description: "Keep the todo list in the session only" },
+			{ value: NATIVE_TODO_BACKEND, label: t("coda.ui.notice.native"), description: t("coda.ui.notice.keepTheTodoListInTheSession") },
 		];
 		for (const [id, { definition }] of this.ctx.session.extensionRunner?.getTodoBackends() ?? []) {
 			options.push({ value: id, label: definition.label ?? id, description: definition.description });
@@ -773,7 +773,7 @@ export class SelectorController {
 			this.ctx.statusLine.refresh();
 			this.ctx.updateEditorBorderColor();
 			if (focusedAgentId) {
-				this.ctx.showStatus(`Agent ${focusedAgentId} model: ${label}`);
+				this.ctx.showStatus(t("coda.ui.notice.agentModel", { arg0: String(focusedAgentId), arg1: String(label) }));
 				return;
 			}
 			const roleSelectorHint = actionKey("app.model.select", this.ctx.keybindings) || formatKeyHint("alt+m");
@@ -892,7 +892,7 @@ export class SelectorController {
 					...cfgTaskAgentModelOverrides.get(this.ctx.settings),
 					task: selector,
 				});
-				this.ctx.showStatus(`Task subagent model (session-only): ${modelTitle(model)}. Use /agents to persist.`);
+				this.ctx.showStatus(t("coda.ui.notice.taskSubagentModelSessionOnlyUseAgents", { arg0: String(modelTitle(model)) }));
 				done();
 			},
 			onKeepThinking: level => {
@@ -1019,7 +1019,7 @@ export class SelectorController {
 							this.ctx.statusLine.refresh();
 							this.ctx.updateEditorBorderColor();
 						}
-						this.ctx.showStatus(`${defaultStatusLabel} model: ${selector ? selectorLabel(selector) : modelTitle(model)}`);
+						this.ctx.showStatus(t("coda.ui.notice.model", { arg0: String(defaultStatusLabel), arg1: String(selector ? selectorLabel(selector) : modelTitle(model)) }));
 					} else {
 						// Other roles (smol, slow, custom): update settings, not the current model.
 						const modelRoleValue = formatModelSelectorValue(selectorValue, thinkingLevel);
@@ -1030,7 +1030,7 @@ export class SelectorController {
 						}
 						const roleInfo = getRoleInfo(role, settings);
 						this.ctx.showStatus(
-							`${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} model: ${selector ? selectorLabel(selector) : modelTitle(model)}`,
+							t("coda.ui.notice.model2", { arg0: String(scopeLabel), arg1: String(roleInfo?.tag ?? roleInfo?.name ?? role), arg2: String(selector ? selectorLabel(selector) : modelTitle(model)) }),
 						);
 					}
 					return true;
@@ -1058,7 +1058,7 @@ export class SelectorController {
 					}
 					const roleInfo = getRoleInfo(role, settings);
 					this.ctx.showStatus(
-						`${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared — auto-selection applies`,
+						t("coda.ui.notice.roleClearedAutoSelectionApplies", { arg0: String(scopeLabel), arg1: String(roleInfo?.tag ?? roleInfo?.name ?? role) }),
 					);
 					// Clearing either persisted scope can also remove a captured
 					// runtime override. When that changes the effective default, or
@@ -1107,7 +1107,7 @@ export class SelectorController {
 								}
 								this.ctx.statusLine.refresh();
 								this.ctx.updateEditorBorderColor();
-								this.ctx.showStatus(`Default model: ${modelTitle(fallbackModel)}`);
+								this.ctx.showStatus(t("coda.ui.notice.defaultModel", { arg0: String(modelTitle(fallbackModel)) }));
 							}
 						}
 					}
@@ -1155,7 +1155,7 @@ export class SelectorController {
 					if (update.kind === "confirm") return update;
 					const { described, summary } = update;
 					this.ctx.showStatus(
-						`Compaction limit for ${modelTitle(model)}: ${described}${summary ? ` · ${summary}` : ""}`,
+						t("coda.ui.notice.compactionLimitFor", { arg0: String(modelTitle(model)), arg1: String(described), arg2: String(summary ? ` · ${summary}` : "") }),
 					);
 					this.ctx.statusLine.refresh();
 					// The entry can move the model between window tiers; the open hub's
@@ -1277,12 +1277,12 @@ export class SelectorController {
 						onSelect: async (name, marketplace, scope) => {
 							done();
 							const pluginId = `${name}@${marketplace}`;
-							this.ctx.showStatus(`Uninstalling ${pluginId}...`);
+							this.ctx.showStatus(t("coda.ui.notice.uninstalling", { arg0: String(pluginId) }));
 							try {
 								await mgr.uninstallPlugin(pluginId, scope);
-								this.ctx.showStatus(`Uninstalled ${pluginId}`);
+								this.ctx.showStatus(t("coda.ui.notice.uninstalled", { arg0: String(pluginId) }));
 							} catch (err) {
-								this.ctx.showStatus(`Uninstall failed: ${err}`);
+								this.ctx.showStatus(t("coda.ui.notice.uninstallFailed", { arg0: String(err) }));
 							}
 						},
 						onCancel: done,
@@ -1312,13 +1312,13 @@ export class SelectorController {
 				callbacks: {
 					onSelect: async (name, marketplace) => {
 						done();
-						this.ctx.showStatus(`Installing ${name} from ${marketplace}...`);
+						this.ctx.showStatus(t("coda.ui.notice.installingFrom", { arg0: String(name), arg1: String(marketplace) }));
 						try {
 							const force = installedIds.has(`${name}@${marketplace}`);
 							await mgr.installPlugin(name, marketplace, { force });
-							this.ctx.showStatus(`Installed ${name} from ${marketplace}`);
+							this.ctx.showStatus(t("coda.ui.notice.installedFrom", { arg0: String(name), arg1: String(marketplace) }));
 						} catch (err) {
-							this.ctx.showStatus(`Install failed: ${err}`);
+							this.ctx.showStatus(t("coda.ui.notice.installFailed", { arg0: String(err) }));
 						}
 					},
 					onCancel: done,
@@ -1331,12 +1331,12 @@ export class SelectorController {
 	showUserMessageSelector(startAt?: string): void {
 		const entries = this.ctx.sessionManager.getBranch().filter(isTranscriptEntry);
 		if (entries.length === 0) {
-			this.ctx.showStatus("No messages to branch from");
+			this.ctx.showStatus(t("coda.ui.notice.noMessagesToBranchFrom"));
 			return;
 		}
 
 		if (rewindTargets(entries).length === 0) {
-			this.ctx.showStatus("No messages to branch from");
+			this.ctx.showStatus(t("coda.ui.notice.noMessagesToBranchFrom"));
 			return;
 		}
 		const done = () => {
@@ -1458,7 +1458,7 @@ export class SelectorController {
 			const realLeafId = this.ctx.sessionManager.getLeafId();
 			if (entryId === realLeafId && !isUserTarget) {
 				done();
-				this.ctx.showStatus("Already at this point");
+				this.ctx.showStatus(t("coda.ui.notice.alreadyAtThisPoint"));
 				return;
 			}
 			const treeRewind = turn ? undefined : this.#treeRewindBoundary(entryId, realLeafId);
@@ -1476,7 +1476,7 @@ export class SelectorController {
 				: { cancelled: !(await this.ctx.session.fork(entryId)) };
 			if (result.cancelled) {
 				done();
-				this.ctx.showStatus("Rewind cancelled");
+				this.ctx.showStatus(t("coda.ui.notice.rewindCancelled"));
 				return;
 			}
 			const fastRewind =
@@ -1496,18 +1496,18 @@ export class SelectorController {
 			}
 			done();
 			if (turn === "retry") {
-				this.ctx.showStatus("Retrying the turn");
+				this.ctx.showStatus(t("coda.ui.notice.retryingTheTurn"));
 				return;
 			}
 			const rewound =
 				dropped > 0 ? `Rewound ${dropped} turn${dropped === 1 ? "" : "s"}` : "Rewound to selected point";
 			this.ctx.showStatus(
-				`${rewound} in a new session`,
+				t("coda.ui.notice.inANewSession", { arg0: String(rewound) }),
 				sourceFile
 					? {
 							action: {
 								act: "undo",
-								label: "Undo",
+								label: t("coda.ui.notice.undo"),
 								run: () => void this.#undoRewind(sourceFile, isUserTarget ? draft : undefined),
 							},
 						}
@@ -1534,7 +1534,7 @@ export class SelectorController {
 		try {
 			if (!(await this.handleResumeSession(sessionFile))) return;
 			if (draft) this.ctx.composer.setDraft(draft.text, draft.images);
-			this.ctx.showStatus("Rewind undone");
+			this.ctx.showStatus(t("coda.ui.notice.rewindUndone"));
 		} catch (error) {
 			this.ctx.showError(error instanceof Error ? error.message : String(error));
 		}
@@ -1548,7 +1548,7 @@ export class SelectorController {
 	 */
 	async runTurnAction(turn: TurnAct, message: TurnMessage, pending?: SubmittedUserInput): Promise<void> {
 		if (turn === "retry" && (this.ctx.composer.text().trim() || this.ctx.composer.pendingImages.length > 0)) {
-			this.ctx.showStatus("Send or clear the draft to retry this turn");
+			this.ctx.showStatus(t("coda.ui.notice.sendOrClearTheDraftToRetry"));
 			return;
 		}
 		const branch = this.ctx.sessionManager.getBranch();
@@ -1561,7 +1561,7 @@ export class SelectorController {
 				await this.#rewindFromTranscript(pending, () => {}, turn);
 				return;
 			}
-			this.ctx.showStatus("That message is no longer on this branch");
+			this.ctx.showStatus(t("coda.ui.notice.thatMessageIsNoLongerOnThis"));
 			return;
 		}
 		if (turn === "rewind") {
@@ -1575,7 +1575,7 @@ export class SelectorController {
 		// The turn's prompt: the message itself, or the last one asked before the answer.
 		const prompt = message.role === "user" ? entry : branch.slice(0, index).findLast(e => isUserRequestEntry(e));
 		if (!prompt) {
-			this.ctx.showStatus("No prompt to resend before this answer");
+			this.ctx.showStatus(t("coda.ui.notice.noPromptToResendBeforeThisAnswer"));
 			return;
 		}
 		await this.#rewindFromTranscript(prompt.id, () => {}, turn);
@@ -1588,7 +1588,7 @@ export class SelectorController {
 		const previous = this.ctx.sessionManager.isSessionOnDisk() ? this.ctx.sessionManager.getSessionId() : undefined;
 		try {
 			if (!(await this.ctx.session.fork(entryId))) {
-				this.ctx.showError("Fork failed (session not persisted or cancelled)");
+				this.ctx.showError(t("coda.ui.notice.forkFailedSessionNotPersistedOrCancelled"));
 				return;
 			}
 		} catch (error) {
@@ -1608,7 +1608,7 @@ export class SelectorController {
 		const session = this.ctx.viewSession;
 		const entries = session.sessionManager.getBranch().filter(isTranscriptEntry);
 		if (entries.length === 0) {
-			this.ctx.showStatus("Nothing to copy yet.");
+			this.ctx.showStatus(t("coda.ui.notice.nothingToCopyYet"));
 			return;
 		}
 
@@ -1625,16 +1625,16 @@ export class SelectorController {
 						onPick: (content, label) => {
 							done();
 							if (!content.trim()) {
-								this.ctx.showStatus("Nothing to copy in that item");
+								this.ctx.showStatus(t("coda.ui.notice.nothingToCopyInThatItem"));
 								return;
 							}
 							void copyToClipboard(content);
-							this.ctx.showStatus(`Copied ${label} to clipboard`);
+							this.ctx.showStatus(t("coda.ui.notice.copiedToClipboard", { arg0: String(label) }));
 						},
 						onOpen: (href, label) => {
 							done();
 							openPath(href);
-							this.ctx.showStatus(`Opening ${label}: ${href}`);
+							this.ctx.showStatus(t("coda.ui.notice.opening", { arg0: String(label), arg1: String(href) }));
 						},
 						onCancel: done,
 						terminalRows: () => this.ctx.shell.size().rows,
@@ -1649,7 +1649,7 @@ export class SelectorController {
 		const realLeafId = this.ctx.sessionManager.getLeafId();
 
 		if (tree.length === 0) {
-			this.ctx.showStatus("No entries in session");
+			this.ctx.showStatus(t("coda.ui.notice.noEntriesInSession"));
 			return;
 		}
 
@@ -1671,7 +1671,7 @@ export class SelectorController {
 							currentEntry.message.toolName === "ask";
 						if (!currentIsAskResult) {
 							done();
-							this.ctx.showStatus("Already at this point");
+							this.ctx.showStatus(t("coda.ui.notice.alreadyAtThisPoint"));
 							return;
 						}
 					}
@@ -1729,7 +1729,7 @@ export class SelectorController {
 							return true;
 						});
 						this.ctx.showWorking("maintenance", {
-							label: "Summarizing branch…",
+							label: t("coda.ui.notice.summarizingBranch"),
 							startedAt: Date.now(),
 							interruptKey: this.ctx.maintenanceInterruptKey(),
 						});
@@ -1748,7 +1748,7 @@ export class SelectorController {
 						if (result.reopenAsk) {
 							const reanswer = await this.#reanswerAsk(result.reopenAsk.html);
 							if (!reanswer) {
-								this.ctx.showStatus("Re-answer cancelled");
+								this.ctx.showStatus(t("coda.ui.notice.reAnswerCancelled"));
 								return;
 							}
 							result = await this.ctx.session.navigateTree(entryId, {
@@ -1761,12 +1761,12 @@ export class SelectorController {
 
 						if (result.aborted) {
 							// Summarization aborted - re-show tree selector
-							this.ctx.showStatus("Branch summarization cancelled");
+							this.ctx.showStatus(t("coda.ui.notice.branchSummarizationCancelled"));
 							this.showTreeSelector();
 							return;
 						}
 						if (result.cancelled) {
-							this.ctx.showStatus("Navigation cancelled");
+							this.ctx.showStatus(t("coda.ui.notice.navigationCancelled"));
 							return;
 						}
 
@@ -1786,7 +1786,7 @@ export class SelectorController {
 						if (result.editorText && !this.ctx.composer.text().trim()) {
 							this.ctx.composer.setDraft(result.editorText, result.editorImages);
 						}
-						this.ctx.showStatus("Navigated to selected point");
+						this.ctx.showStatus(t("coda.ui.notice.navigatedToSelectedPoint"));
 
 						// Re-answering a past `ask` commits a new sibling answer but,
 						// unlike a live `ask`, leaves the agent idle. Resume it now —
@@ -1862,7 +1862,7 @@ export class SelectorController {
 	async #reanswerAsk(html: string): Promise<AgentToolResult<AskToolDetails> | undefined> {
 		const uiContext = this.ctx.getToolUIContext();
 		if (!uiContext) {
-			this.ctx.showError("Ask tool UI is not ready");
+			this.ctx.showError(t("coda.ui.notice.askToolUIIsNotReady"));
 			return undefined;
 		}
 		const toolSession: ToolSession = {
@@ -1896,12 +1896,12 @@ export class SelectorController {
 				foreignSessions = await store.list();
 			} catch (error) {
 				this.ctx.showError(
-					`Failed to list ${sourceName} sessions: ${error instanceof Error ? error.message : String(error)}`,
+					t("coda.ui.notice.failedToListSessions", { arg0: String(sourceName), arg1: error instanceof Error ? error.message : String(error) }),
 				);
 				return;
 			}
 			if (foreignSessions.length === 0) {
-				this.ctx.showWarning(`No ${sourceName} sessions found`);
+				this.ctx.showWarning(t("coda.ui.notice.noSessionsFound", { arg0: String(sourceName) }));
 				return;
 			}
 			const foreignByPath = new Map(foreignSessions.map(session => [session.path, session]));
@@ -1911,7 +1911,7 @@ export class SelectorController {
 					await this.ctx.settings.flush();
 				} catch (error) {
 					this.ctx.showError(
-						`Failed to save pending settings: ${error instanceof Error ? error.message : String(error)}`,
+						t("coda.ui.notice.failedToSavePendingSettings", { arg0: error instanceof Error ? error.message : String(error) }),
 					);
 					return false;
 				}
@@ -1927,7 +1927,7 @@ export class SelectorController {
 				return await this.handleResumeSession(sessionFile, { settingsFlushed: true });
 			};
 			selectorOptions = {
-				title: `Import ${sourceName} Session`,
+				title: t("coda.ui.notice.importSession", { arg0: String(sourceName) }),
 				showCwd: true,
 			};
 		} else {
@@ -2097,7 +2097,7 @@ export class SelectorController {
 			try {
 				await this.ctx.settings.flush();
 			} catch (err) {
-				this.ctx.showError(`Failed to save pending settings: ${err instanceof Error ? err.message : String(err)}`);
+				this.ctx.showError(t("coda.ui.notice.failedToSavePendingSettings", { arg0: err instanceof Error ? err.message : String(err) }));
 				return false;
 			}
 		}
@@ -2145,7 +2145,7 @@ export class SelectorController {
 		);
 		if (directoryUnavailable) {
 			this.ctx.showWarning(
-				`Session directory ${shortenPath(recordedCwd)} is missing or cannot be entered; continuing in ${shortenPath(newCwd)}`,
+				t("coda.ui.notice.sessionDirectoryIsMissingOrCannotBe", { arg0: String(shortenPath(recordedCwd)), arg1: String(shortenPath(newCwd)) }),
 			);
 		}
 		if (continuation) this.ctx.showWarning(formatSessionContinuationNotice(continuation));
@@ -2185,7 +2185,7 @@ export class SelectorController {
 	async handleSessionDeleteCommand(): Promise<void> {
 		const sessionFile = this.ctx.sessionManager.getSessionFile();
 		if (!sessionFile) {
-			this.ctx.showError("No session file to delete (in-memory session)");
+			this.ctx.showError(t("coda.ui.notice.noSessionFileToDeleteInMemory"));
 			return;
 		}
 
@@ -2193,7 +2193,7 @@ export class SelectorController {
 		const storage = new FileSessionStorage();
 		const fileExists = await storage.exists(sessionFile);
 		if (!fileExists) {
-			this.ctx.showError("Session has not been saved yet");
+			this.ctx.showError(t("coda.ui.notice.sessionHasNotBeenSavedYet"));
 			return;
 		}
 
@@ -2203,12 +2203,12 @@ export class SelectorController {
 		);
 
 		if (!confirmed) {
-			this.ctx.showStatus("Delete cancelled");
+			this.ctx.showStatus(t("coda.ui.notice.deleteCancelled"));
 			return;
 		}
 
 		if (!(await this.#detachActiveSessionBeforeDeletion(sessionFile))) {
-			this.ctx.showStatus("Delete cancelled");
+			this.ctx.showStatus(t("coda.ui.notice.deleteCancelled"));
 			return;
 		}
 
@@ -2216,7 +2216,7 @@ export class SelectorController {
 		await storage.deleteSessionWithArtifacts(sessionFile);
 
 		// Show session selector
-		this.ctx.showStatus("Session deleted");
+		this.ctx.showStatus(t("coda.ui.notice.sessionDeleted"));
 		await this.showSessionSelector();
 	}
 

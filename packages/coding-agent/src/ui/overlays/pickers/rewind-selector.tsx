@@ -22,6 +22,7 @@
  * side by side in a strip. A long branch replays its tail first: `a`, the
  * filter, or stepping above the oldest replayed turn loads the rest.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import {
 	type Accessor,
@@ -544,7 +545,7 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 	const counter = (): { t: string; s: string } => {
 		if (filter()) {
 			const shown = matches();
-			if (shown.length === 0) return { t: "no matches", s: "error" };
+			if (shown.length === 0) return { t: tr("coda.ui.panel.noMatches"), s: "error" };
 			const at = shown.indexOf(selected());
 			return { t: `${at >= 0 ? at + 1 : "-"}/${shown.length}`, s: "dim" };
 		}
@@ -563,13 +564,13 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			// The terminal counts the turns of the current path, also while a branch column is outlined.
 			counter: line ? counter() : { t: `${selected() + 1}/${targets.length}`, s: "dim" },
 			filter: line,
-			sideLabel: !line && columns().length > 0 ? "branches" : "user turns",
+			sideLabel: !line && columns().length > 0 ? "branches" : tr("coda.ui.view.userTurns"),
 			rows: props.terminalRows?.(),
 		};
 		if (line) {
 			const shown = matches();
 			if (shown.length === 0)
-				return { ...base, turns: [], columns: [], empty: `No items match "${line.text.trim()}"` };
+				return { ...base, turns: [], columns: [], empty: tr("coda.ui.panel.noItemsMatch", { arg0: String(line.text.trim()) }) };
 			return { ...base, turns: shown.map(turnAt), columns: [] };
 		}
 		const siblings = columns();
@@ -581,7 +582,7 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			turns: targets.slice(0, at).map((_, index) => turnAt(index)),
 			columns: [
 				{
-					label: "current",
+					label: tr("coda.ui.panel.current2"),
 					active: variant() === 0,
 					turns: targets.slice(at).map((_, index) => turnAt(at + index)),
 				},
@@ -641,11 +642,11 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			const dot = symbols.symbol("sep.dot");
 			const spans: TspSpan[] = [
 				{ t: `${symbols.symbol("icon.rewind")} `, s: "accent" },
-				{ t: turn.isUserTurn ? "Rewind to here" : "Continue from here", s: "accent strong" },
+				{ t: turn.isUserTurn ? tr("coda.ui.view.rewindToHere") : tr("coda.ui.view.continueFromHere"), s: "accent strong" },
 			];
-			if (turn.isUserTurn) spans.push({ t: `${dot}the prompt returns to the editor`, s: "dim" });
+			if (turn.isUserTurn) spans.push({ t: tr("coda.ui.panel.thePromptReturnsToTheEditor", { arg0: String(dot) }), s: "dim" });
 			spans.push({
-				t: below > 0 ? `${dot}${below} turn${below === 1 ? "" : "s"} below dropped` : `${dot}nothing below to drop`,
+				t: below > 0 ? tr("coda.ui.view.turnsDroppedBelow", { arg0: String(dot), arg1: String(below) }) : tr("coda.ui.view.nothingBelowToDrop", { arg0: String(dot) }),
 				s: "dim",
 			});
 			node = one(() => (
@@ -667,13 +668,13 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		(earlierRow ??= one(() => (
 			<row key="earlier" role="omp.rewind.earlier" gap="xs" align="center">
 				<kbd keys={["a"]} />
-				<text spans={[{ t: "load earlier turns", s: "muted" }]} />
+				<text spans={[{ t: tr("coda.ui.panel.loadEarlierTurns"), s: "muted" }]} />
 			</row>
 		)));
 	let emptyText: UiNode | undefined;
 	const empty = (): UiNode =>
 		(emptyText ??= one(() => (
-			<text role="omp.rewind.empty" spans={() => [{ t: `No turns match "${filter()?.text ?? ""}"`, s: "muted" }]} />
+			<text role="omp.rewind.empty" spans={() => [{ t: tr("coda.ui.panel.noTurnsMatch", { arg0: String(filter()?.text ?? "") }), s: "muted" }]} />
 		)));
 	/** The strip's branch columns, one node per branch; the active one carries the accent tone. */
 	const branchColumns = new Map<string, UiNode>();
@@ -824,7 +825,7 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			<text
 				spans={() => [
 					{ t: `${currentTheme().symbols.symbol("icon.rewind")} `, s: "accent" },
-					{ t: "Rewind", s: "strong" },
+					{ t: tr("coda.ui.panel.rewind"), s: "strong" },
 				]}
 				wrap="none"
 			/>
@@ -834,7 +835,7 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 						text={() => filter()?.text ?? ""}
 						cursor={() => filter()?.cursor ?? 0}
 						prompt="filter: "
-						placeholder="words…"
+						placeholder={tr("coda.ui.panel.words")}
 						sendable={false}
 						onEdit={edit => {
 							// The terminal's own edit of the field: the query changes, the outline stays.
@@ -849,15 +850,15 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			<row key="hints" gap="md" role="omp.overlay.hints" wrap={true}>
 				{hint([actionKbd("tui.select.up", "up"), actionKbd("tui.select.down", "down")], () => "step")}
 				{hint([["left"], ["right"]], () =>
-					filter() ? "user turns" : columns().length > 0 ? "branches" : "user turns",
+					filter() ? tr("coda.ui.view.userTurns") : columns().length > 0 ? "branches" : tr("coda.ui.view.userTurns"),
 				)}
 				{() => (filter() ? null : hint([["f"]], () => "filter"))}
-				{() => (!filter() && truncated() ? hint([["a"]], () => "earlier turns") : null)}
+				{() => (!filter() && truncated() ? hint([["a"]], () => tr("coda.ui.view.earlierTurns2")) : null)}
 			</row>
 			<row key="actions" align="center" gap="sm" role="omp.actions">
 				<spacer grow={1} />
-				{button("cancel", "cancel", () => (filter() ? "Show all" : "Cancel"), "tui.select.cancel")}
-				{button("rewind", "rewind", () => "Rewind here", "tui.select.confirm", "accent")}
+				{button("cancel", "cancel", () => (filter() ? tr("coda.ui.view.showAll") : tr("coda.ui.panel.cancel")), "tui.select.cancel")}
+				{button("rewind", "rewind", () => tr("coda.ui.view.rewindHere"), "tui.select.confirm", "accent")}
 			</row>
 		</row>
 	);

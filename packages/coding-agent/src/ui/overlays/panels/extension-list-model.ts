@@ -4,6 +4,7 @@
  * or a flat list of search hits; the selection, its window, the search
  * field, and the row under the pointer.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { signal } from "@oh-my-pi/pi-tui";
 import type { TspPickerGroup, TspPickerItem, TspTone } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
@@ -405,22 +406,22 @@ export class ExtensionListModel {
 		if (row.type === "master") {
 			return {
 				id,
-				label: `Enable ${sanitizeDisplayLine(row.providerName)}`,
+				label: tr("coda.ui.panel.enable", { arg0: String(sanitizeDisplayLine(row.providerName)) }),
 				icon: "power",
 				dot: row.enabled ? "success" : "muted",
-				badges: [{ text: "Master Switch", tone: "warning" }],
+				badges: [{ text: tr("coda.ui.view.masterSwitch"), tone: "warning" }],
 				tone: row.enabled ? undefined : "muted",
 			};
 		}
 		if (row.type === "user-source") {
 			return {
 				id,
-				label: `Load ~/ ${sanitizeDisplayLine(row.providerName)} config`,
+				label: tr("coda.ui.panel.loadConfig", { arg0: String(sanitizeDisplayLine(row.providerName)) }),
 				icon: "folder",
-				detail: "opt-in; project config always loads",
+				detail: tr("coda.ui.panel.optInProjectConfigAlwaysLoads"),
 				dot: row.enabled ? "success" : "muted",
 				tone: !row.enabled || masterOff ? "muted" : undefined,
-				disabled: masterOff ? "Provider disabled" : undefined,
+				disabled: masterOff ? tr("coda.ui.view.providerDisabled") : undefined,
 			};
 		}
 		const ext = row.item;
@@ -445,15 +446,15 @@ export class ExtensionListModel {
 			badges: shadowed
 				? [
 						{
-							text: "shadowed",
+							text: tr("coda.ui.view.shadowed"),
 							tone: "warning",
-							title: ext.shadowedBy ? `Shadowed by ${sanitizeDisplayLine(ext.shadowedBy)}` : undefined,
+							title: ext.shadowedBy ? tr("coda.ui.view.shadowedBy", { arg0: String(sanitizeDisplayLine(ext.shadowedBy)) }) : undefined,
 						},
 					]
 				: undefined,
 			facts: { kind: kindLabel(ext.kind) },
 			// Only a switched-off provider makes a row inert: a row toggled off must stay activatable.
-			disabled: masterOff ? "Provider disabled" : undefined,
+			disabled: masterOff ? tr("coda.ui.view.providerDisabled") : undefined,
 		};
 	}
 

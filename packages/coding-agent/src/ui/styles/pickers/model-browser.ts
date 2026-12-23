@@ -19,6 +19,7 @@
  * whose `term.browser` is its {@link ModelBrowserState}; its widget routes
  * the pointer (wheel pans, motion hovers, a press selects then activates).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, type Hit } from "@oh-my-pi/pi-tui/term/paint";
@@ -187,7 +188,7 @@ function modelRow(
 			? theme.style("accent", row.id)
 			: row.id;
 	const current = row.current ? ` ${theme.style("success", symbols.symbol("status.enabled"))}` : "";
-	const over = row.overContext ? ` ${symbols.symbol("status.disabled")} context>${row.overContext}` : "";
+	const over = row.overContext ? tr("coda.ui.view.context3", { arg0: String(symbols.symbol("status.disabled")), arg1: String(row.overContext) }) : "";
 	const cells: string[] = [];
 	if (columns.intelligence > 0)
 		cells.push(theme.style("dim", padLeft(intelligenceCell(theme, row), columns.intelligence)));
@@ -216,11 +217,11 @@ function detailRows(theme: Theme, detail: DetailView | undefined, width: number)
 	const facts = truncate(theme.style("muted", `  ${detail.facts.join(" · ")}`), width, symbols.ellipsis);
 	if (detail.overContext) {
 		const [session, window] = detail.overContext;
-		const warning = `  ${symbols.symbol("status.disabled")} context ${session} exceeds ${window} limit · compacts with current model, then switches`;
+		const warning = tr("coda.ui.view.contextExceedsLimitCompactsWithCurrentModel2", { arg0: String(symbols.symbol("status.disabled")), arg1: String(session), arg2: String(window) });
 		return [facts, truncate(theme.style("warning", warning), width, symbols.ellipsis)];
 	}
 	const chips: string[] = [];
-	if (detail.current) chips.push(theme.style("success", `${symbols.symbol("status.enabled")} current`));
+	if (detail.current) chips.push(theme.style("success", tr("coda.ui.panel.current", { arg0: String(symbols.symbol("status.enabled")) })));
 	for (const role of detail.roles) {
 		const glyph = themeThinkingGlyph(theme, role.level);
 		const suffix = glyph ? ` ${theme.style("dim", glyph)}` : "";

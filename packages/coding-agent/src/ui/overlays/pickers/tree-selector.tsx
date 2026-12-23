@@ -6,6 +6,7 @@
  * to the selected entry (Shift+Enter summarizes the abandoned branch first);
  * Shift+L labels it (the label editor takes the preview pane).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { batch, computed, type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
@@ -77,17 +78,17 @@ export interface TreeSelectorProps {
 }
 
 const FILTER_TABS = [
-	{ id: "default", label: "Default" },
-	{ id: "no-tools", label: "No tools" },
-	{ id: "user-only", label: "User only" },
-	{ id: "labeled-only", label: "Labeled" },
-	{ id: "all", label: "All" },
+	{ id: "default", label: tr("coda.ui.panel.default") },
+	{ id: "no-tools", label: tr("coda.ui.panel.noTools") },
+	{ id: "user-only", label: tr("coda.ui.panel.userOnly") },
+	{ id: "labeled-only", label: tr("coda.ui.panel.labeled") },
+	{ id: "all", label: tr("coda.ui.panel.all2") },
 ] as const;
 const FILTER_LABELS: Readonly<Record<TreeFilterMode, string>> = {
 	default: "[default]",
-	"no-tools": "[no-tools]",
-	"user-only": "[user]",
-	"labeled-only": "[labeled]",
+	"no-tools": tr("coda.ui.view.noTools"),
+	"user-only": tr("coda.ui.view.user2"),
+	"labeled-only": tr("coda.ui.view.labeled"),
 	all: "[all]",
 };
 const FILTER_KEYS: Readonly<Record<string, TreeFilterMode>> = {
@@ -145,16 +146,16 @@ function entryParts(entry: SessionTreeEntry, toolCalls: ReadonlyMap<string, Tree
 		switch (message.role) {
 			case "user":
 				return [
-					{ t: "user: ", s: "accent", strong: true },
+					{ t: tr("coda.ui.panel.user"), s: "accent", strong: true },
 					{ t: content, s: "accent", strong: true },
 				];
 			case "developer":
 				return [
-					{ t: "developer: ", s: "dim" },
+					{ t: tr("coda.ui.panel.developer"), s: "dim" },
 					{ t: content, s: "muted" },
 				];
 			case "assistant": {
-				const head: EntryPart = { t: "assistant: ", s: "success" };
+				const head: EntryPart = { t: tr("coda.ui.panel.assistant"), s: "success" };
 				const presentation = resolveAssistantErrorPresentation(
 					message as Extract<AgentMessage, { role: "assistant" }>,
 				);
@@ -163,8 +164,8 @@ function entryParts(entry: SessionTreeEntry, toolCalls: ReadonlyMap<string, Tree
 				if (presentation.kind === "full") {
 					return [head, { t: normalize(presentation.text).slice(0, 80), s: "error" }];
 				}
-				if (message.stopReason === "aborted") return [head, { t: "(aborted)", s: "muted" }];
-				return [head, { t: "(no content)", s: "muted" }];
+				if (message.stopReason === "aborted") return [head, { t: tr("coda.ui.panel.aborted2"), s: "muted" }];
+				return [head, { t: tr("coda.ui.panel.noContent"), s: "muted" }];
 			}
 			case "toolResult": {
 				const call = message.toolCallId ? toolCalls.get(message.toolCallId) : undefined;
@@ -193,27 +194,27 @@ function entryParts(entry: SessionTreeEntry, toolCalls: ReadonlyMap<string, Tree
 			];
 		}
 		case "compaction":
-			return [{ t: `[compaction: ${Math.round(Number(record.tokensBefore) / 1000)}k tokens]`, s: "borderAccent" }];
+			return [{ t: tr("coda.ui.panel.compactionKTokens", { arg0: String(Math.round(Number(record.tokensBefore) / 1000)) }), s: "borderAccent" }];
 		case "branch_summary":
-			return [{ t: "[branch summary]: ", s: "warning" }, { t: normalize(String(record.summary)) }];
+			return [{ t: tr("coda.ui.panel.branchSummary"), s: "warning" }, { t: normalize(String(record.summary)) }];
 		case "model_change":
-			return [{ t: `[model: ${String(record.model)}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.model3", { arg0: String(record.model) }), s: "dim" }];
 		case "model_usage":
 			return [{ t: modelUsageLabel(record), s: "dim" }];
 		case "thinking_level_change":
-			return [{ t: `[thinking: ${String(record.thinkingLevel ?? "off")}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.thinking3", { arg0: String(record.thinkingLevel ?? "off") }), s: "dim" }];
 		case "custom":
-			return [{ t: `[custom: ${String(record.customType)}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.custom", { arg0: String(record.customType) }), s: "dim" }];
 		case "label":
-			return [{ t: `[label: ${String(record.label ?? "(cleared)")}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.label", { arg0: String(record.label ?? "(cleared)") }), s: "dim" }];
 		case "title_change":
-			return [{ t: `[title: ${normalize(String(record.title))}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.title", { arg0: String(normalize(String(record.title))) }), s: "dim" }];
 		case "mode_change":
-			return [{ t: `[mode: ${String(record.mode)}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.mode", { arg0: String(record.mode) }), s: "dim" }];
 		case "service_tier_change":
 			return [{ t: serviceTierLabel(record.serviceTier), s: "dim" }];
 		case "credential_pin":
-			return [{ t: `[credential pin: ${sanitizeTreeField(String(record.provider))}]`, s: "dim" }];
+			return [{ t: tr("coda.ui.panel.credentialPin", { arg0: String(sanitizeTreeField(String(record.provider))) }), s: "dim" }];
 		default:
 			return [{ t: `[${record.type.replaceAll("_", " ")}]`, s: "dim" }];
 	}
@@ -579,30 +580,30 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		}),
 	);
 	const empty = (): TspText => {
-		if (rows.length === 0) return [{ t: "No entries found", s: "muted" }];
+		if (rows.length === 0) return [{ t: tr("coda.ui.panel.noEntriesFound"), s: "muted" }];
 		const query = search().text;
 		if (query.length > 0)
 			return [
-				{ t: `No entries match search "${query}". Press `, s: "muted" },
-				{ t: "backspace", s: "key" },
-				{ t: " to clear the search", s: "muted" },
+				{ t: tr("coda.ui.panel.noEntriesMatchSearchPress", { arg0: String(query) }), s: "muted" },
+				{ t: tr("coda.ui.panel.backspace"), s: "key" },
+				{ t: tr("coda.ui.panel.toClearTheSearch"), s: "muted" },
 			];
 		return [
-			{ t: `${rows.length} entries hidden by the current filter ${FILTER_LABELS[filter()]}. Press `, s: "muted" },
+			{ t: tr("coda.ui.panel.entriesHiddenByTheCurrentFilterPress", { arg0: String(rows.length), arg1: String(FILTER_LABELS[filter()]) }), s: "muted" },
 			{ t: "alt+a", s: "key" },
-			{ t: " to show all, ", s: "muted" },
+			{ t: tr("coda.ui.panel.toShowAll"), s: "muted" },
 			{ t: "alt+d", s: "key" },
-			{ t: " for default", s: "muted" },
+			{ t: tr("coda.ui.panel.forDefault"), s: "muted" },
 		];
 	};
 	const actions = (): TspPickerAction[] =>
 		labelEditor()
-			? [pickerAction("label-save", "Save label", confirmKbd(), { primary: true }), closeAction("Cancel")]
+			? [pickerAction("label-save", tr("coda.ui.view.saveLabel"), confirmKbd(), { primary: true }), closeAction("Cancel")]
 			: [
-					pickerAction("switch", "Switch", confirmKbd(), { primary: true }),
-					pickerAction("summarize", "Summarize & switch", ["shift", "enter"]),
-					pickerAction("label", "Label", ["shift", "l"]),
-					pickerAction("filter", "Filter", ["ctrl", "o"]),
+					pickerAction("switch", tr("coda.ui.view.switch"), confirmKbd(), { primary: true }),
+					pickerAction("summarize", tr("coda.ui.view.summarizeSwitch"), ["shift", "enter"]),
+					pickerAction("label", tr("coda.ui.view.label"), ["shift", "l"]),
+					pickerAction("filter", tr("coda.ui.panel.filter"), ["ctrl", "o"]),
 					closeAction(),
 				];
 	const onAction = (act: string, value?: string): void => {
@@ -663,7 +664,7 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		<col>
 			<picker
 				key={PICKER_KEY}
-				title="Session tree"
+				title={tr("coda.ui.panel.sessionTree")}
 				subtitle={props.sessionName}
 				icon="git-branch"
 				noun="entries"
@@ -672,7 +673,7 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 				preview="side"
 				query={() => search().text}
 				cursor={() => search().cursor}
-				placeholder="Search entries…"
+				placeholder={tr("coda.ui.panel.searchEntries")}
 				tabs={FILTER_TABS}
 				tab={filter}
 				items={items}
@@ -705,8 +706,8 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		const editor = labelEditor();
 		if (editor)
 			return [
-				<text text="Label" role="omp.picker.title" />,
-				<text spans={[{ t: "Empty to remove", s: "muted" }]} />,
+				<text text={tr("coda.ui.view.label")} role="omp.picker.title" />,
+				<text spans={[{ t: tr("coda.ui.panel.emptyToRemove"), s: "muted" }]} />,
 				<input text={editor.line.text} cursor={editor.line.cursor} prompt="> " sendable={false} />,
 			];
 		const id = selected();

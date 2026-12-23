@@ -10,6 +10,7 @@
  * scroll is kept as a share of its range, so every width shows the same
  * place in the plan.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { Accessor, TextEdit } from "@oh-my-pi/pi-tui";
 import { signal, untrack } from "@oh-my-pi/pi-tui";
 import type { MouseEvent } from "@oh-my-pi/pi-tui/driver/contract";
@@ -697,7 +698,7 @@ export class PlanReviewModel {
 	/** An option's label and its dim meta. */
 	entryLabel(entry: PlanOption): { label: string; meta?: string } {
 		if (entry.kind === "approve") return { label: entry.choice.label, meta: entry.choice.meta };
-		return { label: entry.kind === "refine" ? entry.label : "Save" };
+		return { label: entry.kind === "refine" ? entry.label : tr("coda.ui.panel.save2") };
 	}
 
 	#commit(id: string, label: string): void {

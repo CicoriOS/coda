@@ -8,6 +8,7 @@
  * the preview shows a spinner until its sample is ready. The sample is an
  * `image` node; the terminal draws a notice instead.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
 import {
@@ -131,9 +132,9 @@ export function SnapcompactShapePreview(props: SnapcompactShapePreviewProps): JS
 		const shape = resolveShape(props.model, choice);
 		const name = choice === "auto" ? variantOf(shape) : choice;
 		const geo = geometry(shape);
-		const label = choice === "auto" ? `auto → ${name}` : name;
-		const stats = `full frame ${geo.cols}×${geo.rows} cells ≈ ${compactCount(geo.capacity)} chars ≈ ${compactCount(shape.frameTokenEstimate)} tokens`;
-		return { caption: `Sample (zoomed) · ${label} · ${stats}`, label, sample: props.samples.get(name, shape) };
+		const label = choice === "auto" ? tr("coda.ui.view.auto", { arg0: String(name) }) : name;
+		const stats = tr("coda.ui.view.fullFrameCellsCharsTokens", { arg0: String(geo.cols), arg1: String(geo.rows), arg2: String(compactCount(geo.capacity)), arg3: String(compactCount(shape.frameTokenEstimate)) });
+		return { caption: tr("coda.ui.panel.sampleZoomed", { arg0: String(label), arg1: String(stats) }), label, sample: props.samples.get(name, shape) };
 	};
 	return (
 		<col
@@ -145,11 +146,11 @@ export function SnapcompactShapePreview(props: SnapcompactShapePreviewProps): JS
 			{() => {
 				const { label, sample } = view();
 				const entry = sample();
-				if (entry.state === "rendering") return <spinner label={[{ s: "dim", t: "rendering sample…" }]} />;
-				if (entry.state === "failed") return <text spans={[{ s: "dim", t: "(sample render failed)" }]} />;
+				if (entry.state === "rendering") return <spinner label={[{ s: "dim", t: tr("coda.ui.panel.renderingSample") }]} />;
+				if (entry.state === "failed") return <text spans={[{ s: "dim", t: tr("coda.ui.panel.sampleRenderFailed") }]} />;
 				return (
 					<image
-						alt={`snapcompact ${label} sample`}
+						alt={tr("coda.ui.view.snapcompactSample", { arg0: String(label) })}
 						blob={entry.blob}
 						w={entry.edgePx}
 						h={entry.edgePx}

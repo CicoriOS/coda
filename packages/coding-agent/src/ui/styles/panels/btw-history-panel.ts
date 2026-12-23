@@ -7,6 +7,7 @@
  * in its last column when it overflows); the list scrolls to keep the
  * selection in view. Short or narrow terminals drop the frame.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
@@ -36,7 +37,7 @@ function keyHint(theme: Theme, keys: string, label: string): string {
 }
 
 function focusLabel(theme: Theme, model: BtwHistoryModel, pane: BtwPane): string {
-	const label = pane === "list" ? `History (${model.records.length})` : "Details";
+	const label = pane === "list" ? tr("coda.ui.view.history", { arg0: String(model.records.length) }) : tr("coda.ui.view.details");
 	return model.focus === pane
 		? theme.style("strong", theme.fg("accent", `${theme.symbols.symbol("nav.cursor")} ${label}`))
 		: theme.fg("muted", `  ${label}`);
@@ -76,7 +77,7 @@ function listRows(theme: Theme, model: BtwHistoryModel, width: number, height: n
 	model.listHeight = Math.max(1, Math.floor(height / span));
 	const records = model.records;
 	if (records.length === 0) {
-		return wrap(theme.fg("muted", "No side questions yet.\n\nUse /btw QUESTION to start one."), width).slice(
+		return wrap(theme.fg("muted", tr("coda.ui.view.noSideQuestionsYetUseBtwQUESTION")), width).slice(
 			0,
 			height,
 		);
@@ -114,9 +115,9 @@ function listRows(theme: Theme, model: BtwHistoryModel, width: number, height: n
 function readerLines(cx: PaintContext, model: BtwHistoryModel, sheet: UiNode, inner: number): string[] {
 	const theme = cx.theme;
 	const record = model.selected();
-	if (!record) return wrap(theme.fg("muted", "No side questions yet. Use /btw QUESTION to start one."), inner);
+	if (!record) return wrap(theme.fg("muted", tr("coda.ui.view.noSideQuestionsYetUseBtwQUESTION2")), inner);
 	const lines: string[] = [];
-	if (model.isCopied(record)) lines.push(...wrap(theme.fg("success", "✓ Copied to clipboard"), inner), "");
+	if (model.isCopied(record)) lines.push(...wrap(theme.fg("success", tr("coda.ui.panel.copiedToClipboard")), inner), "");
 	const thread = findNode(sheet, node => roleOf(node) === "omp.btw.thread");
 	const turnNodes = thread?.children().filter(node => roleOf(node) === "omp.btw.turn") ?? [];
 	displayTurns(record).forEach((turn, index) => {
@@ -131,19 +132,19 @@ function readerLines(cx: PaintContext, model: BtwHistoryModel, sheet: UiNode, in
 		lines.push(
 			...wrap(theme.fg(status.color, `${status.label} · ${DATE_FORMAT.format(turn.createdAt)}`), inner),
 			"",
-			theme.style("strong", theme.fg("accent", "Question")),
+			theme.style("strong", theme.fg("accent", tr("coda.ui.view.question"))),
 			...(question ? cx.paint(question, inner).rows : []),
 			"",
-			theme.style("strong", theme.fg("accent", "Answer")),
+			theme.style("strong", theme.fg("accent", tr("coda.ui.view.answer"))),
 		);
 		const block = model.injectBlock(record, turn, index);
 		if ((block || turn.answer.trim()) && answerNode) lines.push(...cx.paint(answerNode, inner).rows);
 		else
 			lines.push(
-				...wrap(theme.fg("dim", turn.status === "running" ? "Waiting for response…" : "No answer text."), inner),
+				...wrap(theme.fg("dim", turn.status === "running" ? tr("coda.ui.view.waitingForResponse2") : tr("coda.ui.panel.noAnswerText")), inner),
 			);
 		if (turn.error) lines.push("", ...wrap(theme.fg("error", sanitizeErrorLine(turn.error)), inner));
-		if (turn.status === "interrupted") lines.push("", ...wrap(theme.fg("muted", "Not resumed in this view."), inner));
+		if (turn.status === "interrupted") lines.push("", ...wrap(theme.fg("muted", tr("coda.ui.panel.notResumedInThisView")), inner));
 	});
 	return lines;
 }
@@ -163,7 +164,7 @@ function readerWindow(theme: Theme, model: BtwHistoryModel, lines: readonly stri
  * The follow-up line: prompt, horizontally scrolled draft and inverse caret.
  */
 function composerLine(theme: Theme, text: string, cursor: number, width: number): string {
-	const prompt = "Follow up: ";
+	const prompt = tr("coda.ui.view.followUp");
 	const room = Math.max(1, width - visibleWidth(prompt));
 	const before = text.slice(0, cursor);
 	const caretChar = text.slice(cursor).match(/^./su)?.[0] ?? " ";
@@ -183,7 +184,7 @@ function hints(theme: Theme, model: BtwHistoryModel, inner: number): string {
 	const record = model.selected();
 	if (model.composer) {
 		return [
-			keyHint(theme, bindingGlyph("tui.input.submit", "enter"), model.followUpPending ? "starting…" : "send"),
+			keyHint(theme, bindingGlyph("tui.input.submit", "enter"), model.followUpPending ? tr("coda.ui.view.starting") : "send"),
 			keyHint(theme, bindingGlyph("tui.select.cancel", "escape"), "cancel"),
 		].join(" · ");
 	}
@@ -191,18 +192,18 @@ function hints(theme: Theme, model: BtwHistoryModel, inner: number): string {
 	const hides = model.options.escapeHides === true;
 	const parts = [keyHint(theme, bindingGlyph("tui.select.cancel", "escape"), running && !hides ? "cancel" : "close")];
 	if (running && hides) parts.push(keyHint(theme, "x", "cancel"));
-	if (model.records.length > 1) parts.push(keyHint(theme, `${keyGlyph("tab")}/${keyGlyph("ctrl+/")}`, "switch pane"));
+	if (model.records.length > 1) parts.push(keyHint(theme, `${keyGlyph("tab")}/${keyGlyph("ctrl+/")}`, tr("coda.ui.view.switchPane")));
 	if (model.canFollowUp(record))
-		parts.push(keyHint(theme, `f/${bindingGlyph("tui.select.confirm", "enter")}`, "follow up"));
+		parts.push(keyHint(theme, `f/${bindingGlyph("tui.select.confirm", "enter")}`, tr("coda.ui.view.followUp2")));
 	if (model.canInject(record)) parts.push(keyHint(theme, keyGlyph(model.injectKey), "inject"));
 	if (record && getBtwCopyText(record) !== undefined) {
 		parts.push(
 			model.isCopied(record)
-				? theme.fg("success", "✓ copied · c to copy again")
-				: keyHint(theme, "c", inner < 40 ? "copy" : "copy answer"),
+				? theme.fg("success", tr("coda.ui.view.copiedCToCopyAgain"))
+				: keyHint(theme, "c", inner < 40 ? "copy" : tr("coda.ui.view.copyAnswer")),
 		);
 	}
-	if (model.canBranch(record)) parts.push(keyHint(theme, "b", inner < 40 ? "branch" : "branch to chat"));
+	if (model.canBranch(record)) parts.push(keyHint(theme, "b", inner < 40 ? "branch" : tr("coda.ui.view.branchToChat")));
 	return parts.join(" · ");
 }
 
@@ -261,7 +262,7 @@ defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
 	const bodyTop = framed ? 2 : height >= 3 ? 1 : 0;
 	const hits: Hit[] = [];
 	if (framed) {
-		const title = ` BTW history `;
+		const title = tr("coda.ui.view.btwHistory");
 		const fill = Math.max(0, width - 3 - visibleWidth(title));
 		lines.push(
 			`${border(`${box.topLeft}${box.horizontal}`)}${theme.style("strong", theme.fg("accent", title))}${border(`${box.horizontal.repeat(fill)}${box.topRight}`)}`,

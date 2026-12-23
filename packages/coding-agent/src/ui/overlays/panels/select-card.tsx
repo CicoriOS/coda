@@ -11,6 +11,7 @@
  * highlight stays on its option while it still matches). A click on an option
  * picks it. Focus the `list`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { batch, computed, For, type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
 import { matchesSelectCancel, selectKeyId } from "../../../config/keybindings/matchers";
 import { sanitizeStatusText } from "../../../modes/view-model/chrome/shared";
@@ -129,7 +130,7 @@ export function SelectCard(props: SelectCardProps): JSXNode {
 	};
 	const status = (): string => {
 		const query = sanitizeStatusText(search().text);
-		return query ? `Search: ${query}` : "Type to search";
+		return query ? tr("coda.ui.view.search", { arg0: String(query) }) : tr("coda.ui.view.typeToSearch");
 	};
 
 	return (
@@ -140,7 +141,7 @@ export function SelectCard(props: SelectCardProps): JSXNode {
 					key="list"
 					selected={selected}
 					filter={() => search().text.trim() || undefined}
-					empty={() => (search().text.trim() ? "No matching items" : "No items")}
+					empty={() => (search().text.trim() ? tr("coda.ui.view.noMatchingItems") : tr("coda.ui.view.noItems"))}
 					max={{ lines: maxVisible }}
 					onSelect={click}
 					onActivate={click}

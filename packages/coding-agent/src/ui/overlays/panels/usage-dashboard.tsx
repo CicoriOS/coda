@@ -304,7 +304,7 @@ function Provider(props: { readonly model: UsageDashboardModel; readonly card: P
 		who.push(
 			<text
 				role="omp.usage.provider.meta"
-				spans={[{ s: "success", t: `Daybreak · ${name}` }]}
+				spans={[{ s: "success", t: tr("coda.ui.panel.daybreak", { arg0: String(name) }) }]}
 				truncate="middle"
 				title={tr("coda.usage.daybreak", { name })}
 			/>,

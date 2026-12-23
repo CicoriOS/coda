@@ -80,7 +80,7 @@ async function runPauseScreen(ctx: InteractiveModeContext): Promise<void> {
 	} finally {
 		const heldMs = agentPauseGate.resume();
 		if (heldMs !== undefined) {
-			ctx.showStatus(`Resumed after ${formatCoarseDuration(heldMs)} — agents are running again.`);
+			ctx.showStatus(t("coda.ui.slash.resumedAfterAgentsAreRunningAgain", { arg0: String(formatCoarseDuration(heldMs)) }));
 		}
 	}
 }
@@ -116,14 +116,14 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const prompt = spaceIdx === -1 ? "" : command.args.slice(spaceIdx + 1).trim();
 
 			if (!toolName) {
-				runtime.ctx.showError("Usage: /force:<tool-name> [prompt]");
+				runtime.ctx.showError(t("coda.ui.slash.usageForceToolNamePrompt"));
 				clearSubmittedText(runtime);
 				return;
 			}
 
 			try {
 				runtime.ctx.session.setForcedToolChoice(toolName);
-				runtime.ctx.showStatus(`Next turn forced to use ${toolName}.`);
+				runtime.ctx.showStatus(t("coda.ui.slash.nextTurnForcedToUse", { arg0: String(toolName) }));
 			} catch (error) {
 				runtime.ctx.showError(errorMessage(error));
 				clearSubmittedText(runtime);

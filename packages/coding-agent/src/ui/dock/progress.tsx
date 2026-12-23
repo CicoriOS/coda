@@ -187,7 +187,7 @@ function JudgmentRow(props: { readonly batch: JudgmentBatchProgress }): JSXNode 
 
 function downloadStep(activity: DownloadActivity): string {
 	if (activity.loaded) return activity.unit === "steps" ? `${activity.loaded}` : formatBytes(activity.loaded);
-	return activity.detail ?? (activity.unit === "steps" ? "working…" : "downloading…");
+	return activity.detail ?? (activity.unit === "steps" ? t("coda.ui.view.working") : t("coda.ui.view.downloading"));
 }
 
 function DownloadRowNode(props: { readonly activity: DownloadActivity }): JSXNode {

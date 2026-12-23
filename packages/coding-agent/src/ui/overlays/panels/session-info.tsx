@@ -8,6 +8,7 @@
  * The report arrives as styled text (`Key: value` lines with a dim key, bold
  * section heads); {@link parseSessionReport} reads it back into groups.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -154,11 +155,11 @@ function IdentityField(props: {
 
 function ContextMeter(props: { readonly usage: SessionContextUsage }): JSXNode {
 	const { tokens, contextWindow, percent } = props.usage;
-	const title = `${tokens.toLocaleString("en-US")} of ${contextWindow.toLocaleString("en-US")} tokens`;
+	const title = tr("coda.ui.view.ofTokens", { arg0: String(tokens.toLocaleString("en-US")), arg1: String(contextWindow.toLocaleString("en-US")) });
 	return (
 		<col key="context" role="omp.info.context" title={title}>
 			<row key="head" role="omp.info.contextHead" align="baseline">
-				<text grow={1} shrink={1} truncate="end" spans={[{ t: "Context window" }]} />
+				<text grow={1} shrink={1} truncate="end" spans={[{ t: tr("coda.ui.panel.contextWindow") }]} />
 				<text
 					shrink={0}
 					wrap="none"
@@ -284,18 +285,18 @@ function reportGroups(parsed: readonly ReportSection[], context: SessionContextU
 			for (const entry of entries) {
 				if (!("key" in entry)) rest.push(<text role="omp.info.note" wrap="word" spans={entry.line} />);
 				else if (entry.key === "ID")
-					identity.unshift(<IdentityField label="ID" text={entry.text} style="mono" copy="Copy session ID" />);
+					identity.unshift(<IdentityField label={tr("coda.ui.panel.id")} text={entry.text} style="mono" copy="Copy session ID" />);
 				else if (entry.key === "File")
 					identity.push(
 						entry.text.includes("/") ? (
-							<IdentityField label="File" text={entry.text} style="path" copy={`Copy ${entry.text}`} />
+							<IdentityField label={tr("coda.ui.panel.file2")} text={entry.text} style="path" copy={tr("coda.ui.view.copy", { arg0: String(entry.text) })} />
 						) : (
-							<IdentityField label="File" text={entry.text} style="muted" />
+							<IdentityField label={tr("coda.ui.panel.file2")} text={entry.text} style="muted" />
 						),
 					);
 				else if (entry.key === "Local")
 					identity.push(
-						<IdentityField label="Local" text={entry.text} style="path" copy={`Copy ${entry.text}`} />,
+						<IdentityField label={tr("coda.ui.panel.local")} text={entry.text} style="path" copy={tr("coda.ui.view.copy", { arg0: String(entry.text) })} />,
 					);
 				else rest.push(<kv role="omp.info.kv" items={[{ k: entry.key, v: entry.value }]} />);
 			}
@@ -413,8 +414,8 @@ export function SessionInfo(props: SessionInfoProps): JSXNode {
 				<spacer grow={1} />
 				<ActionButton
 					id="close"
-					label="Close"
-					title={`Close  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+					label={tr("coda.ui.panel.close")}
+					title={tr("coda.ui.view.close", { arg0: String(keyTitle(actionKeyId("tui.select.cancel", "escape"))) })}
 					keys={cancelKbd()}
 				/>
 			</row>

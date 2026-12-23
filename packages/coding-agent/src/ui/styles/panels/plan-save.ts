@@ -2,6 +2,7 @@
  * The plan-save prompt's terminal look: a box titled `Save plan` holding the
  * path field (the suggested path dimmed while it is empty) and the keys.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { inputLine } from "@oh-my-pi/pi-tui/term/painters/prefs";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
@@ -24,7 +25,7 @@ defineRolePainter("col", "omp.planSave", (node, cx): Block => {
 	} else field = inputLine(text, props.cursor ?? text.length, room, "");
 	const hints = theme.fg(
 		"dim",
-		`${bindingGlyph("tui.input.submit", "enter", theme)} save · ${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`,
+		tr("coda.ui.view.saveCancel", { arg0: String(bindingGlyph("tui.input.submit", "enter", theme)), arg1: String(bindingGlyph("tui.select.cancel", "escape", theme)) }),
 	);
-	return { rows: boxRows(theme, "Save plan", [`${prompt}${field}`, hints], cx.width) };
+	return { rows: boxRows(theme, tr("coda.ui.view.savePlan"), [`${prompt}${field}`, hints], cx.width) };
 });

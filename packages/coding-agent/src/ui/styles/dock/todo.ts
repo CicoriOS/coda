@@ -12,6 +12,7 @@
  * `todoCompactLine` is the folded form the status row docks right on short
  * terminals: `TODO 2/5 · ☐ next task`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { replaceTabs, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -141,7 +142,7 @@ export function todoCompactLine(theme: Theme, view: TodoWindow): string {
 	const next = nextTodo(view.phases);
 	const task = next
 		? todoLine(theme, next, view.matched(next))
-		: theme.fg("success", `${theme.symbols.symbol("checkbox.checked")} done`);
+		: theme.fg("success", tr("coda.ui.view.done", { arg0: String(theme.symbols.symbol("checkbox.checked")) }));
 	return `${header} ${theme.fg("dim", "·")} ${task}`;
 }
 

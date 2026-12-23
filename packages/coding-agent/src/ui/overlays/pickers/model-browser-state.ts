@@ -796,13 +796,13 @@ export class ModelBrowserState {
 		}
 		if (overContext) {
 			badges.push({
-				text: `ctx>${tokenCount(model.contextWindow ?? 0)}`,
+				text: tr("coda.ui.view.ctx", { arg0: String(tokenCount(model.contextWindow ?? 0)) }),
 				tone: "warning",
-				title: `Context ${tokenCount(this.#contextTokens)} exceeds this model's limit; picking it compacts first`,
+				title: tr("coda.ui.panel.contextExceedsThisModelSLimitPicking", { arg0: String(tokenCount(this.#contextTokens)) }),
 			});
 		}
-		if (model.isNew) badges.push({ text: "new", tone: "accent" });
-		if (model.isBeta) badges.push({ text: "beta", tone: "warning" });
+		if (model.isNew) badges.push({ text: tr("coda.ui.view.new"), tone: "accent" });
+		if (model.isBeta) badges.push({ text: tr("coda.ui.view.beta"), tone: "warning" });
 		if (model.capabilities?.instant !== true && isFreeModel(model)) badges.push({ text: tr("coda.models.free"), tone: "success" });
 		const chips = (store.held.get(modelIdentityKey(model)) ?? []).map(({ role, assignment }) => {
 			const dot = thinkingDotToken(assignment.thinkingLevel);
@@ -817,7 +817,7 @@ export class ModelBrowserState {
 		const quickRole = item.provider === "" && item.id.startsWith("@");
 		const title = [
 			...(store.pickerProvider || item.provider === "" ? [] : [modelGroup(model)]),
-			...(model.int != null && Number.isFinite(model.int) ? [`Intelligence ${Math.round(model.int)}`] : []),
+			...(model.int != null && Number.isFinite(model.int) ? [tr("coda.ui.view.intelligence", { arg0: String(Math.round(model.int)) })] : []),
 		].join(" · ");
 		const row: TspPickerItem = {
 			id: item.selector,

@@ -4,6 +4,7 @@
  * the run's state; the PTY screen on the tool-output color; then what Escape
  * does while the program runs, or that the session finished.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { padTo, replaceTabs, truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { keyLabel } from "../../keys/hints";
@@ -25,12 +26,12 @@ export function consoleStateLabel(
 	state: PtyConsoleState,
 	exitCode: number | undefined,
 ): { readonly tone: string; readonly text: string } {
-	if (state === "running") return { tone: "warning", text: "running" };
-	if (state === "timed_out") return { tone: "warning", text: "timed out" };
-	if (state === "killed") return { tone: "warning", text: "killed" };
-	if (exitCode === 0) return { tone: "success", text: "exit 0" };
-	if (exitCode === undefined) return { tone: "warning", text: "exited" };
-	return { tone: "error", text: `exit ${exitCode}` };
+	if (state === "running") return { tone: "warning", text: tr("coda.ui.view.running") };
+	if (state === "timed_out") return { tone: "warning", text: tr("coda.ui.view.timedOut") };
+	if (state === "killed") return { tone: "warning", text: tr("coda.ui.view.killed") };
+	if (exitCode === 0) return { tone: "success", text: tr("coda.ui.view.exit0") };
+	if (exitCode === undefined) return { tone: "warning", text: tr("coda.ui.view.exited") };
+	return { tone: "error", text: tr("coda.ui.view.exit", { arg0: String(exitCode) }) };
 }
 
 defineRolePainter("col", "omp.overlay.console", (node, cx): Block => {
@@ -55,7 +56,7 @@ defineRolePainter("col", "omp.overlay.console", (node, cx): Block => {
 	const footer =
 		state === "running"
 			? `${theme.fg("warning", keyLabel(theme, "escape"))} ${theme.fg("dim", "force-kill")} ${theme.fg("dim", "· input forwarded to PTY")}`
-			: theme.fg("dim", "session finished");
+			: theme.fg("dim", tr("coda.ui.view.sessionFinished"));
 	const output = theme.fg("toolOutput", "\u0000").split("\u0000")[0] ?? "";
 	const screen = (term.screen ?? []).map(row => truncate(styleReplayedRow(row, output), inner));
 	const box = theme.symbols.box;

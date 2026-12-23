@@ -10,6 +10,7 @@
  * footer chips (`chip:<index>`); the hub's widget turns pointer input into
  * the events the hub handles natively.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { definePickerLook, PICKER_HOVER, type PickerTerm, pickerState } from "@oh-my-pi/pi-tui/term/painters/picker";
@@ -138,7 +139,7 @@ function listRows(
 	const query = body.search.text;
 	const searchText = query
 		? theme.style("accent", caretText(query, body.search.cursor))
-		: theme.style("dim", "type to filter");
+		: theme.style("dim", tr("coda.ui.view.typeToFilter"));
 	lines.push(truncate(` ${theme.style("muted", "search:")} ${searchText}`, width), "");
 	const visible = Math.max(3, rows - LIST_TOP - DETAIL_ROWS);
 	const scroll = Math.max(0, Math.min(body.scroll, Math.max(0, body.rows.length - visible)));
@@ -177,10 +178,10 @@ function listRows(
 	while (lines.length < rows - DETAIL_ROWS) lines.push("");
 	lines.push(theme.style("border", "─".repeat(Math.max(1, width))));
 	const detail = body.detail;
-	if (!detail) lines.push(theme.style("dim", " Select an agent to inspect"), "", "");
+	if (!detail) lines.push(theme.style("dim", tr("coda.ui.view.selectAnAgentToInspect2")), "", "");
 	else {
 		lines.push(truncate(` ${theme.style("dim", replaceTabs(detail.description))}`, width));
-		const model = detail.patterns ? replaceTabs(detail.patterns) : theme.style("dim", "(session model)");
+		const model = detail.patterns ? replaceTabs(detail.patterns) : theme.style("dim", tr("coda.ui.view.sessionModel2"));
 		const resolved = detail.resolved ? ` ${theme.style("dim", "→")} ${theme.style("success", detail.resolved)}` : "";
 		lines.push(truncate(` ${theme.style("muted", "model:")} ${model}${resolved}`, width));
 		const flag = (label: string, value: string | undefined): string =>
@@ -216,23 +217,23 @@ function createRows(
 	const lines = [""];
 	const spec = body.spec;
 	if (spec) {
-		lines.push(truncate(theme.style("strong accent", " Review generated agent"), width), "");
-		lines.push(truncate(theme.style("muted", ` Identifier: ${spec.identifier}`), width));
-		lines.push(truncate(theme.style("muted", ` Scope: ${body.scope}`), width), "");
-		lines.push(theme.style("muted", " whenToUse:"));
+		lines.push(truncate(theme.style("strong accent", tr("coda.ui.view.reviewGeneratedAgent")), width), "");
+		lines.push(truncate(theme.style("muted", tr("coda.ui.view.identifier", { arg0: String(spec.identifier) })), width));
+		lines.push(truncate(theme.style("muted", tr("coda.ui.view.scope2", { arg0: String(body.scope) })), width), "");
+		lines.push(theme.style("muted", tr("coda.ui.view.whentouse")));
 		for (const line of wrap(replaceTabs(spec.whenToUse), Math.max(20, width - 2)).slice(0, 6))
 			lines.push(truncate(` ${line}`, width));
-		lines.push("", theme.style("muted", " systemPrompt preview:"));
+		lines.push("", theme.style("muted", tr("coda.ui.view.systempromptPreview")));
 		const wrapped: string[] = [];
 		for (const raw of spec.systemPrompt.split("\n")) wrapped.push(...wrap(replaceTabs(raw), Math.max(20, width - 4)));
 		const budget = Math.max(3, rows - lines.length - 3);
 		for (const line of wrapped.slice(0, budget)) lines.push(truncate(`   ${theme.style("dim", line)}`, width));
-		if (wrapped.length > budget) lines.push(theme.style("dim", `   … ${wrapped.length - budget} more lines`));
+		if (wrapped.length > budget) lines.push(theme.style("dim", tr("coda.ui.view.moreLines", { arg0: String(wrapped.length - budget) })));
 	} else {
-		lines.push(truncate(theme.style("strong accent", " Create new agent"), width), "");
+		lines.push(truncate(theme.style("strong accent", tr("coda.ui.view.createNewAgent")), width), "");
 		lines.push(
 			truncate(
-				theme.style("muted", " Describe what the agent should do; scope: ") + theme.style("accent", body.scope),
+				theme.style("muted", tr("coda.ui.view.describeWhatTheAgentShouldDoScope")) + theme.style("accent", body.scope),
 				width,
 			),
 			"",
@@ -241,7 +242,7 @@ function createRows(
 			for (const line of editorRows(theme, body.input.text, body.input.cursor, Math.max(20, width - 2)))
 				lines.push(truncate(line, width));
 		if (body.generating) {
-			lines.push(theme.style("muted", " Generating…"), "");
+			lines.push(theme.style("muted", tr("coda.ui.view.generating")), "");
 			const wrapped: string[] = [];
 			for (const raw of body.streamed.split("\n")) wrapped.push(...wrap(replaceTabs(raw), Math.max(20, width - 4)));
 			const budget = Math.max(3, rows - lines.length - 2);
@@ -357,7 +358,7 @@ function paintAgentsHub(node: UiNode, cx: PaintContext): Block {
 	});
 	const footer = footerRow(theme, term.footer, width - 4);
 	for (const chip of footer.chips) hits.push({ ...chip, row: contentRows + 2, node });
-	const rows = hubFrameRows(theme, width, "Agents", sidebar, body.slice(0, contentRows), footer.row, geometry.sidebar);
+	const rows = hubFrameRows(theme, width, tr("coda.ui.panel.agents"), sidebar, body.slice(0, contentRows), footer.row, geometry.sidebar);
 	return { rows, hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits] };
 }
 

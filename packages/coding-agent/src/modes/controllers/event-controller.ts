@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { AgentMessage, AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
@@ -2314,7 +2315,7 @@ export class EventController {
 			// error stays full-fidelity for the transcript and for replays.
 			const detail = textContent ? previewLine(sanitizeText(textContent), TRUNCATE_LENGTHS.LINE) : "";
 			this.ctx.showWarning(
-				`Todo update failed${detail ? `: ${detail}` : ". Progress may be stale until todo succeeds."}`,
+				tr("coda.ui.notice.todoUpdateFailed", { arg0: String(detail ? `: ${detail}` : ". Progress may be stale until todo succeeds.") }),
 				{ hideWithToolActivity: true },
 			);
 		}
@@ -2385,7 +2386,7 @@ export class EventController {
 			const running = this.ctx.session.getAsyncJobSnapshot()?.running.length ?? 0;
 			if (running > 0) {
 				this.ctx.showStatus(
-					`Stopped waiting · ${running} background ${running === 1 ? "job" : "jobs"} still running (/jobs)`,
+					tr("coda.ui.notice.stoppedWaitingBackgroundJobsStillRunningJobs", { arg0: String(running) }),
 				);
 			}
 		} else {
@@ -2589,7 +2590,7 @@ export class EventController {
 				this.ctx.lastAssistantUsage = undefined;
 				this.ctx.rebuildChatFromMessages();
 				this.ctx.statusLine.refresh();
-				this.ctx.showStatus("Auto-shake completed");
+				this.ctx.showStatus(tr("coda.ui.notice.autoShakeCompleted"));
 			}
 		} else if (event.result) {
 			this.ctx.rebuildChatFromMessages();
@@ -2602,16 +2603,16 @@ export class EventController {
 			await this.ctx.renderInitialMessages();
 			this.ctx.statusLine.refresh();
 			await this.ctx.reloadTodos();
-			this.ctx.showStatus("Auto-handoff completed");
+			this.ctx.showStatus(tr("coda.ui.notice.autoHandoffCompleted"));
 		} else if (event.skipped) {
 			// Benign skip: no model selected, no candidate models available, or nothing
 			// to compact yet. Not a failure — suppress the warning.
 		} else if (isSnapcompactAction) {
-			this.ctx.showWarning("Auto-snapcompact maintenance failed; continuing without maintenance");
+			this.ctx.showWarning(tr("coda.ui.notice.autoSnapcompactMaintenanceFailedContinuingWithoutMaintenance"));
 		} else if (isRemoteAction) {
-			this.ctx.showWarning("Auto server compaction failed; continuing without maintenance");
+			this.ctx.showWarning(tr("coda.ui.notice.autoServerCompactionFailedContinuingWithoutMaintenance"));
 		} else {
-			this.ctx.showWarning("Auto context-full maintenance failed; continuing without maintenance");
+			this.ctx.showWarning(tr("coda.ui.notice.autoContextFullMaintenanceFailedContinuingWithout"));
 		}
 		await this.ctx.flushCompactionQueue({ willRetry: event.willRetry });
 		this.#ensureWorkingLoaderWhileStreaming();
@@ -2641,7 +2642,7 @@ export class EventController {
 		const reason = previewLine(sanitizeText(event.errorMessage), TRUNCATE_LENGTHS.CONTENT);
 		// Replaces the turn's row with the countdown.
 		this.ctx.showWorking("retry", {
-			label: `Retrying (${event.attempt}/${event.maxAttempts})`,
+			label: tr("coda.ui.notice.retrying", { arg0: String(event.attempt), arg1: String(event.maxAttempts) }),
 			startedAt: Date.now(),
 			variant: {
 				kind: "retry",
@@ -2716,7 +2717,7 @@ export class EventController {
 				if (terminalError) this.ctx.showPinnedError(terminalError);
 				this.#restorePinnedErrorInline = true;
 			} else {
-				this.ctx.showError(`Retry failed after ${event.attempt} attempts: ${event.finalError || "Unknown error"}`);
+				this.ctx.showError(tr("coda.ui.notice.retryFailedAfterAttempts", { arg0: String(event.attempt), arg1: String(event.finalError || "Unknown error") }));
 			}
 		}
 		this.#ensureWorkingLoaderWhileStreaming();
@@ -2728,13 +2729,13 @@ export class EventController {
 		const reason = event.reason
 			? `\n${previewLine(sanitizeText(event.reason), TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES)}`
 			: "";
-		this.ctx.showWarning(`Fallback: ${event.from} -> ${event.to}${reason}`);
+		this.ctx.showWarning(tr("coda.ui.notice.fallback", { arg0: String(event.from), arg1: String(event.to), arg2: String(reason) }));
 	}
 
 	async #handleRetryFallbackSucceeded(
 		event: Extract<AgentSessionEvent, { type: "retry_fallback_succeeded" }>,
 	): Promise<void> {
-		this.ctx.showStatus(`Fallback succeeded on ${event.model}`);
+		this.ctx.showStatus(tr("coda.ui.notice.fallbackSucceededOn", { arg0: String(event.model) }));
 	}
 
 	async #handleTtsrTriggered(event: Extract<AgentSessionEvent, { type: "ttsr_triggered" }>): Promise<void> {

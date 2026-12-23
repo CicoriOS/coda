@@ -8,6 +8,7 @@
  * The native tree is written once when the screen opens; the clock counts
  * on from there and the terminal redraws its own look from the live state.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { PauseWorkStatus } from "../../../modes/view-model/overlays/pause-screen";
@@ -37,10 +38,10 @@ export interface PauseScreenProps {
 }
 
 const FACTS: ReadonlyArray<readonly [icon: string, head: string, body: string]> = [
-	["users", "Every agent holds", "Main agent, subagents and advisor stop at their next step."],
-	["activity", "Running calls finish", "A reply or tool already under way completes; nothing new starts."],
-	["message", "Queued messages wait", "Steering and follow-ups already queued send after you resume."],
-	["pen", "The repo is yours", "Edit files freely, then tell the agent what changed."],
+	["users", tr("coda.ui.view.everyAgentHolds"), tr("coda.ui.view.mainAgentSubagentsAndAdvisorStopAt")],
+	["activity", tr("coda.ui.view.runningCallsFinish"), tr("coda.ui.view.aReplyOrToolAlreadyUnderWay")],
+	["message", tr("coda.ui.view.queuedMessagesWait"), tr("coda.ui.view.steeringAndFollowUpsAlreadyQueuedSend")],
+	["pen", tr("coda.ui.view.theRepoIsYours"), tr("coda.ui.view.editFilesFreelyThenTellTheAgent")],
 ];
 
 /** Whether no turn or job is outstanding. */
@@ -56,8 +57,8 @@ export function PauseScreen(props: PauseScreenProps): JSXNode {
 	const settled = isSettled(work);
 	const interruptKey = appInterruptKeys()[0] ?? "escape";
 	const settlement: TspSpan = settled
-		? { s: "success", t: "Paused — ready to suspend" }
-		: { s: "warning", t: "Pausing — waiting for work to settle" };
+		? { s: "success", t: tr("coda.ui.panel.pausedReadyToSuspend") }
+		: { s: "warning", t: tr("coda.ui.panel.pausingWaitingForWorkToSettle") };
 	return (
 		<col
 			role={rowsRole("omp.pause")}
@@ -75,13 +76,13 @@ export function PauseScreen(props: PauseScreenProps): JSXNode {
 			<row key="hero" role="omp.pause.hero" align="center" gap="md">
 				<icon key="glyph" role="omp.pause.glyph" name="pause" />
 				<col gap="none" grow={1} shrink={1}>
-					<elapsed key="clock" role="omp.pause.clock" age={0} format="clock" title="Paused for" />
+					<elapsed key="clock" role="omp.pause.clock" age={0} format="clock" title={tr("coda.ui.panel.pausedFor")} />
 					<text
 						key="session"
 						role="omp.pause.session"
 						wrap="none"
 						truncate="end"
-						spans={[{ s: "muted", t: props.sessionName ?? "Every agent in this session" }]}
+						spans={[{ s: "muted", t: props.sessionName ?? tr("coda.ui.view.everyAgentInThisSession") }]}
 					/>
 				</col>
 			</row>
@@ -91,14 +92,14 @@ export function PauseScreen(props: PauseScreenProps): JSXNode {
 					<text
 						key="unsettled-turns"
 						role="omp.pause.unsettled-turn-count"
-						spans={[{ s: "muted", t: `Unsettled turns: ${work.unsettledTurns}` }]}
+						spans={[{ s: "muted", t: tr("coda.ui.panel.unsettledTurns", { arg0: String(work.unsettledTurns) }) }]}
 					/>
 				)}
 				{!settled && (
 					<text
 						key="unfinished-jobs"
 						role="omp.pause.unfinished-job-count"
-						spans={[{ s: "muted", t: `Unfinished jobs: ${work.unfinishedJobs}` }]}
+						spans={[{ s: "muted", t: tr("coda.ui.panel.unfinishedJobs", { arg0: String(work.unfinishedJobs) }) }]}
 					/>
 				)}
 			</col>
@@ -117,8 +118,8 @@ export function PauseScreen(props: PauseScreenProps): JSXNode {
 				<spacer grow={1} />
 				<ActionButton
 					id="resume"
-					label="Resume"
-					title={`Resume  ${keyTitle(interruptKey)} ·   ${keyTitle("enter")} ·   ${keyTitle("space")}`}
+					label={tr("coda.ui.panel.resume")}
+					title={tr("coda.ui.view.resume", { arg0: String(keyTitle(interruptKey)), arg1: String(keyTitle("enter")), arg2: String(keyTitle("space")) })}
 					tone="accent"
 					keys={kbdOf(interruptKey)}
 				/>

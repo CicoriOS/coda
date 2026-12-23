@@ -3,6 +3,7 @@
  *
  * Handles /mcp subcommands for managing MCP servers.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { signal } from "@oh-my-pi/pi-tui";
 import { getMCPConfigPath, getProjectDir } from "@oh-my-pi/pi-utils";
 import { actionKey, formatKeyHint } from "../../ui/keys/hints";
@@ -212,7 +213,7 @@ export class MCPCommandController {
 				await this.#handleReload();
 				break;
 			default:
-				this.ctx.showError(`Unknown subcommand: ${subcommand}. Type /mcp help for usage.`);
+				this.ctx.showError(tr("coda.ui.notice.unknownSubcommandTypeMcpHelpForUsage", { arg0: String(subcommand) }));
 		}
 	}
 
@@ -378,7 +379,7 @@ export class MCPCommandController {
 				} catch (error) {
 					if (parsed.hasAuthToken) {
 						this.ctx.showError(
-							`Authentication failed for "${parsed.initialName}": ${error instanceof Error ? error.message : String(error)}`,
+							tr("coda.ui.notice.authenticationFailedFor", { arg0: String(parsed.initialName), arg1: error instanceof Error ? error.message : String(error) }),
 						);
 						return;
 					}
@@ -397,7 +398,7 @@ export class MCPCommandController {
 								// Name a misconfigured advertised server; other failures fall through below.
 								if (discoveryError instanceof OAuthIssuerMismatchError) {
 									this.ctx.showError(
-										`Authentication required for "${parsed.initialName}": ${discoveryError.message}`,
+										tr("coda.ui.notice.authenticationRequiredFor", { arg0: String(parsed.initialName), arg1: String(discoveryError.message) }),
 									);
 									return;
 								}
@@ -448,11 +449,11 @@ export class MCPCommandController {
 							});
 						} catch (oauthError) {
 							if (oauthError instanceof MCPOAuthCancelledError) {
-								this.ctx.showStatus(`Add cancelled for "${parsed.initialName}"`);
+								this.ctx.showStatus(tr("coda.ui.notice.addCancelledFor", { arg0: String(parsed.initialName) }));
 								return;
 							}
 							this.ctx.showError(
-								`OAuth flow failed for "${parsed.initialName}": ${oauthError instanceof Error ? oauthError.message : String(oauthError)}`,
+								tr("coda.ui.notice.oauthFlowFailedFor", { arg0: String(parsed.initialName), arg1: oauthError instanceof Error ? oauthError.message : String(oauthError) }),
 							);
 							return;
 						}
@@ -810,7 +811,7 @@ export class MCPCommandController {
 				helpText = `\n\nTip: Use ${currentTheme().fg("accent", "/mcp list")} to see existing servers.`;
 			}
 
-			this.ctx.showError(`Failed to add server: ${errorMsg}${helpText}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToAddServer", { arg0: String(errorMsg), arg1: String(helpText) }));
 		}
 	}
 
@@ -989,7 +990,7 @@ export class MCPCommandController {
 			}
 			this.#showReport("Configured MCP Servers", lines.join("\n"));
 		} catch (error) {
-			this.ctx.showError(`Failed to list servers: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToListServers", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1007,7 +1008,7 @@ export class MCPCommandController {
 		const { name, scope } = parsed.value;
 
 		if (!name) {
-			this.ctx.showError("Server name required. Usage: /mcp remove <name> [--scope project|user]");
+			this.ctx.showError(tr("coda.ui.notice.serverNameRequiredUsageMcpRemoveName"));
 			return;
 		}
 
@@ -1018,7 +1019,7 @@ export class MCPCommandController {
 			const filePath = scope === "user" ? userPath : projectPath;
 			const config = await readMCPConfigFile(filePath);
 			if (!config.mcpServers?.[name]) {
-				this.ctx.showError(`Server "${name}" not found in ${scope} config.`);
+				this.ctx.showError(tr("coda.ui.notice.serverNotFoundInConfig", { arg0: String(name), arg1: String(scope) }));
 				return;
 			}
 
@@ -1037,7 +1038,7 @@ export class MCPCommandController {
 				["", currentTheme().fg("success", `- Removed server "${name}" from ${scope} config`), ""].join("\n"),
 			);
 		} catch (error) {
-			this.ctx.showError(`Failed to remove server: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToRemoveServer", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1046,7 +1047,7 @@ export class MCPCommandController {
 	 */
 	async #handleTest(name: string | undefined): Promise<void> {
 		if (!name) {
-			this.ctx.showError("Server name required. Usage: /mcp test <name>");
+			this.ctx.showError(tr("coda.ui.notice.serverNameRequiredUsageMcpTestName"));
 			return;
 		}
 
@@ -1054,7 +1055,7 @@ export class MCPCommandController {
 		let settled = false;
 		const handleEscape = (): void => {
 			if (settled) {
-				this.ctx.showStatus(`MCP test for "${name}" already finished`);
+				this.ctx.showStatus(tr("coda.ui.notice.mcpTestForAlreadyFinished", { arg0: String(name) }));
 				return;
 			}
 			abortController.abort();
@@ -1099,7 +1100,7 @@ export class MCPCommandController {
 			if (!found) {
 				this.ctx.mcpTestEscapeHandlers.delete(handleEscape);
 				this.ctx.showError(
-					`Server "${name}" not found.\n\nTip: Run ${currentTheme().fg("accent", "/mcp list")} to see available servers.`,
+					tr("coda.ui.notice.serverNotFoundTipRunToSee", { arg0: String(name), arg1: String(currentTheme().fg("accent", "/mcp list")) }),
 				);
 				return;
 			}
@@ -1107,7 +1108,7 @@ export class MCPCommandController {
 			const { config } = found;
 			if (config.enabled === false) {
 				this.ctx.mcpTestEscapeHandlers.delete(handleEscape);
-				this.ctx.showError(`Server "${name}" is disabled. Run /mcp enable ${name} first.`);
+				this.ctx.showError(tr("coda.ui.notice.serverIsDisabledRunMcpEnableFirst", { arg0: String(name), arg1: String(name) }));
 				return;
 			}
 
@@ -1116,7 +1117,7 @@ export class MCPCommandController {
 			// is already gone.
 			if (abortController.signal.aborted) {
 				this.ctx.mcpTestEscapeHandlers.delete(handleEscape);
-				this.ctx.showStatus(`Cancelled MCP test for "${name}"`);
+				this.ctx.showStatus(tr("coda.ui.notice.cancelledMCPTestFor", { arg0: String(name) }));
 				return;
 			}
 
@@ -1172,7 +1173,7 @@ export class MCPCommandController {
 		} catch (error) {
 			if (abortController.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
 				settleNote = `Cancelled connection test for "${name}".`;
-				this.ctx.showStatus(`Cancelled MCP test for "${name}"`);
+				this.ctx.showStatus(tr("coda.ui.notice.cancelledMCPTestFor", { arg0: String(name) }));
 				return;
 			}
 
@@ -1193,7 +1194,7 @@ export class MCPCommandController {
 			}
 
 			settleNote = `Connection test for "${name}" failed.`;
-			this.ctx.showError(`Failed to connect to "${name}": ${errorMsg}${helpText}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToConnectTo", { arg0: String(name), arg1: String(errorMsg), arg2: String(helpText) }));
 		} finally {
 			settled = true;
 			if (hintShown) {
@@ -1221,7 +1222,7 @@ export class MCPCommandController {
 
 	async #handleSetEnabled(name: string | undefined, enabled: boolean): Promise<void> {
 		if (!name) {
-			this.ctx.showError(`Server name required. Usage: /mcp ${enabled ? "enable" : "disable"} <name>`);
+			this.ctx.showError(tr("coda.ui.notice.serverNameRequiredUsageMcpName", { arg0: String(enabled ? "enable" : "disable") }));
 			return;
 		}
 
@@ -1239,7 +1240,7 @@ export class MCPCommandController {
 				const isDiscovered = this.ctx.mcpManager?.getSource(name) ?? dropped?.source;
 				const isCurrentlyDisabled = disabledServers.has(name) || dropped !== undefined;
 				if (!isDiscovered && !isCurrentlyDisabled) {
-					this.ctx.showError(`Server "${name}" not found.`);
+					this.ctx.showError(tr("coda.ui.notice.serverNotFound", { arg0: String(name) }));
 					return;
 				}
 				if (isCurrentlyDisabled === !enabled) {
@@ -1343,14 +1344,14 @@ export class MCPCommandController {
 			this.#showMessage(lines.join("\n"));
 		} catch (error) {
 			this.ctx.showError(
-				`Failed to ${enabled ? "enable" : "disable"} server: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToServer", { arg0: String(enabled ? "enable" : "disable"), arg1: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}
 
 	async #handleUnauth(name: string | undefined): Promise<void> {
 		if (!name) {
-			this.ctx.showError("Server name required. Usage: /mcp unauth <name>");
+			this.ctx.showError(tr("coda.ui.notice.serverNameRequiredUsageMcpUnauthName"));
 			return;
 		}
 
@@ -1359,7 +1360,7 @@ export class MCPCommandController {
 				enableProjectConfig: cfgMcpEnableProjectConfig.get(this.ctx.settings),
 			});
 			if (!found) {
-				this.ctx.showError(`Server "${name}" not found.`);
+				this.ctx.showError(tr("coda.ui.notice.serverNotFound", { arg0: String(name) }));
 				return;
 			}
 
@@ -1404,7 +1405,7 @@ export class MCPCommandController {
 				["", currentTheme().fg("success", `- Cleared auth for "${name}" (${found.scope} config)`), ""].join("\n"),
 			);
 		} catch (error) {
-			this.ctx.showError(`Failed to clear auth: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToClearAuth", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1418,7 +1419,7 @@ export class MCPCommandController {
 		options: { silent?: boolean; reload?: boolean; authChallenge?: MCPAuthChallenge } = {},
 	): Promise<MCPServerConfig | undefined> {
 		if (!name) {
-			if (!options.silent) this.ctx.showError("Server name required. Usage: /mcp reauth <name>");
+			if (!options.silent) this.ctx.showError(tr("coda.ui.notice.serverNameRequiredUsageMcpReauthName"));
 			return;
 		}
 
@@ -1427,11 +1428,11 @@ export class MCPCommandController {
 				enableProjectConfig: cfgMcpEnableProjectConfig.get(this.ctx.settings),
 			});
 			if (!found) {
-				if (!options.silent) this.ctx.showError(`Server "${name}" not found.`);
+				if (!options.silent) this.ctx.showError(tr("coda.ui.notice.serverNotFound", { arg0: String(name) }));
 				return;
 			}
 			if (found.config.enabled === false) {
-				if (!options.silent) this.ctx.showError(`Server "${name}" is disabled. Run /mcp enable ${name} first.`);
+				if (!options.silent) this.ctx.showError(tr("coda.ui.notice.serverIsDisabledRunMcpEnableFirst", { arg0: String(name), arg1: String(name) }));
 				return;
 			}
 
@@ -1489,12 +1490,12 @@ export class MCPCommandController {
 			}
 		} catch (error) {
 			if (error instanceof MCPOAuthCancelledError) {
-				if (!options.silent) this.ctx.showStatus(`Reauthorization cancelled for "${name}"`);
+				if (!options.silent) this.ctx.showStatus(tr("coda.ui.notice.reauthorizationCancelledFor", { arg0: String(name) }));
 				return;
 			}
 			if (!options.silent) {
 				this.ctx.showError(
-					`Failed to reauthorize server: ${error instanceof Error ? error.message : String(error)}`,
+					tr("coda.ui.notice.failedToReauthorizeServer", { arg0: error instanceof Error ? error.message : String(error) }),
 				);
 			}
 		}
@@ -1520,7 +1521,7 @@ export class MCPCommandController {
 				].join("\n"),
 			);
 		} catch (error) {
-			this.ctx.showError(`Failed to reload MCP: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToReloadMCP", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1529,11 +1530,11 @@ export class MCPCommandController {
 	 */
 	async #handleReconnect(name: string | undefined): Promise<void> {
 		if (!name) {
-			this.ctx.showError("Server name required. Usage: /mcp reconnect <name>");
+			this.ctx.showError(tr("coda.ui.notice.serverNameRequiredUsageMcpReconnectName"));
 			return;
 		}
 		if (!this.ctx.mcpManager) {
-			this.ctx.showError("MCP manager not available.");
+			this.ctx.showError(tr("coda.ui.notice.mcpManagerNotAvailable"));
 			return;
 		}
 
@@ -1559,11 +1560,11 @@ export class MCPCommandController {
 					].join("\n"),
 				);
 			} else {
-				this.ctx.showError(`Failed to reconnect to "${name}". Check server status and logs.`);
+				this.ctx.showError(tr("coda.ui.notice.failedToReconnectToCheckServerStatus", { arg0: String(name) }));
 			}
 		} catch (error) {
 			this.ctx.showError(
-				`Failed to reconnect to "${name}": ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToReconnectTo", { arg0: String(name), arg1: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}
@@ -1637,7 +1638,7 @@ export class MCPCommandController {
 	 */
 	async #handleResources(): Promise<void> {
 		if (!this.ctx.mcpManager) {
-			this.ctx.showError("No MCP manager available.");
+			this.ctx.showError(tr("coda.ui.notice.noMCPManagerAvailable"));
 			return;
 		}
 
@@ -1679,7 +1680,7 @@ export class MCPCommandController {
 	 */
 	async #handlePrompts(): Promise<void> {
 		if (!this.ctx.mcpManager) {
-			this.ctx.showError("No MCP manager available.");
+			this.ctx.showError(tr("coda.ui.notice.noMCPManagerAvailable"));
 			return;
 		}
 
@@ -1719,7 +1720,7 @@ export class MCPCommandController {
 	 */
 	async #handleNotifications(): Promise<void> {
 		if (!this.ctx.mcpManager) {
-			this.ctx.showError("No MCP manager available.");
+			this.ctx.showError(tr("coda.ui.notice.noMCPManagerAvailable"));
 			return;
 		}
 

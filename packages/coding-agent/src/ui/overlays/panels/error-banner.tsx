@@ -7,6 +7,7 @@
  * The terminal draws it as a red-ruled block: the message (first line bold,
  * at most four rows, then a `… +N more lines` hint) and the dismissal note.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
@@ -25,7 +26,7 @@ const HEADLINE_MAX = 80;
 
 export function ErrorBanner(props: ErrorBannerProps): JSXNode {
 	const plain = replaceTabs(stripEscapes(props.message)).trim();
-	const headline = plain.split("\n")[0] || "Error";
+	const headline = plain.split("\n")[0] || tr("coda.ui.panel.error");
 	const expandable = plain !== headline || headline.length > HEADLINE_MAX;
 	const expanded = signal(false);
 	return (
@@ -47,8 +48,8 @@ export function ErrorBanner(props: ErrorBannerProps): JSXNode {
 					<text grow={1} lines={1} truncate="end" title={plain} spans={[{ s: "error", t: headline }]} />
 				)
 			}
-			{expandable && <ActionButton id="details" label={() => (expanded() ? "Less" : "Details")} />}
-			{props.onDismiss && <ActionButton id="dismiss" label="Dismiss" />}
+			{expandable && <ActionButton id="details" label={() => (expanded() ? tr("coda.ui.view.less") : tr("coda.ui.view.details"))} />}
+			{props.onDismiss && <ActionButton id="dismiss" label={tr("coda.ui.panel.dismiss2")} />}
 		</row>
 	);
 }

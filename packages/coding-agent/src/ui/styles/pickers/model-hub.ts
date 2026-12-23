@@ -18,7 +18,7 @@ import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import {
-	COMPACTION_INPUT_HINT,
+	compactionInputHint,
 	compactionConfirmPending,
 	MODEL_KIND_LABELS,
 	MODEL_KIND_TABS,
@@ -89,19 +89,19 @@ function sidebarStyle(theme: Theme, hub: ModelHubState, entry: SidebarEntry, ind
 /** The body's status row. */
 function statusRow(theme: Theme, hub: ModelHubState, width: number): string {
 	const cut = (text: string): string => truncate(text, width, theme.symbols.ellipsis);
-	if (hub.assignmentPending) return cut(theme.style("accent", " Applying model…"));
+	if (hub.assignmentPending) return cut(theme.style("accent", tr("coda.ui.view.applyingModel")));
 	const assigning = hub.assigning;
 	if (assigning !== null) {
 		const enter = keyLabel(theme, "enter");
 		const cancel = bindingGlyph("tui.select.cancel", "escape", theme);
 		if (assigning.kind === "fallbackKey")
 			return cut(
-				theme.style("accent", ` New fallback chain — ${enter} picks the model it protects, ${cancel} cancels`),
+				theme.style("accent", tr("coda.ui.view.newFallbackChainPicksTheModelIt", { arg0: String(enter), arg1: String(cancel) })),
 			);
 		const info = hub.source.getRoleInfo(assigning.role);
 		const label = theme.style("accent strong", info.tag ?? info.name ?? assigning.role);
 		if (assigning.kind === "fallback") {
-			const verb = assigning.index === null ? "Adding fallback for" : "Replacing fallback of";
+			const verb = assigning.index === null ? tr("coda.ui.view.addingFallbackFor") : tr("coda.ui.view.replacingFallbackOf");
 			return cut(
 				`${theme.style("accent", ` ${verb} `)}${label}${theme.style("accent", ` — ${enter} picks the fallback model, ${cancel} cancels`)}`,
 			);
@@ -111,20 +111,20 @@ function statusRow(theme: Theme, hub: ModelHubState, width: number): string {
 		);
 	}
 	const entry = hub.activeEntry();
-	const scoped = hub.scoped ? " · --models scope" : "";
+	const scoped = hub.scoped ? tr("coda.ui.view.modelsScope") : "";
 	if (hub.configError && entry.kind !== "provider") return cut(theme.style("error", ` ${hub.configError}`));
 	let text: string;
 	switch (entry.kind) {
 		case "recent":
-			text = `Recently used models${scoped}`;
+			text = tr("coda.ui.view.recentlyUsedModels", { arg0: String(scoped) });
 			break;
 		case "roles":
-			text = "Model roles — f adds a retry fallback, cleared roles fall back to auto-selection";
+			text = tr("coda.ui.view.modelRolesFAddsARetryFallback");
 			break;
 		case "provider":
 			text = entry.locked
-				? `${entry.label} · not configured`
-				: `${entry.label} · ${entry.annotation ?? "0"} models${scoped}`;
+				? tr("coda.ui.view.notConfigured", { arg0: String(entry.label) })
+				: tr("coda.ui.view.models", { arg0: String(entry.label), arg1: String(entry.annotation ?? "0"), arg2: String(scoped) });
 			break;
 		default:
 			text = `${tr("coda.models.available")}${scoped}`;
@@ -182,7 +182,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 				continue;
 			case "newRole":
 			case "newFallback": {
-				const label = row.kind === "newRole" ? "+ New role…" : "+ New fallback…";
+				const label = row.kind === "newRole" ? tr("coda.ui.view.newRole") : tr("coda.ui.view.newFallback");
 				lines.push(
 					finishRow(theme, ` ${cursor} ${theme.style(selected ? "accent" : "dim", label)}`, width, hovered),
 				);
@@ -227,7 +227,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 		} else {
 			dot = theme.style("dim", symbol("status.shadowed"));
 			tagStyled = theme.style("dim", tag);
-			value = theme.style("dim", assignment ? `auto → ${modelTitle(assignment.model)}` : "—");
+			value = theme.style("dim", assignment ? tr("coda.ui.view.auto", { arg0: String(modelTitle(assignment.model)) }) : "—");
 		}
 		// Quick-cycle stop (`↻ 2` = second stop of the ctrl+p cycle).
 		const stop = cycle.indexOf(row.role);
@@ -257,7 +257,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 			lines[rows - 1] = cut(
 				`  ${theme.style("dim", `${cycleKey} cycle:`)} ${segmentTrack(theme, cycle, cycle.indexOf(role))}`,
 			);
-		} else lines[rows - 1] = cut(theme.style("dim", `  ${cycleKey} cycle is empty — press c on a role to add it`));
+		} else lines[rows - 1] = cut(theme.style("dim", tr("coda.ui.view.cycleIsEmptyPressCOnA", { arg0: String(cycleKey) })));
 	}
 	return lines.slice(0, rows);
 }
@@ -265,20 +265,20 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 /** A signed-out provider's pane: how to sign in, the login row, its catalog. */
 function lockedView(theme: Theme, hub: ModelHubState, entry: SidebarEntry, width: number, rows: number): string[] {
 	const cut = (text: string): string => truncate(text, width, theme.symbols.ellipsis);
-	const lines = ["", cut(theme.style("warning", `  ${entry.label} has no credentials configured`)), ""];
+	const lines = ["", cut(theme.style("warning", tr("coda.ui.view.hasNoCredentialsConfigured2", { arg0: String(entry.label) }))), ""];
 	if (entry.oauth)
 		lines.push(
 			cut(
 				theme.style(
 					"accent",
-					`  ${theme.symbols.symbol("nav.cursor")} Log in with OAuth (${keyLabel(theme, "enter")})`,
+					tr("coda.ui.view.logInWithOAuth", { arg0: String(theme.symbols.symbol("nav.cursor")), arg1: String(keyLabel(theme, "enter")) }),
 				),
 			),
 		);
 	lines.push("");
 	const catalogCount = entry.catalogCount ?? 0;
 	if (catalogCount > 0) {
-		lines.push(cut(theme.style("dim", `  ${catalogCount} models in catalog:`)));
+		lines.push(cut(theme.style("dim", tr("coda.ui.view.modelsInCatalog", { arg0: String(catalogCount) }))));
 		for (const model of hub.lockedCatalog(entry)) {
 			if (lines.length >= rows) break;
 			lines.push(cut(theme.style("dim", `    ${model.id}`)));
@@ -327,25 +327,25 @@ export function footerHint(theme: Theme, hub: ModelHubState): string {
 	if (strip) {
 		if (strip.kind === "name") {
 			if (strip.purpose === "compaction")
-				return `${enter} ${compactionConfirmPending(strip) ? "accept" : "set"} compaction point · ${cancel} cancel`;
-			if (strip.purpose === "preset") return `${enter} save preset · ${cancel} cancel`;
-			return `${enter} create + pick model · ${cancel} cancel`;
+				return tr("coda.ui.view.compactionPointCancel", { arg0: String(enter), arg1: String(compactionConfirmPending(strip) ? "accept" : "set"), arg2: String(cancel) });
+			if (strip.purpose === "preset") return tr("coda.ui.view.savePresetCancel", { arg0: String(enter), arg1: String(cancel) });
+			return tr("coda.ui.view.createPickModelCancel", { arg0: String(enter), arg1: String(cancel) });
 		}
 		const choose = keyLabels(theme, ["left", "right"]);
-		if (strip.kind === "role") return `${choose} choose · ${enter} assign/clear · ${cancel} cancel`;
-		if (strip.kind === "scope") return `${choose} save scope · ${enter} choose · ${cancel} cancel`;
-		return `${choose} thinking level · ${enter} apply · ${cancel} keep`;
+		if (strip.kind === "role") return tr("coda.ui.view.chooseAssignClearCancel", { arg0: String(choose), arg1: String(enter), arg2: String(cancel) });
+		if (strip.kind === "scope") return tr("coda.ui.view.saveScopeChooseCancel", { arg0: String(choose), arg1: String(enter), arg2: String(cancel) });
+		return tr("coda.ui.view.thinkingLevelApplyKeep", { arg0: String(choose), arg1: String(enter), arg2: String(cancel) });
 	}
 	const assigning = hub.assigning;
 	if (assigning !== null) {
 		if (hub.focus === "scope")
-			return `${enterRight} models · ${upDown} providers · type to search · ${kind} kind · ${cancel} cancel`;
-		const browse = `${upDown} models · ${left} providers · type to search · ${kind} kind · ${cancel} cancel`;
+			return tr("coda.ui.view.modelsProvidersTypeToSearchKindCancel", { arg0: String(enterRight), arg1: String(upDown), arg2: String(kind), arg3: String(cancel) });
+		const browse = tr("coda.ui.view.modelsProvidersTypeToSearchKindCancel", { arg0: String(upDown), arg1: String(left), arg2: String(kind), arg3: String(cancel) });
 		const pick =
 			assigning.kind === "fallback"
-				? "pick fallback"
+				? tr("coda.ui.view.pickFallback")
 				: assigning.kind === "fallbackKey"
-					? "pick the protected model"
+					? tr("coda.ui.view.pickTheProtectedModel")
 					: "assign";
 		return `${enter} ${pick} · ${browse}`;
 	}
@@ -353,29 +353,29 @@ export function footerHint(theme: Theme, hub: ModelHubState): string {
 	if (entry.kind === "roles") {
 		const presets = hub.presets().names.length > 0;
 		if (hub.focus !== "list")
-			return `${upDown} providers · ${enterRight} roles · ${kind} tabs${presets ? ` · ${keyLabels(theme, ["ctrl+left", "ctrl+right"])} preset` : ""} · ${cancel} close`;
+			return tr("coda.ui.view.providersRolesTabsClose", { arg0: String(upDown), arg1: String(enterRight), arg2: String(kind), arg3: String(presets ? ` · ${keyLabels(theme, ["ctrl+left", "ctrl+right"])} preset` : ""), arg4: String(cancel) });
 		// A live query takes printable keys, so the letter commands rest.
 		if (hub.browser.query.length > 0)
-			return `${upDown} rows · ${enter} pick · type to search · ${left} providers · ${cancel} close`;
+			return tr("coda.ui.view.rowsPickTypeToSearchProvidersClose", { arg0: String(upDown), arg1: String(enter), arg2: String(left), arg3: String(cancel) });
 		const row = hub.rolesRows[hub.roleIndex];
-		const compaction = hub.callbacks.onCompactionPointChange && hub.roleRowModel() ? " · k compaction limit" : "";
+		const compaction = hub.callbacks.onCompactionPointChange && hub.roleRowModel() ? tr("coda.ui.view.kCompactionLimit") : "";
 		if (row?.kind === "fallback") {
-			const thinking = hub.resolveFallbackEntry(row.role, row.chainIndex) ? " · t thinking" : "";
-			return `${upDown} rows · ${enter} replace · f add another · x remove${thinking}${compaction} · [/] reorder · ${left} providers`;
+			const thinking = hub.resolveFallbackEntry(row.role, row.chainIndex) ? tr("coda.ui.view.tThinking") : "";
+			return tr("coda.ui.view.rowsReplaceFAddAnotherXRemove", { arg0: String(upDown), arg1: String(enter), arg2: String(thinking), arg3: String(compaction), arg4: String(left) });
 		}
 		if (row?.kind === "chainKey")
-			return `${upDown} rows · ${keyLabels(theme, ["enter", "f"])} add fallback · x clear chain · ${left} providers`;
+			return tr("coda.ui.view.rowsAddFallbackXClearChainProviders", { arg0: String(upDown), arg1: String(keyLabels(theme, ["enter", "f"])), arg2: String(left) });
 		if (row?.kind === "newFallback")
-			return `${upDown} rows · ${enter} new model/provider fallback chain · ${left} providers`;
-		const thinking = row?.kind === "role" && hub.roleThinkingTarget(row.role) ? " · t thinking" : "";
-		const save = hub.callbacks.onSavePreset ? " · s save preset" : "";
-		const switchPreset = presets ? ` · ${keyLabels(theme, ["p", "shift+p"])} preset` : "";
-		return `${upDown} rows · ${enter} pick · f fallback · x clear${thinking}${compaction} · c cycle · [/] reorder · n new${save}${switchPreset}`;
+			return tr("coda.ui.view.rowsNewModelProviderFallbackChainProviders", { arg0: String(upDown), arg1: String(enter), arg2: String(left) });
+		const thinking = row?.kind === "role" && hub.roleThinkingTarget(row.role) ? tr("coda.ui.view.tThinking") : "";
+		const save = hub.callbacks.onSavePreset ? tr("coda.ui.view.sSavePreset") : "";
+		const switchPreset = presets ? tr("coda.ui.view.preset", { arg0: String(keyLabels(theme, ["p", "shift+p"])) }) : "";
+		return tr("coda.ui.view.rowsPickFFallbackXClearC", { arg0: String(upDown), arg1: String(enter), arg2: String(thinking), arg3: String(compaction), arg4: String(save), arg5: String(switchPreset) });
 	}
 	if (entry.kind === "provider" && entry.locked)
 		return entry.oauth
-			? `${enter} log in · ${upDown} providers · ${cancel} close`
-			: `${upDown} providers · ${cancel} close`;
+			? tr("coda.ui.view.logInProvidersClose", { arg0: String(enter), arg1: String(upDown), arg2: String(cancel) })
+			: tr("coda.ui.view.providersClose", { arg0: String(upDown), arg1: String(cancel) });
 	if (hub.focus === "scope")
 		return tr("coda.models.browse", { enterRight, upDown, kind, cancel });
 	return tr("coda.models.assign", { enter, upDown, left, kind, cancel });
@@ -391,10 +391,10 @@ export function stripRow(
 	if (strip.kind === "name") {
 		const label =
 			strip.purpose === "compaction"
-				? `${modelLabel(strip.model)} limit:`
+				? tr("coda.ui.view.limit", { arg0: String(modelLabel(strip.model)) })
 				: strip.purpose === "preset"
-					? "Preset name:"
-					: "New role name:";
+					? tr("coda.ui.view.presetName")
+					: tr("coda.ui.view.newRoleName");
 		// A compaction point is a few characters: a narrow field leaves room for its notice.
 		const max = strip.purpose === "compaction" ? 10 : 32;
 		const fieldWidth = Math.max(8, Math.min(max, width - visibleWidth(label) - 24));
@@ -403,7 +403,7 @@ export function stripRow(
 		if (strip.purpose === "compaction") {
 			const notice = compactionNotice(hub, strip);
 			hint = theme.style(notice.style, notice.text);
-		} else hint = theme.style("dim", "(letters, digits, - and _)");
+		} else hint = theme.style("dim", tr("coda.ui.view.lettersDigitsAnd"));
 		return {
 			row: truncate(`${theme.style("accent", label)} ${field} ${hint}`, width, theme.symbols.ellipsis),
 			ranges: [],
@@ -437,7 +437,7 @@ export function compactionNotice(
 		const preview = hub.callbacks.previewCompactionPoint?.(strip.model, value);
 		if (preview) return { text: preview, style: "dim" };
 	}
-	return { text: COMPACTION_INPUT_HINT, style: "dim" };
+	return { text: compactionInputHint(), style: "dim" };
 }
 
 function paintHub(node: UiNode, cx: PaintContext) {

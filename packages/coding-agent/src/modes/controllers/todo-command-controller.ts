@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as fs from "node:fs/promises";
 import {
 	applyOpsToPhases,
@@ -115,14 +116,14 @@ export class TodoCommandController {
 				this.#remove(rest);
 				return;
 			default:
-				this.ctx.showError(`Unknown /todo verb "${verb}".\n${USAGE}`);
+				this.ctx.showError(tr("coda.ui.notice.unknownTodoVerb", { arg0: String(verb), arg1: String(USAGE) }));
 		}
 	}
 
 	#showCurrent(): void {
 		const phases = this.#currentPhases();
 		if (phases.length === 0) {
-			this.ctx.showStatus("No todos. Use /todo append <task> to start one.");
+			this.ctx.showStatus(tr("coda.ui.notice.noTodosUseTodoAppendTaskTo"));
 			return;
 		}
 		this.ctx.showStatus(phasesToMarkdown(phases).trimEnd());
@@ -131,12 +132,12 @@ export class TodoCommandController {
 	#copyMarkdown(): void {
 		const phases = this.#currentPhases();
 		if (phases.length === 0) {
-			this.ctx.showWarning("No todos to copy.");
+			this.ctx.showWarning(tr("coda.ui.notice.noTodosToCopy"));
 			return;
 		}
 		try {
 			copyToClipboard(phasesToMarkdown(phases));
-			this.ctx.showStatus("Copied todos as Markdown to clipboard.");
+			this.ctx.showStatus(tr("coda.ui.notice.copiedTodosAsMarkdownToClipboard"));
 		} catch (error) {
 			this.ctx.showError(error instanceof Error ? error.message : String(error));
 		}
@@ -149,15 +150,15 @@ export class TodoCommandController {
 	async #exportToFile(rest: string): Promise<void> {
 		const phases = this.#currentPhases();
 		if (phases.length === 0) {
-			this.ctx.showWarning("No todos to export.");
+			this.ctx.showWarning(tr("coda.ui.notice.noTodosToExport"));
 			return;
 		}
 		try {
 			const target = this.#resolveTodoPath(rest);
 			await fs.writeFile(target, phasesToMarkdown(phases), "utf8");
-			this.ctx.showStatus(`Wrote todos to ${target}`);
+			this.ctx.showStatus(tr("coda.ui.notice.wroteTodosTo", { arg0: String(target) }));
 		} catch (error) {
-			this.ctx.showError(`Failed to write todos: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToWriteTodos", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -168,17 +169,17 @@ export class TodoCommandController {
 			source = this.#resolveTodoPath(rest);
 			content = await fs.readFile(source, "utf8");
 		} catch (error) {
-			this.ctx.showError(`Failed to read todos: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToReadTodos", { arg0: error instanceof Error ? error.message : String(error) }));
 			return;
 		}
 		const { phases, errors } = markdownToPhases(content);
 		if (errors.length > 0) {
-			this.ctx.showError(`Could not parse ${source}:\n  ${errors.join("\n  ")}`);
+			this.ctx.showError(tr("coda.ui.notice.couldNotParse", { arg0: String(source), arg1: String(errors.join("\n  ")) }));
 			return;
 		}
 		this.#commit(phases, `/todo import ${source}`);
 		const taskCount = phases.reduce((sum, p) => sum + p.tasks.length, 0);
-		this.ctx.showStatus(`Imported ${phases.length} phase(s), ${taskCount} task(s) from ${source}.`);
+		this.ctx.showStatus(tr("coda.ui.notice.importedPhaseSTaskSFrom", { arg0: String(phases.length), arg1: String(taskCount), arg2: String(source) }));
 	}
 
 	// ------------------------------------------------------------- append
@@ -186,7 +187,7 @@ export class TodoCommandController {
 	#append(rest: string): void {
 		const tokens = tokenize(rest);
 		if (tokens.length === 0) {
-			this.ctx.showError("Usage: /todo append [<phase>] <task...>");
+			this.ctx.showError(tr("coda.ui.notice.usageTodoAppendPhaseTask"));
 			return;
 		}
 
@@ -224,20 +225,20 @@ export class TodoCommandController {
 		});
 
 		this.#commit(next, `/todo append → ${targetPhase.name}`);
-		this.ctx.showStatus(`Appended to ${targetPhase.name}: ${finalContent}`);
+		this.ctx.showStatus(tr("coda.ui.notice.appendedTo", { arg0: String(targetPhase.name), arg1: String(finalContent) }));
 	}
 
 	// ------------------------------------------------------------- start / done / drop / rm
 
 	#start(rest: string): void {
 		if (!rest) {
-			this.ctx.showError("Usage: /todo start <task>");
+			this.ctx.showError(tr("coda.ui.notice.usageTodoStartTask"));
 			return;
 		}
 		const current = this.#currentPhases();
 		const hit = findTaskFuzzy(current, rest);
 		if (!hit) {
-			this.ctx.showError(`No task matched "${rest}". Use /todo to list current tasks.`);
+			this.ctx.showError(tr("coda.ui.notice.noTaskMatchedUseTodoToList", { arg0: String(rest) }));
 			return;
 		}
 		const { phases, errors } = applyOpsToPhases(current, [{ op: "start", task: hit.task.content }]);
@@ -246,7 +247,7 @@ export class TodoCommandController {
 			return;
 		}
 		this.#commit(phases, `/todo start ${hit.task.content}`);
-		this.ctx.showStatus(`Started: ${hit.task.content}`);
+		this.ctx.showStatus(tr("coda.ui.notice.started", { arg0: String(hit.task.content) }));
 	}
 
 	#mutateStatus(rest: string, target: "completed" | "abandoned"): void {
@@ -263,7 +264,7 @@ export class TodoCommandController {
 				return;
 			}
 			this.#commit(phases, `/todo ${op} (all)`);
-			this.ctx.showStatus(`Marked all tasks ${target}.`);
+			this.ctx.showStatus(tr("coda.ui.notice.markedAllTasks", { arg0: String(target) }));
 			return;
 		}
 
@@ -275,7 +276,7 @@ export class TodoCommandController {
 				return;
 			}
 			this.#commit(phases, `/todo ${op} ${taskHit.task.content}`);
-			this.ctx.showStatus(`Marked ${target}: ${taskHit.task.content}`);
+			this.ctx.showStatus(tr("coda.ui.notice.marked", { arg0: String(target), arg1: String(taskHit.task.content) }));
 			return;
 		}
 
@@ -287,11 +288,11 @@ export class TodoCommandController {
 				return;
 			}
 			this.#commit(phases, `/todo ${op} ${phaseHit.name}`);
-			this.ctx.showStatus(`Marked phase ${phaseHit.name} ${target}.`);
+			this.ctx.showStatus(tr("coda.ui.notice.markedPhase", { arg0: String(phaseHit.name), arg1: String(target) }));
 			return;
 		}
 
-		this.ctx.showError(`No task or phase matched "${trimmed}".`);
+		this.ctx.showError(tr("coda.ui.notice.noTaskOrPhaseMatched", { arg0: String(trimmed) }));
 	}
 
 	#remove(rest: string): void {
@@ -299,7 +300,7 @@ export class TodoCommandController {
 		const trimmed = rest.trim();
 		if (!trimmed) {
 			this.#commit([], "/todo rm (all)", { removed: true });
-			this.ctx.showStatus("Cleared all todos.");
+			this.ctx.showStatus(tr("coda.ui.notice.clearedAllTodos"));
 			return;
 		}
 		const taskHit = findTaskFuzzy(current, trimmed);
@@ -310,7 +311,7 @@ export class TodoCommandController {
 				return;
 			}
 			this.#commit(phases, `/todo rm ${taskHit.task.content}`, { removed: true });
-			this.ctx.showStatus(`Removed: ${taskHit.task.content}`);
+			this.ctx.showStatus(tr("coda.ui.notice.removed", { arg0: String(taskHit.task.content) }));
 			return;
 		}
 		const phaseHit = findPhaseFuzzy(current, trimmed);
@@ -321,10 +322,10 @@ export class TodoCommandController {
 				return;
 			}
 			this.#commit(phases, `/todo rm ${phaseHit.name}`, { removed: true });
-			this.ctx.showStatus(`Removed phase: ${phaseHit.name}`);
+			this.ctx.showStatus(tr("coda.ui.notice.removedPhase", { arg0: String(phaseHit.name) }));
 			return;
 		}
-		this.ctx.showError(`No task or phase matched "${trimmed}".`);
+		this.ctx.showError(tr("coda.ui.notice.noTaskOrPhaseMatched", { arg0: String(trimmed) }));
 	}
 
 	// ------------------------------------------------------------- editor
@@ -332,7 +333,7 @@ export class TodoCommandController {
 	async #editInExternalEditor(): Promise<void> {
 		const editorCmd = getEditorCommand();
 		if (!editorCmd) {
-			this.ctx.showWarning("No editor configured. Set $VISUAL or $EDITOR environment variable.");
+			this.ctx.showWarning(tr("coda.ui.notice.noEditorConfiguredSetVISUALOrEDITOR"));
 			return;
 		}
 
@@ -345,20 +346,20 @@ export class TodoCommandController {
 				openInEditor(editorCmd, initialMarkdown, { extension: ".todo.md" }),
 			);
 			if (result === null) {
-				this.ctx.showWarning("Editor exited without saving; todos unchanged.");
+				this.ctx.showWarning(tr("coda.ui.notice.editorExitedWithoutSavingTodosUnchanged"));
 				return;
 			}
 			const { phases: parsed, errors } = markdownToPhases(result);
 			if (errors.length > 0) {
-				this.ctx.showError(`Could not parse Markdown:\n  ${errors.join("\n  ")}`);
+				this.ctx.showError(tr("coda.ui.notice.couldNotParseMarkdown", { arg0: String(errors.join("\n  ")) }));
 				return;
 			}
 			this.#commit(parsed, "/todo edit");
 			const taskCount = parsed.reduce((sum, p) => sum + p.tasks.length, 0);
-			this.ctx.showStatus(`Todos updated from editor: ${parsed.length} phase(s), ${taskCount} task(s).`);
+			this.ctx.showStatus(tr("coda.ui.notice.todosUpdatedFromEditorPhaseSTask", { arg0: String(parsed.length), arg1: String(taskCount) }));
 		} catch (error) {
 			this.ctx.showWarning(
-				`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}

@@ -3,6 +3,7 @@
  * The thinking level selector: the configured levels the model offers, each
  * with a depth meter (off empty to the deepest effort full; `auto` has none).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import type { JSXNode } from "@oh-my-pi/pi-tui";
 import type { TspPickerItem } from "@oh-my-pi/pi-wire";
@@ -27,14 +28,14 @@ export function ThinkingSelector(props: ThinkingSelectorProps): JSXNode {
 	});
 	return (
 		<SelectSheet
-			title="Thinking level"
+			title={tr("coda.ui.panel.thinkingLevel")}
 			icon="brain"
 			noun="levels"
 			items={items}
 			initial={props.current}
 			current={props.current ? [props.current] : []}
 			columns={[{ id: "depth", format: "bar" }]}
-			term={{ title: "Thinking Level", hint: null }}
+			term={{ title: tr("coda.ui.panel.thinkingLevel2"), hint: null }}
 			onPick={id => props.onSelect(id as ConfiguredThinkingLevel)}
 			onCancel={props.onCancel}
 		/>

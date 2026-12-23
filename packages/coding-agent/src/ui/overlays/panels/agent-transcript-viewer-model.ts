@@ -9,6 +9,7 @@
  * draft revives a parked agent (or steers a live one) on send; advisors are
  * read-only.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type * as fs from "node:fs";
 import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
 import { type Accessor, signal, untrack } from "@oh-my-pi/pi-tui";
@@ -269,10 +270,10 @@ export class AgentTranscriptViewerModel {
 	placeholder(): string {
 		if (this.deps.remote) {
 			if (this.remoteError) return this.remoteError;
-			if (this.remoteUnavailable) return "Transcript lives on the host — not available.";
-			return this.hasRemoteData ? "No messages yet." : "Loading transcript from host…";
+			if (this.remoteUnavailable) return tr("coda.ui.view.transcriptLivesOnTheHostNotAvailable");
+			return this.hasRemoteData ? tr("coda.ui.view.noMessagesYet") : tr("coda.ui.view.loadingTranscriptFromHost");
 		}
-		return this.ref()?.sessionFile ? "No messages yet." : "No session file available yet.";
+		return this.ref()?.sessionFile ? tr("coda.ui.view.noMessagesYet") : tr("coda.ui.view.noSessionFileAvailableYet");
 	}
 
 	/** The error shown above the draft: a send failure, else a remote read error under shown messages. */

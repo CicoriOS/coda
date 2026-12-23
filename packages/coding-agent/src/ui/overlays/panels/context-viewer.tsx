@@ -8,6 +8,7 @@
  * {@link ContextViewerModel} holds the navigation; the native tree and the
  * terminal look (a box with an occupancy map beside the legend) both read it.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, type ScrollRequest, signal, untrack } from "@oh-my-pi/pi-tui";
 import { wrap } from "@oh-my-pi/pi-tui/text/width";
 import { formatNumber, sanitizeText } from "@oh-my-pi/pi-utils";
@@ -104,7 +105,7 @@ export function runSpans(runs: readonly Run[]): TspSpan[] {
 /** `—` for a grouped entry, `N/A · Interrupted`, else `N tokens`. */
 export function tokenEstimate(item: ContextViewEntry | ContextThinkingGroup): string {
 	if ("thinkingGroup" in item && item.thinkingGroup) return "—";
-	if (item.interrupted) return "N/A · Interrupted";
+	if (item.interrupted) return tr("coda.ui.view.nAInterrupted");
 	return `${item.tokens.toLocaleString("en-US")} ${item.tokens === 1 ? "token" : "tokens"}`;
 }
 
@@ -131,10 +132,10 @@ export function groupHeaderSpans(group: ContextThinkingGroup, category: ContextC
 export function previewHintSpans(confirm?: string): TspSpan[] {
 	return confirm
 		? [
-				{ s: "dim", t: "  … more · " },
-				{ s: "accent", t: `${confirm} View Content` },
+				{ s: "dim", t: tr("coda.ui.panel.more") },
+				{ s: "accent", t: tr("coda.ui.panel.viewContent", { arg0: String(confirm) }) },
 			]
-		: [{ s: "dim", t: "  … more" }];
+		: [{ s: "dim", t: tr("coda.ui.panel.more2") }];
 }
 
 const TIMESTAMP_FORMAT = {
@@ -300,8 +301,8 @@ function buildOverviewRows(
 		}
 	}
 	rows.push(
-		{ key: "buffer", id: "buffer", label: "Auto-Compact Buffer", tokens: data.breakdown.autoCompactBufferTokens },
-		{ key: "free", id: "free", label: "Free Space", tokens: data.breakdown.freeTokens },
+		{ key: "buffer", id: "buffer", label: tr("coda.ui.panel.autoCompactBuffer"), tokens: data.breakdown.autoCompactBufferTokens },
+		{ key: "free", id: "free", label: tr("coda.ui.panel.freeSpace"), tokens: data.breakdown.freeTokens },
 	);
 	const window = data.breakdown.contextWindow;
 	const tokenWidth = Math.max(...rows.map(row => (row.tokens === undefined ? 1 : formatNumber(row.tokens).length)));
@@ -320,32 +321,32 @@ function snapcompactLines(data: ContextViewData): string[] {
 	const breakdown = data.breakdown;
 	const snap = breakdown.snapcompact;
 	if (!snap) return [];
-	if (!snap.visionCapable) return ["Snapcompact: inactive (model has no image input)"];
-	const lines = ["Snapcompact (estimated wire savings)"];
+	if (!snap.visionCapable) return [tr("coda.ui.view.snapcompactInactiveModelHasNoImageInput")];
+	const lines = [tr("coda.ui.view.snapcompactEstimatedWireSavings")];
 	const sp = snap.systemPrompt;
 	if (sp) {
 		const scope = sp.scope === "agents-md" ? "AGENTS.md" : "all";
 		if (sp.applied) {
-			const frames = `${sp.frames} frame${sp.frames === 1 ? "" : "s"}`;
+			const frames = tr("coda.ui.view.frames", { arg0: String(sp.frames) });
 			lines.push(
 				`  System prompt (${scope}): saves ~${formatNumber(sp.savedTokens)} (${formatNumber(sp.textTokens)} text → ${frames} ≈ ${formatNumber(sp.imageTokens)})`,
 			);
 		} else {
 			const reason =
 				sp.reason === "budget"
-					? "image budget exhausted"
+					? tr("coda.ui.view.imageBudgetExhausted")
 					: sp.reason === "empty"
-						? "nothing to image"
-						: "frames would not save tokens";
+						? tr("coda.ui.view.nothingToImage")
+						: tr("coda.ui.view.framesWouldNotSaveTokens");
 			lines.push(`  System prompt (${scope}): stays text (${reason})`);
 		}
 	}
-	const tr = snap.toolResults;
-	if (tr) {
+	const results = snap.toolResults;
+	if (results) {
 		lines.push(
-			tr.swapped > 0
-				? `  Tool results: saves ~${formatNumber(tr.savedTokens)} (${tr.swapped}/${tr.total} imaged, ${formatNumber(tr.textTokens)} text → ${tr.frames} frames ≈ ${formatNumber(tr.imageTokens)})`
-				: `  Tool results: none imaged (${tr.total} in history)`,
+			results.swapped > 0
+				? tr("coda.ui.view.toolResultsSavesImagedTextFrames", { arg0: String(formatNumber(results.savedTokens)), arg1: String(results.swapped), arg2: String(results.total), arg3: String(formatNumber(results.textTokens)), arg4: String(results.frames), arg5: String(formatNumber(results.imageTokens)) })
+				: tr("coda.ui.view.toolResultsNoneImagedInHistory", { arg0: String(results.total) }),
 		);
 	}
 	if (snap.savedTokens > 0) {
@@ -361,13 +362,13 @@ export function contextUsageSummary(data: ContextViewData): { used: string; deta
 	const { contextWindow: window, usedTokens, freeTokens, thresholdTokens } = data.breakdown;
 	const room =
 		thresholdTokens === undefined
-			? `${formatNumber(freeTokens)} free`
+			? tr("coda.ui.view.free", { arg0: String(formatNumber(freeTokens)) })
 			: usedTokens >= thresholdTokens
-				? `Past auto-compaction at ${percentString(thresholdTokens, window, 0)}`
-				: `${formatNumber(thresholdTokens - usedTokens)} left before auto-compaction at ${percentString(thresholdTokens, window, 0)}`;
+				? tr("coda.ui.view.pastAutoCompactionAt", { arg0: String(percentString(thresholdTokens, window, 0)) })
+				: tr("coda.ui.view.leftBeforeAutoCompactionAt", { arg0: String(formatNumber(thresholdTokens - usedTokens)), arg1: String(percentString(thresholdTokens, window, 0)) });
 	return {
 		used: formatNumber(usedTokens),
-		detail: ` of ${formatNumber(window)} tokens · ${percentString(usedTokens, window, 0)}`,
+		detail: tr("coda.ui.panel.ofTokens", { arg0: String(formatNumber(window)), arg1: String(percentString(usedTokens, window, 0)) }),
 		room,
 	};
 }
@@ -415,14 +416,14 @@ export class ContextViewerModel {
 		readonly terminal: ContextViewerTerminal = {},
 	) {
 		const { breakdown } = data;
-		this.modelLabel = safeText(breakdown.model?.name ?? breakdown.model?.id ?? "no model");
+		this.modelLabel = safeText(breakdown.model?.name ?? breakdown.model?.id ?? tr("coda.ui.view.noModel"));
 		const window = breakdown.contextWindow;
 		this.allocation = allocateUsage(data.categories, breakdown.usedTokens);
 		this.drawable = window > 0 && Number.isFinite(window) ? this.allocation : undefined;
 		this.notes = [
 			...(data.notices ?? []),
 			...(this.allocation
-				? ["Category totals split Used by estimated share; the entries inside may not add up to them."]
+				? [tr("coda.ui.view.categoryTotalsSplitUsedByEstimatedShare")]
 				: []),
 			...snapcompactLines(data),
 		];
@@ -438,7 +439,7 @@ export class ContextViewerModel {
 	summary(): string[] {
 		if (this.state !== "overview") return [];
 		const labels = contextUsageSummary(this.data);
-		return [`Used ${labels.used}${labels.detail}`, labels.room].slice(0, Math.max(0, this.terminalRows() - 5));
+		return [tr("coda.ui.view.used", { arg0: String(labels.used), arg1: String(labels.detail) }), labels.room].slice(0, Math.max(0, this.terminalRows() - 5));
 	}
 
 	/** Body rows for the current terminal height. */
@@ -582,20 +583,20 @@ function Overview(props: { readonly model: ContextViewerModel }): JSXNode {
 			parts.push({
 				value: tokens / window,
 				token: CONTEXT_PRESENTATION[category.id].color,
-				label: `${label} · ${formatNumber(tokens)} tokens (${percentString(tokens, window)})`,
+				label: tr("coda.ui.panel.tokens", { arg0: String(label), arg1: String(formatNumber(tokens)), arg2: String(percentString(tokens, window)) }),
 			});
 		}
 		parts.push({
 			value: breakdown.freeTokens / window,
 			token: "track",
-			label: `Free space · ${formatNumber(breakdown.freeTokens)} tokens (${percentString(breakdown.freeTokens, window)})`,
+			label: tr("coda.ui.panel.freeSpaceTokens", { arg0: String(formatNumber(breakdown.freeTokens)), arg1: String(percentString(breakdown.freeTokens, window)) }),
 		});
 		if (breakdown.autoCompactBufferTokens > 0) {
 			parts.push({
 				value: breakdown.autoCompactBufferTokens / window,
 				token: "warning",
 				hatch: true,
-				label: `Autocompact buffer · ${formatNumber(breakdown.autoCompactBufferTokens)} tokens (${percentString(breakdown.autoCompactBufferTokens, window)})`,
+				label: tr("coda.ui.panel.autocompactBufferTokens", { arg0: String(formatNumber(breakdown.autoCompactBufferTokens)), arg1: String(percentString(breakdown.autoCompactBufferTokens, window)) }),
 			});
 		}
 		const threshold = breakdown.thresholdTokens;
@@ -624,7 +625,7 @@ function Overview(props: { readonly model: ContextViewerModel }): JSXNode {
 								{
 									at: threshold / window,
 									tone: "warning",
-									title: `Auto-compaction at ${percentString(threshold, window, 0)} · ${formatNumber(threshold)} tokens`,
+									title: tr("coda.ui.panel.autoCompactionAtTokens", { arg0: String(percentString(threshold, window, 0)), arg1: String(formatNumber(threshold)) }),
 								},
 							]
 						: undefined
@@ -789,7 +790,7 @@ function Entry(props: { readonly model: ContextViewerModel }): JSXNode {
 export function contextHead(model: ContextViewerModel): TspSpan[] {
 	const category = model.state === "overview" ? undefined : model.category;
 	return [
-		{ t: "Context", s: "strong" },
+		{ t: tr("coda.ui.panel.context"), s: "strong" },
 		{ t: ` · ${category ? safeText(category.label) : model.modelLabel}`, s: "muted" },
 	];
 }
@@ -843,8 +844,8 @@ export function ContextViewer(props: ContextViewerProps): JSXNode {
 					{children}
 					<row key="actions" role="omp.actions" align="center" gap="sm">
 						<spacer grow={1} />
-						{state !== "overview" && <ActionButton id="back" label="Back" title="Back" />}
-						<ActionButton id="close" label="Close" title="Close" />
+						{state !== "overview" && <ActionButton id="back" label={tr("coda.ui.panel.back2")} title={tr("coda.ui.panel.back2")} />}
+						<ActionButton id="close" label={tr("coda.ui.panel.close")} title={tr("coda.ui.panel.close")} />
 					</row>
 				</col>
 			);

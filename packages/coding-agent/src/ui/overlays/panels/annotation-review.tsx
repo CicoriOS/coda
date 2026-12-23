@@ -9,6 +9,7 @@
  * The terminal draws it as one box (role look `omp.annotationReview`)
  * driven by keys: see {@link AnnotationReviewModel}.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { computed, type JSXNode, type KeyEvent, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
@@ -98,7 +99,7 @@ export function annotationReviewSheet(model: AnnotationReviewModel): SheetAttrib
 		role: source ? "omp.overlay.annotateText" : "omp.overlay.codeReview",
 		anchor: "center",
 		size: "full",
-		head: [{ t: source ? "Annotate text" : "Code review" }, ...subtitle],
+		head: [{ t: source ? tr("coda.ui.view.annotateText") : tr("coda.ui.view.codeReview2") }, ...subtitle],
 	};
 }
 
@@ -111,7 +112,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 		<list
 			key="lines"
 			actions={{ click: "select", dblclick: "activate" }}
-			empty={[{ s: "muted", t: model.textSource ? "This text is empty" : "Nothing to review" }]}
+			empty={[{ s: "muted", t: model.textSource ? tr("coda.ui.view.thisTextIsEmpty") : tr("coda.ui.view.nothingToReview") }]}
 			max={() => ({ lines: model.nativeBodyRows() })}
 			role={model.textSource ? "omp.review.text" : "omp.review.diff"}
 			selected={() => {
@@ -144,7 +145,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 		const items: JSXNode[] = [];
 		if (model.textSource) {
 			model.textNotes.forEach((entry, index) => {
-				if (entry.annotation.scope === "text") items.push(note(`n${index}`, entry.annotation.note, "Whole text"));
+				if (entry.annotation.scope === "text") items.push(note(`n${index}`, entry.annotation.note, tr("coda.ui.view.wholeText")));
 			});
 			const mono = model.textSource.kind !== "message" && model.textSource.kind !== "prompt";
 			const width = String(model.textLines.length).length;
@@ -167,15 +168,15 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 		if (!file) return items;
 		model.notes.forEach((entry, index) => {
 			if (entry.fileIndex === model.fileIndex && entry.annotation.scope === "file")
-				items.push(note(`n${index}`, entry.annotation.note, "File note"));
+				items.push(note(`n${index}`, entry.annotation.note, tr("coda.ui.view.fileNote")));
 		});
 		const notice = (key: string, label: string, icon: string) => (
 			<item key={key} label={[{ s: "muted", t: label }]} icon={icon} disabled tone="muted" />
 		);
 		if (file.isBinary)
-			items.push(notice("binary", "Binary file: no lines to annotate, but a file note works", "binary"));
+			items.push(notice("binary", tr("coda.ui.view.binaryFileNoLinesToAnnotateBut"), "binary"));
 		else if (file.rows.length === 0)
-			items.push(notice("empty", "No hunks: this looks like a rename-only change", "forward"));
+			items.push(notice("empty", tr("coda.ui.view.noHunksThisLooksLikeARename"), "forward"));
 		const rows = file.isBinary ? [] : file.rows;
 		let numberWidth = 1;
 		for (const row of rows) {
@@ -199,7 +200,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 					items.push(
 						<item
 							key={`r${rowIndex}`}
-							label={[{ s: "muted", t: "No newline at end of file" }]}
+							label={[{ s: "muted", t: tr("coda.ui.panel.noNewlineAtEndOfFile") }]}
 							value={blank}
 							disabled
 							tone="muted"
@@ -250,17 +251,17 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 					];
 				}
 				const file = model.currentFile();
-				if (!file) return <text spans={[{ s: "muted", t: "No reviewable files" }]} />;
+				if (!file) return <text spans={[{ s: "muted", t: tr("coda.ui.panel.noReviewableFiles") }]} />;
 				const status = fileStatus(file);
 				const what =
 					status === "renamed" && file.oldPath
-						? `Renamed from ${statusText(file.oldPath)}`
+						? tr("coda.ui.view.renamedFrom", { arg0: String(statusText(file.oldPath)) })
 						: status === "added"
-							? "New file"
+							? tr("coda.ui.view.newFile")
 							: status === "deleted"
-								? "Deleted"
+								? tr("coda.ui.view.deleted")
 								: file.isBinary
-									? "Binary"
+									? tr("coda.ui.view.binary")
 									: undefined;
 				const count = model.noteCount(model.fileIndex);
 				return [
@@ -305,7 +306,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 			<list
 				key="files"
 				actions={{ click: "select", dblclick: "activate" }}
-				empty={[{ s: "muted", t: "No files" }]}
+				empty={[{ s: "muted", t: tr("coda.ui.panel.noFiles") }]}
 				max={() => ({ lines: model.nativeBodyRows() })}
 				role="omp.review.files"
 				selected={() => (rev(), model.files.length > 0 ? `f${model.fileIndex}` : null)}
@@ -321,7 +322,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 						const count = model.noteCount(index);
 						const value: TspSpan[] = [];
 						if (count) value.push({ s: "warning", t: `✎ ${count}` }, { t: " " });
-						if (file.isBinary) value.push({ s: "muted", t: "bin" });
+						if (file.isBinary) value.push({ s: "muted", t: tr("coda.ui.panel.bin") });
 						else value.push(...changeSpans(file.linesAdded, file.linesRemoved));
 						return (
 							<item
@@ -349,7 +350,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 			case "chooser":
 				return (
 					<col key="chooser" role="omp.review.composer">
-						<text key="caption" spans={[{ s: "strong", t: "Edit which note?" }]} />
+						<text key="caption" spans={[{ s: "strong", t: tr("coda.ui.panel.editWhichNote") }]} />
 						<list
 							key="chooser"
 							actions={{ click: "select", dblclick: "activate" }}
@@ -368,14 +369,14 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 									const location = !annotation
 										? ""
 										: annotation.scope === "file"
-											? "File note"
+											? tr("coda.ui.view.fileNote")
 											: annotation.scope === "text"
-												? "Whole text"
+												? tr("coda.ui.view.wholeText")
 												: "line" in annotation
-													? `Line ${annotation.line}`
+													? tr("coda.ui.view.line3", { arg0: String(annotation.line) })
 													: annotation.newLine !== undefined
-														? `Line ${annotation.newLine}`
-														: `Removed line ${annotation.oldLine ?? ""}`.trim();
+														? tr("coda.ui.view.line3", { arg0: String(annotation.newLine) })
+														: tr("coda.ui.view.removedLine", { arg0: String(annotation.oldLine ?? "") }).trim();
 									return (
 										<item
 											key={`c${i}`}
@@ -400,7 +401,7 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 								cursor={() => (rev(), model.draft.cursor)}
 								maxLines={() => Math.max(1, Math.min(6, model.terminal.size().rows - 12))}
 								sendable={false}
-								placeholder="Write a note…"
+								placeholder={tr("coda.ui.panel.writeANote")}
 							/>
 						</col>
 					</col>
@@ -412,18 +413,18 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 
 	/** `Note on line 42 in src/app.ts`, `Edit note on src/app.ts`, `Note on the whole text`. */
 	const captionSpans = (): TspSpan[] => {
-		const verb: TspSpan = { s: "muted", t: model.editingIndex === undefined ? "Note on " : "Edit note on " };
+		const verb: TspSpan = { s: "muted", t: model.editingIndex === undefined ? tr("coda.ui.panel.noteOn") : tr("coda.ui.view.editNoteOn") };
 		if (model.textSource)
-			return [verb, { s: "strong", t: model.scope === "text" ? "the whole text" : `line ${model.sourceIndex + 1}` }];
+			return [verb, { s: "strong", t: model.scope === "text" ? tr("coda.ui.view.theWholeText") : tr("coda.ui.view.line2", { arg0: String(model.sourceIndex + 1) }) }];
 		const file = model.currentFile();
 		const path = file ? statusText(fileLabel(file)) : "file";
 		if (model.scope === "file") return [verb, { s: "path", t: path }];
 		const source = model.currentSourceRows()[model.sourceIndex];
 		const where =
 			source?.kind === "removed"
-				? `removed line ${source.oldLine ?? ""}`
-				: `line ${source?.newLine ?? source?.oldLine ?? ""}`;
-		return [verb, { s: "strong", t: where.trim() }, { s: "muted", t: " in " }, { s: "path", t: path }];
+				? tr("coda.ui.view.removedLine2", { arg0: String(source.oldLine ?? "") })
+				: tr("coda.ui.view.line2", { arg0: String(source?.newLine ?? source?.oldLine ?? "") });
+		return [verb, { s: "strong", t: where.trim() }, { s: "muted", t: tr("coda.ui.panel.in") }, { s: "path", t: path }];
 	};
 
 	const hints = (): KeycapHint[] => {
@@ -431,43 +432,43 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 		const out: KeycapHint[] = [];
 		if (model.chooser) {
 			out.push(
-				{ keys: UP_DOWN, label: "choose" },
-				{ keys: [["enter"]], label: "edit" },
-				{ keys: [keysOf(model.cancelKey)], label: "back" },
+				{ keys: UP_DOWN, label: tr("coda.ui.panel.choose") },
+				{ keys: [["enter"]], label: tr("coda.ui.panel.edit") },
+				{ keys: [keysOf(model.cancelKey)], label: tr("coda.ui.panel.back") },
 			);
 		} else if (model.annotating) {
 			out.push(
-				{ keys: [["enter"]], label: "save" },
-				{ keys: [["shift", "enter"]], label: "new line" },
-				{ keys: [keysOf(model.cancelKey)], label: "close, keep note" },
+				{ keys: [["enter"]], label: tr("coda.ui.panel.save") },
+				{ keys: [["shift", "enter"]], label: tr("coda.ui.panel.newLine") },
+				{ keys: [keysOf(model.cancelKey)], label: tr("coda.ui.panel.closeKeepNote") },
 			);
 			if (model.callbacks.onAnnotationExternalEditor)
-				out.push({ keys: [keysOf(model.externalEditorKey)], label: "editor" });
+				out.push({ keys: [keysOf(model.externalEditorKey)], label: tr("coda.ui.panel.editor") });
 		} else {
-			const undo = model.undoStack.length > 0 ? [{ keys: [["u"]], label: "undo" }] : [];
+			const undo = model.undoStack.length > 0 ? [{ keys: [["u"]], label: tr("coda.ui.panel.undo") }] : [];
 			if (model.focus === "files") {
 				out.push(
-					{ keys: UP_DOWN, label: "file" },
-					{ keys: [["enter"]], label: "open" },
-					{ keys: [["a"]], label: "file note" },
+					{ keys: UP_DOWN, label: tr("coda.ui.panel.file") },
+					{ keys: [["enter"]], label: tr("coda.ui.panel.open") },
+					{ keys: [["a"]], label: tr("coda.ui.panel.fileNote") },
 					...undo,
-					{ keys: [["tab"]], label: "pane" },
+					{ keys: [["tab"]], label: tr("coda.ui.panel.pane") },
 				);
 			} else if (model.focus === "diff") {
 				out.push(
-					{ keys: UP_DOWN, label: "line" },
-					{ keys: [["a"]], label: "note" },
-					{ keys: [["shift", "a"]], label: model.textSource ? "note on all" : "file note" },
+					{ keys: UP_DOWN, label: tr("coda.ui.panel.line") },
+					{ keys: [["a"]], label: tr("coda.ui.panel.note") },
+					{ keys: [["shift", "a"]], label: model.textSource ? tr("coda.ui.view.noteOnAll") : tr("coda.ui.panel.fileNote") },
 				);
-				if (model.noteCandidates().length > 0) out.push({ keys: [["e"]], label: "edit note" });
+				if (model.noteCandidates().length > 0) out.push({ keys: [["e"]], label: tr("coda.ui.panel.editNote") });
 				out.push(...undo, { keys: [["tab"]], label: model.textSource ? "actions" : "pane" });
 			} else {
 				out.push(
-					{ keys: UP_DOWN, label: "choose" },
-					{ keys: [["enter"]], label: "run" },
+					{ keys: UP_DOWN, label: tr("coda.ui.panel.choose") },
+					{ keys: [["enter"]], label: tr("coda.ui.panel.run") },
 					{
 						keys: [["tab"]],
-						label: "pane",
+						label: tr("coda.ui.panel.pane"),
 					},
 				);
 			}
@@ -482,33 +483,33 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 	};
 	const pasteTitle = () => (
 		rev(),
-		model.hasNotes() ? PASTE_CODE_REVIEW_ACTION : "Add a note to paste it into the prompt"
+		model.hasNotes() ? PASTE_CODE_REVIEW_ACTION : tr("coda.ui.view.addANoteToPasteItInto")
 	);
 
 	const footer = () => (
 		<row key="actions" role="omp.actions" gap="sm" align="center">
 			<KeycapHints nodeKey="hints" hints={hints} />
-			<FooterButton act="close" label={() => "Cancel"} title={() => "Cancel  esc"} keys={["escape"]} />
+			<FooterButton act="close" label={() => tr("coda.ui.panel.cancel")} title={() => tr("coda.ui.view.cancelEsc")} keys={["escape"]} />
 			<FooterButton
 				act="discard"
-				label={() => (rev(), model.discardArmed ? "Confirm discard" : "Discard")}
+				label={() => (rev(), model.discardArmed ? tr("coda.ui.view.confirmDiscard") : tr("coda.ui.view.discard"))}
 				title={() => DISCARD_ANNOTATIONS_ACTION}
 				mark={mark(model.actions.indexOf(DISCARD_ANNOTATIONS_ACTION))}
 			/>
 			{model.textSource ? (
 				<FooterButton
 					act="paste"
-					label={() => "Paste into prompt"}
+					label={() => tr("coda.ui.view.pasteIntoPrompt")}
 					title={pasteTitle}
 					tone="accent"
 					mark={mark(0)}
 				/>
 			) : (
 				[
-					<FooterButton act="paste" label={() => "Paste into prompt"} title={pasteTitle} mark={mark(1)} />,
+					<FooterButton act="paste" label={() => tr("coda.ui.view.pasteIntoPrompt")} title={pasteTitle} mark={mark(1)} />,
 					<FooterButton
 						act="review"
-						label={() => "Review with LLM"}
+						label={() => tr("coda.ui.view.reviewWithLLM")}
 						title={() => CONTINUE_CODE_REVIEW_ACTION}
 						tone="accent"
 						mark={mark(0)}

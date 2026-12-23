@@ -8,6 +8,7 @@
  * PgUp/PgDn page the inspector (when it overflows), the expand key expands
  * it, typing searches, Esc clears the search then closes, Ctrl+C closes.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { Accessor } from "@oh-my-pi/pi-tui";
 import { signal } from "@oh-my-pi/pi-tui";
 import type { MouseEvent } from "@oh-my-pi/pi-tui/driver/contract";
@@ -450,6 +451,6 @@ export class ExtensionDashboardModel {
 	footerText(): string {
 		const pages = `${bindingGlyph("tui.select.pageUp", "pageUp")}/${bindingGlyph("tui.select.pageDown", "pageDown")}`;
 		const close = keyGlyph(canonicalKeyId(appInterruptKeys()[0] ?? "escape"));
-		return ` ${selectNavGlyphs()}: navigate · ${keyGlyph("space")}: toggle · ${keyGlyph("left")}/${keyGlyph("right")}: provider · ${pages}: inspector · ${this.expandGlyph}: expand · ${close}: close`;
+		return tr("coda.ui.view.navigateToggleProviderInspectorExpandClose", { arg0: String(selectNavGlyphs()), arg1: String(keyGlyph("space")), arg2: String(keyGlyph("left")), arg3: String(keyGlyph("right")), arg4: String(pages), arg5: String(this.expandGlyph), arg6: String(close) });
 	}
 }

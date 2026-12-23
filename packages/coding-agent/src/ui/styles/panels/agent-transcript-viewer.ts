@@ -6,6 +6,7 @@
  * the send failure, the draft in a rounded field, the stats, the key hints
  * and a closing rule. The wheel scrolls three rows a notch.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
@@ -35,10 +36,10 @@ const STATUS_COLOR: Readonly<Record<ViewerAgentStatus, string>> = {
 function headerLines(theme: Theme, model: AgentTranscriptViewerModel): string[] {
 	const id = model.deps.agentId;
 	const sep = theme.symbols.symbol("sep.dot");
-	const lines = [theme.fg("accent", `Agent Hub ${sep} ${id}`)];
+	const lines = [theme.fg("accent", tr("coda.ui.view.agentHub", { arg0: String(sep), arg1: String(id) }))];
 	const ref = model.ref();
 	if (ref) {
-		const kind = ref.parentId ? `${ref.kind} ${sep} of ${ref.parentId}` : ref.kind;
+		const kind = ref.parentId ? tr("coda.ui.view.of", { arg0: String(ref.kind), arg1: String(sep), arg2: String(ref.parentId) }) : ref.kind;
 		const label = model.model ? theme.fg("muted", `${sep}${model.model}`) : "";
 		lines.push(
 			`${theme.style("strong", id)} ${theme.fg(STATUS_COLOR[ref.status], ref.status)}${theme.fg("dim", ` ${kind}`)}${label}`,
@@ -74,12 +75,12 @@ function statsLine(theme: Theme, model: AgentTranscriptViewerModel): string | un
 
 function hintLine(theme: Theme, model: AgentTranscriptViewerModel): string {
 	const keys = [
-		`${keyLabel(theme, "escape")}:close`,
-		`${keyLabel(theme, model.deps.expandKeys[0] ?? "ctrl+o")}:expand`,
-		`${model.sendable ? "empty input → " : ""}j/k:scroll`,
-		`g/${keyLabel(theme, "shift+g")}:top/bottom`,
+		tr("coda.ui.view.close2", { arg0: String(keyLabel(theme, "escape")) }),
+		tr("coda.ui.view.expand", { arg0: String(keyLabel(theme, model.deps.expandKeys[0] ?? "ctrl+o")) }),
+		tr("coda.ui.view.jKScroll", { arg0: String(model.sendable ? "empty input → " : "") }),
+		tr("coda.ui.view.gTopBottom", { arg0: String(keyLabel(theme, "shift+g")) }),
 	].join("  ");
-	return theme.fg("dim", model.sendable ? `${bindingGlyph("tui.input.submit", "enter", theme)}:send  ${keys}` : keys);
+	return theme.fg("dim", model.sendable ? tr("coda.ui.view.send2", { arg0: String(bindingGlyph("tui.input.submit", "enter", theme)), arg1: String(keys) }) : keys);
 }
 
 /** The draft in the rounded field (its last row merged into the bottom border). */

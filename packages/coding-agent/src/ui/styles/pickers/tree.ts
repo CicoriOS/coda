@@ -6,6 +6,7 @@
  * bold on the selection band behind a `›`. The label editor replaces the
  * rows while open.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import type { Block, Hit, PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import {
@@ -65,16 +66,16 @@ function help(theme: Theme): string {
 		.map(key => keyLabel(theme, canonicalKeyId(key)))
 		.join("/");
 	return [
-		`${bindingGlyph("tui.select.confirm", "enter", theme)}: switch.`,
-		`${keyLabels(theme, ["alt+up", "alt+down"])}: previous/next turn.`,
-		...(branchKeys ? [`${branchKeys}: previous/next branch.`] : []),
-		`${bindingGlyph("tui.select.pageUp", "pageUp", theme)}/${bindingGlyph("tui.select.pageDown", "pageDown", theme)} (${keyLabels(theme, ["left", "right"])}): page.`,
-		`${keyLabels(theme, ["home", "end"])}: first/last item.`,
-		`${keyLabel(theme, "shift+enter")}: summarize & switch.`,
-		`${keyLabel(theme, "shift+l")}: label.`,
-		`${keyLabel(theme, "ctrl+o")}: filter.`,
-		`${keyLabels(theme, ["alt+d", "alt+t", "alt+u", "alt+l", "alt+a"])}: filter.`,
-		"Type to search",
+		tr("coda.ui.view.switch2", { arg0: String(bindingGlyph("tui.select.confirm", "enter", theme)) }),
+		tr("coda.ui.view.previousNextTurn", { arg0: String(keyLabels(theme, ["alt+up", "alt+down"])) }),
+		...(branchKeys ? [tr("coda.ui.view.previousNextBranch", { arg0: String(branchKeys) })] : []),
+		tr("coda.ui.view.page2", { arg0: String(bindingGlyph("tui.select.pageUp", "pageUp", theme)), arg1: String(bindingGlyph("tui.select.pageDown", "pageDown", theme)), arg2: String(keyLabels(theme, ["left", "right"])) }),
+		tr("coda.ui.view.firstLastItem", { arg0: String(keyLabels(theme, ["home", "end"])) }),
+		tr("coda.ui.view.summarizeSwitch2", { arg0: String(keyLabel(theme, "shift+enter")) }),
+		tr("coda.ui.view.label2", { arg0: String(keyLabel(theme, "shift+l")) }),
+		tr("coda.ui.view.filter", { arg0: String(keyLabel(theme, "ctrl+o")) }),
+		tr("coda.ui.view.filter", { arg0: String(keyLabels(theme, ["alt+d", "alt+t", "alt+u", "alt+l", "alt+a"])) }),
+		tr("coda.ui.view.typeToSearch"),
 	].join(" ");
 }
 
@@ -104,12 +105,12 @@ function paintTree(node: UiNode, cx: PaintContext): Block {
 	const body: string[] = [""];
 	const hits: Hit[] = [];
 	if (term.label) {
-		body.push(truncate(theme.style("muted", "Label (empty to remove):"), inner));
+		body.push(truncate(theme.style("muted", tr("coda.ui.view.labelEmptyToRemove")), inner));
 		body.push(caretField(theme, "> ", term.label.text, term.label.cursor, inner));
 		const save = keyLabel(theme, "enter");
 		body.push(
 			truncate(
-				theme.style("dim", `${save}: save  ${bindingGlyph("tui.select.cancel", "escape", theme)}: cancel`),
+				theme.style("dim", tr("coda.ui.view.saveCancel2", { arg0: String(save), arg1: String(bindingGlyph("tui.select.cancel", "escape", theme)) })),
 				inner,
 			),
 		);
@@ -171,7 +172,7 @@ function paintTree(node: UiNode, cx: PaintContext): Block {
 		body.push(truncate(theme.style("muted", term.filterLabel.trim()), inner, theme.symbols.ellipsis));
 	body.push("");
 	const rows = [
-		boxTop(theme, width, "Session Tree"),
+		boxTop(theme, width, tr("coda.ui.view.sessionTree")),
 		...head.map(row => boxRow(theme, width, row)),
 		boxRule(theme, width),
 		...body.map(row => boxRow(theme, width, row)),

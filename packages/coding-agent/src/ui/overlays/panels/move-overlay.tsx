@@ -5,6 +5,7 @@
  * highlighted suggestion into the field, Enter confirms the highlighted
  * suggestion (the typed path when none match), ctrl+g cancels.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
 import type {
 	MoveDirectoryEntry,
@@ -125,7 +126,7 @@ export function MoveOverlay(props: MoveOverlayProps): JSXNode {
 				onActivate={item => {
 					if (selectResult(item)) confirm();
 				}}
-				empty={() => (text() === "" ? undefined : [{ s: "dim", t: "No matching directories" }])}
+				empty={() => (text() === "" ? undefined : [{ s: "dim", t: tr("coda.ui.panel.noMatchingDirectories") }])}
 			>
 				{() =>
 					results().map(entry => (
@@ -134,28 +135,28 @@ export function MoveOverlay(props: MoveOverlayProps): JSXNode {
 				}
 			</list>
 			<row align="center" gap="md" wrap>
-				<text spans={[{ s: "dim", t: "Type to filter" }]} />
+				<text spans={[{ s: "dim", t: tr("coda.ui.panel.typeToFilter") }]} />
 				<row key="hints" role="omp.overlay.hints" gap="md" wrap>
 					<row align="center" gap="xs">
 						<kbd keys={actionKbd("tui.select.up", "up")} />
 						<kbd keys={actionKbd("tui.select.down", "down")} />
-						<text spans={[{ s: "muted", t: "navigate" }]} />
+						<text spans={[{ s: "muted", t: tr("coda.ui.panel.navigate") }]} />
 					</row>
 				</row>
 			</row>
 			<row key="actions" role="omp.actions" align="center" gap="sm">
-				<ActionButton id="accept" label="Accept" title="Accept  ⇥" keys={["tab"]} />
+				<ActionButton id="accept" label={tr("coda.ui.panel.accept")} title={tr("coda.ui.panel.accept2")} keys={["tab"]} />
 				<spacer grow={1} />
 				<ActionButton
 					id="cancel"
-					label="Cancel"
-					title={`Cancel  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+					label={tr("coda.ui.panel.cancel")}
+					title={tr("coda.ui.view.cancel2", { arg0: String(keyTitle(actionKeyId("tui.select.cancel", "escape"))) })}
 					keys={cancelKbd()}
 				/>
 				<ActionButton
 					id="confirm"
-					label="Confirm"
-					title={`Confirm  ${keyTitle(actionKeyId("tui.select.confirm", "enter"))}`}
+					label={tr("coda.ui.panel.confirm")}
+					title={tr("coda.ui.view.confirm2", { arg0: String(keyTitle(actionKeyId("tui.select.confirm", "enter"))) })}
 					tone="accent"
 					keys={confirmKbd()}
 				/>

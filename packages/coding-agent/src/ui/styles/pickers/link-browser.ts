@@ -14,6 +14,7 @@
  * Tags, the scroll range and the page height of the last paint are what the
  * screen's keys act on ({@link linkBrowserMeasure}).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type Hit } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
@@ -333,8 +334,8 @@ defineRolePainter("card", "omp.overlay.linkBrowser", (node, cx): Block => {
 	const bar = body.length > visible ? scrollbar(theme, body.length, top, visible) : undefined;
 	const rule = theme.style("border", "─".repeat(width));
 	const hint = crowded
-		? theme.style("warning", "Too many links on one row to tag; widen the terminal · PgUp/PgDn scroll · Esc close")
-		: theme.style("dim", "Type a tag or click a link · PgUp/PgDn scroll · Esc close");
+		? theme.style("warning", tr("coda.ui.view.tooManyLinksOnOneRowTo"))
+		: theme.style("dim", tr("coda.ui.view.typeATagOrClickALink"));
 	const rows = [
 		rule,
 		truncate(

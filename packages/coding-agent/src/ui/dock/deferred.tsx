@@ -10,6 +10,7 @@
  *   panels' rows, then the dim note; past `maxRows` the panels are cut and the
  *   note counts the rows left out.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { For, type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import "../styles/dock";
 
@@ -34,7 +35,7 @@ export class DeferredCommandModel {
 
 /** `1 command output`, `3 command outputs`. */
 export function queuedOutputs(count: number): string {
-	return count === 1 ? "1 command output" : `${count} command outputs`;
+	return count === 1 ? tr("coda.ui.view.1CommandOutput") : tr("coda.ui.view.commandOutputs", { arg0: String(count) });
 }
 
 /** See the module docs. */
@@ -50,7 +51,7 @@ export function DeferredCommand(props: { readonly model: DeferredCommandModel })
 				<text
 					spans={[
 						{
-							t: `${queuedOutputs(model.commands())} — shown in full in the transcript when the agent pauses`,
+							t: tr("coda.ui.panel.shownInFullInTheTranscriptWhen", { arg0: String(queuedOutputs(model.commands())) }),
 							s: "dim",
 						},
 					]}

@@ -9,6 +9,7 @@
  * output and reads `cursorAfterText()` for its input-wait heuristic; keys and
  * pastes leave through `onInput` as the bytes a terminal would send.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, type KeyEvent, nativeRendering, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
@@ -247,7 +248,7 @@ export function PtyConsole(props: { readonly model: PtyConsoleModel }): JSXNode 
 						lines={1}
 						truncate="end"
 						spans={[
-							{ s: "accent", t: "Console " },
+							{ s: "accent", t: tr("coda.ui.panel.console") },
 							{ s: "muted", t: model.command.replace(/\t/g, " ") },
 						]}
 					/>
@@ -273,23 +274,23 @@ export function PtyConsole(props: { readonly model: PtyConsoleModel }): JSXNode 
 			{() =>
 				model.state() === "running" ? (
 					<row key="footer" role="omp.actions" align="center" gap="sm">
-						<text spans={[{ s: "dim", t: "Input forwarded to PTY" }]} />
+						<text spans={[{ s: "dim", t: tr("coda.ui.panel.inputForwardedToPTY") }]} />
 						<spacer grow={1} />
 						<ActionButton
 							nodeKey="kill"
 							id={KILL_ACTION}
-							label="Force kill"
-							title="Force kill  esc"
+							label={tr("coda.ui.panel.forceKill")}
+							title={tr("coda.ui.panel.forceKillEsc")}
 							tone="error"
 							keys={["escape"]}
 						/>
 					</row>
 				) : native ? (
 					<row key="footer" role="omp.actions" align="center" gap="sm">
-						<text spans={[{ s: "dim", t: "Session finished" }]} />
+						<text spans={[{ s: "dim", t: tr("coda.ui.panel.sessionFinished") }]} />
 					</row>
 				) : (
-					<text key="footer" spans={[{ s: "dim", t: "Session finished" }]} />
+					<text key="footer" spans={[{ s: "dim", t: tr("coda.ui.panel.sessionFinished") }]} />
 				)
 			}
 		</col>

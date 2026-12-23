@@ -4,6 +4,7 @@
  * kind's inspector facts. Pure functions of the inventory and the live
  * sources (MCP manager, session tools).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as path from "node:path";
 import { arkToWireSchema, isArkSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { normalizePathForComparison } from "@oh-my-pi/pi-utils";
@@ -68,15 +69,15 @@ export const KIND_ORDER: readonly ExtensionKind[] = [
 ];
 
 const KIND_LABELS: Record<ExtensionKind, string> = {
-	"extension-module": "Extension Modules",
+	"extension-module": tr("coda.ui.view.extensionModules"),
 	skill: "Skills",
 	tool: "Tools",
-	"slash-command": "Commands",
+	"slash-command": tr("coda.ui.view.commands"),
 	rule: "Rules",
 	mcp: "MCP Servers",
 	hook: "Hooks",
 	prompt: "Prompts",
-	"context-file": "Context",
+	"context-file": tr("coda.ui.panel.context"),
 	instruction: "Instructions",
 };
 
@@ -125,7 +126,7 @@ export function providerTabs(extensions: readonly Extension[], providers: readon
 			count: counts.get(provider.id) ?? 0,
 		}))
 		.sort((a, b) => category(a) - category(b) || b.count - a.count);
-	return [{ id: "all", label: "ALL", enabled: true, count: extensions.length }, ...tabs];
+	return [{ id: "all", label: tr("coda.ui.panel.all"), enabled: true, count: extensions.length }, ...tabs];
 }
 
 export function filterByProvider(extensions: Extension[], providerId: string): Extension[] {
@@ -247,7 +248,7 @@ function mcpListHint(snapshot: MCPRuntimeSnapshot): string {
 		case "inactive":
 			return "inactive";
 		case "connecting":
-			return "connecting…";
+			return tr("coda.ui.view.connecting");
 		case "disconnected":
 			return "unavailable";
 		case "connected": {
@@ -272,7 +273,7 @@ export function rowHint(
 			const lives = liveToolsFor(ext, tools);
 			if (lives.length > 1) {
 				detail = plural(lives.length, "tool");
-				if (lives.every(tool => tool.hidden)) detail = `hidden · ${detail}`;
+				if (lives.every(tool => tool.hidden)) detail = tr("coda.ui.view.hidden", { arg0: String(detail) });
 			} else if (lives[0]?.hidden) detail = "hidden";
 			break;
 		}
@@ -384,10 +385,10 @@ export function toolParams(schema: unknown): ToolParam[] {
 			type,
 			required: isRequired,
 			flag: isRequired
-				? "Required"
+				? tr("coda.ui.view.required")
 				: entry.default !== undefined
-					? `Default: ${sanitizeDisplayLine(String(entry.default))}`
-					: "Optional",
+					? tr("coda.ui.view.default", { arg0: String(sanitizeDisplayLine(String(entry.default))) })
+					: tr("coda.ui.view.optional"),
 			description: typeof entry.description === "string" ? sanitizeDisplayField(entry.description) : undefined,
 		});
 	}
@@ -510,19 +511,17 @@ export function contentData(ext: Extension): { content: string; applyTo?: string
 export function enablementLabel(state: ExtensionState, reason?: string, shadowedBy?: string): string {
 	switch (state) {
 		case "active":
-			return "Active";
+			return tr("coda.ui.view.active");
 		case "disabled":
-			return `Disabled (${
-				reason === "provider-disabled"
+			return tr("coda.ui.view.disabled", { arg0: String(reason === "provider-disabled"
 					? "provider disabled"
 					: reason === "user-opt-in"
 						? "~/ config not enabled"
 						: reason === "item-disabled"
 							? "manually disabled"
-							: "unknown"
-			})`;
+							: "unknown") });
 		case "shadowed":
-			return `Shadowed${shadowedBy ? ` by ${sanitizeDisplayText(shadowedBy)}` : ""}`;
+			return tr("coda.ui.view.shadowed2", { arg0: String(shadowedBy ? ` by ${sanitizeDisplayText(shadowedBy)}` : "") });
 	}
 }
 

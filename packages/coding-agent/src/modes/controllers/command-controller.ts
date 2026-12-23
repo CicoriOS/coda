@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -326,7 +327,7 @@ export class CommandController {
 	): Promise<void> {
 		if (initialError !== undefined) {
 			this.ctx.showError(
-				`Failed to switch workspace: ${initialError instanceof Error ? initialError.message : String(initialError)}`,
+				tr("coda.ui.notice.failedToSwitchWorkspace", { arg0: initialError instanceof Error ? initialError.message : String(initialError) }),
 			);
 		}
 
@@ -340,13 +341,13 @@ export class CommandController {
 			} catch {}
 			if (!realigned) {
 				this.ctx.showError(
-					`Failed to roll back move: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)} (failed to re-align workspace to ${actual})`,
+					tr("coda.ui.notice.failedToRollBackMoveFailedTo", { arg0: rollbackError instanceof Error ? rollbackError.message : String(rollbackError), arg1: String(actual) }),
 				);
 				await this.ctx.shutdown({ cancellable: false });
 				return;
 			}
 			this.ctx.showError(
-				`Failed to roll back move: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)} (workspace remains at ${actual})`,
+				tr("coda.ui.notice.failedToRollBackMoveWorkspaceRemains", { arg0: rollbackError instanceof Error ? rollbackError.message : String(rollbackError), arg1: String(actual) }),
 			);
 			return;
 		}
@@ -363,11 +364,11 @@ export class CommandController {
 			realigned = await this.ctx.applyCwdChange(actual);
 		} catch {}
 		if (!realigned) {
-			this.ctx.showError(`Failed to restore source workspace after rollback: workspace remains at ${actual}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToRestoreSourceWorkspaceAfterRollback", { arg0: String(actual) }));
 			await this.ctx.shutdown({ cancellable: false });
 			return;
 		}
-		this.ctx.showError(`Failed to restore source workspace after rollback: workspace remains at ${actual}`);
+		this.ctx.showError(tr("coda.ui.notice.failedToRestoreSourceWorkspaceAfterRollback", { arg0: String(actual) }));
 	}
 
 	openInBrowser(urlOrPath: string): void {
@@ -377,7 +378,7 @@ export class CommandController {
 	async handleTraceCommand(): Promise<void> {
 		const sessionFile = this.ctx.session.sessionFile;
 		if (!sessionFile) {
-			this.ctx.showWarning("No session file yet — send a message first.");
+			this.ctx.showWarning(tr("coda.ui.notice.noSessionFileYetSendAMessage"));
 			return;
 		}
 		try {
@@ -387,9 +388,9 @@ export class CommandController {
 			const { hostname, port } = await startServer();
 			const url = `${formatStatsDashboardUrl(hostname, port)}/#/traces?s=${encodeURIComponent(sessionFile)}`;
 			this.openInBrowser(url);
-			this.ctx.showStatus(`Trace: ${url}`);
+			this.ctx.showStatus(tr("coda.ui.notice.trace", { arg0: String(url) }));
 		} catch (error: unknown) {
-			this.ctx.showError(`Failed to open trace: ${error instanceof Error ? error.message : "Unknown error"}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToOpenTrace", { arg0: error instanceof Error ? error.message : "Unknown error" }));
 		}
 	}
 
@@ -397,7 +398,7 @@ export class CommandController {
 		try {
 			const formatted = this.ctx.session.formatSessionAsText();
 			if (!formatted) {
-				this.ctx.showError("No messages to dump yet.");
+				this.ctx.showError(tr("coda.ui.notice.noMessagesToDumpYet"));
 				return;
 			}
 			// Build the LLM request JSON sidecar first so its path (and a
@@ -418,7 +419,7 @@ export class CommandController {
 			if (sidecarError) statusParts.push(`LLM request JSON unavailable: ${sidecarError}`);
 			this.ctx.showStatus(statusParts.join("\n"));
 		} catch (error: unknown) {
-			this.ctx.showError(`Failed to copy session: ${error instanceof Error ? error.message : "Unknown error"}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToCopySession", { arg0: error instanceof Error ? error.message : "Unknown error" }));
 		}
 	}
 
@@ -434,14 +435,14 @@ export class CommandController {
 		try {
 			const archive = await write();
 			if (!archive) {
-				this.ctx.showError("No messages to dump yet.");
+				this.ctx.showError(tr("coda.ui.notice.noMessagesToDumpYet"));
 				return;
 			}
 			await copyToClipboard(archive.path);
 			this.ctx.showStatus([...formatDumpArchiveReport(archive), "Archive path copied to clipboard"].join("\n"));
 		} catch (error: unknown) {
 			this.ctx.showError(
-				`Failed to write session dump: ${error instanceof Error ? error.message : "Unknown error"}`,
+				tr("coda.ui.notice.failedToWriteSessionDump", { arg0: error instanceof Error ? error.message : "Unknown error" }),
 			);
 		}
 	}
@@ -450,18 +451,18 @@ export class CommandController {
 		try {
 			const advisorHistory = this.ctx.session.formatAdvisorHistoryAsText({ compact: !isRaw });
 			if (advisorHistory === null) {
-				this.ctx.showError("Advisor is not active for this session.");
+				this.ctx.showError(tr("coda.ui.notice.advisorIsNotActiveForThisSession"));
 				return;
 			}
 			if (!advisorHistory) {
-				this.ctx.showError("Advisor has no history yet.");
+				this.ctx.showError(tr("coda.ui.notice.advisorHasNoHistoryYet"));
 				return;
 			}
 			copyToClipboard(advisorHistory);
-			this.ctx.showStatus("Advisor history copied to clipboard");
+			this.ctx.showStatus(tr("coda.ui.notice.advisorHistoryCopiedToClipboard"));
 		} catch (error: unknown) {
 			this.ctx.showError(
-				`Failed to copy advisor history: ${error instanceof Error ? error.message : "Unknown error"}`,
+				tr("coda.ui.notice.failedToCopyAdvisorHistory", { arg0: error instanceof Error ? error.message : "Unknown error" }),
 			);
 		}
 	}
@@ -479,15 +480,15 @@ export class CommandController {
 			}
 			const rendered = renderedLines.join("\n").trimEnd();
 			if (!rendered) {
-				this.ctx.showError("No messages to dump yet.");
+				this.ctx.showError(tr("coda.ui.notice.noMessagesToDumpYet"));
 				return;
 			}
 			const tmpPath = path.join(os.tmpdir(), `${Snowflake.next()}-tmp.txt`);
 			await Bun.write(tmpPath, `${rendered}\n`);
-			this.ctx.showStatus(`Debug transcript written to:\n${tmpPath}`);
+			this.ctx.showStatus(tr("coda.ui.notice.debugTranscriptWrittenTo", { arg0: String(tmpPath) }));
 		} catch (error: unknown) {
 			this.ctx.showError(
-				`Failed to write debug transcript: ${error instanceof Error ? error.message : "Unknown error"}`,
+				tr("coda.ui.notice.failedToWriteDebugTranscript", { arg0: error instanceof Error ? error.message : "Unknown error" }),
 			);
 		}
 	}
@@ -661,7 +662,7 @@ export class CommandController {
 	async handleAdvisorStatusCommand(): Promise<void> {
 		const stats = this.ctx.session.getAdvisorStats();
 		if (!stats.configured) {
-			this.showCommandReport({ title: "Advisor Status", body: () => reportTextView("Advisor is disabled.") });
+			this.showCommandReport({ title: tr("coda.ui.notice.advisorStatus"), body: () => reportTextView("Advisor is disabled.") });
 			return;
 		}
 		// Render cached quota data without waiting for the network. Quota lines
@@ -723,7 +724,7 @@ export class CommandController {
 				if (stats.cost > 0) info += `${currentTheme().fg("dim", "Cost:")} $${stats.cost.toFixed(4)}\n`;
 			}
 			this.showCommandReport({
-				title: `Advisor Status (${stats.advisors.length} advisors)`,
+				title: tr("coda.ui.notice.advisorStatusAdvisors", { arg0: String(stats.advisors.length) }),
 				body: () => reportTextView(info.trim()),
 			});
 			return;
@@ -772,7 +773,7 @@ export class CommandController {
 			info += `${currentTheme().fg("dim", "Cache Read:")} ${stats.tokens.cacheRead.toLocaleString()}\n`;
 		}
 		if (stats.cost > 0) info += `${currentTheme().fg("dim", "Cost:")} $${stats.cost.toFixed(4)}\n`;
-		this.showCommandReport({ title: "Advisor Status", body: () => reportTextView(info.trim()) });
+		this.showCommandReport({ title: tr("coda.ui.notice.advisorStatus"), body: () => reportTextView(info.trim()) });
 	}
 
 	/**
@@ -786,7 +787,7 @@ export class CommandController {
 		if (full) this.ctx.viewSession.requestJobCaptions();
 		const tree = this.ctx.viewSession.getAsyncJobTree();
 		if (!tree) {
-			this.ctx.showWarning("Async background jobs are unavailable in this session.");
+			this.ctx.showWarning(tr("coda.ui.notice.asyncBackgroundJobsAreUnavailableInThis"));
 			return;
 		}
 		if (this.ctx.shell.native() && !full) {
@@ -799,7 +800,7 @@ export class CommandController {
 		let info = `${currentTheme().fg("dim", "Running:")} ${tree.running.length}\n`;
 		if (tree.running.length === 0 && tree.recent.length === 0) {
 			info += `\n${currentTheme().fg("dim", "No async jobs yet.")}`;
-			this.showCommandReport({ title: "Background Jobs", body: () => reportTextView(info) });
+			this.showCommandReport({ title: tr("coda.ui.notice.backgroundJobs"), body: () => reportTextView(info) });
 			return;
 		}
 
@@ -835,7 +836,7 @@ export class CommandController {
 			}
 		}
 
-		this.showCommandReport({ title: "Background Jobs", body: () => reportTextView(info.trimEnd()) });
+		this.showCommandReport({ title: tr("coda.ui.notice.backgroundJobs"), body: () => reportTextView(info.trimEnd()) });
 	}
 
 	async handleUsageCommand(reports?: UsageReport[] | null): Promise<void> {
@@ -843,13 +844,13 @@ export class CommandController {
 		if (!usageReports) {
 			const provider = this.ctx.session as { fetchUsageReports?: () => Promise<UsageReport[] | null> };
 			if (!provider.fetchUsageReports) {
-				this.ctx.showWarning("Usage reporting is not configured for this session.");
+				this.ctx.showWarning(tr("coda.ui.notice.usageReportingIsNotConfiguredForThis"));
 				return;
 			}
 			try {
 				usageReports = await provider.fetchUsageReports();
 			} catch (error) {
-				this.ctx.showError(`Failed to fetch usage data: ${error instanceof Error ? error.message : String(error)}`);
+				this.ctx.showError(tr("coda.ui.notice.failedToFetchUsageData", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 		}
 
@@ -919,13 +920,13 @@ export class CommandController {
 	handleContextCommand(): void {
 		const session = this.ctx.session;
 		if (!session.model) {
-			this.ctx.showWarning("Context usage is unavailable: no model is selected for this session.");
+			this.ctx.showWarning(tr("coda.ui.notice.contextUsageIsUnavailableNoModelIs"));
 			return;
 		}
 		// Validate capacity before tokenizing the whole history into a snapshot.
 		const breakdown = computeSessionContextBreakdown(session, { snapcompactSavings: true });
 		if (!(breakdown.contextWindow > 0) || !Number.isFinite(breakdown.contextWindow)) {
-			this.ctx.showWarning("Context usage is unavailable: the model's context window is unknown or invalid.");
+			this.ctx.showWarning(tr("coda.ui.notice.contextUsageIsUnavailableTheModelS"));
 			return;
 		}
 		const data = buildSessionContextView(session, breakdown);
@@ -965,7 +966,7 @@ export class CommandController {
 				this.ctx.session,
 			);
 			if (!payload) {
-				this.ctx.showWarning("Memory payload is empty (memory backend off, disabled, or no memory available).");
+				this.ctx.showWarning(tr("coda.ui.notice.memoryPayloadIsEmptyMemoryBackendOff"));
 				return;
 			}
 			this.#showMarkdownPanel("Memory Injection Payload", payload);
@@ -976,9 +977,9 @@ export class CommandController {
 			try {
 				await backend.clear(agentDir, this.ctx.sessionManager.getCwd(), this.ctx.session);
 				await this.ctx.session.refreshBaseSystemPrompt();
-				this.ctx.showStatus("Memory data cleared and system prompt refreshed.");
+				this.ctx.showStatus(tr("coda.ui.notice.memoryDataClearedAndSystemPromptRefreshed"));
 			} catch (error) {
-				this.ctx.showError(`Memory clear failed: ${error instanceof Error ? error.message : String(error)}`);
+				this.ctx.showError(tr("coda.ui.notice.memoryClearFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 			return;
 		}
@@ -986,9 +987,9 @@ export class CommandController {
 		if (action === "enqueue" || action === "rebuild") {
 			try {
 				await backend.enqueue(agentDir, this.ctx.sessionManager.getCwd(), this.ctx.session);
-				this.ctx.showStatus("Memory consolidation enqueued.");
+				this.ctx.showStatus(tr("coda.ui.notice.memoryConsolidationEnqueued"));
 			} catch (error) {
-				this.ctx.showError(`Memory enqueue failed: ${error instanceof Error ? error.message : String(error)}`);
+				this.ctx.showError(tr("coda.ui.notice.memoryEnqueueFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 			return;
 		}
@@ -1000,12 +1001,12 @@ export class CommandController {
 					session: this.ctx.session,
 				});
 				if (!payload) {
-					this.ctx.showWarning(`Memory queue is not available for the ${backend.id} backend.`);
+					this.ctx.showWarning(tr("coda.ui.notice.memoryQueueIsNotAvailableForThe", { arg0: String(backend.id) }));
 					return;
 				}
 				this.#showMarkdownPanel("Memory Queue", payload);
 			} catch (error) {
-				this.ctx.showError(`Memory queue failed: ${error instanceof Error ? error.message : String(error)}`);
+				this.ctx.showError(tr("coda.ui.notice.memoryQueueFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 			return;
 		}
@@ -1013,9 +1014,9 @@ export class CommandController {
 		if (action === "sync") {
 			try {
 				await backend.enqueue(agentDir, this.ctx.sessionManager.getCwd(), this.ctx.session);
-				this.ctx.showStatus("Memory consolidation ran.");
+				this.ctx.showStatus(tr("coda.ui.notice.memoryConsolidationRan"));
 			} catch (error) {
-				this.ctx.showError(`Memory sync failed: ${error instanceof Error ? error.message : String(error)}`);
+				this.ctx.showError(tr("coda.ui.notice.memorySyncFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 			return;
 		}
@@ -1030,7 +1031,7 @@ export class CommandController {
 				}
 				this.#showMarkdownPanel(`Memory ${action === "stats" ? "Stats" : "Diagnostics"}`, payload);
 			} catch (error) {
-				this.ctx.showError(`Memory ${action} failed: ${error instanceof Error ? error.message : String(error)}`);
+				this.ctx.showError(tr("coda.ui.notice.memoryFailed", { arg0: String(action), arg1: error instanceof Error ? error.message : String(error) }));
 			}
 			return;
 		}
@@ -1040,7 +1041,7 @@ export class CommandController {
 			return;
 		}
 
-		this.ctx.showError("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync|mm ...>");
+		this.ctx.showError(tr("coda.ui.notice.usageMemoryViewStatsDiagnoseClearReset"));
 	}
 
 	async #handleMentalModelsSubcommand(argumentText: string): Promise<void> {
@@ -1052,11 +1053,11 @@ export class CommandController {
 		const state = this.ctx.session.getHindsightSessionState();
 		const primary = state && !state.aliasOf ? state : undefined;
 		if (!primary) {
-			this.ctx.showError("Hindsight backend is not active for this session.");
+			this.ctx.showError(tr("coda.ui.notice.hindsightBackendIsNotActiveForThis"));
 			return;
 		}
 		if (!primary.config.mentalModelsEnabled) {
-			this.ctx.showError("Mental models are disabled (hindsight.mentalModelsEnabled = false).");
+			this.ctx.showError(tr("coda.ui.notice.mentalModelsAreDisabledHindsightMentalModelsEnabledFalse"));
 			return;
 		}
 
@@ -1065,14 +1066,14 @@ export class CommandController {
 				await this.#mmList(primary);
 				return;
 			case "show":
-				if (!arg) return this.ctx.showError("Usage: /memory mm show <id>");
+				if (!arg) return this.ctx.showError(tr("coda.ui.notice.usageMemoryMmShowId"));
 				await this.#mmShow(primary, arg);
 				return;
 			case "refresh":
 				await this.#mmRefresh(primary, arg);
 				return;
 			case "history":
-				if (!arg) return this.ctx.showError("Usage: /memory mm history <id>");
+				if (!arg) return this.ctx.showError(tr("coda.ui.notice.usageMemoryMmHistoryId"));
 				await this.#mmHistory(primary, arg);
 				return;
 			case "seed":
@@ -1083,11 +1084,11 @@ export class CommandController {
 				return;
 			case "delete":
 			case "remove":
-				if (!arg) return this.ctx.showError("Usage: /memory mm delete <id>");
+				if (!arg) return this.ctx.showError(tr("coda.ui.notice.usageMemoryMmDeleteId"));
 				await this.#mmDelete(primary, arg);
 				return;
 			default:
-				this.ctx.showError("Usage: /memory mm <list|show|refresh|history|seed|reload|delete>");
+				this.ctx.showError(tr("coda.ui.notice.usageMemoryMmListShowRefreshHistory"));
 		}
 	}
 
@@ -1097,7 +1098,7 @@ export class CommandController {
 			const response = await client.listMentalModels(state.bankId, { detail: "metadata" });
 			const items = response.items ?? [];
 			if (items.length === 0) {
-				this.ctx.showStatus(`No mental models on bank ${state.bankId}.`);
+				this.ctx.showStatus(tr("coda.ui.notice.noMentalModelsOnBank", { arg0: String(state.bankId) }));
 				return;
 			}
 			const lines = items
@@ -1106,7 +1107,7 @@ export class CommandController {
 				.map(summarizeMentalModel);
 			this.#showMarkdownPanel(`Mental Models — ${state.bankId}`, lines.join("\n"));
 		} catch (error) {
-			this.ctx.showError(`mm list failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.mmListFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1114,7 +1115,7 @@ export class CommandController {
 		try {
 			const model = await state.client.getMentalModel(state.bankId, id, { detail: "content" });
 			if (!model) {
-				this.ctx.showError(`Mental model not found: ${id}`);
+				this.ctx.showError(tr("coda.ui.notice.mentalModelNotFound", { arg0: String(id) }));
 				return;
 			}
 			const tags = model.tags && model.tags.length > 0 ? `\n_tags: ${model.tags.join(", ")}_` : "";
@@ -1123,7 +1124,7 @@ export class CommandController {
 			const content = (model.content ?? "_(empty — background reflect may still be running)_").trim();
 			this.#showMarkdownPanel(model.name, `**id:** \`${model.id}\`${tags}${refreshed}${sourceQuery}\n\n${content}`);
 		} catch (error) {
-			this.ctx.showError(`mm show failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.mmShowFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1134,7 +1135,7 @@ export class CommandController {
 				// auto-refresh filter so curated/manual models can still be
 				// refreshed on demand.
 				await state.client.refreshMentalModel(state.bankId, id);
-				this.ctx.showStatus(`Refresh queued for mental model ${id}.`);
+				this.ctx.showStatus(tr("coda.ui.notice.refreshQueuedForMentalModel", { arg0: String(id) }));
 			} else {
 				// Bulk refresh: only touch models that opted into automatic
 				// refresh via `trigger.refresh_after_consolidation`. Curated
@@ -1145,14 +1146,14 @@ export class CommandController {
 				const list = await state.client.listMentalModels(state.bankId, { detail: "content" });
 				const items = list.items ?? [];
 				if (items.length === 0) {
-					this.ctx.showStatus(`No mental models on bank ${state.bankId}.`);
+					this.ctx.showStatus(tr("coda.ui.notice.noMentalModelsOnBank", { arg0: String(state.bankId) }));
 					return;
 				}
 				const targets = items.filter(m => m.trigger?.refresh_after_consolidation === true);
 				const skipped = items.length - targets.length;
 				if (targets.length === 0) {
 					this.ctx.showStatus(
-						`No mental models opted into auto-refresh; ${skipped} curated model(s) left untouched. Pass an explicit id to refresh one of them.`,
+						tr("coda.ui.notice.noMentalModelsOptedIntoAutoRefresh", { arg0: String(skipped) }),
 					);
 					return;
 				}
@@ -1163,13 +1164,13 @@ export class CommandController {
 						queued++;
 					} catch (error) {
 						this.ctx.showWarning(
-							`Refresh failed for ${item.id}: ${error instanceof Error ? error.message : String(error)}`,
+							tr("coda.ui.notice.refreshFailedFor", { arg0: String(item.id), arg1: error instanceof Error ? error.message : String(error) }),
 						);
 					}
 				}
 				const skippedSuffix = skipped > 0 ? `; skipped ${skipped} curated model(s)` : "";
 				this.ctx.showStatus(
-					`Refresh queued for ${queued}/${targets.length} auto-refresh model(s)${skippedSuffix}.`,
+					tr("coda.ui.notice.refreshQueuedForAutoRefreshModelS", { arg0: String(queued), arg1: String(targets.length), arg2: String(skippedSuffix) }),
 				);
 			}
 			// Reload the cache after a brief grace so the new content (if the refresh
@@ -1177,7 +1178,7 @@ export class CommandController {
 			await Bun.sleep(500);
 			await reloadMentalModelsForSession(state.session);
 		} catch (error) {
-			this.ctx.showError(`mm refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.mmRefreshFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1188,11 +1189,11 @@ export class CommandController {
 				state.client.getMentalModelHistory(state.bankId, id),
 			]);
 			if (!model) {
-				this.ctx.showError(`Mental model not found: ${id}`);
+				this.ctx.showError(tr("coda.ui.notice.mentalModelNotFound", { arg0: String(id) }));
 				return;
 			}
 			if (history.length === 0) {
-				this.ctx.showStatus(`No history recorded for ${id}.`);
+				this.ctx.showStatus(tr("coda.ui.notice.noHistoryRecordedFor", { arg0: String(id) }));
 				return;
 			}
 			// History is most-recent first. Each entry stores the content BEFORE that
@@ -1210,7 +1211,7 @@ export class CommandController {
 			}
 			this.#showMarkdownPanel(`History — ${model.name}`, sections.join("\n\n"));
 		} catch (error) {
-			this.ctx.showError(`mm history failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.mmHistoryFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1227,7 +1228,7 @@ export class CommandController {
 				config.scoping,
 			);
 			if (seeds.length === 0) {
-				this.ctx.showStatus(`No built-in seeds apply to scoping=${config.scoping}.`);
+				this.ctx.showStatus(tr("coda.ui.notice.noBuiltInSeedsApplyToScoping", { arg0: String(config.scoping) }));
 				return;
 			}
 			const list = await state.client.listMentalModels(state.bankId, { detail: "metadata" });
@@ -1249,22 +1250,22 @@ export class CommandController {
 					created++;
 				} catch (error) {
 					this.ctx.showWarning(
-						`Seed failed for ${seed.id}: ${error instanceof Error ? error.message : String(error)}`,
+						tr("coda.ui.notice.seedFailedFor", { arg0: String(seed.id), arg1: error instanceof Error ? error.message : String(error) }),
 					);
 				}
 			}
-			this.ctx.showStatus(`Seeded ${created} new mental model(s); ${skipped} already present.`);
+			this.ctx.showStatus(tr("coda.ui.notice.seededNewMentalModelSAlreadyPresent", { arg0: String(created), arg1: String(skipped) }));
 		} catch (error) {
-			this.ctx.showError(`mm seed failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.mmSeedFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
 	async #mmReload(state: HindsightSessionState): Promise<void> {
 		const ok = await reloadMentalModelsForSession(state.session);
 		if (ok) {
-			this.ctx.showStatus("Mental-model cache reloaded.");
+			this.ctx.showStatus(tr("coda.ui.notice.mentalModelCacheReloaded"));
 		} else {
-			this.ctx.showError("Reload failed (Hindsight backend not active or mental models disabled).");
+			this.ctx.showError(tr("coda.ui.notice.reloadFailedHindsightBackendNotActiveOr"));
 		}
 	}
 
@@ -1272,15 +1273,15 @@ export class CommandController {
 		try {
 			const removed = await state.client.deleteMentalModel(state.bankId, id);
 			if (!removed) {
-				this.ctx.showError(`Mental model not found: ${id}`);
+				this.ctx.showError(tr("coda.ui.notice.mentalModelNotFound", { arg0: String(id) }));
 				return;
 			}
 			// Drop the cached snippet so the closing tag does not silently keep
 			// stale content in the system prompt until the next agent_end TTL.
 			await reloadMentalModelsForSession(state.session);
-			this.ctx.showStatus(`Deleted mental model ${id} from bank ${state.bankId}.`);
+			this.ctx.showStatus(tr("coda.ui.notice.deletedMentalModelFromBank", { arg0: String(id), arg1: String(state.bankId) }));
 		} catch (error) {
-			this.ctx.showError(`mm delete failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.mmDeleteFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -1322,12 +1323,12 @@ export class CommandController {
 	async handleFreshCommand(): Promise<void> {
 		const result = this.ctx.session.freshSession();
 		if (!result) {
-			this.ctx.showWarning("Wait for the current response to finish or abort it before refreshing provider state.");
+			this.ctx.showWarning(tr("coda.ui.notice.waitForTheCurrentResponseToFinish"));
 			return;
 		}
 		const stateLabel = result.closedProviderSessions === 1 ? "provider state" : "provider states";
 		this.ctx.statusLine.refresh();
-		this.ctx.showStatus(`Fresh provider session started (${result.closedProviderSessions} ${stateLabel} pruned).`);
+		this.ctx.showStatus(tr("coda.ui.notice.freshProviderSessionStartedPruned", { arg0: String(result.closedProviderSessions), arg1: String(stateLabel) }));
 	}
 
 	async handleResetContextCommand(): Promise<void> {
@@ -1339,7 +1340,7 @@ export class CommandController {
 		}
 		const result = await this.ctx.session.resetSessionContext();
 		if (!result) {
-			this.ctx.showWarning("Wait for the current response to finish or abort it before resetting the context.");
+			this.ctx.showWarning(tr("coda.ui.notice.waitForTheCurrentResponseToFinish2"));
 			return;
 		}
 		// Drop the rendered transcript so the UI matches the now-empty model
@@ -1358,7 +1359,7 @@ export class CommandController {
 
 	async handleDeleteCommand(): Promise<void> {
 		if (!this.ctx.sessionManager.getSessionFile()) {
-			this.ctx.showError("Nothing to delete (in-memory session)");
+			this.ctx.showError(tr("coda.ui.notice.nothingToDeleteInMemorySession"));
 			return;
 		}
 		await this.#runNewSessionFlow({ drop: true }, "Session deleted");
@@ -1387,7 +1388,7 @@ export class CommandController {
 
 		const success = await this.ctx.session.fork();
 		if (!success) {
-			this.ctx.showError("Fork failed (session not persisted or cancelled)");
+			this.ctx.showError(tr("coda.ui.notice.forkFailedSessionNotPersistedOrCancelled"));
 			return;
 		}
 
@@ -1410,7 +1411,7 @@ export class CommandController {
 		const tern = multiplexer === null ? resolveTernPane(environment) : null;
 		if (tern) {
 			const refusal = await this.#forkIntoTern(tern, placement);
-			if (refusal !== undefined) this.ctx.showError(`Tern could not open the fork: ${refusal}`);
+			if (refusal !== undefined) this.ctx.showError(tr("coda.ui.notice.ternCouldNotOpenTheFork", { arg0: String(refusal) }));
 			return;
 		}
 		const placementInfo = getTerminalLaunchPlacement(multiplexer, placement);
@@ -1429,14 +1430,14 @@ export class CommandController {
 
 		const initialSessionFile = this.ctx.sessionManager.getSessionFile();
 		if (!initialSessionFile) {
-			this.ctx.showError("Cannot open a fork in another terminal: the current session has not been persisted yet.");
+			this.ctx.showError(tr("coda.ui.notice.cannotOpenAForkInAnotherTerminal"));
 			return;
 		}
 
 		const childArgs = restartArgv(dependencies.argv(), undefined, FORK_LAUNCH_OVERRIDES);
 		if (hasForkApiKeyOverride(childArgs)) {
 			this.ctx.showError(
-				"Cannot open a fork in another terminal when --api-key was supplied at startup; the key cannot be forwarded without exposing it in the multiplexer command. Configure provider credentials in the auth store and retry.",
+				tr("coda.ui.notice.cannotOpenAForkInAnotherTerminal2"),
 			);
 			return;
 		}
@@ -1447,7 +1448,7 @@ export class CommandController {
 				"This fork command uses POSIX shell syntax. Continue only if the destination's configured interactive shell accepts POSIX syntax; this cannot be inferred from the current terminal.",
 			);
 			if (!confirmed) {
-				this.ctx.showWarning("Fork cancelled: POSIX shell compatibility was not confirmed for the destination.");
+				this.ctx.showWarning(tr("coda.ui.notice.forkCancelledPOSIXShellCompatibilityWasNot"));
 				return;
 			}
 		}
@@ -1456,20 +1457,20 @@ export class CommandController {
 			await this.ctx.sessionManager.flush();
 		} catch (error) {
 			logger.error("Failed to flush the session before opening a terminal fork", { error });
-			this.ctx.showError("Cannot open a fork in another terminal: failed to save the current session.");
+			this.ctx.showError(tr("coda.ui.notice.cannotOpenAForkInAnotherTerminal3"));
 			return;
 		}
 
 		const sessionFile = this.ctx.sessionManager.getSessionFile();
 		if (!sessionFile) {
-			this.ctx.showError("Cannot open a fork in another terminal: the current session is no longer persisted.");
+			this.ctx.showError(tr("coda.ui.notice.cannotOpenAForkInAnotherTerminal4"));
 			return;
 		}
 		const sourceSessionFile = path.resolve(sessionFile);
 		try {
 			await fs.access(sourceSessionFile);
 		} catch {
-			this.ctx.showError("Cannot open a fork in another terminal: the persisted session transcript is unavailable.");
+			this.ctx.showError(tr("coda.ui.notice.cannotOpenAForkInAnotherTerminal5"));
 			return;
 		}
 
@@ -1521,12 +1522,12 @@ export class CommandController {
 			const result = await dependencies.launchTerminal(launchPlan.request);
 			if (result.warning) {
 				this.ctx.showWarning(
-					`Opened a fork in ${placementInfo.displayName}, but ${result.warning} This session continues here.`,
+					tr("coda.ui.notice.openedAForkInButThisSession", { arg0: String(placementInfo.displayName), arg1: String(result.warning) }),
 				);
 				return;
 			}
 			this.ctx.showStatus(
-				`Opened a fork in ${placementInfo.displayName} (${placementInfo.placementLabel}); this session continues here.`,
+				tr("coda.ui.notice.openedAForkInThisSessionContinues", { arg0: String(placementInfo.displayName), arg1: String(placementInfo.placementLabel) }),
 			);
 		} catch (error) {
 			logger.error("Failed to open a terminal fork", { multiplexer, error });
@@ -1574,7 +1575,7 @@ export class CommandController {
 					return error.message;
 				}
 				this.ctx.showError(
-					`Tern did not confirm the fork: ${error instanceof Error ? error.message : String(error)}`,
+					tr("coda.ui.notice.ternDidNotConfirmTheFork", { arg0: error instanceof Error ? error.message : String(error) }),
 				);
 				return undefined;
 			}
@@ -1600,7 +1601,7 @@ export class CommandController {
 	 */
 	async handleMoveCommand(targetPath?: string): Promise<void> {
 		if (this.ctx.session.isStreaming) {
-			this.ctx.showWarning("Wait for the current response to finish or abort it before moving.");
+			this.ctx.showWarning(tr("coda.ui.notice.waitForTheCurrentResponseToFinish3"));
 			return;
 		}
 
@@ -1619,7 +1620,7 @@ export class CommandController {
 
 		const unquoted = stripOuterDoubleQuotes(input);
 		if (!unquoted) {
-			this.ctx.showError("Usage: /move <path>");
+			this.ctx.showError(tr("coda.ui.notice.usageMovePath"));
 			return;
 		}
 
@@ -1643,7 +1644,7 @@ export class CommandController {
 				parentExists = false;
 			}
 			if (!parentExists) {
-				this.ctx.showError(`Cannot create "${path.basename(resolvedPath)}": parent directory does not exist`);
+				this.ctx.showError(tr("coda.ui.notice.cannotCreateParentDirectoryDoesNotExist", { arg0: String(path.basename(resolvedPath)) }));
 				return;
 			}
 		}
@@ -1657,7 +1658,7 @@ export class CommandController {
 				try {
 					await fs.mkdir(resolvedPath, { recursive: true });
 				} catch (err) {
-					this.ctx.showError(`Failed to create directory: ${err instanceof Error ? err.message : String(err)}`);
+					this.ctx.showError(tr("coda.ui.notice.failedToCreateDirectory", { arg0: err instanceof Error ? err.message : String(err) }));
 					return false;
 				}
 			}
@@ -1680,14 +1681,14 @@ export class CommandController {
 		options: { keepChanges?: boolean } = {},
 	): Promise<SessionWorktree | undefined> {
 		if (this.ctx.session.isStreaming) {
-			this.ctx.showWarning("Wait for the current response to finish or abort it before creating a worktree.");
+			this.ctx.showWarning(tr("coda.ui.notice.waitForTheCurrentResponseToFinish4"));
 			return undefined;
 		}
 		let created: SessionWorktree | undefined;
 		await this.#withSessionMove(async () => {
 			const branchName = branch?.trim() || defaultSessionWorktreeBranch();
 			const cwd = this.ctx.sessionManager.getCwd();
-			this.ctx.showWorking("maintenance", { label: `Creating worktree on ${branchName}…`, startedAt: Date.now() });
+			this.ctx.showWorking("maintenance", { label: tr("coda.ui.notice.creatingWorktreeOn", { arg0: String(branchName) }), startedAt: Date.now() });
 			let worktree: SessionWorktree;
 			try {
 				worktree = await createSessionWorktree(cwd, this.ctx.settings, branchName, {
@@ -1695,7 +1696,7 @@ export class CommandController {
 					session: this.ctx.sessionManager.getSessionId(),
 				});
 			} catch (err) {
-				this.ctx.showError(`Worktree creation failed: ${err instanceof Error ? err.message : String(err)}`);
+				this.ctx.showError(tr("coda.ui.notice.worktreeCreationFailed", { arg0: err instanceof Error ? err.message : String(err) }));
 				return false;
 			} finally {
 				this.ctx.clearWorking("maintenance");
@@ -1712,7 +1713,7 @@ export class CommandController {
 				? await cleanSourceCheckoutIfConfigured(cwd, this.ctx.settings)
 				: { cleaned: false, errorMessage: undefined };
 			if (cleanup.errorMessage !== undefined) {
-				this.ctx.showWarning(`Worktree created, but cleaning source checkout failed: ${cleanup.errorMessage}`);
+				this.ctx.showWarning(tr("coda.ui.notice.worktreeCreatedButCleaningSourceCheckoutFailed", { arg0: String(cleanup.errorMessage) }));
 			}
 			this.ctx.present(() => successLineView(formatSessionWorktreeSummary(worktree, cleanup.cleaned)));
 			return true;
@@ -1728,7 +1729,7 @@ export class CommandController {
 	async runWorktreeHook(worktree: SessionWorktree): Promise<void> {
 		// The status row is a turn's while one runs: the hook shows there only when it is free.
 		const shown = this.ctx.working === undefined;
-		if (shown) this.ctx.showWorking("maintenance", { label: "Running post-checkout hook…", startedAt: Date.now() });
+		if (shown) this.ctx.showWorking("maintenance", { label: tr("coda.ui.notice.runningPostCheckoutHook"), startedAt: Date.now() });
 		let warnings: string[];
 		try {
 			warnings = await runSessionWorktreeHook(worktree, this.ctx.session);
@@ -1743,7 +1744,7 @@ export class CommandController {
 		try {
 			await this.ctx.settings.flush();
 		} catch (err) {
-			this.ctx.showError(`Failed to save pending settings: ${err instanceof Error ? err.message : String(err)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToSavePendingSettings", { arg0: err instanceof Error ? err.message : String(err) }));
 			return false;
 		}
 
@@ -1758,7 +1759,7 @@ export class CommandController {
 		try {
 			await this.ctx.session.moveSession(resolvedPath);
 		} catch (err) {
-			this.ctx.showError(`Move failed: ${err instanceof Error ? err.message : String(err)}`);
+			this.ctx.showError(tr("coda.ui.notice.moveFailed", { arg0: err instanceof Error ? err.message : String(err) }));
 			return false;
 		}
 		let applied = false;
@@ -1796,14 +1797,14 @@ export class CommandController {
 			const stored = await persistence;
 			if (!isCurrent()) return;
 			if (!stored) {
-				this.ctx.showError("Session name cannot be empty.");
+				this.ctx.showError(tr("coda.ui.notice.sessionNameCannotBeEmpty"));
 				return;
 			}
 			const name = sessionManager.getSessionName()!;
-			this.ctx.showStatus(`Session renamed to "${name}".`);
+			this.ctx.showStatus(tr("coda.ui.notice.sessionRenamedTo", { arg0: String(name) }));
 		} catch (err) {
 			if (!isCurrent()) return;
-			this.ctx.showError(`Rename failed: ${err instanceof Error ? err.message : String(err)}`);
+			this.ctx.showError(tr("coda.ui.notice.renameFailed", { arg0: err instanceof Error ? err.message : String(err) }));
 		}
 	}
 
@@ -1811,7 +1812,7 @@ export class CommandController {
 		const isDeferred = this.ctx.session.isStreaming;
 		const shouldPersistCwd = isPersistentShellCdCommand(command);
 		if (isDeferred && shouldPersistCwd) {
-			this.ctx.showWarning("Wait for the current response to finish or abort it before changing directories.");
+			this.ctx.showWarning(tr("coda.ui.notice.waitForTheCurrentResponseToFinish5"));
 			return;
 		}
 
@@ -1875,14 +1876,12 @@ export class CommandController {
 				if (shouldPersistCwd) return await this.#applyBashResultCwd(result);
 			} catch (error) {
 				this.ctx.showError(
-					`Bash command completed, but OMP failed to update its working directory: ${
-						error instanceof Error ? error.message : "Unknown error"
-					}`,
+					tr("coda.ui.notice.bashCommandCompletedButOMPFailedTo", { arg0: error instanceof Error ? error.message : "Unknown error" }),
 				);
 			}
 		} catch (error) {
 			run.setComplete(undefined, false);
-			this.ctx.showError(`Bash command failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+			this.ctx.showError(tr("coda.ui.notice.bashCommandFailed", { arg0: error instanceof Error ? error.message : "Unknown error" }));
 		} finally {
 			finished = true;
 			detachInput?.();
@@ -1960,7 +1959,7 @@ export class CommandController {
 			});
 		} catch (error) {
 			run.setComplete(undefined, false);
-			this.ctx.showError(`Python execution failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+			this.ctx.showError(tr("coda.ui.notice.pythonExecutionFailed", { arg0: error instanceof Error ? error.message : "Unknown error" }));
 		}
 
 		if (this.ctx.pythonRun === run) this.ctx.pythonRun = undefined;
@@ -1978,7 +1977,7 @@ export class CommandController {
 		const messageCount = entries.filter(e => e.type === "message").length;
 
 		if (messageCount < 2) {
-			this.ctx.showWarning("Nothing to compact (no messages yet)");
+			this.ctx.showWarning(tr("coda.ui.notice.nothingToCompactNoMessagesYet"));
 			return "ok";
 		}
 
@@ -2061,7 +2060,7 @@ export class CommandController {
 		this.ctx.updatePendingMessagesDisplay();
 		if (session.isCompacting) {
 			// Another pass (auto, or an extension's `ctx.compact()`) already compacts.
-			this.ctx.showStatus("Skipped queued compaction: context is already compacting");
+			this.ctx.showStatus(tr("coda.ui.notice.skippedQueuedCompactionContextIsAlreadyCompacting"));
 			while (session.isCompacting) {
 				await Bun.sleep(10);
 			}
@@ -2088,7 +2087,7 @@ export class CommandController {
 		try {
 			result = await this.ctx.session.shake(mode);
 		} catch (error) {
-			this.ctx.showError(`Shake failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.shakeFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 			return;
 		}
 
@@ -2126,7 +2125,7 @@ export class CommandController {
 		const session = this.ctx.session;
 		const background = effectiveMode !== undefined && findCompactMode(effectiveMode)?.background === true;
 		if (session.isBackgroundCompacting || (background && session.isCompacting)) {
-			this.ctx.showWarning("Context compaction is already in progress");
+			this.ctx.showWarning(tr("coda.ui.notice.contextCompactionIsAlreadyInProgress"));
 			return "failed";
 		}
 		const sessionId = background ? this.ctx.sessionManager.getSessionId() : undefined;
@@ -2163,7 +2162,7 @@ export class CommandController {
 			if (inView()) {
 				this.ctx.rebuildChatFromMessages();
 				this.ctx.statusLine.refresh();
-				if (background) this.ctx.showStatus("Compaction complete");
+				if (background) this.ctx.showStatus(tr("coda.ui.notice.compactionComplete"));
 				// Rebuilding resets the transcript's emission ledger. Clear terminal
 				// scrollback before re-emitting its blocks (#12140).
 				this.ctx.shell.host?.replayHistory();
@@ -2171,12 +2170,12 @@ export class CommandController {
 		} catch (error) {
 			if (error instanceof CompactionCancelledError) {
 				outcome = "cancelled";
-				if (inView()) this.ctx.showError("Compaction cancelled");
+				if (inView()) this.ctx.showError(tr("coda.ui.notice.compactionCancelled"));
 			} else {
 				outcome = "failed";
 				const message = error instanceof Error ? error.message : String(error);
 				logger.error("Compaction failed", { error: message });
-				if (inView()) this.ctx.showError(`Compaction failed: ${message}`);
+				if (inView()) this.ctx.showError(tr("coda.ui.notice.compactionFailed", { arg0: String(message) }));
 			}
 		}
 		// A plan approval may switch models before queued input can dispatch.

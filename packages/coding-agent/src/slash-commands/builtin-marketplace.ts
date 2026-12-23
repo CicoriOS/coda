@@ -56,20 +56,20 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		acpDescription: "Manage plugins from marketplaces",
 		acpInputHint: "<subcommand>",
 		subcommands: [
-			{ name: "add", description: "Add a marketplace source", usage: "<source>" },
-			{ name: "remove", description: "Remove a marketplace source", usage: "<name>" },
-			{ name: "update", description: "Update marketplace catalog(s)", usage: "[name]" },
-			{ name: "list", description: "List configured marketplaces" },
-			{ name: "discover", description: "Browse available plugins", usage: "[marketplace]" },
+			{ name: "add", get description() { return t("coda.ui.slash.addAMarketplaceSource"); }, usage: "<source>" },
+			{ name: "remove", get description() { return t("coda.ui.slash.removeAMarketplaceSource"); }, usage: "<name>" },
+			{ name: "update", get description() { return t("coda.ui.slash.updateMarketplaceCatalogS"); }, usage: "[name]" },
+			{ name: "list", get description() { return t("coda.ui.slash.listConfiguredMarketplaces"); } },
+			{ name: "discover", get description() { return t("coda.ui.slash.browseAvailablePlugins"); }, usage: "[marketplace]" },
 			{
 				name: "install",
 				get description() { return t("coda.cmd.marketplace.install"); },
 				usage: "[--force] [name@marketplace]",
 			},
-			{ name: "uninstall", description: "Uninstall a plugin (selector if no args)", usage: "[name@marketplace]" },
-			{ name: "installed", description: "List installed marketplace plugins" },
-			{ name: "upgrade", description: "Upgrade outdated plugins", usage: "[name@marketplace]" },
-			{ name: "help", description: "Show usage guide" },
+			{ name: "uninstall", get description() { return t("coda.ui.slash.uninstallAPluginSelectorIfNoArgs"); }, usage: "[name@marketplace]" },
+			{ name: "installed", get description() { return t("coda.ui.slash.listInstalledMarketplacePlugins"); } },
+			{ name: "upgrade", get description() { return t("coda.ui.slash.upgradeOutdatedPlugins"); }, usage: "[name@marketplace]" },
+			{ name: "help", get description() { return t("coda.ui.slash.showUsageGuide"); } },
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -254,7 +254,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				try {
 					await runtime.ctx.showPluginSelector("install");
 				} catch (err) {
-					runtime.ctx.showStatus(`Marketplace error: ${errorMessage(err)}`);
+					runtime.ctx.showStatus(t("coda.ui.slash.marketplaceError", { arg0: String(errorMessage(err)) }));
 				}
 				return;
 			}
@@ -281,30 +281,30 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				switch (sub) {
 					case "add": {
 						if (!rest) {
-							runtime.ctx.showStatus("Usage: /marketplace add <source>");
+							runtime.ctx.showStatus(t("coda.ui.slash.usageMarketplaceAddSource"));
 							return;
 						}
 						const entry = await mgr.addMarketplace(rest);
-						runtime.ctx.showStatus(`Added marketplace: ${entry.name}`);
+						runtime.ctx.showStatus(t("coda.ui.slash.addedMarketplace", { arg0: String(entry.name) }));
 						break;
 					}
 					case "remove":
 					case "rm": {
 						if (!rest) {
-							runtime.ctx.showStatus("Usage: /marketplace remove <name>");
+							runtime.ctx.showStatus(t("coda.ui.slash.usageMarketplaceRemoveName"));
 							return;
 						}
 						await mgr.removeMarketplace(rest);
-						runtime.ctx.showStatus(`Removed marketplace: ${rest}`);
+						runtime.ctx.showStatus(t("coda.ui.slash.removedMarketplace", { arg0: String(rest) }));
 						break;
 					}
 					case "update": {
 						if (rest) {
 							await mgr.updateMarketplace(rest);
-							runtime.ctx.showStatus(`Updated marketplace: ${rest}`);
+							runtime.ctx.showStatus(t("coda.ui.slash.updatedMarketplace", { arg0: String(rest) }));
 						} else {
 							const results = await mgr.updateAllMarketplaces();
-							runtime.ctx.showStatus(`Updated ${results.length} marketplace(s)`);
+							runtime.ctx.showStatus(t("coda.ui.slash.updatedMarketplaceS", { arg0: String(results.length) }));
 						}
 						break;
 					}
@@ -314,17 +314,17 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 							const marketplaces = await mgr.listMarketplaces();
 							if (marketplaces.length === 0) {
 								runtime.ctx.showStatus(
-									"No marketplaces configured. Try:\n  /marketplace add anthropics/claude-plugins-official",
+									t("coda.ui.slash.noMarketplacesConfiguredTryMarketplaceAddAnthropics"),
 								);
 							} else {
-								runtime.ctx.showStatus("No plugins available in configured marketplaces");
+								runtime.ctx.showStatus(t("coda.ui.slash.noPluginsAvailableInConfiguredMarketplaces"));
 							}
 						} else {
 							const lines = plugins.map(
 								p =>
 									`  ${p.name}${p.version ? `@${p.version}` : ""}${p.description ? ` - ${p.description}` : ""}`,
 							);
-							runtime.ctx.showStatus(`Available plugins:\n${lines.join("\n")}`);
+							runtime.ctx.showStatus(t("coda.ui.slash.availablePlugins", { arg0: String(lines.join("\n")) }));
 						}
 						break;
 					}
@@ -339,7 +339,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						const name = parsed.installSpec.slice(0, atIdx);
 						const marketplace = parsed.installSpec.slice(atIdx + 1);
 						await mgr.installPlugin(name, marketplace, { force: parsed.force, scope: parsed.scope });
-						runtime.ctx.showStatus(`Installed ${name} from ${marketplace}`);
+						runtime.ctx.showStatus(t("coda.ui.notice.installedFrom", { arg0: String(name), arg1: String(marketplace) }));
 						break;
 					}
 					case "uninstall": {
@@ -357,18 +357,18 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 							return;
 						}
 						await mgr.uninstallPlugin(uninstArgs.pluginId, uninstArgs.scope);
-						runtime.ctx.showStatus(`Uninstalled ${uninstArgs.pluginId}`);
+						runtime.ctx.showStatus(t("coda.ui.notice.uninstalled", { arg0: String(uninstArgs.pluginId) }));
 						break;
 					}
 					case "installed": {
 						const installed = await mgr.listInstalledPlugins();
 						if (installed.length === 0) {
-							runtime.ctx.showStatus("No marketplace plugins installed");
+							runtime.ctx.showStatus(t("coda.ui.slash.noMarketplacePluginsInstalled"));
 						} else {
 							const lines = installed.map(
 								p => `  ${p.id} [${p.scope}]${p.shadowedBy ? " [shadowed]" : ""} (${p.entries.length} entry)`,
 							);
-							runtime.ctx.showStatus(`Installed plugins:\n${lines.join("\n")}`);
+							runtime.ctx.showStatus(t("coda.ui.slash.installedPlugins", { arg0: String(lines.join("\n")) }));
 						}
 						break;
 					}
@@ -383,14 +383,14 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 								return;
 							}
 							const result = await mgr.upgradePlugin(upArgs.pluginId, upArgs.scope);
-							runtime.ctx.showStatus(`Upgraded ${upArgs.pluginId} to ${result.version}`);
+							runtime.ctx.showStatus(t("coda.ui.slash.upgradedTo", { arg0: String(upArgs.pluginId), arg1: String(result.version) }));
 						} else {
 							const results = await mgr.upgradeAllPlugins();
 							if (results.length === 0) {
-								runtime.ctx.showStatus("All marketplace plugins are up to date");
+								runtime.ctx.showStatus(t("coda.ui.slash.allMarketplacePluginsAreUpToDate"));
 							} else {
 								const lines = results.map(r => `  ${r.pluginId}: ${r.from} -> ${r.to}`);
-								runtime.ctx.showStatus(`Upgraded ${results.length} plugin(s):\n${lines.join("\n")}`);
+								runtime.ctx.showStatus(t("coda.ui.slash.upgradedPluginS", { arg0: String(results.length), arg1: String(lines.join("\n")) }));
 							}
 						}
 						break;
@@ -421,12 +421,12 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						const marketplaces = await mgr.listMarketplaces();
 						if (marketplaces.length === 0) {
 							runtime.ctx.showStatus(
-								"No marketplaces configured.\n\nGet started:\n  /marketplace add anthropics/claude-plugins-official\n\nThen browse plugins with /marketplace or /marketplace discover",
+								t("coda.ui.slash.noMarketplacesConfiguredGetStartedMarketplaceAdd"),
 							);
 						} else {
 							const lines = marketplaces.map(m => `  ${m.name}  ${m.sourceUri}`);
 							runtime.ctx.showStatus(
-								`Marketplaces:\n${lines.join("\n")}\n\nUse /marketplace discover to browse plugins, or /marketplace help for all commands`,
+								t("coda.ui.slash.marketplacesUseMarketplaceDiscoverToBrowsePlugins", { arg0: String(lines.join("\n")) }),
 							);
 						}
 						break;
@@ -434,7 +434,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				}
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
-				runtime.ctx.showStatus(`Marketplace error: ${msg}`);
+				runtime.ctx.showStatus(t("coda.ui.slash.marketplaceError", { arg0: String(msg) }));
 			}
 		},
 	},
@@ -446,9 +446,9 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		acpDescription: "Manage plugins",
 		acpInputHint: "[list|enable|disable]",
 		subcommands: [
-			{ name: "list", description: "List all installed plugins (npm + marketplace)" },
-			{ name: "enable", description: "Enable an installed plugin", usage: "<plugin>" },
-			{ name: "disable", description: "Disable an installed plugin", usage: "<plugin>" },
+			{ name: "list", get description() { return t("coda.ui.slash.listAllInstalledPluginsNpmMarketplace"); } },
+			{ name: "enable", get description() { return t("coda.ui.slash.enableAnInstalledPlugin"); }, usage: "<plugin>" },
+			{ name: "disable", get description() { return t("coda.ui.slash.disableAnInstalledPlugin"); }, usage: "<plugin>" },
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -523,7 +523,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		},
 		handleTui: async (_command, runtime) => {
 			await reloadTuiPluginState(runtime.ctx);
-			runtime.ctx.showStatus("Plugins reloaded.");
+			runtime.ctx.showStatus(t("coda.ui.slash.pluginsReloaded"));
 			clearSubmittedText(runtime);
 		},
 	},

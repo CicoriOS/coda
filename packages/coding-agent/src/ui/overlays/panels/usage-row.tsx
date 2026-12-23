@@ -5,6 +5,7 @@
  * `rate` and the full timestamp in the tooltip; in the terminal a dim metric
  * strip with icons (`⤵ 18K  ⤴ 640  💾 12K`) under a blank row.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { Usage } from "@oh-my-pi/pi-ai";
 import { type JSXNode, type Reactive, read } from "@oh-my-pi/pi-tui";
 import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
@@ -92,7 +93,7 @@ export function UsageRow(props: UsageRowProps): JSXNode {
 		}
 		if (props.turnElapsedMs !== undefined && props.turnElapsedMs > 0)
 			parts.push(`Δ ${formatDuration(Math.round(props.turnElapsedMs))}`);
-		parts.push(`in ${formatNumber(usage.input + usage.cacheWrite)}`, `out ${formatNumber(usage.output)}`);
+		parts.push(`in ${formatNumber(usage.input + usage.cacheWrite)}`, tr("coda.ui.view.out", { arg0: String(formatNumber(usage.output)) }));
 		if (usage.cacheRead > 0) parts.push(`cache ${formatNumber(usage.cacheRead)}`);
 		if (props.ttftMs && props.ttftMs > 0) parts.push(`ttft ${(props.ttftMs / 1000).toFixed(1)}s`);
 		return (

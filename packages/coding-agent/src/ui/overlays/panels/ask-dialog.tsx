@@ -41,7 +41,7 @@ const OTHER_LABEL = tr("coda.dialog.other");
 /** Widest a folded question's text grows, in cells, before it is cut. */
 const MAX_FOLD_QUESTION_WIDTH = 200;
 /** Rows a guest participant appends; options sanitizing to them disambiguate the same way on both sides. */
-const GUEST_ACTION_LABELS = ["Chat about this", "Next →"];
+const GUEST_ACTION_LABELS = [tr("coda.ui.view.chatAboutThis"), tr("coda.ui.view.next")];
 /** Option pills a folded question shows; the rest fold into `+N`. */
 export const PILL_LIMIT = 4;
 /** Widest a pill's label grows, in cells. */
@@ -830,11 +830,11 @@ export function AskDialog(props: AskDialogProps): JSXNode {
 				const answered = model.states.filter(isAnswered).length;
 				return (
 					<row key="head" motionKey="head" role="omp.ask.card.head" gap="sm" align="baseline" justify="between">
-						<text role="omp.ask.card.tag" spans={[{ s: "accent", t: "ask" }]} />
+						<text role="omp.ask.card.tag" spans={[{ s: "accent", t: tr("coda.ui.panel.ask") }]} />
 						{total > 1 && (
 							<text
 								role="omp.ask.card.progress"
-								spans={[{ s: "muted", t: `${answered} of ${total} answered` }]}
+								spans={[{ s: "muted", t: tr("coda.ui.panel.ofAnswered", { arg0: String(answered), arg1: String(total) }) }]}
 							/>
 						)}
 					</row>

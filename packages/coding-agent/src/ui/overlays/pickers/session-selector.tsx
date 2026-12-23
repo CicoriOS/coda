@@ -9,6 +9,7 @@
  * Enter resumes; Backspace (on an empty query) asks to delete; F2 renames in
  * a form that takes the sheet's place; Alt+K / Alt+Shift+K pin and unpin.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { batch, computed, type JSXNode, type KeyEvent, onCleanup, type Reactive, read, signal } from "@oh-my-pi/pi-tui";
 import { formatBytes } from "@oh-my-pi/pi-utils";
 import type { TspPickerAction, TspPickerGroup, TspPickerItem, TspSpan, TspTone } from "@oh-my-pi/pi-wire";
@@ -100,15 +101,15 @@ function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefi
 function statusSpan(status: SessionSelectorStatus | undefined): TspSpan | undefined {
 	switch (status) {
 		case "complete":
-			return { t: "done", s: "success" };
+			return { t: tr("coda.ui.panel.done2"), s: "success" };
 		case "interrupted":
-			return { t: "interrupted", s: "warning" };
+			return { t: tr("coda.ui.panel.interrupted2"), s: "warning" };
 		case "aborted":
-			return { t: "aborted", s: "muted" };
+			return { t: tr("coda.ui.panel.aborted"), s: "muted" };
 		case "error":
-			return { t: "error", s: "error" };
+			return { t: tr("coda.ui.panel.error3"), s: "error" };
 		case "pending":
-			return { t: "pending", s: "accent" };
+			return { t: tr("coda.ui.panel.pending"), s: "accent" };
 		default:
 			return undefined;
 	}
@@ -138,10 +139,10 @@ function cwdSpans(cwd: string): TspSpan[] {
 }
 
 function dayGroup(modified: number, startOfToday: number): { id: string; label: string } {
-	if (modified >= startOfToday) return { id: "today", label: "Today" };
-	if (modified >= startOfToday - DAY_MS) return { id: "yesterday", label: "Yesterday" };
-	if (modified >= startOfToday - 6 * DAY_MS) return { id: "week", label: "This week" };
-	return { id: "earlier", label: "Earlier" };
+	if (modified >= startOfToday) return { id: "today", label: tr("coda.ui.panel.today") };
+	if (modified >= startOfToday - DAY_MS) return { id: "yesterday", label: tr("coda.ui.panel.yesterday") };
+	if (modified >= startOfToday - 6 * DAY_MS) return { id: "week", label: tr("coda.ui.panel.thisWeek") };
+	return { id: "earlier", label: tr("coda.ui.panel.earlier") };
 }
 
 /** BCP 47 tag from the POSIX locale variables (`LC_ALL`, then `LC_TIME`, then `LANG`), or undefined for the runtime default. */
@@ -164,11 +165,11 @@ function sessionAge(modified: Date, now: number): string {
 	const minutes = Math.floor(diff / 60_000);
 	const hours = Math.floor(diff / 3_600_000);
 	const days = Math.floor(diff / DAY_MS);
-	if (minutes < 1) return "just now";
-	if (minutes < 60) return `${minutes} minute${minutes !== 1 ? "s" : ""} ago`;
-	if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
-	if (days === 1) return "1 day ago";
-	if (days < 7) return `${days} days ago`;
+	if (minutes < 1) return tr("coda.ui.view.justNow");
+	if (minutes < 60) return tr("coda.ui.view.minAgo", { arg0: String(minutes) });
+	if (hours < 24) return tr("coda.ui.view.hAgo", { arg0: String(hours) });
+	if (days === 1) return tr("coda.ui.view.1DayAgo");
+	if (days < 7) return tr("coda.ui.view.daysAgo", { arg0: String(days) });
 	return modified.toLocaleDateString(dateLocale);
 }
 
@@ -324,7 +325,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const showError = (err: unknown): void =>
 		batch(() => {
-			message.set({ kind: "error", text: `Error: ${err instanceof Error ? err.message : String(err)}` });
+			message.set({ kind: "error", text: tr("coda.ui.view.error", { arg0: err instanceof Error ? err.message : String(err) }) });
 			errorOpen.set(true);
 		});
 	const requestRename = (): void => {
@@ -375,7 +376,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (!global()) {
 			if (!props.loadAllSessions) return;
 			toggling = true;
-			message.set({ kind: "loading", text: "Loading all projects…" });
+			message.set({ kind: "loading", text: tr("coda.ui.view.loadingAllProjects") });
 			try {
 				const listing = await props.loadAllSessions();
 				global.set(listing.sessions);
@@ -482,8 +483,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			const title = session.title?.trim() ?? "";
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 			if (session.parentSessionPath)
-				badges.push({ text: "fork", title: `Forked from “${parentLabel(session.parentSessionPath)}”` });
-			if (session.path === props.currentSessionPath) badges.push({ text: "current", tone: "accent" });
+				badges.push({ text: tr("coda.ui.view.fork"), title: tr("coda.ui.panel.forkedFrom", { arg0: String(parentLabel(session.parentSessionPath)) }) });
+			if (session.path === props.currentSessionPath) badges.push({ text: tr("coda.ui.panel.current2"), tone: "accent" });
 			const when = pickerDate(session.modified.getTime());
 			const detail = cwd ? (session.cwd ? cwdSpans(session.cwd) : undefined) : title ? first : undefined;
 			const dot = statusTone(session.status);
@@ -504,7 +505,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (tokens().length > 0) return list.map(s => s.path);
 		const start = props.dayStart?.() ?? new Date(new Date(now()).toDateString()).getTime();
 		const groups = list.map(s =>
-			pins().has(s.id) ? { id: "pinned", label: "Pinned" } : dayGroup(s.modified.getTime(), start),
+			pins().has(s.id) ? { id: "pinned", label: tr("coda.ui.panel.pinned") } : dayGroup(s.modified.getTime(), start),
 		);
 		const out: (string | TspPickerGroup)[] = [];
 		for (let i = 0; i < list.length; i++) {
@@ -529,33 +530,33 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		return out;
 	};
 	const actions = (): TspPickerAction[] => {
-		const out = [pickerAction("resume", "Resume", confirmKbd(), { primary: true })];
+		const out = [pickerAction("resume", tr("coda.ui.panel.resume"), confirmKbd(), { primary: true })];
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
-		if (props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
-		if (props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
+		if (props.onDelete && deleteKey) out.push(pickerAction("delete", tr("coda.ui.panel.delete"), kbdOf(deleteKey)));
+		if (props.onRename) out.push(pickerAction("rename", tr("coda.ui.view.rename"), "f2"));
 		const session = selected();
 		if (props.onSetPinned && session) {
 			const pinned = pins().has(session.id);
 			out.push(
 				pickerAction(
 					"pin",
-					pinned ? "Unpin" : "Pin",
+					pinned ? tr("coda.ui.view.unpin") : tr("coda.ui.view.pin"),
 					pinned ? actionKbd("app.session.unpin", "alt+shift+k") : actionKbd("app.session.pin", "alt+k"),
 				),
 			);
 		}
 		if (props.loadAllSessions)
-			out.push(pickerAction("scope", scope() === "all" ? "This folder" : "All projects", "tab"));
-		out.push(pickerAction("close", "Close", interruptKbd(), { end: true }));
+			out.push(pickerAction("scope", scope() === "all" ? tr("coda.ui.view.thisFolder") : tr("coda.ui.panel.allProjects"), "tab"));
+		out.push(pickerAction("close", tr("coda.ui.panel.close"), interruptKbd(), { end: true }));
 		return out;
 	};
 	const folder = props.scopeLabel ?? props.projectName;
 	const placeholder = (): string =>
 		message()?.kind === "loading" || scope() === "all"
-			? "Search all sessions…"
+			? tr("coda.ui.view.searchAllSessions")
 			: folder && !props.title
-				? `Search sessions in ${folder}…`
-				: "Search sessions…";
+				? tr("coda.ui.view.searchSessionsIn", { arg0: String(folder) })
+				: tr("coda.ui.view.searchSessions");
 	const state = (): "ready" | "loading" | "error" =>
 		message()?.kind === "loading" ? "loading" : errorOpen() && message()?.kind === "error" ? "error" : "ready";
 	const preview = (): JSXNode => {
@@ -566,14 +567,14 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const shown = titles().has(session.path) ? { ...session, title: titles().get(session.path) } : session;
 		const status = statusSpan(shown.status);
 		const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [];
-		if (shown.cwd) facts.push({ k: [{ t: "Folder", s: "muted" }], v: cwdSpans(shown.cwd) });
+		if (shown.cwd) facts.push({ k: [{ t: tr("coda.ui.panel.folder"), s: "muted" }], v: cwdSpans(shown.cwd) });
 		if (shown.created && !Number.isNaN(shown.created.getTime()))
-			facts.push({ k: [{ t: "Created", s: "muted" }], v: pickerDate(shown.created.getTime()) });
-		facts.push({ k: [{ t: "Modified", s: "muted" }], v: pickerDate(shown.modified.getTime()) });
-		facts.push({ k: [{ t: "Size", s: "muted" }], v: formatBytes(shown.size) });
-		if (status) facts.push({ k: [{ t: "Status", s: "muted" }], v: [status] });
+			facts.push({ k: [{ t: tr("coda.ui.panel.created"), s: "muted" }], v: pickerDate(shown.created.getTime()) });
+		facts.push({ k: [{ t: tr("coda.ui.panel.modified"), s: "muted" }], v: pickerDate(shown.modified.getTime()) });
+		facts.push({ k: [{ t: tr("coda.ui.panel.size"), s: "muted" }], v: formatBytes(shown.size) });
+		if (status) facts.push({ k: [{ t: tr("coda.ui.panel.status"), s: "muted" }], v: [status] });
 		if (shown.parentSessionPath)
-			facts.push({ k: [{ t: "Forked from", s: "muted" }], v: parentLabel(shown.parentSessionPath) });
+			facts.push({ k: [{ t: tr("coda.ui.panel.forkedFrom2"), s: "muted" }], v: parentLabel(shown.parentSessionPath) });
 		const first = shown.firstMessage.trim();
 		const rest = shown.allMessagesText.startsWith(shown.firstMessage)
 			? shown.allMessagesText.slice(shown.firstMessage.length).trim()
@@ -623,7 +624,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			look: "omp.sessions",
 			title:
 				props.title ??
-				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`,
+				tr("coda.ui.view.resumeSession", { arg0: String(props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")) }),
 			field: search(),
 			sessions: visible().map(session => ({
 				id: session.path,
@@ -641,7 +642,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			message: message(),
 			...(choice ? { confirm: { name: sessionLabel(choice), answer: deleteAnswer() } } : {}),
 			...(dialog ? { rename: dialog.line } : {}),
-			empty: cwd ? "No sessions found" : `No sessions in current folder. Press ${formatKeyHint("tab")} to view all.`,
+			empty: cwd ? tr("coda.ui.view.noSessionsFound") : tr("coda.ui.view.noSessionsInCurrentFolderPressTo", { arg0: String(formatKeyHint("tab")) }),
 			hints: hints(),
 			budget: lineBudget(),
 			...(props.fillHeight ? { fill: terminalRows() } : {}),
@@ -682,7 +683,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		);
 		return (
 			<card
-				head={props.title ?? (props.scopeLabel ? `Resume Session (${props.scopeLabel})` : "Resume Session")}
+				head={props.title ?? (props.scopeLabel ? tr("coda.ui.view.resumeSession", { arg0: String(props.scopeLabel) }) : tr("coda.ui.view.resumeSession2"))}
 				role="omp.overlay.sessions"
 				term={term}
 				onKey={onKey}
@@ -691,15 +692,15 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					<tabs
 						key="scope"
 						items={[
-							{ id: "folder", label: "Current folder" },
-							{ id: "all", label: "All projects" },
+							{ id: "folder", label: tr("coda.ui.panel.currentFolder") },
+							{ id: "all", label: tr("coda.ui.panel.allProjects") },
 						]}
 						active={scope}
 					/>
 				)}
 				<card head="Rename Session" role="omp.overlay">
 					<col gap="sm" role="omp.form.field">
-						<text spans={[{ t: "Rename session", s: "strong" }]} />
+						<text spans={[{ t: tr("coda.ui.panel.renameSession"), s: "strong" }]} />
 						<input
 							text={() => rename()?.line.text ?? ""}
 							cursor={() => rename()?.line.cursor ?? 0}
@@ -720,7 +721,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					{hint([["f2"]], "rename")}
 					{hint([actionKbd("app.session.pin", "alt+k")], "pin")}
 					{hint([confirmKbd()], "select")}
-					{hint([["tab"]], "all projects")}
+					{hint([["tab"]], tr("coda.ui.view.allProjects"))}
 					{hint([interruptKbd()], "cancel")}
 				</row>
 			</card>
@@ -755,15 +756,15 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				state={state}
 				message={() => (state() !== "ready" ? message()?.text : undefined)}
 				empty={() =>
-					scope() === "all" || !props.loadAllSessions ? "No sessions yet" : "No sessions in this folder yet"
+					scope() === "all" || !props.loadAllSessions ? tr("coda.ui.view.noSessionsYet") : tr("coda.ui.view.noSessionsInThisFolderYet")
 				}
 				confirm={() => {
 					const choice = confirmDelete();
 					return choice
 						? {
-								text: `Delete “${sessionLabel(choice)}”? This removes the session file.`,
+								text: tr("coda.ui.view.deleteThisRemovesTheSessionFile", { arg0: String(sessionLabel(choice)) }),
 								act: "delete-confirm",
-								label: "Delete",
+								label: tr("coda.ui.panel.delete"),
 							}
 						: null;
 				}}

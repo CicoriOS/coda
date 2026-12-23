@@ -5,6 +5,7 @@
  * model slider and the options, then the key hints, the note editor or the
  * note chooser. Also where clicks land (option, Contents and body rows).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { markdownLook } from "@oh-my-pi/pi-tui/text/markdown/look";
 import { renderMarkdown } from "@oh-my-pi/pi-tui/text/markdown/render";
 import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -57,7 +58,7 @@ export interface PlanFrame {
 	readonly sidebarClickCols: number;
 }
 
-const TITLE = "Plan Review";
+
 const MIN_BODY_ROWS = 3;
 const MAX_EDITOR_ROWS = 6;
 const CONTEXT_WIDTH = 120;
@@ -97,7 +98,7 @@ function contextsOf(rows: readonly string[]): LineContext[] {
 	return rows.map(line => {
 		const text = sanitizeStatusText(line);
 		return {
-			text: truncate(text, CONTEXT_WIDTH, "…") || "(blank line)",
+			text: truncate(text, CONTEXT_WIDTH, "…") || tr("coda.ui.view.blankLine"),
 			truncated: visibleWidth(text) > CONTEXT_WIDTH,
 		};
 	});
@@ -153,7 +154,7 @@ export function quoteLine(quote: string): string {
 
 /** What a note is on, as the chooser lists it. */
 export function annotationWhere(target: AnnotationTarget): string {
-	if (target.kind === "line") return `line ${target.context}`;
+	if (target.kind === "line") return tr("coda.ui.view.line2", { arg0: String(target.context) });
 	return target.kind === "quote" ? `“${quoteLine(target.quote)}”` : "section";
 }
 
@@ -309,32 +310,32 @@ function keys(...ids: string[]): string {
 function helpText(model: PlanReviewModel): string {
 	const parts: string[] = [];
 	if (model.focus === "actions") {
-		parts.push(`${keys("up", "down")} select`, `${keys("confirm")} confirm`);
+		parts.push(`${keys("up", "down")} select`, tr("coda.ui.view.confirm", { arg0: String(keys("confirm")) }));
 		if (model.slider) parts.push(`${keys("left", "right")} model`);
 	} else if (model.focus === "toc") {
 		parts.push(
 			`${keys("up", "down")} section`,
-			`${keys("confirm")} open`,
-			"a annotate",
-			"e edit",
-			"d delete",
-			"u undo",
+			tr("coda.ui.view.open2", { arg0: String(keys("confirm")) }),
+			tr("coda.ui.view.aAnnotate"),
+			tr("coda.ui.view.eEdit"),
+			tr("coda.ui.view.dDelete"),
+			tr("coda.ui.view.uUndo"),
 		);
 	} else {
 		parts.push(
 			`${keys("up", "down")} scroll`,
-			`${keys("shift")} faster`,
+			tr("coda.ui.view.faster", { arg0: String(keys("shift")) }),
 			keys("pageUp", "pageDown"),
-			`${keys("g", "shift+g")} ends`,
-			"a annotate",
-			"e edit",
-			"u undo",
+			tr("coda.ui.view.ends", { arg0: String(keys("g", "shift+g")) }),
+			tr("coda.ui.view.aAnnotate"),
+			tr("coda.ui.view.eEdit"),
+			tr("coda.ui.view.uUndo"),
 		);
 	}
 	if (model.callbacks.onCopyPlan) parts.push("c copy");
 	parts.push(`${keys("tab")} regions`);
 	if (model.externalEditorLabel && model.focus !== "toc") parts.push(`${model.externalEditorLabel} editor`);
-	parts.push(model.helpText ?? `${keys(model.cancelKey)} cancel`);
+	parts.push(model.helpText ?? tr("coda.ui.view.cancel", { arg0: String(keys(model.cancelKey)) }));
 	return parts.join(" · ");
 }
 
@@ -386,7 +387,7 @@ function footerRows(
 			limit >= chooser.entries.length
 				? 0
 				: Math.max(0, Math.min(chooser.selected - Math.floor(limit / 2), chooser.entries.length - limit));
-		const lines = [theme.style("strong", theme.fg("accent", "Edit annotation"))];
+		const lines = [theme.style("strong", theme.fg("accent", tr("coda.ui.panel.editAnnotation")))];
 		for (let i = start; i < Math.min(chooser.entries.length, start + limit); i++) {
 			const ref = chooser.entries[i]!;
 			const section = model.sections[ref.sectionIndex];
@@ -398,19 +399,19 @@ function footerRows(
 		}
 		if (maxChooserRows >= 2)
 			lines.push(
-				theme.fg("dim", `${keys("up", "down")} choose · ${keys("confirm")} edit · ${keys(model.cancelKey)} cancel`),
+				theme.fg("dim", tr("coda.ui.view.chooseEditCancel2", { arg0: String(keys("up", "down")), arg1: String(keys("confirm")), arg2: String(keys(model.cancelKey)) })),
 			);
 		return lines.slice(0, Math.max(0, Math.floor(maxChooserRows)));
 	}
 	if (model.annotating) {
 		const target = model.target;
-		const title = sanitizeStatusText((target && model.sections[target.sectionIndex]?.title) || "Plan preamble");
+		const title = sanitizeStatusText((target && model.sections[target.sectionIndex]?.title) || tr("coda.ui.view.planPreamble"));
 		const location =
 			target?.row === null || !target
 				? `‹${title}›`
 				: `‹${title}› · ${truncate(target.context, Math.max(1, inner - 16), "…")}`;
 		const caption = truncate(`${theme.fg("dim", "Annotate")} ${theme.fg("accent", location)}`, inner, "…");
-		const hints = [`${keys("enter")} save`, `${keys("shift+enter")} newline`, `${keys(model.cancelKey)} cancel`];
+		const hints = [tr("coda.ui.view.save", { arg0: String(keys("enter")) }), tr("coda.ui.view.newline", { arg0: String(keys("shift+enter")) }), tr("coda.ui.view.cancel", { arg0: String(keys(model.cancelKey)) })];
 		if (model.editing) hints.push("empty deletes");
 		if (model.externalEditorLabel) hints.push(`${model.externalEditorLabel} editor`);
 		const editorMax = Math.max(1, Math.min(MAX_EDITOR_ROWS, rows - 12));
@@ -427,7 +428,7 @@ function tocEntry(model: PlanReviewModel, pos: number, cursor: number, width: nu
 	const indent = " ".repeat(Math.max(0, section.level - model.tocBaseLevel));
 	const mark = section.annotations.length > 0 ? " ✎" : "";
 	const title = truncate(
-		section.title || "(untitled)",
+		section.title || tr("coda.ui.view.untitled"),
 		Math.max(0, width - 1 - indent.length - visibleWidth(mark)),
 		"…",
 	);
@@ -456,14 +457,14 @@ export function planFrame(model: PlanReviewModel, width: number, height: number,
 		? [
 				theme.style(
 					"strong",
-					theme.fg("accent", model.committedLabel ? `${model.committedLabel} — submitting…` : "Submitting…"),
+					theme.fg("accent", model.committedLabel ? tr("coda.ui.view.submitting", { arg0: String(model.committedLabel) }) : tr("coda.ui.view.submitting2")),
 				),
 			]
 		: optionRows(model, theme);
 	const prompt = model.promptTitle ? [theme.style("strong", theme.fg("accent", model.promptTitle))] : [];
 	const baseChrome = 4 + prompt.length + slider.length + options.length;
 	const footer = committed
-		? [theme.fg("dim", "Applying your selection — this can take a moment while context is prepared.")]
+		? [theme.fg("dim", tr("coda.ui.panel.applyingYourSelectionThisCanTakeA"))]
 		: footerRows(
 				model,
 				inner,
@@ -498,7 +499,7 @@ export function planFrame(model: PlanReviewModel, width: number, height: number,
 	const optionRowsMap = new Map<number, number>();
 	const tocRows = new Map<number, number>();
 	const bodyRows = new Set<number>();
-	const titleCut = (room: number) => truncate(` ${TITLE} `, Math.max(0, room), "…");
+	const titleCut = (room: number) => truncate(` ${tr("coda.ui.view.planReview")} `, Math.max(0, room), "…");
 	const row = (content: string) =>
 		`${edge(box.vertical)} ${width > 4 ? padTo(truncate(content, width - 4, "…"), width - 4) : ""} ${edge(box.vertical)}`;
 	const divider = edge(`${box.teeRight}${box.horizontal.repeat(Math.max(0, width - 2))}${box.teeLeft}`);

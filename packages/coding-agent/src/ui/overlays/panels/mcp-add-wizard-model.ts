@@ -7,6 +7,7 @@
  * Async steps (connection test, sign-in, health check) run while the
  * wizard shows them; stepping back makes a test that settles later stale.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as path from "node:path";
 import type { Accessor, TextEdit } from "@oh-my-pi/pi-tui";
 import { signal } from "@oh-my-pi/pi-tui";
@@ -155,7 +156,7 @@ export type WizardStepId =
 	| "confirm";
 
 /** The phases the progress strip shows. */
-export const PHASES = ["Name", "Transport", "Connection", "Auth", "Scope", "Review"] as const;
+export const phaseLabels = () => [tr("coda.ui.view.name"), tr("coda.ui.view.transport"), tr("coda.ui.view.connection"), tr("coda.ui.view.auth"), tr("coda.ui.view.scope"), tr("coda.ui.panel.review")] as const;
 export const PHASE_AUTH = 3;
 
 const STEP_PHASE: Readonly<Record<WizardStepId, number>> = {
@@ -182,9 +183,9 @@ const STEP_PHASE: Readonly<Record<WizardStepId, number>> = {
 const TRANSPORTS: readonly TransportType[] = ["stdio", "http", "sse"];
 export const TRANSPORT_CHOICES: Readonly<Record<TransportType, { icon: string; label: string; description: string }>> =
 	{
-		stdio: { icon: "terminal", label: "Local command", description: "omp starts it on this machine" },
-		http: { icon: "globe", label: "Remote server", description: "Streamable HTTP endpoint" },
-		sse: { icon: "broadcast", label: "Server-sent events", description: "Older HTTP servers" },
+		stdio: { icon: "terminal", label: tr("coda.ui.panel.localCommand"), description: tr("coda.ui.panel.ompStartsItOnThisMachine") },
+		http: { icon: "globe", label: tr("coda.ui.panel.remoteServer"), description: tr("coda.ui.panel.streamableHTTPEndpoint") },
+		sse: { icon: "broadcast", label: tr("coda.ui.panel.serverSentEvents"), description: tr("coda.ui.panel.olderHTTPServers") },
 	};
 export const SCOPE_LABELS: Readonly<Record<MCPAddScope, string>> = { user: "Every project", project: "This project" };
 
@@ -419,26 +420,26 @@ export class MCPAddWizardModel {
 		switch (this.step) {
 			case "name":
 				return this.#input({
-					title: "Name the server",
-					lead: "A unique name: it labels the server in /mcp and prefixes its tools.",
+					title: tr("coda.ui.panel.nameTheServer"),
+					lead: tr("coda.ui.view.aUniqueNameItLabelsTheServer"),
 					initial: s.name,
 					placeholder: "github",
-					note: "Letters, numbers, dash, underscore, dot and colon",
+					note: tr("coda.ui.view.lettersNumbersDashUnderscoreDotAndColon"),
 					escape: "cancel",
 					optional: false,
 					error,
 				});
 			case "transport":
 				return this.#choice({
-					title: "How does omp reach it?",
-					lead: `Pick how ${s.name} talks to omp.`,
+					title: tr("coda.ui.panel.howDoesOmpReachIt"),
+					lead: tr("coda.ui.view.pickHowTalksToOmp", { arg0: String(s.name) }),
 					choices: TRANSPORTS.map(transport => ({ ...TRANSPORT_CHOICES[transport], tag: transport })),
 					escape: "go back",
 				});
 			case "command":
 				return this.#input({
-					title: "Command",
-					lead: "The program omp starts for this server.",
+					title: tr("coda.ui.panel.command"),
+					lead: tr("coda.ui.view.theProgramOmpStartsForThisServer"),
 					initial: s.command,
 					placeholder: "npx",
 					escape: "go back",
@@ -446,16 +447,16 @@ export class MCPAddWizardModel {
 				});
 			case "args":
 				return this.#input({
-					title: "Arguments",
-					lead: `Passed to ${s.command}, separated by spaces. omp tries the connection next.`,
+					title: tr("coda.ui.panel.arguments"),
+					lead: tr("coda.ui.view.passedToSeparatedBySpacesOmpTries", { arg0: String(s.command) }),
 					initial: s.args,
 					placeholder: "-y @modelcontextprotocol/server-github",
 					optional: true,
 				});
 			case "url":
 				return this.#input({
-					title: "Server URL",
-					lead: `Where ${s.name} listens. omp tries the connection next.`,
+					title: tr("coda.ui.panel.serverURL"),
+					lead: tr("coda.ui.view.whereListensOmpTriesTheConnectionNext", { arg0: String(s.name) }),
 					initial: s.url,
 					placeholder: "https://mcp.example.com/mcp",
 					note: "Starts with http:// or https://",
@@ -465,11 +466,11 @@ export class MCPAddWizardModel {
 				});
 			case "auth-method":
 				return this.#choice({
-					title: "How does it authenticate?",
-					lead: `${s.name} needs credentials before omp can use it.`,
+					title: tr("coda.ui.panel.howDoesItAuthenticate"),
+					lead: tr("coda.ui.view.needsCredentialsBeforeOmpCanUseIt", { arg0: String(s.name) }),
 					choices: [
-						{ icon: "log-in", label: "Sign in with OAuth", description: "Opens your browser" },
-						{ icon: "key", label: "API key or token", description: "Paste it, or run a command that prints it" },
+						{ icon: "log-in", label: tr("coda.ui.panel.signInWithOAuth"), description: tr("coda.ui.panel.opensYourBrowser") },
+						{ icon: "key", label: tr("coda.ui.panel.apiKeyOrToken"), description: tr("coda.ui.panel.pasteItOrRunACommandThat") },
 					],
 					escape: "go back",
 				});
@@ -479,28 +480,28 @@ export class MCPAddWizardModel {
 				const intro: AsyncLine[] = [];
 				if (failure) {
 					intro.push({ text: failure.display }, { text: "" });
-					if (failure.tip) intro.push({ text: `Tip: ${failure.tip}`, tone: "muted" }, { text: "" });
+					if (failure.tip) intro.push({ text: tr("coda.ui.view.tip", { arg0: String(failure.tip) }), tone: "muted" }, { text: "" });
 				}
-				intro.push({ text: "Choose next action:" });
+				intro.push({ text: tr("coda.ui.view.chooseNextAction") });
 				return this.#choice({
-					title: cancelled ? "Sign-in cancelled" : "Sign-in failed",
+					title: cancelled ? tr("coda.ui.view.signInCancelled") : tr("coda.ui.view.signInFailed"),
 					tone: cancelled ? "muted" : "error",
 					lead: cancelled
-						? "The browser sign-in stopped before it finished."
-						: "The provider didn't finish signing you in.",
+						? tr("coda.ui.view.theBrowserSignInStoppedBeforeIt")
+						: tr("coda.ui.view.theProviderDidnTFinishSigningYou"),
 					intro,
 					failure: failure ? { message: failure.message, tip: failure.tip, cancelled } : undefined,
 					choices: [
-						{ icon: "repeat", label: "Try again", description: "Opens the browser again" },
-						{ icon: "sliders", label: "Edit OAuth settings", description: "Endpoints, client and scopes" },
+						{ icon: "repeat", label: tr("coda.ui.panel.tryAgain"), description: tr("coda.ui.panel.opensTheBrowserAgain") },
+						{ icon: "sliders", label: tr("coda.ui.panel.editOAuthSettings"), description: tr("coda.ui.panel.endpointsClientAndScopes") },
 					],
 					escape: "go back",
 				});
 			}
 			case "oauth-auth-url":
 				return this.#input({
-					title: "Authorization URL",
-					lead: "The provider's OAuth authorize endpoint.",
+					title: tr("coda.ui.panel.authorizationURL"),
+					lead: tr("coda.ui.view.theProviderSOAuthAuthorizeEndpoint"),
 					initial: s.oauthAuthUrl,
 					placeholder: "https://auth.example.com/oauth/authorize",
 					escape: "go back",
@@ -508,8 +509,8 @@ export class MCPAddWizardModel {
 				});
 			case "oauth-token-url":
 				return this.#input({
-					title: "Token URL",
-					lead: "The endpoint that exchanges the authorization code for a token.",
+					title: tr("coda.ui.panel.tokenURL"),
+					lead: tr("coda.ui.view.theEndpointThatExchangesTheAuthorizationCode"),
 					initial: s.oauthTokenUrl,
 					placeholder: "https://auth.example.com/oauth/token",
 					escape: "go back",
@@ -517,16 +518,16 @@ export class MCPAddWizardModel {
 				});
 			case "oauth-client-id":
 				return this.#input({
-					title: "Client ID",
-					lead: "The ID of the OAuth app registered with the provider.",
+					title: tr("coda.ui.panel.clientID"),
+					lead: tr("coda.ui.view.theIDOfTheOAuthAppRegistered"),
 					initial: s.oauthClientId,
 					escape: "go back",
 					optional: false,
 				});
 			case "oauth-client-secret":
 				return this.#input({
-					title: "Client secret",
-					lead: "Leave it empty for PKCE-only flows.",
+					title: tr("coda.ui.panel.clientSecret"),
+					lead: tr("coda.ui.view.leaveItEmptyForPKCEOnlyFlows"),
 					initial: s.oauthClientSecret,
 					escape: "go back",
 					optional: true,
@@ -534,8 +535,8 @@ export class MCPAddWizardModel {
 				});
 			case "oauth-scopes":
 				return this.#input({
-					title: "Scopes",
-					lead: "What omp may access, separated by spaces. Sign-in starts next.",
+					title: tr("coda.ui.panel.scopes"),
+					lead: tr("coda.ui.view.whatOmpMayAccessSeparatedBySpaces"),
 					initial: s.oauthScopes,
 					placeholder: "read write",
 					escape: "go back",
@@ -543,8 +544,8 @@ export class MCPAddWizardModel {
 				});
 			case "apikey":
 				return this.#input({
-					title: "API key",
-					lead: "Paste the key or token. Start with ! to run a command that prints it, e.g. a password manager.",
+					title: tr("coda.ui.panel.apiKey"),
+					lead: tr("coda.ui.view.pasteTheKeyOrTokenStartWith"),
 					initial: s.apiKey,
 					placeholder: "!op read op://dev/github/token",
 					escape: "go back",
@@ -552,18 +553,18 @@ export class MCPAddWizardModel {
 				});
 			case "auth-location":
 				return this.#choice({
-					title: "Where does the key go?",
-					lead: "How the server expects to receive it.",
+					title: tr("coda.ui.panel.whereDoesTheKeyGo"),
+					lead: tr("coda.ui.view.howTheServerExpectsToReceiveIt"),
 					choices: [
-						{ icon: "terminal", label: "Environment variable", description: "Set when the server starts" },
-						{ icon: "globe", label: "HTTP header", description: "Sent with every request" },
+						{ icon: "terminal", label: tr("coda.ui.panel.environmentVariable"), description: tr("coda.ui.panel.setWhenTheServerStarts") },
+						{ icon: "globe", label: tr("coda.ui.panel.httpHeader"), description: tr("coda.ui.panel.sentWithEveryRequest") },
 					],
 					escape: "go back",
 				});
 			case "env-var-name":
 				return this.#input({
-					title: "Environment variable",
-					lead: "The variable the server reads its key from.",
+					title: tr("coda.ui.panel.environmentVariable"),
+					lead: tr("coda.ui.view.theVariableTheServerReadsItsKey"),
 					initial: s.envVarName,
 					placeholder: "API_KEY",
 					escape: "go back",
@@ -571,8 +572,8 @@ export class MCPAddWizardModel {
 				});
 			case "header-name":
 				return this.#input({
-					title: "Header name",
-					lead: "The HTTP header that carries the key.",
+					title: tr("coda.ui.panel.headerName"),
+					lead: tr("coda.ui.view.theHTTPHeaderThatCarriesTheKey"),
 					initial: s.headerName,
 					placeholder: "Authorization",
 					escape: "go back",
@@ -580,8 +581,8 @@ export class MCPAddWizardModel {
 				});
 			case "scope":
 				return this.#choice({
-					title: "Where should it live?",
-					lead: "Saved for you everywhere, or only in this project's config.",
+					title: tr("coda.ui.panel.whereShouldItLive"),
+					lead: tr("coda.ui.view.savedForYouEverywhereOrOnlyIn"),
 					choices: (["user", "project"] as const).map(scope => ({
 						icon: scope === "user" ? "home" : "folder",
 						label: SCOPE_LABELS[scope],
@@ -591,7 +592,7 @@ export class MCPAddWizardModel {
 					escape: "go back",
 				});
 			case "confirm":
-				return { kind: "confirm", phase: STEP_PHASE.confirm, title: "Review" };
+				return { kind: "confirm", phase: STEP_PHASE.confirm, title: tr("coda.ui.panel.review") };
 		}
 	}
 
@@ -622,9 +623,9 @@ export class MCPAddWizardModel {
 			rows.push({
 				key: "Auth",
 				value: `API key via ${where} (${name})`,
-				native: [{ t: where === "env" ? "API key in " : "API key in header " }, { s: "mono", t: name }],
+				native: [{ t: where === "env" ? tr("coda.ui.view.apiKeyIn") : tr("coda.ui.view.apiKeyInHeader") }, { s: "mono", t: name }],
 			});
-		} else rows.push({ key: "Auth", value: "None", native: [{ s: "muted", t: "None" }] });
+		} else rows.push({ key: "Auth", value: "None", native: [{ s: "muted", t: tr("coda.ui.panel.none") }] });
 		rows.push({
 			key: "Saved in",
 			value: `${SCOPE_LABELS[scope]} (${scopePath})`,
@@ -634,7 +635,7 @@ export class MCPAddWizardModel {
 	}
 
 	#async(step: Omit<Extract<WizardStep, { kind: "async" }>, "kind" | "back"> & { back?: string }): void {
-		this.view = { kind: "async", ...step, back: step.back ?? "Back" };
+		this.view = { kind: "async", ...step, back: step.back ?? tr("coda.ui.panel.back2") };
 		this.touch();
 	}
 
@@ -968,11 +969,11 @@ export class MCPAddWizardModel {
 		const target = config.type === "stdio" ? [config.command, ...(config.args ?? [])].join(" ") : config.url;
 		this.#async({
 			phase: 2,
-			title: "Trying the connection",
+			title: tr("coda.ui.panel.tryingTheConnection"),
 			tone: "accent",
-			lead: "omp connects once to see whether the server needs credentials.",
-			lines: [{ text: `Connecting to ${displayText(target)}…`, tone: "muted" }],
-			statuses: [{ key: "status", state: "busy", label: ["Connecting to ", replaceTabs(target)] }],
+			lead: tr("coda.ui.view.ompConnectsOnceToSeeWhetherThe"),
+			lines: [{ text: tr("coda.ui.view.connectingTo", { arg0: String(displayText(target)) }), tone: "muted" }],
+			statuses: [{ key: "status", state: "busy", label: [tr("coda.ui.view.connectingTo2"), replaceTabs(target)] }],
 		});
 		const continueToScope = async (ms: number) => {
 			await this.#clock.delay(ms);
@@ -985,11 +986,11 @@ export class MCPAddWizardModel {
 			if (attempt !== this.#attempt) return;
 			this.#async({
 				phase: 2,
-				title: "Connected",
+				title: tr("coda.ui.panel.connected"),
 				tone: "success",
-				lead: "Next, choose where to save it.",
-				lines: [{ text: "✓ No authentication required", tone: "success" }],
-				statuses: [{ key: "status", state: "ok", label: "No sign-in needed" }],
+				lead: tr("coda.ui.view.nextChooseWhereToSaveIt"),
+				lines: [{ text: tr("coda.ui.view.noAuthenticationRequired"), tone: "success" }],
+				statuses: [{ key: "status", state: "ok", label: tr("coda.ui.panel.noSignInNeeded") }],
 			});
 			await continueToScope(1000);
 		} catch (error) {
@@ -998,15 +999,15 @@ export class MCPAddWizardModel {
 			if (!detected.requiresAuth) {
 				this.#async({
 					phase: 2,
-					title: "Couldn't connect",
+					title: tr("coda.ui.panel.couldnTConnect"),
 					tone: "warning",
-					lead: "omp saves the server anyway; fix it later with /mcp.",
+					lead: tr("coda.ui.view.ompSavesTheServerAnywayFixIt"),
 					lines: [
 						{ text: displayText(error instanceof Error ? error.message : String(error)) },
 						{ text: "" },
-						{ text: "Adding server anyway...", tone: "muted" },
+						{ text: tr("coda.ui.view.addingServerAnyway"), tone: "muted" },
 					],
-					statuses: [{ key: "status", state: "busy", label: "Adding the server anyway…" }],
+					statuses: [{ key: "status", state: "busy", label: tr("coda.ui.panel.addingTheServerAnyway") }],
 					error: errorText(error),
 				});
 				await continueToScope(2000);
@@ -1058,11 +1059,11 @@ export class MCPAddWizardModel {
 		if (!signIn) {
 			this.#async({
 				phase: PHASE_AUTH,
-				title: "Sign-in isn't available",
+				title: tr("coda.ui.panel.signInIsnTAvailable"),
 				tone: "error",
-				lines: [{ text: "OAuth login cannot start without a host OAuth handler." }],
+				lines: [{ text: tr("coda.ui.panel.oauthLoginCannotStartWithoutAHost") }],
 				statuses: [
-					{ key: "status", state: "error", label: "OAuth login cannot start without a host OAuth handler." },
+					{ key: "status", state: "error", label: tr("coda.ui.panel.oauthLoginCannotStartWithoutAHost") },
 				],
 			});
 			return;
@@ -1070,32 +1071,32 @@ export class MCPAddWizardModel {
 		if (!s.oauthAuthUrl || !s.oauthTokenUrl) {
 			this.#async({
 				phase: PHASE_AUTH,
-				title: "OAuth settings incomplete",
+				title: tr("coda.ui.panel.oauthSettingsIncomplete"),
 				tone: "error",
-				lines: [{ text: "Authorization and Token URLs are required." }],
-				footer: "go back",
-				statuses: [{ key: "status", state: "error", label: "Authorization and token URLs are required." }],
+				lines: [{ text: tr("coda.ui.view.authorizationAndTokenURLsAreRequired") }],
+				footer: tr("coda.ui.view.goBack"),
+				statuses: [{ key: "status", state: "error", label: tr("coda.ui.panel.authorizationAndTokenURLsAreRequired") }],
 			});
 			return;
 		}
 		const host = URL.parse(s.oauthAuthUrl)?.host;
 		this.#async({
 			phase: PHASE_AUTH,
-			title: "Sign in to continue",
+			title: tr("coda.ui.panel.signInToContinue"),
 			tone: "accent",
-			lead: "Approve access in your browser. If it didn't open, copy the link from the chat.",
+			lead: tr("coda.ui.view.approveAccessInYourBrowserIfIt"),
 			lines: [
-				{ text: "Launching OAuth flow..." },
-				{ text: "Browser will open automatically.", tone: "muted" },
+				{ text: tr("coda.ui.view.launchingOAuthFlow") },
+				{ text: tr("coda.ui.view.browserWillOpenAutomatically"), tone: "muted" },
 				{ text: "" },
-				{ text: "If browser doesn't open, copy the URL from chat.", tone: "warning" },
+				{ text: tr("coda.ui.view.ifBrowserDoesnTOpenCopyThe"), tone: "warning" },
 			],
 			footer: "cancel",
 			statuses: [
 				{
 					key: "status",
 					state: "busy",
-					label: host ? ["Waiting for ", host, "…"] : "Waiting for the browser…",
+					label: host ? [tr("coda.ui.view.waitingFor"), host, "…"] : tr("coda.ui.view.waitingForTheBrowser"),
 				},
 			],
 			back: "Stop waiting",
@@ -1131,11 +1132,11 @@ export class MCPAddWizardModel {
 			const cancelled = error instanceof Error && error.name === "MCPOAuthCancelledError";
 			const display = displayText(error instanceof Error ? error.message : String(error));
 			let tip: string | undefined;
-			if (cancelled) tip = "Try again reopens the browser.";
+			if (cancelled) tip = tr("coda.ui.view.tryAgainReopensTheBrowser");
 			else if (display.includes("timeout") || display.includes("timed out"))
-				tip = "Complete authorization faster next time.";
-			else if (display.includes("Invalid OAuth URLs")) tip = "Check that the OAuth URLs are correct.";
-			else if (display.includes("ECONNREFUSED")) tip = "Verify the OAuth server is accessible.";
+				tip = tr("coda.ui.view.completeAuthorizationFasterNextTime");
+			else if (display.includes("Invalid OAuth URLs")) tip = tr("coda.ui.view.checkThatTheOAuthURLsAreCorrect");
+			else if (display.includes("ECONNREFUSED")) tip = tr("coda.ui.view.verifyTheOAuthServerIsAccessible");
 			this.#failure = { cancelled, message: errorText(error), display, tip };
 			this.selected = 0;
 			this.step = "oauth-error";
@@ -1144,22 +1145,22 @@ export class MCPAddWizardModel {
 	}
 
 	async #healthCheck(): Promise<void> {
-		const signedIn: WizardStatus = { key: "signed-in", state: "ok", label: "Signed in" };
+		const signedIn: WizardStatus = { key: "signed-in", state: "ok", label: tr("coda.ui.panel.signedIn") };
 		const checking = {
 			phase: PHASE_AUTH,
-			title: "Checking the server",
+			title: tr("coda.ui.panel.checkingTheServer"),
 			tone: "success" as const,
-			lead: "omp tries the new credentials before saving.",
+			lead: tr("coda.ui.view.ompTriesTheNewCredentialsBeforeSaving"),
 			checks: true,
 		};
 		this.ticks = 0;
 		this.#async({
 			...checking,
 			lines: [
-				{ text: "Running connection health check...", tone: "muted" },
-				{ text: "Checking server connection...", tone: "muted", spinner: true },
+				{ text: tr("coda.ui.view.runningConnectionHealthCheck"), tone: "muted" },
+				{ text: tr("coda.ui.view.checkingServerConnection"), tone: "muted", spinner: true },
 			],
-			statuses: [signedIn, { key: "health", state: "busy", label: "Waiting for the server to answer…" }],
+			statuses: [signedIn, { key: "health", state: "busy", label: tr("coda.ui.panel.waitingForTheServerToAnswer") }],
 		});
 		const stop = this.#clock.every(80, () => {
 			this.ticks++;
@@ -1188,24 +1189,24 @@ export class MCPAddWizardModel {
 				? {
 						...checking,
 						lines: [
-							{ text: "Running connection health check...", tone: "muted" },
-							{ text: "⚠ Health check failed (will still save config)", tone: "warning" },
+							{ text: tr("coda.ui.view.runningConnectionHealthCheck"), tone: "muted" },
+							{ text: tr("coda.ui.view.healthCheckFailedWillStillSaveConfig"), tone: "warning" },
 							{ text: "" },
 							{ text: displayText(failure instanceof Error ? failure.message : String(failure)), tone: "muted" },
 						],
 						statuses: [
 							signedIn,
-							{ key: "health", state: "warn", label: "The server didn't answer; omp saves it anyway" },
+							{ key: "health", state: "warn", label: tr("coda.ui.panel.theServerDidnTAnswerOmpSaves") },
 						],
 						error: errorText(failure),
 					}
 				: {
 						...checking,
 						lines: [
-							{ text: "Running connection health check...", tone: "muted" },
-							{ text: "✓ Health check passed", tone: "success" },
+							{ text: tr("coda.ui.view.runningConnectionHealthCheck"), tone: "muted" },
+							{ text: tr("coda.ui.view.healthCheckPassed"), tone: "success" },
 						],
-						statuses: [signedIn, { key: "health", state: "ok", label: "The server answers" }],
+						statuses: [signedIn, { key: "health", state: "ok", label: tr("coda.ui.panel.theServerAnswers") }],
 					},
 		);
 		await this.#clock.delay(failed ? 2000 : 1000);

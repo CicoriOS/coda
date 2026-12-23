@@ -3,6 +3,7 @@
  * holding the step: its title (with the phase count), what it asks or shows,
  * the field or the choices, and its key hint, one blank row between parts.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { inputLine } from "@oh-my-pi/pi-tui/term/painters/prefs";
 import { wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -11,7 +12,7 @@ import {
 	type AsyncLine,
 	displayText,
 	type MCPAddWizardModel,
-	PHASES,
+	phaseLabels,
 } from "../../overlays/panels/mcp-add-wizard-model";
 import { bindingGlyph, boxRows, keyGlyph, selectNavGlyphs, termOf } from "./common";
 
@@ -27,7 +28,7 @@ function lines(theme: Theme, entries: readonly AsyncLine[], width: number, frame
 function stepParts(model: MCPAddWizardModel, theme: Theme, width: number): string[][] {
 	const view = model.view;
 	const heading = (title: string, tone: string) => [
-		`${theme.fg(tone, title)}${theme.fg("dim", `  ${view.phase + 1}/${PHASES.length}`)}`,
+		`${theme.fg(tone, title)}${theme.fg("dim", `  ${view.phase + 1}/${phaseLabels().length}`)}`,
 	];
 	const cancel = keyGlyph(model.cancelKey);
 	switch (view.kind) {
@@ -39,8 +40,8 @@ function stepParts(model: MCPAddWizardModel, theme: Theme, width: number): strin
 			if (view.error) field.push(...wrap(theme.fg("error", `✗ ${displayText(view.error)}`), width), "");
 			const keys =
 				view.escape === undefined
-					? `[Press ${bindingGlyph("tui.input.submit", "enter")} to skip or continue]`
-					: `[${bindingGlyph("tui.input.submit", "enter")} to continue, ${cancel} to ${view.escape}]`;
+					? tr("coda.ui.view.pressToSkipOrContinue", { arg0: String(bindingGlyph("tui.input.submit", "enter")) })
+					: tr("coda.ui.view.toContinueTo", { arg0: String(bindingGlyph("tui.input.submit", "enter")), arg1: String(cancel), arg2: String(view.escape) });
 			if (view.note) field.push(...wrap(theme.fg("muted", `[${view.note}]`), width));
 			field.push(...wrap(theme.fg("muted", keys), width));
 			return [heading(view.title, "accent"), field];
@@ -58,7 +59,7 @@ function stepParts(model: MCPAddWizardModel, theme: Theme, width: number): strin
 			const footer = wrap(
 				theme.fg(
 					"muted",
-					`[${selectNavGlyphs()} to navigate, ${bindingGlyph("tui.select.confirm", "enter")} to select, ${bindingGlyph("tui.select.cancel", "escape")} to ${view.escape}]`,
+					tr("coda.ui.view.toNavigateToSelectTo", { arg0: String(selectNavGlyphs()), arg1: String(bindingGlyph("tui.select.confirm", "enter")), arg2: String(bindingGlyph("tui.select.cancel", "escape")), arg3: String(view.escape) }),
 				),
 				width,
 			);
@@ -70,14 +71,14 @@ function stepParts(model: MCPAddWizardModel, theme: Theme, width: number): strin
 				.flatMap(row =>
 					wrap(`${row.key}: ${row.key === "Name" ? theme.fg("accent", row.value) : row.value}`, width),
 				);
-			summary.push("", "Save this configuration?");
+			summary.push("", tr("coda.ui.view.saveThisConfiguration"));
 			return [
 				heading(view.title, "accent"),
 				summary,
 				wrap(
 					theme.fg(
 						"muted",
-						`[${bindingGlyph("tui.select.confirm", "enter")} to save, ${bindingGlyph("tui.select.cancel", "escape")} to go back]`,
+						tr("coda.ui.view.toSaveToGoBack", { arg0: String(bindingGlyph("tui.select.confirm", "enter")), arg1: String(bindingGlyph("tui.select.cancel", "escape")) }),
 					),
 					width,
 				),
@@ -89,11 +90,11 @@ function stepParts(model: MCPAddWizardModel, theme: Theme, width: number): strin
 			const parts = [heading(view.title, view.tone), lines(theme, view.lines, width, frame)];
 			if (view.footer === "go back")
 				parts.push(
-					wrap(theme.fg("muted", `[Press ${bindingGlyph("tui.select.cancel", "escape")} to go back]`), width),
+					wrap(theme.fg("muted", tr("coda.ui.view.pressToGoBack", { arg0: String(bindingGlyph("tui.select.cancel", "escape")) })), width),
 				);
 			else if (view.footer === "cancel")
 				parts.push(
-					wrap(theme.fg("muted", `(Press ${bindingGlyph("tui.select.cancel", "escape")} to cancel)`), width),
+					wrap(theme.fg("muted", tr("coda.ui.view.pressToCancel", { arg0: String(bindingGlyph("tui.select.cancel", "escape")) })), width),
 				);
 			return parts;
 		}
@@ -113,5 +114,5 @@ defineRolePainter("col", "omp.mcpAddWizard", (node, cx): Block => {
 			content.push(...part);
 		});
 	content.push("");
-	return { rows: boxRows(cx.theme, "Add MCP Server", content, cx.width) };
+	return { rows: boxRows(cx.theme, tr("coda.ui.view.addMCPServer"), content, cx.width) };
 });

@@ -3,6 +3,7 @@
  *
  * Handles /ssh subcommands for managing SSH host configurations.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { getProjectDir, getSSHConfigPath } from "@oh-my-pi/pi-utils";
 import { reportTextView } from "./command-views";
 import { shortenPath } from "../../utils/render-utils";
@@ -48,7 +49,7 @@ export class SSHCommandController {
 				await this.#handleRemove(text);
 				break;
 			default:
-				this.ctx.showError(`Unknown subcommand: ${subcommand}. Type /ssh help for usage.`);
+				this.ctx.showError(tr("coda.ui.notice.unknownSubcommandTypeSshHelpForUsage", { arg0: String(subcommand) }));
 		}
 	}
 
@@ -78,7 +79,7 @@ export class SSHCommandController {
 		const rest = prefixMatch?.[1]?.trim() ?? "";
 		if (!rest) {
 			this.ctx.showError(
-				"Usage: /ssh add <name> --host <host> [--user <user>] [--port <port>] [--key <keyPath>] [--desc <description>] [--compat] [--scope project|user]",
+				tr("coda.ui.notice.usageSshAddNameHostHostUser"),
 			);
 			return;
 		}
@@ -86,7 +87,7 @@ export class SSHCommandController {
 		const tokens = parseCommandArgs(rest);
 		if (tokens.length === 0) {
 			this.ctx.showError(
-				"Usage: /ssh add <name> --host <host> [--user <user>] [--port <port>] [--key <keyPath>] [--desc <description>] [--compat] [--scope project|user]",
+				tr("coda.ui.notice.usageSshAddNameHostHostUser"),
 			);
 			return;
 		}
@@ -111,7 +112,7 @@ export class SSHCommandController {
 			if (argToken === "--host") {
 				const value = tokens[i + 1];
 				if (!value) {
-					this.ctx.showError("Missing value for --host.");
+					this.ctx.showError(tr("coda.ui.notice.missingValueForHost"));
 					return;
 				}
 				host = value;
@@ -121,7 +122,7 @@ export class SSHCommandController {
 			if (argToken === "--user") {
 				const value = tokens[i + 1];
 				if (!value) {
-					this.ctx.showError("Missing value for --user.");
+					this.ctx.showError(tr("coda.ui.notice.missingValueForUser"));
 					return;
 				}
 				username = value;
@@ -131,12 +132,12 @@ export class SSHCommandController {
 			if (argToken === "--port") {
 				const value = tokens[i + 1];
 				if (!value) {
-					this.ctx.showError("Missing value for --port.");
+					this.ctx.showError(tr("coda.ui.notice.missingValueForPort"));
 					return;
 				}
 				const parsed = Number.parseInt(value, 10);
 				if (Number.isNaN(parsed) || parsed < 1 || parsed > 65535) {
-					this.ctx.showError("Invalid --port value. Must be an integer between 1 and 65535.");
+					this.ctx.showError(tr("coda.ui.notice.invalidPortValueMustBeAnInteger"));
 					return;
 				}
 				port = parsed;
@@ -146,7 +147,7 @@ export class SSHCommandController {
 			if (argToken === "--key") {
 				const value = tokens[i + 1];
 				if (!value) {
-					this.ctx.showError("Missing value for --key.");
+					this.ctx.showError(tr("coda.ui.notice.missingValueForKey"));
 					return;
 				}
 				keyPath = value;
@@ -156,7 +157,7 @@ export class SSHCommandController {
 			if (argToken === "--desc") {
 				const value = tokens[i + 1];
 				if (!value) {
-					this.ctx.showError("Missing value for --desc.");
+					this.ctx.showError(tr("coda.ui.notice.missingValueForDesc"));
 					return;
 				}
 				description = value;
@@ -178,17 +179,17 @@ export class SSHCommandController {
 				i += 2;
 				continue;
 			}
-			this.ctx.showError(`Unknown option: ${argToken}`);
+			this.ctx.showError(tr("coda.ui.notice.unknownOption", { arg0: String(argToken) }));
 			return;
 		}
 
 		if (!name) {
-			this.ctx.showError("Host name required. Usage: /ssh add <name> --host <host> ...");
+			this.ctx.showError(tr("coda.ui.notice.hostNameRequiredUsageSshAddName"));
 			return;
 		}
 
 		if (!host) {
-			this.ctx.showError("--host is required. Usage: /ssh add <name> --host <host> ...");
+			this.ctx.showError(tr("coda.ui.notice.hostIsRequiredUsageSshAddName"));
 			return;
 		}
 
@@ -233,7 +234,7 @@ export class SSHCommandController {
 				helpText = `\n\nTip: Use ${currentTheme().fg("accent", "/ssh remove")} first, or choose a different name.`;
 			}
 
-			this.ctx.showError(`Failed to add host: ${errorMsg}${helpText}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToAddHost", { arg0: String(errorMsg), arg1: String(helpText) }));
 		}
 	}
 
@@ -329,7 +330,7 @@ export class SSHCommandController {
 
 			this.#showReport("Configured SSH Hosts", lines.join("\n"));
 		} catch (error) {
-			this.ctx.showError(`Failed to list hosts: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToListHosts", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -357,7 +358,7 @@ export class SSHCommandController {
 		}
 		const { name, scope } = parsed.value;
 		if (!name) {
-			this.ctx.showError("Host name required. Usage: /ssh remove <name> [--scope project|user]");
+			this.ctx.showError(tr("coda.ui.notice.hostNameRequiredUsageSshRemoveName"));
 			return;
 		}
 
@@ -366,7 +367,7 @@ export class SSHCommandController {
 			const filePath = getSSHConfigPath(scope, cwd);
 			const config = await readSSHConfigFile(filePath);
 			if (!config.hosts?.[name]) {
-				this.ctx.showError(`Host "${name}" not found in ${scope} config.`);
+				this.ctx.showError(tr("coda.ui.notice.hostNotFoundInConfig", { arg0: String(name), arg1: String(scope) }));
 				return;
 			}
 
@@ -377,7 +378,7 @@ export class SSHCommandController {
 				["", currentTheme().fg("success", `- Removed SSH host "${name}" from ${scope} config`), ""].join("\n"),
 			);
 		} catch (error) {
-			this.ctx.showError(`Failed to remove host: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(tr("coda.ui.notice.failedToRemoveHost", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 

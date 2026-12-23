@@ -1,3 +1,4 @@
+import { catalogText, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { SETTING_TABS, type SettingsDisplayEntry, type SettingsHost } from "./settings-defs";
 import { isSettingsInitialized, Settings, settings } from "./settings";
 import { orderedSettings } from "./all-settings";
@@ -47,9 +48,9 @@ const CONDITIONS: Record<string, () => boolean> = {
 /** Description suffix telling the panel user that an environment variable is in play. */
 function envNote(setting: AnySetting): string {
 	if (!setting.envName || setting.envValue() === undefined) return "";
-	return setting.envFallback
-		? ` Unset, it falls back to $${setting.envName}.`
-		: ` $${setting.envName} overrides this setting while it is set.`;
+	return " " + t(setting.envFallback ? "coda.settings.fallbackEnv" : "coda.settings.overrideEnv", {
+		env: "$" + setting.envName,
+	});
 }
 
 /**
@@ -63,12 +64,28 @@ export function createSettingsHost(): SettingsHost {
 		for (const setting of orderedSettings()) {
 			const ui = setting.ui;
 			if (ui?.tab !== tab) continue;
-			const note = envNote(setting);
+			const prefix = `coda.settings.field.${setting.id}`;
 			entries.push({
 				path: setting.id,
 				type: setting.type,
 				defaultValue: setting.default,
-				ui: note ? { ...ui, description: `${ui.description}${note}` } : ui,
+				get ui() {
+					const options = ui.options;
+					return {
+						...ui,
+						label: catalogText(prefix + ".label", ui.label),
+						description: catalogText(prefix + ".description", ui.description) + envNote(setting),
+						warning: ui.warning && catalogText(prefix + ".warning", ui.warning),
+						options: !options || options === "runtime" ? options : options.map(option => {
+							const key = prefix + ".option." + option.value;
+							return {
+								...option,
+								label: catalogText(key + ".label", option.label),
+								description: option.description && catalogText(key + ".description", option.description),
+							};
+						}),
+					};
+				},
 				enumValues: setting.enumValues,
 				credential: setting.isCredential,
 				condition: ui.condition ? CONDITIONS[ui.condition] : undefined,

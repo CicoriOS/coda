@@ -12,6 +12,7 @@
  * `edit` events. The terminal look is `omp.model-browser`
  * (`styles/pickers/model-browser`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { For, type JSXNode } from "@oh-my-pi/pi-tui";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
@@ -45,7 +46,7 @@ import {
 /** Detail chips as spans: the current mark, then each held role (auto-selected ones hollow and dim). */
 export function roleChipSpans(current: boolean, roles: readonly RoleChip[]): TspSpan[] {
 	const spans: TspSpan[] = [];
-	if (current) spans.push({ s: "success", t: `${glyph("status.enabled")} current` });
+	if (current) spans.push({ s: "success", t: tr("coda.ui.panel.current", { arg0: String(glyph("status.enabled")) }) });
 	for (const role of roles) {
 		if (spans.length > 0) spans.push({ s: "dim", t: " · " });
 		spans.push(
@@ -89,7 +90,7 @@ function ModelItem(props: { browser: ModelBrowserState; item: ModelBrowserItem }
 			value={() => [{ s: "dim", t: metrics() }]}
 			detail={() => {
 				const over = row().overContext;
-				return over ? [{ s: "warning", t: `${glyph("status.disabled")} context>${over}` }] : undefined;
+				return over ? [{ s: "warning", t: tr("coda.ui.panel.context2", { arg0: String(glyph("status.disabled")), arg1: String(over) }) }] : undefined;
 			}}
 			tone={() => (row().overContext ? "muted" : undefined)}
 		/>
@@ -104,9 +105,9 @@ function detailChildren(browser: ModelBrowserState): JSXNode[] {
 	const children: JSXNode[] = [
 		<row gap="sm" align="center" wrap>
 			<text spans={[{ s: "strong", t: model.name }]} />
-			{model.isNew ? <badge text="new" tone="accent" /> : null}
-			{model.isBeta ? <badge text="beta" tone="warning" /> : null}
-			{model.isRecommended ? <badge text="recommended" tone="success" /> : null}
+			{model.isNew ? <badge text={tr("coda.ui.view.new")} tone="accent" /> : null}
+			{model.isBeta ? <badge text={tr("coda.ui.view.beta")} tone="warning" /> : null}
+			{model.isRecommended ? <badge text={tr("coda.ui.view.recommended")} tone="success" /> : null}
 		</row>,
 		<text
 			spans={[{ s: "muted", t: browser.detailFacts(selected, { badges: false, description: false }).join(" · ") }]}
@@ -116,7 +117,7 @@ function detailChildren(browser: ModelBrowserState): JSXNode[] {
 	const description = flatDescription(model.description);
 	if (description) children.push(<text spans={[{ s: "dim", t: description }]} wrap="word" lines={2} />);
 	if (browser.isOverContext(selected)) {
-		const warning = `${glyph("status.disabled")} context ${tokenCount(browser.contextTokens)} exceeds ${tokenCount(model.contextWindow ?? 0)} limit · compacts with current model, then switches`;
+		const warning = tr("coda.ui.view.contextExceedsLimitCompactsWithCurrentModel", { arg0: String(glyph("status.disabled")), arg1: String(tokenCount(browser.contextTokens)), arg2: String(tokenCount(model.contextWindow ?? 0)) });
 		children.push(<text spans={[{ s: "warning", t: warning }]} wrap="word" />);
 	} else {
 		const chips = roleChipSpans(selected.selector === browser.currentSelector, browser.roleChips(model));
@@ -153,7 +154,7 @@ export function ModelBrowser(props: { browser: ModelBrowserState }): JSXNode {
 					if (browser.visible.length > 0) return undefined;
 					const text =
 						browser.emptyNote?.trim() ||
-						(browser.query.trim() ? "No matching models" : "No models available in this scope");
+						(browser.query.trim() ? tr("coda.ui.view.noMatchingModels") : tr("coda.ui.view.noModelsAvailableInThisScope"));
 					return [{ s: "muted", t: text }];
 				}}
 				virtual
@@ -186,7 +187,7 @@ function roleBadge(browser: ModelBrowserState, role: string, assignment: RoleAss
 			title={
 				assignment
 					? `${info.name}${assignment.autoSelected ? " (auto-selected)" : ""}${level ? ` · thinking ${level}` : ""}`
-					: `${info.name}: not assigned`
+					: tr("coda.ui.view.notAssigned", { arg0: String(info.name) })
 			}
 		/>
 	);
@@ -213,7 +214,7 @@ export function modelPreview(
 			spans={[
 				{
 					s: "warning",
-					t: `Context ${tokenCount(browser.contextTokens)} exceeds the ${tokenCount(ctx)} limit · compacts with the current model, then switches`,
+					t: tr("coda.ui.panel.contextExceedsTheLimitCompactsWithThe", { arg0: String(tokenCount(browser.contextTokens)), arg1: String(tokenCount(ctx)) }),
 				},
 			]}
 			wrap="word"
@@ -227,7 +228,7 @@ export function modelPreview(
 		facts.push({ k: "price", v: free ? "free" : formatCostDetail(model) });
 		facts.push({ k: "reasoning", v: model.reasoning ? "yes" : "no" });
 		const chips: JSXNode[] = [];
-		if (item.selector === current) chips.push(<badge text="current" tone="success" />);
+		if (item.selector === current) chips.push(<badge text={tr("coda.ui.panel.current2")} tone="success" />);
 		for (const { role, assignment } of held) chips.push(roleBadge(browser, role, assignment));
 		return [
 			<kv items={facts} layout="inline" />,
@@ -240,12 +241,12 @@ export function modelPreview(
 		].filter((node): node is JSXNode => node !== null);
 	}
 	const badges: JSXNode[] = [];
-	if (item.selector === current) badges.push(<badge text="current" tone="success" />);
-	if (model.isNew) badges.push(<badge text="new" tone="accent" />);
-	if (model.isBeta) badges.push(<badge text="beta" tone="warning" />);
-	if (model.isRecommended) badges.push(<badge text="recommended" tone="success" />);
-	if (model.reasoning) badges.push(<badge text="reasoning" />);
-	if (model.input.includes("image")) badges.push(<badge text="vision" />);
+	if (item.selector === current) badges.push(<badge text={tr("coda.ui.panel.current2")} tone="success" />);
+	if (model.isNew) badges.push(<badge text={tr("coda.ui.view.new")} tone="accent" />);
+	if (model.isBeta) badges.push(<badge text={tr("coda.ui.view.beta")} tone="warning" />);
+	if (model.isRecommended) badges.push(<badge text={tr("coda.ui.view.recommended")} tone="success" />);
+	if (model.reasoning) badges.push(<badge text={tr("coda.ui.view.reasoning")} />);
+	if (model.input.includes("image")) badges.push(<badge text={tr("coda.ui.view.vision")} />);
 	const measured = browser.measured(item);
 	const speed: string[] = [];
 	if (measured) {
@@ -267,7 +268,7 @@ export function modelPreview(
 				? "off"
 				: `${compaction.tokens.toLocaleString("en-US")}${compaction.basis !== undefined ? ` · ${compaction.basis}` : ""}`;
 		facts.push({
-			k: [{ s: "muted", t: "Compacts at" }],
+			k: [{ s: "muted", t: tr("coda.ui.panel.compactsAt") }],
 			v: [
 				{ s: "mono", t: value },
 				{ s: "dim", t: ` · ${compaction.source}` },
@@ -275,7 +276,7 @@ export function modelPreview(
 		});
 	}
 	fact("Max output", out > 0 ? out.toLocaleString("en-US") : undefined);
-	fact("Price", free ? "free" : `${previewPrice(model)} per M`);
+	fact("Price", free ? "free" : tr("coda.ui.view.perM", { arg0: String(previewPrice(model)) }));
 	fact("Speed", speed.length > 0 ? speed.join(" · ") : undefined);
 	fact("Intelligence", intelligenceOf(model) === undefined ? undefined : String(intelligenceOf(model)));
 	fact("Input", model.input.join(" · "));
@@ -293,7 +294,7 @@ export function modelPreview(
 		<text
 			spans={[{ s: "mono", t: item.selector }]}
 			actions={{ click: "copy" }}
-			title="Copy model id"
+			title={tr("coda.ui.panel.copyModelId")}
 			truncate="middle"
 		/>,
 		badges.length > 0 ? (

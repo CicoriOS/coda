@@ -6,6 +6,7 @@
  * around the panel is the frame and carries the title (the `omp.report` role
  * is the terminal box, so it is not sent).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, nativeRendering, type ScrollRequest, signal, untrack } from "@oh-my-pi/pi-tui";
 import "../../styles/panels/report-panel";
 import { matchesSelectCancel, selectKeyId } from "../../../config/keybindings/matchers";
@@ -87,8 +88,8 @@ export function ReportPanel(props: ReportPanelProps): JSXNode {
 				<spacer grow={1} />
 				<ActionButton
 					id="close"
-					label="Close"
-					title={`Close  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+					label={tr("coda.ui.panel.close")}
+					title={tr("coda.ui.view.close", { arg0: String(keyTitle(actionKeyId("tui.select.cancel", "escape"))) })}
 					keys={cancelKbd()}
 				/>
 			</row>

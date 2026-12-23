@@ -108,21 +108,21 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Manage todos",
 		acpInputHint: "<subcommand>",
 		subcommands: [
-			{ name: "edit", description: "Open todos in $EDITOR (Markdown round-trip)" },
-			{ name: "copy", description: "Copy todos as Markdown to clipboard" },
-			{ name: "expand", description: "Show every phase and task in the HUD" },
-			{ name: "collapse", description: "Restore the bounded HUD preview" },
-			{ name: "export", description: "Write todos as Markdown to a file (default: TODO.md)", usage: "[<path>]" },
-			{ name: "import", description: "Replace todos from a Markdown file (default: TODO.md)", usage: "[<path>]" },
+			{ name: "edit", get description() { return t("coda.ui.slash.openTodosInEDITORMarkdownRoundTrip"); } },
+			{ name: "copy", get description() { return t("coda.ui.slash.copyTodosAsMarkdownToClipboard"); } },
+			{ name: "expand", get description() { return t("coda.ui.slash.showEveryPhaseAndTaskInThe"); } },
+			{ name: "collapse", get description() { return t("coda.ui.slash.restoreTheBoundedHUDPreview"); } },
+			{ name: "export", get description() { return t("coda.ui.slash.writeTodosAsMarkdownToAFile"); }, usage: "[<path>]" },
+			{ name: "import", get description() { return t("coda.ui.slash.replaceTodosFromAMarkdownFileDefault"); }, usage: "[<path>]" },
 			{
 				name: "append",
 				get description() { return t("coda.cmd.session.append"); },
 				usage: "[<phase>] <task...>",
 			},
-			{ name: "start", description: "Mark task in_progress (fuzzy-matched)", usage: "<task>" },
-			{ name: "done", description: "Mark task/phase/all completed (fuzzy-matched)", usage: "[<task|phase>]" },
-			{ name: "drop", description: "Mark task/phase/all abandoned (fuzzy-matched)", usage: "[<task|phase>]" },
-			{ name: "rm", description: "Remove task/phase/all (fuzzy-matched)", usage: "[<task|phase>]" },
+			{ name: "start", get description() { return t("coda.ui.slash.markTaskInProgressFuzzyMatched"); }, usage: "<task>" },
+			{ name: "done", get description() { return t("coda.ui.slash.markTaskPhaseAllCompletedFuzzyMatched"); }, usage: "[<task|phase>]" },
+			{ name: "drop", get description() { return t("coda.ui.slash.markTaskPhaseAllAbandonedFuzzyMatched"); }, usage: "[<task|phase>]" },
+			{ name: "rm", get description() { return t("coda.ui.slash.removeTaskPhaseAllFuzzyMatched"); }, usage: "[<task|phase>]" },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -146,8 +146,8 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Show or configure the current session",
 		acpInputHint: "[info|delete]",
 		subcommands: [
-			{ name: "info", description: "Show session info and stats" },
-			{ name: "delete", description: "Delete current session and return to selector" },
+			{ name: "info", get description() { return t("coda.ui.slash.showSessionInfoAndStats"); } },
+			{ name: "delete", get description() { return t("coda.ui.slash.deleteCurrentSessionAndReturnToSelector"); } },
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -202,7 +202,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if (!verb || (verb === "info" && !rest)) {
 				await runtime.ctx.handleSessionCommand();
 			} else {
-				runtime.ctx.showStatus("Usage: /session [info|delete]");
+				runtime.ctx.showStatus(t("coda.ui.slash.usageSessionInfoDelete"));
 			}
 			clearSubmittedText(runtime);
 		},
@@ -214,8 +214,8 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Show background jobs",
 		acpInputHint: "[full|kill <id>|kill all]",
 		subcommands: [
-			{ name: "full", description: "Show full, untruncated command lines" },
-			{ name: "kill", description: "Cancel a running background job", usage: "<id>|all" },
+			{ name: "full", get description() { return t("coda.ui.slash.showFullUntruncatedCommandLines"); } },
+			{ name: "kill", get description() { return t("coda.ui.slash.cancelARunningBackgroundJob"); }, usage: "<id>|all" },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -276,7 +276,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if (verb === "kill") {
 				await handleJobsKillCommand(rest, runtime.ctx.session, text => runtime.ctx.showStatus(text));
 			} else if (rest || (verb && verb !== "full")) {
-				runtime.ctx.showStatus("Usage: /jobs [full|kill <id>|kill all]");
+				runtime.ctx.showStatus(t("coda.ui.slash.usageJobsFullKillIdKillAll"));
 			} else {
 				await runtime.ctx.handleJobsCommand({ full: verb === "full" });
 			}
@@ -289,7 +289,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		get description() { return t("coda.cmd.session.usage"); },
 		acpDescription: "Show token usage",
 		acpInputHint: "[show]",
-		subcommands: [{ name: "show", description: "Show provider usage and limits" }],
+		subcommands: [{ name: "show", get description() { return t("coda.ui.slash.showProviderUsageAndLimits"); } }],
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
@@ -306,7 +306,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus("Usage: /usage [show]");
+			runtime.ctx.showStatus(t("coda.ui.slash.usageUsageShow"));
 			clearSubmittedText(runtime);
 		},
 	},
@@ -344,7 +344,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				const result = await launchSessionStatsDashboard(parsed, ctx);
 				ctx.presentCommandOutput(() => StatsNotice({ message: result.message, url: result.url }));
 			} catch (error) {
-				ctx.showError(`Stats dashboard failed: ${errorMessage(error)}`);
+				ctx.showError(t("coda.ui.slash.statsDashboardFailed", { arg0: String(errorMessage(error)) }));
 			}
 		},
 	},
@@ -355,8 +355,8 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Show changelog",
 		acpInputHint: "[full|last [N]]",
 		subcommands: [
-			{ name: "full", description: "Show complete changelog" },
-			{ name: "last", description: "Show the last N releases (default 1)", usage: "[N]" },
+			{ name: "full", get description() { return t("coda.ui.slash.showCompleteChangelog"); } },
+			{ name: "last", get description() { return t("coda.ui.slash.showTheLastNReleasesDefault1"); }, usage: "[N]" },
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -500,9 +500,9 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "branch",
 		get description() { return t("coda.cmd.session.fork"); },
 		subcommands: [
-			{ name: "pane", description: "Open the fork in a new terminal pane" },
-			{ name: "window", description: "Open the fork in a new multiplexer window" },
-			{ name: "tab", description: "Alias for window" },
+			{ name: "pane", get description() { return t("coda.ui.slash.openTheForkInANewTerminal"); } },
+			{ name: "window", get description() { return t("coda.ui.slash.openTheForkInANewMultiplexer"); } },
+			{ name: "tab", get description() { return t("coda.ui.slash.aliasForWindow"); } },
 		],
 		subcommandOptional: true,
 		allowArgs: true,
@@ -513,7 +513,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				const [keyword, ...extra] = args.split(/\s+/);
 				if (extra.length > 0) {
 					clearSubmittedText(runtime);
-					runtime.ctx.showError("Usage: /fork [pane|window|tab]");
+					runtime.ctx.showError(t("coda.ui.slash.usageForkPaneWindowTab"));
 					return;
 				}
 				switch (keyword?.toLowerCase()) {
@@ -526,7 +526,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 						break;
 					default:
 						clearSubmittedText(runtime);
-						runtime.ctx.showError("Usage: /fork [pane|window|tab]");
+						runtime.ctx.showError(t("coda.ui.slash.usageForkPaneWindowTab"));
 						return;
 				}
 			}
@@ -607,19 +607,19 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				get description() { return t("coda.cmd.session.add"); },
 				usage: "<name> [--scope project|user] [--url <url>] [-- <command...>]",
 			},
-			{ name: "list", description: "List all configured MCP servers" },
-			{ name: "remove", description: "Remove an MCP server", usage: "<name> [--scope project|user]" },
-			{ name: "test", description: "Test connection to a server", usage: "<name>" },
-			{ name: "reauth", description: "Reauthorize OAuth for a server", usage: "<name>" },
-			{ name: "unauth", description: "Remove OAuth auth from a server", usage: "<name>" },
-			{ name: "enable", description: "Enable an MCP server", usage: "<name>" },
-			{ name: "disable", description: "Disable an MCP server", usage: "<name>" },
-			{ name: "reconnect", description: "Reconnect to a specific MCP server", usage: "<name>" },
-			{ name: "reload", description: "Force reload MCP runtime tools" },
-			{ name: "resources", description: "List available resources from connected servers" },
-			{ name: "prompts", description: "List available prompts from connected servers" },
-			{ name: "notifications", description: "Show notification capabilities and subscriptions" },
-			{ name: "help", description: "Show help message" },
+			{ name: "list", get description() { return t("coda.ui.slash.listAllConfiguredMCPServers"); } },
+			{ name: "remove", get description() { return t("coda.ui.slash.removeAnMCPServer"); }, usage: "<name> [--scope project|user]" },
+			{ name: "test", get description() { return t("coda.ui.slash.testConnectionToAServer"); }, usage: "<name>" },
+			{ name: "reauth", get description() { return t("coda.ui.slash.reauthorizeOAuthForAServer"); }, usage: "<name>" },
+			{ name: "unauth", get description() { return t("coda.ui.slash.removeOAuthAuthFromAServer"); }, usage: "<name>" },
+			{ name: "enable", get description() { return t("coda.ui.slash.enableAnMCPServer"); }, usage: "<name>" },
+			{ name: "disable", get description() { return t("coda.ui.slash.disableAnMCPServer"); }, usage: "<name>" },
+			{ name: "reconnect", get description() { return t("coda.ui.slash.reconnectToASpecificMCPServer"); }, usage: "<name>" },
+			{ name: "reload", get description() { return t("coda.ui.slash.forceReloadMCPRuntimeTools"); } },
+			{ name: "resources", get description() { return t("coda.ui.slash.listAvailableResourcesFromConnectedServers"); } },
+			{ name: "prompts", get description() { return t("coda.ui.slash.listAvailablePromptsFromConnectedServers"); } },
+			{ name: "notifications", get description() { return t("coda.ui.slash.showNotificationCapabilitiesAndSubscriptions"); } },
+			{ name: "help", get description() { return t("coda.ui.slash.showHelpMessage"); } },
 		],
 		allowArgs: true,
 		handle: handleMcpAcp,

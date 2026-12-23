@@ -9,6 +9,7 @@
  * navigation and picks run a pending search first so they act on the
  * current query's results.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { batch, type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
 import { shortenHome } from "@oh-my-pi/pi-tui/text/sanitize";
 import type { TspPickerAction, TspPickerItem } from "@oh-my-pi/pi-wire";
@@ -50,8 +51,8 @@ export interface HistorySearchProps {
 const RESULT_LIMIT = 100;
 const DEBOUNCE_MS = 100;
 const actions = (): TspPickerAction[] => [
-	pickerAction("insert", "Insert", confirmKbd(), { primary: true }),
-	pickerAction("close", "Close", cancelKbd(), { end: true }),
+	pickerAction("insert", tr("coda.ui.view.insert"), confirmKbd(), { primary: true }),
+	pickerAction("close", tr("coda.ui.panel.close"), cancelKbd(), { end: true }),
 ];
 
 /** Query words as the history store splits them. */
@@ -178,7 +179,7 @@ export function HistorySearch(props: HistorySearchProps): JSXNode {
 		const query = resultsQuery();
 		return {
 			look: "omp.history",
-			title: "History",
+			title: tr("coda.ui.panel.history"),
 			field: line(),
 			prompts,
 			tokens: queryTokens(query),
@@ -191,7 +192,7 @@ export function HistorySearch(props: HistorySearchProps): JSXNode {
 		<col>
 			<picker
 				key={PICKER_KEY}
-				title="History"
+				title={tr("coda.ui.panel.history")}
 				icon="history"
 				noun="prompts"
 				size="md"
@@ -199,11 +200,11 @@ export function HistorySearch(props: HistorySearchProps): JSXNode {
 				preview="none"
 				query={() => line().text}
 				cursor={() => line().cursor}
-				placeholder="Search prompts…"
+				placeholder={tr("coda.ui.panel.searchPrompts")}
 				columns={[{ id: "when", format: "time" }]}
 				items={items}
 				selected={selected}
-				empty="No history yet"
+				empty={tr("coda.ui.panel.noHistoryYet")}
 				actions={actions}
 				term={term}
 				onKey={onKey}

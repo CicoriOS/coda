@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
 import { jsx, type KeyEvent, type PasteEvent, type Signal, signal, untrack } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "../../utils/text-width";
@@ -244,7 +245,7 @@ export class BtwController {
 		const inlineRequest = options?.historyRecordId === undefined ? this.#activeRequest : undefined;
 		try {
 			await copyToClipboard(replaceTabs(answer).trim());
-			this.ctx.showStatus("Copied /btw answer to clipboard");
+			this.ctx.showStatus(tr("coda.ui.notice.copiedBtwAnswerToClipboard"));
 			if (options?.historyRecordId !== undefined) this.#historyPanel?.markCopied(options.historyRecordId, answer);
 			else if (inlineRequest && this.#visible && this.#activeRequest === inlineRequest)
 				inlineRequest.panel.markCopied();
@@ -265,7 +266,7 @@ export class BtwController {
 	async handleBranch(): Promise<boolean> {
 		const unavailableReason = this.#branchUnavailableReason();
 		if (unavailableReason) {
-			this.ctx.showStatus(`/btw branch unavailable: ${unavailableReason}`, { dim: true });
+			this.ctx.showStatus(tr("coda.ui.notice.btwBranchUnavailable", { arg0: String(unavailableReason) }), { dim: true });
 			return false;
 		}
 		const request = this.#activeRequest;
@@ -292,7 +293,7 @@ export class BtwController {
 
 	handleEscape(): boolean {
 		if (this.#branchInFlight) {
-			this.ctx.showStatus("/btw branch is in progress", { dim: true });
+			this.ctx.showStatus(tr("coda.ui.notice.btwBranchIsInProgress"), { dim: true });
 			return true;
 		}
 		if (this.#focus.peek() !== undefined) {
@@ -546,7 +547,7 @@ export class BtwController {
 			this.#transitionCount > 0 ||
 			(this.#activeRequest && getBtwLatestTurn(this.#activeRequest.record).status === "running")
 		) {
-			this.ctx.showStatus("Wait for the current /btw answer to finish or cancel it before moving.", { dim: true });
+			this.ctx.showStatus(tr("coda.ui.notice.waitForTheCurrentBtwAnswerTo"), { dim: true });
 			return false;
 		}
 		this.#transitionCount++;
@@ -629,7 +630,7 @@ export class BtwController {
 		if (signal?.aborted) return false;
 		const trimmedQuestion = question.trim();
 		if (this.#starting || this.#branchInFlight || this.#transitionCount > 0) {
-			this.ctx.showStatus("A /btw action is in progress. Please wait.", { dim: true });
+			this.ctx.showStatus(tr("coda.ui.notice.aBtwActionIsInProgressPlease"), { dim: true });
 			return false;
 		}
 		const viewSession = this.ctx.focusedAgentId ? this.ctx.viewSession : this.ctx.session;
@@ -638,13 +639,13 @@ export class BtwController {
 			if (active.session !== viewSession) {
 				// Opening this view's store would dispose (cancel) the other view's live question.
 				this.ctx.showStatus(
-					"A /btw question is still running in another session view. Wait for it or cancel it first.",
+					tr("coda.ui.notice.aBtwQuestionIsStillRunningIn"),
 					{ dim: true },
 				);
 				return false;
 			}
 			if (trimmedQuestion && active.sessionId === this.#sessionManager.getSessionId()) {
-				this.ctx.showStatus("A /btw question is still running. Open /btw to view it or cancel it first.", {
+				this.ctx.showStatus(tr("coda.ui.notice.aBtwQuestionIsStillRunningOpen"), {
 					dim: true,
 				});
 				return false;
@@ -677,11 +678,11 @@ export class BtwController {
 				return false;
 			const previous = recordId ? store.getRecords().find(record => record.id === recordId) : undefined;
 			if (recordId && (!previous || getBtwLatestTurn(previous).status === "running")) {
-				this.ctx.showStatus("This side conversation is unavailable or still running.", { dim: true });
+				this.ctx.showStatus(tr("coda.ui.notice.thisSideConversationIsUnavailableOrStill"), { dim: true });
 				return false;
 			}
 			if (!viewSession.model) {
-				this.ctx.showError("No active model available for /btw.");
+				this.ctx.showError(tr("coda.ui.notice.noActiveModelAvailableForBtw"));
 				return false;
 			}
 			await this.#sessionManager.ensureOnDisk();
@@ -856,7 +857,7 @@ export class BtwController {
 		if (request && this.#isActiveRequest(request) && getBtwLatestTurn(request.record).status === "running") {
 			if (this.ctx.shell.native()) {
 				if (!this.#notes.has(request.record.id)) {
-					this.ctx.showStatus("/btw is still answering in the background · /btw to reopen it", { dim: true });
+					this.ctx.showStatus(tr("coda.ui.notice.btwIsStillAnsweringInTheBackground"), { dim: true });
 				}
 			} else {
 				request.panel.setAnswer(getBtwLatestTurn(request.record).answer);
@@ -949,8 +950,8 @@ export class BtwController {
 				// Tern: an answer folded away or left only in history says it is ready.
 				if (this.ctx.shell.native() && !this.#historyOverlay) {
 					const note = this.#notes.get(request.record.id);
-					if (!note) this.ctx.showStatus("/btw answer ready · /btw to read it");
-					else if (note.folded.peek()) this.ctx.showStatus("/btw answer ready");
+					if (!note) this.ctx.showStatus(tr("coda.ui.notice.btwAnswerReadyBtwToReadIt"));
+					else if (note.folded.peek()) this.ctx.showStatus(tr("coda.ui.notice.btwAnswerReady"));
 				}
 				const copyText = isCopyable(request.panel) ? visibleAnswer(request.panel) : undefined;
 				if (copyText !== undefined) {
@@ -1048,19 +1049,19 @@ export class BtwController {
 	/** A note's right-click entries: what can be done with its topic now; a press re-checks. */
 	#noteMenu(record: BtwHistoryRecord, folded: boolean): TspMenuEntry[] {
 		const entries: TspMenuEntry[] = [];
-		if (getBtwCopyText(record) !== undefined) entries.push({ id: "btw-copy", label: "Copy answer", icon: "copy" });
+		if (getBtwCopyText(record) !== undefined) entries.push({ id: "btw-copy", label: tr("coda.ui.panel.copyAnswer"), icon: "copy" });
 		if (this.#canSend(record)) entries.push({ id: "btw-inject", label: BTW_INJECT_LABEL });
 		const status = getBtwLatestTurn(record).status;
 		if (this.#activeRequest?.record.id === record.id) {
-			if (status === "running") entries.push({ id: "btw-stop", label: "Stop answer", icon: "stop" });
+			if (status === "running") entries.push({ id: "btw-stop", label: tr("coda.ui.panel.stopAnswer"), icon: "stop" });
 			else if (status === "complete" && !record.followUps?.length) {
-				entries.push({ id: "btw-branch", label: "Branch into chat", icon: "branch" });
+				entries.push({ id: "btw-branch", label: tr("coda.ui.notice.branchIntoChat"), icon: "branch" });
 			}
 		}
 		entries.push(
-			{ id: "btw-history", label: "Open in BTW history", icon: "history" },
+			{ id: "btw-history", label: tr("coda.ui.notice.openInBTWHistory"), icon: "history" },
 			"-",
-			folded ? { id: "btw-expand", label: "Expand" } : { id: "btw-fold", label: "Fold to one line" },
+			folded ? { id: "btw-expand", label: tr("coda.ui.notice.expand") } : { id: "btw-fold", label: tr("coda.ui.panel.foldToOneLine") },
 		);
 		return entries;
 	}

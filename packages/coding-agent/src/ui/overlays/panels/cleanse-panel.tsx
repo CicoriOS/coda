@@ -9,6 +9,7 @@
  * lanes), and the footer: escape cancels while running and dismisses once
  * the run ended. {@link CleanseRun} is the board the cleanse command drives.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatNumber } from "@oh-my-pi/pi-utils";
@@ -37,7 +38,7 @@ function stableKey(identity: string): string {
 
 /** Duration as `850ms` / `1.2s` / `1m 5s`. */
 function shortDuration(ms: number): string {
-	if (ms < 1000) return `${Math.round(ms)}ms`;
+	if (ms < 1000) return tr("coda.ui.view.ms", { arg0: String(Math.round(ms)) });
 	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
 	const s = Math.floor(ms / 1000);
 	return `${Math.floor(s / 60)}m ${s % 60}s`;
@@ -79,17 +80,17 @@ interface RepairState {
 export type CleanseEnding = "clean" | "unresolved" | "unsupported" | "cancelled";
 
 const ENDINGS: Readonly<Record<CleanseEnding | "error", { readonly tone: TspTone; readonly label: string }>> = {
-	clean: { tone: "success", label: "Clean" },
-	unresolved: { tone: "warning", label: "Diagnostics remain" },
-	unsupported: { tone: "warning", label: "No runnable checker" },
-	cancelled: { tone: "warning", label: "Cancelled" },
-	error: { tone: "error", label: "Error" },
+	clean: { tone: "success", label: tr("coda.ui.panel.clean") },
+	unresolved: { tone: "warning", label: tr("coda.ui.panel.diagnosticsRemain") },
+	unsupported: { tone: "warning", label: tr("coda.ui.panel.noRunnableChecker") },
+	cancelled: { tone: "warning", label: tr("coda.ui.panel.cancelled") },
+	error: { tone: "error", label: tr("coda.ui.panel.error") },
 };
 
 /** The files of an assignment as a lane names them: the first, `+N` more. */
 function assignmentLabel(assignment: CleanseAssignment): string {
 	const files = assignment.groups.map(group => group.file).filter((file): file is string => !!file);
-	if (files.length === 0) return `group ${assignment.index + 1}`;
+	if (files.length === 0) return tr("coda.ui.view.group", { arg0: String(assignment.index + 1) });
 	return files.length > 1 ? `${files[0]} +${files.length - 1}` : files[0]!;
 }
 
@@ -140,7 +141,7 @@ export class CleanseRun implements CleanseStatusBoard {
 						{ t: `${check.label} ` },
 						{ s: "warning", t: `${issues} ${issues === 1 ? "issue" : "issues"}` },
 					]
-				: [{ s: "success", t: "✓ " }, { t: `${check.label} ` }, { s: "success", t: "clean" }];
+				: [{ s: "success", t: "✓ " }, { t: `${check.label} ` }, { s: "success", t: tr("coda.ui.panel.clean2") }];
 		verdict.push({ s: "dim", t: ` · ${shortDuration(durationMs)}` });
 		this.#push({ spans: verdict, role: "omp.cleanse.verdict" });
 	}
@@ -174,7 +175,7 @@ export class CleanseRun implements CleanseStatusBoard {
 		}
 		if (outcome.success) {
 			const facts = [
-				...(lane?.tokens ? [`${formatNumber(lane.tokens)} tok`] : []),
+				...(lane?.tokens ? [tr("coda.ui.view.tok", { arg0: String(formatNumber(lane.tokens)) })] : []),
 				shortDuration(this.now() - (lane?.startedAt ?? this.now())),
 			];
 			this.#push({
@@ -226,14 +227,14 @@ function RepairHead(props: { readonly repair: RepairState; readonly now: number 
 	if (repair.cost > 0) facts.push(`$${repair.cost.toFixed(3)}`);
 	return (
 		<row key="repair" role="omp.cleanse.head" align="center" gap="sm">
-			<spinner tone="accent" label="Repairing" />
+			<spinner tone="accent" label={tr("coda.ui.panel.repairing")} />
 			<meter
 				role="omp.cleanse.meter"
 				style="bar"
 				size="md"
 				value={total > 0 ? repair.finished / total : 0}
-				label={`${repair.finished}/${total} lanes`}
-				title={`${repair.finished} of ${total} repair lanes finished`}
+				label={tr("coda.ui.view.lanes", { arg0: String(repair.finished), arg1: String(total) })}
+				title={tr("coda.ui.view.ofRepairLanesFinished", { arg0: String(repair.finished), arg1: String(total) })}
 			/>
 			{facts.length > 0 && <text spans={[{ s: "muted", t: facts.join(" · ") }]} />}
 			<elapsed format="short" age={props.now - repair.startedAt} />
@@ -340,13 +341,13 @@ export function CleansePanel(props: CleansePanelProps): JSXNode {
 			{() => run.ending$() === "error" && <text key="error" wrap="word" spans={[{ s: "error", t: run.error$() }]} />}
 			{() => {
 				const end = ending();
-				if (!end) return <Hints nodeKey="footer" hints={[{ keys: interruptKbd(), label: "cancel /cleanse" }]} />;
+				if (!end) return <Hints nodeKey="footer" hints={[{ keys: interruptKbd(), label: tr("coda.ui.panel.cancelCleanse") }]} />;
 				return (
 					<row key="footer" align="center" gap="md" wrap>
 						<text
 							spans={[{ s: end.tone, t: `${currentTheme().symbols.symbol(`status.${end.tone}`)} ${end.label}` }]}
 						/>
-						<Hints hints={[{ keys: interruptKbd(), label: "dismiss" }]} />
+						<Hints hints={[{ keys: interruptKbd(), label: tr("coda.ui.panel.dismiss") }]} />
 					</row>
 				);
 			}}

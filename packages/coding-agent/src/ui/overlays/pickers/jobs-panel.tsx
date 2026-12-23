@@ -18,6 +18,7 @@
  * The terminal draws the list and the selected job's facts as plain rows
  * (look `omp.jobs.sheet`, `src/ui/styles/pickers/jobs.ts`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, computed, type JSXNode, type KeyEvent, signal, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatDuration } from "@oh-my-pi/pi-utils";
@@ -184,7 +185,7 @@ interface ShownOutput {
 function outputSources(detail: JobsPanelDetail | undefined, running: boolean): OutputSource[] {
 	const own: OutputSource = {
 		id: OWN_OUTPUT,
-		label: "Output",
+		label: tr("coda.ui.panel.output2"),
 		text: detail?.output ?? "",
 		open: running,
 		modified: detail?.outputModified,
@@ -192,7 +193,7 @@ function outputSources(detail: JobsPanelDetail | undefined, running: boolean): O
 	const streams = (detail?.streams ?? []).map((stream): OutputSource => ({
 		id: stream.id,
 		label: stream.kind === "file" ? stream.consumer : `${stream.producer} | ${stream.consumer}`,
-		detail: stream.kind === "file" ? `written by ${stream.producer}` : "pipe",
+		detail: stream.kind === "file" ? tr("coda.ui.view.writtenBy", { arg0: String(stream.producer) }) : "pipe",
 		text: stream.tail(),
 		open: stream.open,
 		modified: stream.modified || undefined,
@@ -387,10 +388,10 @@ export function JobsPanel(props: JobsPanelProps): JSXNode {
 				view().rows.length === 0 ? (
 					<col key="empty" role="omp.jobs.empty" align="center">
 						<icon name="jobs" />
-						<text role="omp.jobs.empty.title" text="No background jobs" />
+						<text role="omp.jobs.empty.title" text={tr("coda.ui.view.noBackgroundJobs")} />
 						<text
 							role="omp.jobs.empty.note"
-							text="Commands and subagent tasks started in the background show up here while they run."
+							text={tr("coda.ui.view.commandsAndSubagentTasksStartedInThe")}
 							wrap="word"
 						/>
 					</col>
@@ -430,13 +431,13 @@ export function JobsPanel(props: JobsPanelProps): JSXNode {
 						<text
 							key="summary"
 							role="omp.jobs.summary"
-							text={`${view().running} running · ${view().recent} recent`}
+							text={tr("coda.ui.view.runningRecent", { arg0: String(view().running), arg1: String(view().recent) })}
 							wrap="none"
 						/>
 					)
 				}
 				<spacer grow={1} />
-				<ActionButton id="close" label="Close" title="Close  esc" keys={["escape"]} />
+				<ActionButton id="close" label={tr("coda.ui.panel.close")} title={tr("coda.ui.panel.closeEsc")} keys={["escape"]} />
 			</row>
 		</col>
 	);
@@ -555,13 +556,13 @@ function JobDetail(props: {
 					role="omp.jobs.age"
 					age={age}
 					format="short"
-					title={running ? "Running for" : "Ran for"}
+					title={running ? tr("coda.ui.view.runningFor") : tr("coda.ui.view.ranFor")}
 					stopped={running ? undefined : age}
 				/>
 				<text role="omp.jobs.id" spans={[{ t: `${job.type} · ${job.id}`, s: "mono" }]} wrap="none" truncate="end" />
 				<spacer grow={1} />
 				{running && props.cancellable && (
-					<ActionButton id="cancel" label="Cancel job" title="Cancel job  x" tone="error" keys={["x"]} />
+					<ActionButton id="cancel" label={tr("coda.ui.panel.cancelJob")} title={tr("coda.ui.panel.cancelJobX")} tone="error" keys={["x"]} />
 				)}
 			</row>
 			{job.type === "task" && (
@@ -630,17 +631,17 @@ function JobOutput(props: { shown: ShownOutput; running: boolean; now: number })
 			: undefined;
 	const note =
 		source.text === undefined
-			? "Binary data"
+			? tr("coda.ui.view.binaryData")
 			: source.text === ""
 				? source.open
-					? "No output yet"
-					: "No output"
+					? tr("coda.ui.view.noOutputYet")
+					: tr("coda.ui.view.noOutput")
 				: undefined;
 	return (
 		<col key="out" role="omp.jobs.out" gap="sm">
 			<row key="source" role="omp.jobs.source" gap="sm" align="center">
 				{menu ? (
-					<menu key="sources" title="Output source" {...menu} />
+					<menu key="sources" title={tr("coda.ui.panel.outputSource")} {...menu} />
 				) : (
 					<text role="omp.jobs.label" text={source.label} />
 				)}
@@ -655,16 +656,16 @@ function JobOutput(props: { shown: ShownOutput; running: boolean; now: number })
 				)}
 				<spacer grow={1} />
 				{shown.pinned ? (
-					<QuietButton label="Follow live" act="follow" title="Show what the command writes now">
+					<QuietButton label={tr("coda.ui.panel.followLive")} act="follow" title={tr("coda.ui.panel.showWhatTheCommandWritesNow")}>
 						<row
 							key="follow"
 							role="omp.btn"
 							gap="xs"
 							align="center"
-							title="Show what the command writes now"
+							title={tr("coda.ui.panel.showWhatTheCommandWritesNow")}
 							actions={{ click: "follow" }}
 						>
-							<text text="Follow live" />
+							<text text={tr("coda.ui.panel.followLive")} />
 						</row>
 					</QuietButton>
 				) : (
@@ -672,8 +673,8 @@ function JobOutput(props: { shown: ShownOutput; running: boolean; now: number })
 						<text
 							key="follow"
 							role="omp.jobs.follow"
-							text="Following"
-							title="Shows what the command writes now; click a step of the command to show its output"
+							text={tr("coda.ui.view.following")}
+							title={tr("coda.ui.panel.showsWhatTheCommandWritesNowClick")}
 							wrap="none"
 							tone={flowing ? "pending" : undefined}
 						/>

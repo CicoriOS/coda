@@ -17,6 +17,7 @@
  * handled here; `tray.open`, `tray.stop`, `tray.dismiss` and `jobs.open` go
  * to {@link TrayModel.onAction}. A text terminal draws nothing.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { For, type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTrayMain, TspTrayStatus } from "@oh-my-pi/pi-wire";
@@ -233,7 +234,7 @@ function callSpans(doing: TrayDoing): TspSpan[] {
 
 /** `+42 −12`, or `failed`: what the finished call changed, or that it failed; empty for neither. */
 function outcomeSpans(doing: TrayDoing): TspSpan[] {
-	if (doing.callFailed) return [{ t: "failed", s: "error" }];
+	if (doing.callFailed) return [{ t: tr("coda.ui.panel.failed"), s: "error" }];
 	const spans: TspSpan[] = [];
 	if (doing.added > 0) spans.push({ t: `+${doing.added}`, s: "success mono" });
 	if (doing.removed > 0) {
@@ -398,22 +399,22 @@ function Button(props: {
 
 /** The closer look's actions: Open, Stop/Cancel while live or Dismiss once settled, then close. */
 function peekButtons(item: TrayItem): JSXNode[] {
-	const close = <Button nodeKey="close" text="" act="tray.peek=" icon="x" label="Close" />;
+	const close = <Button nodeKey="close" text="" act="tray.peek=" icon="x" label={tr("coda.ui.panel.close")} />;
 	if (item.item === "done") return [close];
 	const buttons: JSXNode[] = [];
 	if (item.item === "job" || item.openable)
-		buttons.push(<Button nodeKey="open" text="Open" act={`tray.open=${item.ref}`} keys={kbdKeys("enter")} />);
+		buttons.push(<Button nodeKey="open" text={tr("coda.ui.view.open")} act={`tray.open=${item.ref}`} keys={kbdKeys("enter")} />);
 	if (isLive(item.status)) {
 		buttons.push(
 			<Button
 				nodeKey="stop"
-				text={item.item === "agent" ? "Stop" : "Cancel"}
+				text={item.item === "agent" ? tr("coda.ui.view.stop") : tr("coda.ui.panel.cancel")}
 				act={`tray.stop=${item.ref}`}
 				tone="error"
 			/>,
 		);
 	} else {
-		buttons.push(<Button nodeKey="dismiss" text="Dismiss" act={`tray.dismiss=${item.ref}`} />);
+		buttons.push(<Button nodeKey="dismiss" text={tr("coda.ui.panel.dismiss2")} act={`tray.dismiss=${item.ref}`} />);
 	}
 	buttons.push(close);
 	return buttons;
@@ -490,7 +491,7 @@ function Peek(props: {
 				{item.entries.map(entry => (
 					<DoneEntry entry={entry} />
 				))}
-				{earlier > 0 && <text key="more" role="omp.tray.done.more" text={`+${earlier} earlier`} wrap="none" />}
+				{earlier > 0 && <text key="more" role="omp.tray.done.more" text={tr("coda.ui.view.earlier", { arg0: String(earlier) })} wrap="none" />}
 			</col>
 		);
 	}

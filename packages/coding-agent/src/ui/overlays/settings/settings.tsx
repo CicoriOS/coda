@@ -14,7 +14,7 @@
  * natively (a click places the caret; ⇧-arrows, ⌘A and drags select), its
  * edits arriving as `edit` events (`onSearchEdit`).
  */
-import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
+import { catalogText, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Accessor,
 	batch,
@@ -217,12 +217,20 @@ function searchText(item: Item): string {
 		.trim();
 }
 
+function groupTitle(group: string): string {
+	return catalogText("coda.settings.group." + group.replace(/[^a-zA-Z0-9]+/g, ""), group);
+}
+
+function enumTitle(value: string): string {
+	return catalogText("coda.settings.value." + value, value);
+}
+
 /** Width of the split layout's section sidebar, stable across pages. */
 function sidebarWidth(settings: SettingsHost): number {
 	let widest = 0;
 	for (const tab of SETTING_TABS)
 		for (const def of getSettingsForTab(settings.entries, tab))
-			if (def.group) widest = Math.max(widest, Bun.stringWidth(def.group));
+			if (def.group) widest = Math.max(widest, Bun.stringWidth(groupTitle(def.group)));
 	return Math.min(22, widest) + 4;
 }
 
@@ -337,7 +345,7 @@ export function SettingsWindow(props: {
 					return option ? [option.label] : [];
 				})
 			: [];
-		if (labels.length === 0) return def.ordered ? "default" : "none";
+		if (labels.length === 0) return tr(def.ordered ? "coda.settings.default" : "coda.settings.none");
 		return labels.join(def.ordered ? " → " : ", ");
 	};
 
@@ -357,6 +365,8 @@ export function SettingsWindow(props: {
 				const raw = submenuValue(def.path, value);
 				return submenuOptions(def).find(option => option.value === raw)?.label ?? raw;
 			}
+			case "enum":
+				return enumTitle(String(value ?? ""));
 			case "multiselect":
 				return multiValue(def, value);
 			case "text":
@@ -1073,6 +1083,7 @@ export function SettingsWindow(props: {
 	};
 
 	const pages = computed((): TspPrefsProps["pages"] => {
+		version();
 		const out: TspPrefsProps["pages"][number][] = SETTING_TABS.map(id => {
 			const changed = changedCount(id);
 			return { id, label: SETTINGS_PAGES[id].label, icon: id, changed: changed > 0 ? changed : undefined };
@@ -1088,7 +1099,7 @@ export function SettingsWindow(props: {
 			case "boolean":
 				return { k: "switch", on: value === true };
 			case "enum":
-				return { k: "choice", value: item.shown, options: def.values.map(v => ({ value: v, label: v })) };
+				return { k: "choice", value: item.shown, options: def.values.map(v => ({ value: v, label: enumTitle(v) })) };
 			case "submenu": {
 				const labels = numberSteps(def);
 				if (labels) {
@@ -1155,7 +1166,7 @@ export function SettingsWindow(props: {
 			if (!row) continue;
 			const group = item.def!.group ?? "General";
 			const slug = slugify(group);
-			const title = item.def!.group ?? tr("coda.settings.general");
+			const title = item.def!.group ? groupTitle(group) : tr("coda.settings.general");
 			const ref = item.page
 				? { id: `${item.page}/${slug}`, title, page: item.page }
 				: { id: slug, title };
@@ -1200,7 +1211,12 @@ export function SettingsWindow(props: {
 		const values: Record<string, string> = {};
 		const hints: Record<string, string> = {};
 		for (const item of rows()) {
-			values[item.id] = item.shown;
+			const def = item.def!;
+			// Keep raw values for cycling and persistence; localize only the displayed value.
+			if (def.type === "boolean") values[item.id] = tr(item.shown === "true" ? "coda.settings.on" : "coda.settings.off");
+			else if (def.type === "enum") values[item.id] = enumTitle(item.shown);
+			else if (def.type === "submenu") values[item.id] = submenuOptions(def).find(o => o.value === item.shown)?.label ?? item.shown;
+			else values[item.id] = item.shown;
 			if (item.description && item.description !== prefsLine(item.description)) hints[item.id] = item.description;
 		}
 		const headless: string[] = [];

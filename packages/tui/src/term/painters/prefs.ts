@@ -15,6 +15,7 @@
  * a role painter; such nodes are theirs to draw and drive (the widget leaves
  * them alone).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { TspPrefsControl, TspPrefsProps, TspPrefsRow } from "@oh-my-pi/pi-wire";
 import type { UiNode } from "../../node";
 import type { Theme } from "../../theme/contract";
@@ -162,7 +163,7 @@ export function selectList(
 	hover?: number,
 	column?: { readonly min: number; readonly max: number },
 ): { rows: string[]; first: number } {
-	if (options.length === 0) return { rows: [theme.fg("muted", "  No items")], first: 0 };
+	if (options.length === 0) return { rows: [theme.fg("muted", "  " + tr("coda.settings.empty"))], first: 0 };
 	const budget = Math.max(1, Math.min(options.length, max));
 	const cursor = theme.symbols.symbol("nav.cursor") || ">";
 	const overflow = options.length > budget;
@@ -203,7 +204,7 @@ export function selectList(
 		rows.push(row);
 	}
 	const out = scrolled(theme, rows, options.length, first, width, rows.length, "muted");
-	if (overflow) out.push(theme.fg("muted", truncate("  Type to search", Math.max(1, width - 2), "")));
+	if (overflow) out.push(theme.fg("muted", truncate("  " + tr("coda.settings.searchMore"), Math.max(1, width - 2), "")));
 	return { rows: out, first };
 }
 
@@ -228,7 +229,7 @@ function formField(
 	}
 	if (parts.preview) {
 		rows.push("");
-		rows.push(...wrap(theme.fg("muted", "Preview:"), width));
+		rows.push(...wrap(theme.fg("muted", tr("coda.settings.preview")), width));
 		rows.push(...parts.preview);
 	}
 	rows.push("");
@@ -390,7 +391,7 @@ function settingsList(
 	const rows = geometry.rows;
 	const searching = isSearching(props);
 	if (items.length === 0) {
-		rows.push(theme.fg("dim", searching ? "  No matching settings" : "  No settings available"));
+		rows.push(theme.fg("dim", "  " + tr(searching ? "coda.settings.noMatches" : "coda.settings.noSettings")));
 		return geometry;
 	}
 	const runs = prefsRuns(items, props);
@@ -545,7 +546,7 @@ function choiceEditor(
 		description: row.hint,
 		preview,
 		control: list.rows,
-		hint: `  ${caps("select.confirm")} to select · ${caps("select.cancel")} to go back`,
+		hint: "  " + tr("coda.settings.pick", { confirm: caps("select.confirm"), cancel: caps("select.cancel") }),
 	});
 	return {
 		rows: field.rows,
@@ -579,10 +580,10 @@ function multiEditor(
 		control.options.findIndex(candidate => candidate.value === option),
 	);
 	const list = selectList(theme, options, selected, width, MULTI_ROWS, hover);
-	const back = `${caps("select.cancel")} to go back`;
+	const back = tr("coda.settings.back", { key: caps("select.cancel") });
 	const hint = ordered
-		? `  Click to toggle · drag selected items to reorder · ←/→ move · 1-9 place · ${back}`
-		: `  Click/${caps("select.confirm")}/␣ to toggle · ${back}`;
+		? "  " + tr("coda.settings.order", { back })
+		: "  " + tr("coda.settings.toggle", { confirm: caps("select.confirm"), back });
 	const field = formField(theme, width, { label: row.label, description: row.hint, control: list.rows, hint });
 	return {
 		rows: field.rows,
@@ -605,7 +606,7 @@ function textEditor(
 		description: row.hint,
 		control: [inputLine(draft, cursor ?? draft.length, width)],
 		error,
-		hint: `  ${caps("select.confirm")} to save · ${caps("select.cancel")} to cancel · Clear field to unset`,
+		hint: "  " + tr("coda.settings.save", { confirm: caps("select.confirm"), cancel: caps("select.cancel") }),
 	});
 	return { rows: field.rows };
 }
@@ -622,13 +623,15 @@ function caps(action: WidgetAction): string {
 function footerHint(props: TspPrefsProps, term: PrefsTerm | undefined, runs: readonly PrefsRun[]): string {
 	if (term?.hint !== undefined) return term.hint;
 	const confirm = caps("select.confirm");
-	const close = `${caps("select.cancel")} to close`;
-	if (isSearching(props)) return `${confirm} to change · ⇥ to jump tabs · ${caps("select.cancel")} to exit search`;
-	if (term?.body) return `⇥ to switch tabs · ${close}`;
-	if (term?.sectionFocus)
-		return `${caps("select.up")}/${caps("select.down")} to jump sections · ⇥/${confirm} to settings · ←/→ to switch tabs · ${close}`;
-	const nav = runs.length >= 2 ? "⇥ to jump sections · ←/→ to switch tabs" : "⇥ to switch tabs";
-	return `${confirm}/␣ to change · ${nav} · Type to search · ${close}`;
+	const cancel = caps("select.cancel");
+	const close = tr("coda.settings.close", { key: cancel });
+	if (isSearching(props)) return tr("coda.settings.searchHint", { confirm, cancel });
+	if (term?.body) return tr("coda.settings.switch") + " · " + close;
+	if (term?.sectionFocus) {
+		return tr("coda.settings.sections", { up: caps("select.up"), down: caps("select.down"), confirm, close });
+	}
+	const nav = tr(runs.length >= 2 ? "coda.settings.navigate" : "coda.settings.switch");
+	return tr("coda.settings.change", { confirm, nav, close });
 }
 
 // ─── Page strip ─────────────────────────────────────────────────────────────
@@ -695,7 +698,7 @@ function paintWindow(node: UiNode, cx: PaintContext): Block {
 		nodeState(node, PREFS_TAB_HOVER, () => undefined as string | undefined)(),
 	);
 	const preview = previewNode && !searching ? cx.paint(previewNode, inner).rows : undefined;
-	const previewRows = preview ? ["", theme.fg("muted", "Preview:"), ...preview] : [];
+	const previewRows = preview ? ["", theme.fg("muted", tr("coda.settings.preview")), ...preview] : [];
 	const fixed = 1 + strip.rows.length + 1 + (searching ? 1 : 0) + 3;
 	const contentRows = Math.max(7, height - fixed - previewRows.length);
 	const maxVisible = Math.max(3, contentRows - 4);

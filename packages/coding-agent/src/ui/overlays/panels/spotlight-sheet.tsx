@@ -14,6 +14,7 @@
  * The terminal shows only the head line and how to close; the sheet is a
  * native glass overlay ({@link spotlightOverlay}).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { formatNumber, sanitizeText } from "@oh-my-pi/pi-utils";
 import {
@@ -119,14 +120,14 @@ export function spotlightOverlay(spotlight: SpotlightDetails): {
 	const saving = savingOf(spotlight);
 	const unseen = spotlight.holdout === true || spotlight.gated === true;
 	const saved = unseen
-		? `would save ${formatNumber(Math.max(0, saving))} toks`
+		? tr("coda.ui.view.wouldSaveToks", { arg0: String(formatNumber(Math.max(0, saving))) })
 		: saving >= 0
-			? `saved ${formatNumber(saving)} toks`
-			: `+${formatNumber(-saving)} toks`;
+			? tr("coda.ui.view.savedToks", { arg0: String(formatNumber(saving)) })
+			: tr("coda.ui.view.toks", { arg0: String(formatNumber(-saving)) });
 	const kept = spotlight.holdout
-		? "held out (the model saw the original) · "
+		? tr("coda.ui.view.heldOutTheModelSawTheOriginal")
 		: spotlight.gated
-			? "kept whole for editing (the model saw the original) · "
+			? tr("coda.ui.view.keptWholeForEditingTheModelSaw")
 			: "";
 	return {
 		role: "omp.overlay.spotlight",
@@ -152,7 +153,7 @@ function paramsOf(request: SpotlightRequestParams): Param[] {
 		{ name: "commands", values: request.commands, style: "mono" },
 		{ name: "source", values: [request.source], style: "mono" },
 		{ name: "probe", values: [request.probe], style: "mono" },
-		{ name: "model", values: [request.model, `${request.thinking} thinking`] },
+		{ name: "model", values: [request.model, tr("coda.ui.view.thinking", { arg0: String(request.thinking) })] },
 	];
 	return all.filter(param => param.values.some(value => sanitizeText(value).trim() !== ""));
 }
@@ -185,7 +186,7 @@ function RequestParams(props: { readonly request: SpotlightRequestParams; readon
 			<text
 				role="omp.spotlight.more"
 				actions={{ click: "params" }}
-				text={props.expanded ? "fewer ▾" : `${rest.map(p => p.name).join(", ")} ▸`}
+				text={props.expanded ? tr("coda.ui.view.fewer") : `${rest.map(p => p.name).join(", ")} ▸`}
 			/>
 		) : undefined;
 	return (
@@ -202,12 +203,12 @@ function RequestParams(props: { readonly request: SpotlightRequestParams; readon
 type LineClass = "a" | "s" | "n" | "c" | "hot" | "cut";
 
 const LEGEND: readonly { readonly cls: LineClass; readonly tone: TspTone; readonly label: string }[] = [
-	{ cls: "a", tone: "accent", label: "kept by score" },
-	{ cls: "s", tone: "neutral", label: "kept as structure" },
-	{ cls: "n", tone: "user", label: "named" },
-	{ cls: "c", tone: "info", label: "kept as context" },
-	{ cls: "hot", tone: "error", label: "cut though hot" },
-	{ cls: "cut", tone: "muted", label: "cut" },
+	{ cls: "a", tone: "accent", label: tr("coda.ui.panel.keptByScore") },
+	{ cls: "s", tone: "neutral", label: tr("coda.ui.panel.keptAsStructure") },
+	{ cls: "n", tone: "user", label: tr("coda.ui.panel.named") },
+	{ cls: "c", tone: "info", label: tr("coda.ui.panel.keptAsContext") },
+	{ cls: "hot", tone: "error", label: tr("coda.ui.panel.cutThoughHot") },
+	{ cls: "cut", tone: "muted", label: tr("coda.ui.panel.cut") },
 ];
 
 function classOf(original: SpotlightOriginal, i: number): LineClass | undefined {
@@ -228,8 +229,8 @@ function LegendKey(props: { readonly swatch: JSXNode; readonly label: string }):
 
 function rankFacts(rank: SpotlightRank): string {
 	return rank.budget !== undefined
-		? `budget ${thousands(rank.used ?? 0)} of ${thousands(rank.budget)} chars · cutoff ${two(rank.cutoff)}`
-		: `cutoff ${two(rank.cutoff)}`;
+		? tr("coda.ui.view.budgetOfCharsCutoff", { arg0: String(thousands(rank.used ?? 0)), arg1: String(thousands(rank.budget)), arg2: String(two(rank.cutoff)) })
+		: tr("coda.ui.view.cutoff", { arg0: String(two(rank.cutoff)) });
 }
 
 function Summary(props: {
@@ -330,7 +331,7 @@ function cutReason(original: SpotlightOriginal, window: SpotlightWindow, i: numb
 	const last = window.rank?.last;
 	if (reason === "b" && window.rank && last) {
 		const score = sum(partsOf(window.rank, last.line - 1));
-		return `cut by the budget: line ${window.start + last.line - 1} (${two(score)}) took the last ${thousands(last.chars)} chars`;
+		return tr("coda.ui.view.cutByTheBudgetLineTookThe", { arg0: String(window.start + last.line - 1), arg1: String(two(score)), arg2: String(thousands(last.chars)) });
 	}
 	return reason === undefined ? undefined : CUT_WHY[reason];
 }
@@ -345,12 +346,12 @@ function hotCard(sheet: Sheet, window: SpotlightWindow, i: number): TspPropNode 
 	if (window.path !== undefined) codeProps.path = window.path;
 	if (mark) codeProps.marks = [mark];
 	const children: TspPropNode[] = [
-		{ k: "text", p: { spans: [{ s: "muted", t: `line ${line} · the hottest line this fold hides` }] } },
+		{ k: "text", p: { spans: [{ s: "muted", t: tr("coda.ui.panel.lineTheHottestLineThisFoldHides", { arg0: String(line) }) }] } },
 		{ k: "code", p: codeProps },
 	];
 	if (window.rank) {
 		const parts = partsOf(window.rank, i - window.at);
-		const t = `${parts.map(two).join(" + ")} = ${two(sum(parts))} · cutoff ${two(window.rank.cutoff)}`;
+		const t = tr("coda.ui.view.cutoff2", { arg0: String(parts.map(two).join(" + ")), arg1: String(two(sum(parts))), arg2: String(two(window.rank.cutoff)) });
 		children.push({ k: "text", p: { spans: [{ s: "muted", t }] } });
 	}
 	if (why !== undefined) children.push({ k: "text", p: { spans: [{ s: "error", t: why }] } });
@@ -386,7 +387,7 @@ function foldOf(sheet: Sheet, window: SpotlightWindow, from: number, to: number)
 	};
 	if (hot < 0) return { ...fold, note };
 	const why = CUT_WHY[reasonOf(original.why, hot) ?? "-"];
-	note.push({ s: "error", t: ` · line ${lineNumber(window, hot)}${why ? ` ${why}` : ""}` });
+	note.push({ s: "error", t: tr("coda.ui.panel.line2", { arg0: String(lineNumber(window, hot)), arg1: String(why ? ` ${why}` : "") }) });
 	return { ...fold, note, tone: "error", hovercard: hotCard(sheet, window, hot) };
 }
 
@@ -448,9 +449,9 @@ function WindowSection(props: { readonly sheet: Sheet; readonly section: Section
 	const shown = section.end - section.from;
 	const clip =
 		shown === 0
-			? `not shown: past the first ${thousands(SPOTLIGHT_VIEW_LINES)} lines`
+			? tr("coda.ui.view.notShownPastTheFirstLines", { arg0: String(thousands(SPOTLIGHT_VIEW_LINES)) })
 			: shown < section.lines
-				? `${thousands(shown)} of ${thousands(section.lines)} lines shown`
+				? tr("coda.ui.view.ofLinesShown", { arg0: String(thousands(shown)), arg1: String(thousands(section.lines)) })
 				: undefined;
 	const hasHead = path !== undefined || clip !== undefined || rank !== undefined;
 	return (
@@ -479,7 +480,7 @@ function ShapingNotes(props: { readonly sheet: Sheet; readonly heldOut: boolean 
 	if (notes.length === 0) return null;
 	return (
 		<col role="omp.spotlight.notes" gap="xs">
-			<text spans={[{ s: "muted", t: props.heldOut ? "notes the model would have seen" : "notes the model saw" }]} />
+			<text spans={[{ s: "muted", t: props.heldOut ? tr("coda.ui.view.notesTheModelWouldHaveSeen") : tr("coda.ui.view.notesTheModelSaw") }]} />
 			{notes.map(note => (
 				<text spans={[{ s: "muted mono", t: note }]} />
 			))}
@@ -488,7 +489,7 @@ function ShapingNotes(props: { readonly sheet: Sheet; readonly heldOut: boolean 
 }
 
 function rankLabel(rank: SpotlightRank): string {
-	return rank.parts.length > 1 ? `row tint, left to right: ${rank.parts.join(" → ")}` : `row tint: ${rank.parts[0]}`;
+	return rank.parts.length > 1 ? tr("coda.ui.view.rowTintLeftToRight", { arg0: String(rank.parts.join(" → ")) }) : tr("coda.ui.view.rowTint", { arg0: String(rank.parts[0]) });
 }
 
 // ─── Sheet ──────────────────────────────────────────────────────────────────
@@ -545,7 +546,7 @@ export function SpotlightSheet(props: SpotlightSheetProps): JSXNode {
 					</row>
 				))}
 				<spacer grow={1} />
-				<ActionButton id="close" label="Close" title="Close  esc" keys={["escape"]} />
+				<ActionButton id="close" label={tr("coda.ui.panel.close")} title={tr("coda.ui.panel.closeEsc")} keys={["escape"]} />
 			</row>
 		</col>
 	);

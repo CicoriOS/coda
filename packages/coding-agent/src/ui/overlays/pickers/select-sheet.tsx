@@ -10,6 +10,7 @@
  * item, `close`/`cancel` cancels. Events addressed to any other keypath are
  * not the sheet's.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, read, type Reactive, signal } from "@oh-my-pi/pi-tui";
 import type { PickerTerm } from "@oh-my-pi/pi-tui/term/painters/picker";
 import type { TspPickerAction, TspPickerColumn, TspPickerItem, TspPickerProps } from "@oh-my-pi/pi-wire";
@@ -35,7 +36,7 @@ export function pickerAction(
 }
 
 /** The `Close` action every sheet ends its bar with, on the selector cancel key (`tui.select.cancel`). */
-export function closeAction(label = "Close"): TspPickerAction {
+export function closeAction(label = tr("coda.ui.panel.close")): TspPickerAction {
 	return pickerAction("close", label, cancelKbd(), { end: true });
 }
 
@@ -80,7 +81,7 @@ export function SelectSheet(props: SelectSheetProps): JSXNode {
 	);
 	const has = (id: string): boolean => items().some(item => item.id === id);
 	const actions = [
-		pickerAction("confirm", props.confirmLabel ?? "Select", confirmKbd(), { primary: true }),
+		pickerAction("confirm", props.confirmLabel ?? tr("coda.ui.view.select"), confirmKbd(), { primary: true }),
 		closeAction(),
 	];
 	return (

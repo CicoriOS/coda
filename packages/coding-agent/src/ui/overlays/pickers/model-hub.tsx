@@ -242,7 +242,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 			return {
 				label: [
 					{ s: "mono", t: modelLabel(strip.model) },
-					{ s: "muted", t: " limit " },
+					{ s: "muted", t: tr("coda.ui.panel.limit") },
 					{ s: "mono", t: strip.field.text },
 					{ s: "accent", t: "▏" },
 					{ s: notice.style, t: `  ${notice.text}` },
@@ -267,7 +267,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 			: [
 					{ s: "muted", t: tr("coda.roles.assign") + " " },
 					{ s: "mono", t: modelLabel(strip.item.model) },
-					{ s: "muted", t: " to" },
+					{ s: "muted", t: tr("coda.ui.panel.to") },
 				];
 	} else {
 		const info = hub.source.getRoleInfo(strip.role ?? "");
@@ -276,7 +276,7 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 			{ s: "strong", t: (info.tag ?? strip.role ?? "").toLowerCase() },
 			{ s: "muted", t: " · " },
 			{ s: "mono", t: modelLabel(strip.item.model) },
-			...(strip.kind === "scope" ? [{ s: "muted", t: " to" }] : []),
+			...(strip.kind === "scope" ? [{ s: "muted", t: tr("coda.ui.panel.to") }] : []),
 		];
 	}
 	return {
@@ -497,9 +497,9 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 			return [
 				{ s: "muted", t: tr("coda.roles.preset") + " " },
 				presets.active ? { s: "strong", t: presets.active } : { s: "muted", t: tr("coda.roles.custom") },
-				{ s: "muted", t: hub.scoped ? " · --models scope" : " · Cleared roles fall back to auto-selection" },
+				{ s: "muted", t: hub.scoped ? tr("coda.ui.view.modelsScope") : tr("coda.ui.view.clearedRolesFallBackToAutoSelection") },
 			];
-		if (hub.scoped) return "--models scope";
+		if (hub.scoped) return tr("coda.ui.view.modelsScope2");
 		if (rolesView) return tr("coda.roles.resetHint");
 		return undefined;
 	};

@@ -10,6 +10,7 @@
  * The terminal draws its own boxed sheet from the same model
  * (`styles/panels/btw-history-panel.ts`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplayLine, sanitizeDisplayText } from "../../../extensibility/inventory/display-text";
@@ -51,14 +52,14 @@ export function btwStatusSpans(status: BtwHistoryTurn["status"]): TspSpan[] | un
 		case "running":
 			return [
 				{ s: "accent", t: "●", fx: "pulse" },
-				{ s: "accent", t: " Answering" },
+				{ s: "accent", t: tr("coda.ui.panel.answering") },
 			];
 		case "cancelled":
-			return [{ s: "warning", t: "Cancelled" }];
+			return [{ s: "warning", t: tr("coda.ui.panel.cancelled") }];
 		case "error":
-			return [{ s: "error", t: "Failed" }];
+			return [{ s: "error", t: tr("coda.ui.panel.failed2") }];
 		case "interrupted":
-			return [{ s: "warning", t: "Interrupted" }];
+			return [{ s: "warning", t: tr("coda.ui.panel.interrupted") }];
 		case "complete":
 			return undefined;
 	}
@@ -95,7 +96,7 @@ function HistoryList(props: { readonly model: BtwHistoryModel }): JSXNode {
 				{model.records.map(record => {
 					const followUps = record.followUps?.length ?? 0;
 					const detail: TspSpan[] = [{ s: "mono", t: listStamp(record.createdAt, now) }];
-					if (followUps > 0) detail.push({ t: ` · ${followUps} follow-up${followUps === 1 ? "" : "s"}` });
+					if (followUps > 0) detail.push({ t: tr("coda.ui.panel.followUps", { arg0: String(followUps) }) });
 					// The topic is markdown: its `code` reads as mono, without the backticks.
 					const label = sanitizeDisplayLine(topicLabel(record))
 						.split(/`([^`]+)`/)
@@ -128,7 +129,7 @@ function Turn(props: {
 		index === 0
 			? [{ t: DATE_FORMAT.format(turn.createdAt) }]
 			: [
-					{ t: "Follow-up · " },
+					{ t: tr("coda.ui.panel.followUp") },
 					{
 						t: (sameLocalDay(turn.createdAt, props.topicCreatedAt) ? TIME_FORMAT : DATE_FORMAT).format(
 							turn.createdAt,
@@ -146,7 +147,7 @@ function Turn(props: {
 		) : turn.answer.trim() ? (
 			<md text={sanitizeDisplayText(turn.answer)} stream={stream} />
 		) : (
-			<text role="omp.btw.pending" spans={[{ s: "dim", t: stream ? "Thinking…" : "No answer text." }]} />
+			<text role="omp.btw.pending" spans={[{ s: "dim", t: stream ? tr("coda.ui.panel.thinking") : tr("coda.ui.panel.noAnswerText") }]} />
 		);
 	}
 	return (
@@ -162,7 +163,7 @@ function Turn(props: {
 				<text role="omp.btw.error" spans={[{ s: "error", t: sanitizeErrorLine(turn.error) }]} wrap="word" />
 			)}
 			{turn.status === "interrupted" && (
-				<text role="omp.btw.note" spans={[{ s: "muted", t: "Not resumed in this view." }]} />
+				<text role="omp.btw.note" spans={[{ s: "muted", t: tr("coda.ui.panel.notResumedInThisView") }]} />
 			)}
 		</col>
 	);
@@ -175,7 +176,7 @@ function Composer(props: { readonly model: BtwHistoryModel; readonly composer: F
 			<input
 				text={composer.draft.text}
 				cursor={composer.draft.cursor}
-				placeholder="Ask about this answer…"
+				placeholder={tr("coda.ui.panel.askAboutThisAnswer")}
 				prompt="Follow up: "
 				sendable={false}
 				onEdit={event => {
@@ -218,9 +219,9 @@ function Actions(props: { readonly model: BtwHistoryModel; readonly record: BtwH
 		return (
 			<row key="actions" role="omp.actions" align="center" gap="sm">
 				<spacer grow={1} />
-				<Button label="Cancel" act="discard" shortcut={cancelKey} />
+				<Button label={tr("coda.ui.panel.cancel")} act="discard" shortcut={cancelKey} />
 				<Button
-					label={model.followUpPending ? "Sending…" : "Send"}
+					label={model.followUpPending ? tr("coda.ui.view.sending") : tr("coda.ui.view.send")}
 					act="send"
 					shortcut={actionKeyId("tui.input.submit", "enter")}
 					accent
@@ -233,17 +234,17 @@ function Actions(props: { readonly model: BtwHistoryModel; readonly record: BtwH
 	const copied = record !== undefined && model.isCopied(record);
 	return (
 		<row key="actions" role="omp.actions" align="center" gap="sm">
-			{running && <Button label="Stop answer" act="stop" shortcut={hides ? "x" : cancelKey} />}
-			{model.canInject(record) && <Button label="Inject into main" act="inject" shortcut={model.injectKey} />}
-			{model.canBranch(record) && <Button label="Branch to chat" act="branch" shortcut="b" />}
+			{running && <Button label={tr("coda.ui.panel.stopAnswer")} act="stop" shortcut={hides ? "x" : cancelKey} />}
+			{model.canInject(record) && <Button label={tr("coda.ui.panel.injectIntoMain")} act="inject" shortcut={model.injectKey} />}
+			{model.canBranch(record) && <Button label={tr("coda.ui.panel.branchToChat")} act="branch" shortcut="b" />}
 			{model.canCopy(record) && [
-				<Button label={copied ? "Copy again" : "Copy answer"} act="copy-answer" shortcut="c" />,
-				copied && <text role="omp.btw.copied" spans={[{ s: "success", t: "✓ Copied" }]} />,
+				<Button label={copied ? tr("coda.ui.view.copyAgain") : tr("coda.ui.panel.copyAnswer")} act="copy-answer" shortcut="c" />,
+				copied && <text role="omp.btw.copied" spans={[{ s: "success", t: tr("coda.ui.panel.copied") }]} />,
 			]}
 			<spacer grow={1} />
 			{/* Clicking Close always dismisses; its tooltip names Esc only where Esc does too. */}
-			<Button label="Close" act="close" shortcut={running && !hides ? undefined : cancelKey} />
-			{model.canFollowUp(record) && <Button label="Follow up" act="follow-up" shortcut="f" accent />}
+			<Button label={tr("coda.ui.panel.close")} act="close" shortcut={running && !hides ? undefined : cancelKey} />
+			{model.canFollowUp(record) && <Button label={tr("coda.ui.panel.followUp2")} act="follow-up" shortcut="f" accent />}
 		</row>
 	);
 }
@@ -285,13 +286,13 @@ export function BtwHistoryPanel(props: { readonly model: BtwHistoryModel }): JSX
 						</row>
 					) : (
 						<col key="empty" role="omp.btw.empty" align="center" gap="sm">
-							<text role="omp.btw.empty.title" text="No side questions yet" />
+							<text role="omp.btw.empty.title" text={tr("coda.ui.view.noSideQuestionsYet")} />
 							<text
 								role="omp.btw.empty.hint"
 								spans={[
-									{ t: "Ask one with " },
+									{ t: tr("coda.ui.panel.askOneWith") },
 									{ s: "code", t: "/btw <question>" },
-									{ t: ". The answer stays out of the main conversation." },
+									{ t: tr("coda.ui.panel.theAnswerStaysOutOfTheMain") },
 								]}
 								wrap="word"
 							/>

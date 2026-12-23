@@ -231,14 +231,14 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "gear",
 		get description() { return t("coda.cmd.modes.setup"); },
 		allowArgs: true,
-		subcommands: [{ name: "providers", description: "Configure sign-in and web search providers" }],
+		subcommands: [{ name: "providers", get description() { return t("coda.ui.slash.configureSignInAndWebSearchProviders"); } }],
 		handleTui: async (command, runtime) => {
 			const args = command.args.trim().toLowerCase();
 			const opensProviders = args === "" || args === "providers";
 			if (opensProviders) {
 				await runtime.ctx.showProviderSetup();
 			} else {
-				runtime.ctx.showWarning(`Usage: /${command.name} [providers]`);
+				runtime.ctx.showWarning(t("coda.ui.slash.usageProviders", { arg0: String(command.name) }));
 			}
 			clearSubmittedText(runtime);
 		},
@@ -298,12 +298,12 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "goal",
 		get description() { return t("coda.cmd.modes.goal"); },
 		subcommands: [
-			{ name: "set", description: "Set or replace the goal", usage: "<objective>" },
-			{ name: "show", description: "Show current goal details" },
-			{ name: "pause", description: "Pause the current goal" },
-			{ name: "resume", description: "Resume a paused goal" },
-			{ name: "drop", description: "Drop the current goal" },
-			{ name: "budget", description: "Adjust the token budget", usage: "<N|off>" },
+			{ name: "set", get description() { return t("coda.ui.slash.setOrReplaceTheGoal"); }, usage: "<objective>" },
+			{ name: "show", get description() { return t("coda.ui.slash.showCurrentGoalDetails"); } },
+			{ name: "pause", get description() { return t("coda.ui.slash.pauseTheCurrentGoal"); } },
+			{ name: "resume", get description() { return t("coda.ui.slash.resumeAPausedGoal"); } },
+			{ name: "drop", get description() { return t("coda.ui.slash.dropTheCurrentGoal"); } },
+			{ name: "budget", get description() { return t("coda.ui.slash.adjustTheTokenBudget"); }, usage: "<N|off>" },
 		],
 		inlineHint: "[objective]",
 		allowArgs: true,
@@ -459,7 +459,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			const resolved = resolveSessionModelSelector(selector, runtime.ctx.session, runtime.ctx.settings);
 			if (!resolved.model) {
-				runtime.ctx.showError(`Unknown model: ${selector}`);
+				runtime.ctx.showError(t("coda.ui.slash.unknownModel", { arg0: String(selector) }));
 				return;
 			}
 			if (resolved.warning) runtime.ctx.showStatus(resolved.warning);
@@ -473,10 +473,10 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Toggle fast mode",
 		acpInputHint: "[on|ultra|off|status]",
 		subcommands: [
-			{ name: "on", description: "Enable fast mode (priority tier)" },
-			{ name: "ultra", description: "Enable Ultrafast (OpenAI API, or Codex and relay models that offer it)" },
-			{ name: "off", description: "Disable fast mode" },
-			{ name: "status", description: "Show fast mode status" },
+			{ name: "on", get description() { return t("coda.ui.slash.enableFastModePriorityTier"); } },
+			{ name: "ultra", get description() { return t("coda.ui.slash.enableUltrafastOpenAIAPIOrCodexAnd"); } },
+			{ name: "off", get description() { return t("coda.ui.slash.disableFastMode"); } },
+			{ name: "status", get description() { return t("coda.ui.slash.showFastModeStatus"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => t("coda.cmd.state.fast", { value: runtime.ctx.session.isUltrafastModeEnabled() ? t("coda.cmd.ultra") : runtime.ctx.session.isFastModeEnabled() ? t("coda.cmd.on") : t("coda.cmd.off") }),
@@ -500,9 +500,9 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Toggle slow mode",
 		acpInputHint: "[on|off|status]",
 		subcommands: [
-			{ name: "on", description: "Flex tier" },
-			{ name: "off", description: "Standard service" },
-			{ name: "status", description: "Show slow mode status" },
+			{ name: "on", get description() { return t("coda.ui.slash.flexTier"); } },
+			{ name: "off", get description() { return t("coda.ui.slash.standardService"); } },
+			{ name: "status", get description() { return t("coda.ui.slash.showSlowModeStatus"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
@@ -527,9 +527,9 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Toggle skill listing",
 		acpInputHint: "[on|off|status]",
 		subcommands: [
-			{ name: "on", description: "List skills in the prompt for this session" },
-			{ name: "off", description: "Omit the skills listing for this session" },
-			{ name: "status", description: "Show skill listing status" },
+			{ name: "on", get description() { return t("coda.ui.slash.listSkillsInThePromptForThis"); } },
+			{ name: "off", get description() { return t("coda.ui.slash.omitTheSkillsListingForThisSession"); } },
+			{ name: "status", get description() { return t("coda.ui.slash.showSkillListingStatus"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
@@ -557,7 +557,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handleTui: async (command, runtime) => {
 			const arg = command.args.trim().toLowerCase();
 			if (arg === "status") {
-				runtime.ctx.showStatus(`Skill listing: ${cfgSkillful.get(runtime.ctx.session.settings) ? "on" : "off"}.`);
+				runtime.ctx.showStatus(t("coda.ui.slash.skillListing", { arg0: String(cfgSkillful.get(runtime.ctx.session.settings) ? t("coda.ui.panel.on") : t("coda.ui.panel.off")) }));
 				clearSubmittedText(runtime);
 				return;
 			}
@@ -568,11 +568,11 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 						: arg === "off"
 							? await runtime.ctx.session.setSkillful(false)
 							: await runtime.ctx.session.toggleSkillful();
-				runtime.ctx.showStatus(`Skill listing ${enabled ? "enabled" : "disabled"} for this session.`);
+				runtime.ctx.showStatus(t("coda.ui.slash.skillListingForThisSession", { arg0: String(enabled ? t("coda.ui.state.enabled") : t("coda.ui.state.disabled")) }));
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus("Usage: /skillful [on|off|status]");
+			runtime.ctx.showStatus(t("coda.ui.slash.usageSkillfulOnOffStatus"));
 			clearSubmittedText(runtime);
 		},
 	},
@@ -583,9 +583,9 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Toggle extended context",
 		acpInputHint: "[on|off|status]",
 		subcommands: [
-			{ name: "on", description: "Enable larger context windows" },
-			{ name: "off", description: "Use default or standard-pricing context windows" },
-			{ name: "status", description: "Show extended context status" },
+			{ name: "on", get description() { return t("coda.ui.slash.enableLargerContextWindows"); } },
+			{ name: "off", get description() { return t("coda.ui.slash.useDefaultOrStandardPricingContextWindows"); } },
+			{ name: "status", get description() { return t("coda.ui.slash.showExtendedContextStatus"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
@@ -610,9 +610,9 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Toggle computer use",
 		acpInputHint: "[on|off|status]",
 		subcommands: [
-			{ name: "on", description: "Enable computer use for this session" },
-			{ name: "off", description: "Disable computer use for this session" },
-			{ name: "status", description: "Show computer use status" },
+			{ name: "on", get description() { return t("coda.ui.slash.enableComputerUseForThisSession"); } },
+			{ name: "off", get description() { return t("coda.ui.slash.disableComputerUseForThisSession"); } },
+			{ name: "status", get description() { return t("coda.ui.slash.showComputerUseStatus"); } },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
@@ -644,7 +644,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus("Usage: /computer [on|off|status]");
+			runtime.ctx.showStatus(t("coda.ui.slash.usageComputerOnOffStatus"));
 			clearSubmittedText(runtime);
 		},
 	},
@@ -695,7 +695,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				get description() { return t("coda.cmd.modes.restart"); },
 				usage: "[from] [into]",
 			},
-			{ name: "off", description: "Cancel this session's handoff without changing the active model" },
+			{ name: "off", get description() { return t("coda.ui.slash.cancelThisSessionSHandoffWithoutChanging"); } },
 		],
 		handle: async (command, runtime) => {
 			const [verb, ...rest] = command.args.trim().split(/\s+/).filter(Boolean);
@@ -765,10 +765,10 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpInputHint: "[list|save|switch|delete] [name]",
 		inlineHint: "[save|switch|delete|list] [name]",
 		subcommands: [
-			{ name: "list", description: "List saved presets" },
-			{ name: "save", description: "Save the current role models and thinking level", usage: "<name>" },
-			{ name: "switch", description: "Apply a saved preset", usage: "<name>" },
-			{ name: "delete", description: "Delete a saved preset", usage: "<name>" },
+			{ name: "list", get description() { return t("coda.ui.slash.listSavedPresets"); } },
+			{ name: "save", get description() { return t("coda.ui.slash.saveTheCurrentRoleModelsAndThinking"); }, usage: "<name>" },
+			{ name: "switch", get description() { return t("coda.ui.slash.applyASavedPreset"); }, usage: "<name>" },
+			{ name: "delete", get description() { return t("coda.ui.slash.deleteASavedPreset"); }, usage: "<name>" },
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -857,7 +857,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			// thinking_level_changed refreshes the status line and editor border.
 			session.setThinkingLevel(resolved.level);
-			ctx.showStatus(`Thinking set to ${resolved.level}.`);
+			ctx.showStatus(t("coda.ui.slash.thinkingSetTo", { arg0: String(resolved.level) }));
 		},
 	},
 ];
@@ -887,10 +887,10 @@ async function runPresetsCommand(
 			return { message: names.length > 0 ? `Model presets: ${names.join(", ")}` : NO_PRESETS_MESSAGE };
 		}
 		case "save": {
-			if (!name) return { message: "Usage: /modelpreset save <name>", usage: true };
+			if (!name) return { message: t("coda.ui.slash.usageModelpresetSaveName"), usage: true };
 			if (!isValidModelPresetName(name)) {
 				return {
-					message: `Invalid preset name "${name}": use a letter, then letters, digits, - or _`,
+					message: t("coda.ui.slash.invalidPresetNameUseALetterThen", { arg0: String(name) }),
 					usage: true,
 				};
 			}
@@ -898,7 +898,7 @@ async function runPresetsCommand(
 			return { message: modelPresetSavedMessage(settings, name), changedConfig: true };
 		}
 		case "switch": {
-			if (!name) return { message: "Usage: /modelpreset switch <name>", usage: true };
+			if (!name) return { message: t("coda.ui.slash.usageModelpresetSwitchName"), usage: true };
 			const result = await applyModelPreset(settings, session, name);
 			const message = formatModelPresetSwitch(name, result);
 			const wroteRoles = result.kind === "switched" || result.kind === "failed";
@@ -910,16 +910,16 @@ async function runPresetsCommand(
 			};
 		}
 		case "delete": {
-			if (!name) return { message: "Usage: /modelpreset delete <name>", usage: true };
+			if (!name) return { message: t("coda.ui.slash.usageModelpresetDeleteName"), usage: true };
 			const result = deleteModelPreset(settings, name);
-			if (result === "deleted") return { message: `Deleted model preset "${name}"`, changedConfig: true };
+			if (result === "deleted") return { message: t("coda.ui.slash.deletedModelPreset", { arg0: String(name) }), changedConfig: true };
 			if (result === "project") {
 				return {
-					message: `Preset "${name}" is defined by a project or --config file; remove it there`,
+					message: t("coda.ui.slash.presetIsDefinedByAProjectOr", { arg0: String(name) }),
 					failed: true,
 				};
 			}
-			return { message: `Preset not found: ${name}`, failed: true };
+			return { message: t("coda.ui.slash.presetNotFound", { arg0: String(name) }), failed: true };
 		}
 		default:
 			return { message: PRESETS_USAGE, usage: true };

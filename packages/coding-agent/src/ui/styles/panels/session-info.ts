@@ -4,6 +4,7 @@
  * it overflows), a rule, and the key hint. The box takes at most the
  * terminal's rows.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { padTo, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { bindingGlyph, boxRows, selectNavGlyphs, termOf } from "./common";
@@ -42,11 +43,11 @@ defineRolePainter("col", "omp.info", (node, cx): Block => {
 	const box = theme.symbols.box;
 	const rows = boxRows(
 		theme,
-		"Session Info",
+		tr("coda.ui.view.sessionInfo"),
 		[
 			...body,
 			"\u0000",
-			theme.fg("dim", `${selectNavGlyphs()} scroll · ${bindingGlyph("tui.select.cancel", "escape")} close`),
+			theme.fg("dim", tr("coda.ui.view.scrollClose", { arg0: String(selectNavGlyphs()), arg1: String(bindingGlyph("tui.select.cancel", "escape")) })),
 		],
 		cx.width,
 	);

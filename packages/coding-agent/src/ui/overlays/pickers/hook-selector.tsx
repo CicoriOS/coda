@@ -14,6 +14,7 @@
  * a pointer pick on the list or Enter selects. A countdown restarts on every
  * key or pick and selects the highlighted option when it runs out.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	batch,
 	computed,
@@ -323,8 +324,8 @@ export function HookSelector(props: HookSelectorProps): JSXNode {
 					selected={selected}
 					current={props.selectionMarker === "checkbox" ? [...checked].map(String) : undefined}
 					total={options.length}
-					empty="No matching options"
-					actions={[pickerAction("confirm", "Select", confirmKbd(), { primary: true }), closeAction()]}
+					empty={tr("coda.ui.panel.noMatchingOptions")}
+					actions={[pickerAction("confirm", tr("coda.ui.view.select"), confirmKbd(), { primary: true }), closeAction()]}
 					term={term}
 					onSelect={id => focus(id, false)}
 					onActivate={id => focus(id, true)}
@@ -389,7 +390,7 @@ export function HookSelector(props: HookSelectorProps): JSXNode {
 				key="list"
 				selected={listSelected}
 				filter={() => search().text.trim() || undefined}
-				empty="No matching options"
+				empty={tr("coda.ui.panel.noMatchingOptions")}
 				max={{ lines: maxVisible }}
 				// A pointer pick on the card's list does what highlighting the option and pressing Enter does.
 				onSelect={id => focus(id, true)}
@@ -399,7 +400,7 @@ export function HookSelector(props: HookSelectorProps): JSXNode {
 			</list>
 			{() =>
 				search().text ? (
-					<text key="search" spans={[{ t: "Search: ", s: "dim" }, { t: search().text }]} wrap="none" />
+					<text key="search" spans={[{ t: tr("coda.ui.panel.search2"), s: "dim" }, { t: search().text }]} wrap="none" />
 				) : null
 			}
 			{props.helpText !== undefined ? (

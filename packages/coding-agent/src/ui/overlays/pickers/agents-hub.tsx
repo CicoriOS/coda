@@ -15,6 +15,7 @@
  * the selected agent's summary pinned under it (or the browser / the create
  * flow), and the footer's hints or chip strip.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { computed, type JSXNode, type KeyEvent, signal, type UiEvent, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
@@ -248,7 +249,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	let promptCollapsed = true;
 
 	const browser = new ModelBrowserState(deps.browserSource, {
-		emptyText: () => "  No models available — configure a provider in /models first.",
+		emptyText: () => tr("coda.ui.view.noModelsAvailableConfigureAProviderIn"),
 	});
 	browser.setShowProvider(true);
 
@@ -260,7 +261,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const counts: Record<AgentSource, number> = { project: 0, user: 0, bundled: 0 };
 		for (const agent of allAgents) counts[agent.source]++;
 		const out: AgentsSidebarEntry[] = [
-			{ id: "all", kind: "all", label: "All agents", annotation: String(allAgents.length) },
+			{ id: "all", kind: "all", label: tr("coda.ui.panel.allAgents"), annotation: String(allAgents.length) },
 		];
 		const sources = SOURCES.filter(source => counts[source] > 0);
 		if (sources.length > 0) {
@@ -273,7 +274,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 					annotation: String(counts[source]),
 				});
 		}
-		out.push({ id: "sep:actions", kind: "separator", label: "" }, { id: "new", kind: "new", label: "New agent" });
+		out.push({ id: "sep:actions", kind: "separator", label: "" }, { id: "new", kind: "new", label: tr("coda.ui.panel.newAgent") });
 		return out;
 	};
 	let sidebar = entries();
@@ -376,8 +377,8 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const describeProperty = (agent: HubAgent, property: PropertyKind): string => {
 		if (property === "model") {
 			const { patterns, resolved } = modelFor(agent);
-			const base = agent.overrideModel ?? (patterns || "session model");
-			return `${agent.name} model: ${base}${resolved ? ` → ${resolved}` : ""}`;
+			const base = agent.overrideModel ?? (patterns || tr("coda.ui.view.sessionModel"));
+			return tr("coda.ui.view.model", { arg0: String(agent.name), arg1: String(base), arg2: String(resolved ? ` → ${resolved}` : "") });
 		}
 		const pattern =
 			property === "prewalk" ? deps.effectivePrewalkPattern(agent) : deps.effectiveAdvisorPattern(agent);
@@ -429,16 +430,16 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const openPropertyStrip = (agent: HubAgent, property: PropertyKind): void => {
 		const chips: StripChip[] = [];
 		if (property === "model") {
-			chips.push({ label: "pick model…", action: { kind: "pick", property } });
-			chips.push({ label: "pattern…", action: { kind: "pattern", property } });
+			chips.push({ label: tr("coda.ui.panel.pickModel"), action: { kind: "pick", property } });
+			chips.push({ label: tr("coda.ui.panel.pattern"), action: { kind: "pattern", property } });
 			if (agent.overrideModel)
-				chips.push({ label: "clear override", action: { kind: "set", property, value: undefined } });
+				chips.push({ label: tr("coda.ui.panel.clearOverride"), action: { kind: "set", property, value: undefined } });
 		} else {
-			chips.push({ label: "agent default", action: { kind: "set", property, value: undefined } });
-			chips.push({ label: "on", action: { kind: "set", property, value: "on" } });
-			chips.push({ label: "off", action: { kind: "set", property, value: "off" } });
-			chips.push({ label: "pick model…", action: { kind: "pick", property } });
-			chips.push({ label: "pattern…", action: { kind: "pattern", property } });
+			chips.push({ label: tr("coda.ui.panel.agentDefault"), action: { kind: "set", property, value: undefined } });
+			chips.push({ label: tr("coda.ui.panel.on"), action: { kind: "set", property, value: "on" } });
+			chips.push({ label: tr("coda.ui.panel.off"), action: { kind: "set", property, value: "off" } });
+			chips.push({ label: tr("coda.ui.panel.pickModel"), action: { kind: "pick", property } });
+			chips.push({ label: tr("coda.ui.panel.pattern"), action: { kind: "pattern", property } });
 		}
 		strip = { kind: "chips", agent, property, chips, index: 0 };
 	};
@@ -529,7 +530,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const generate = async (raw: string): Promise<void> => {
 		const description = raw.trim();
 		if (!description) {
-			createError = "Description is required.";
+			createError = tr("coda.ui.view.descriptionIsRequired");
 			touch();
 			return;
 		}
@@ -558,7 +559,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (!draft) return;
 		const filePath = await deps.saveAgent(createScope, draft);
 		clearCreate();
-		notice = `Created agent ${draft.identifier} at ${shortenPath(filePath)}`;
+		notice = tr("coda.ui.view.createdAgentAt", { arg0: String(draft.identifier), arg1: String(shortenPath(filePath)) });
 		await reload();
 	};
 
@@ -830,7 +831,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const chipLabel = (agent: HubAgent, chip: StripChip): string => {
 		const action = chip.action;
-		if (action.kind === "toggle") return agent.disabled ? "Enable" : "Disable";
+		if (action.kind === "toggle") return agent.disabled ? tr("coda.ui.view.enable2") : tr("coda.ui.view.disable");
 		if (action.kind === "property") return `${action.property}: ${propertySummary(agent, action.property)}`;
 		return chip.label;
 	};
@@ -866,7 +867,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	};
 
 	const pickerItem = (row: ListRow): TspPickerItem => {
-		if (row.kind === "new") return { id: NEW_ROW, label: "New agent…", icon: "plus", tone: "muted" };
+		if (row.kind === "new") return { id: NEW_ROW, label: tr("coda.ui.panel.newAgent2"), icon: "plus", tone: "muted" };
 		const agent = row.agent;
 		const prewalk = deps.effectivePrewalkPattern(agent);
 		const advisor = deps.effectiveAdvisorPattern(agent);
@@ -876,7 +877,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			mono: true,
 			detail: sanitizeDisplaySingleLine(agent.description),
 			dot: agent.disabled ? "muted" : "success",
-			disabled: agent.disabled ? "Disabled · space to enable" : undefined,
+			disabled: agent.disabled ? tr("coda.ui.view.disabledSpaceToEnable") : undefined,
 			facts: {
 				model: agent.overrideModel ? agent.overrideModel : [span("auto", "dim")],
 				prewalk: prewalk ?? [span("off", "dim")],
@@ -891,43 +892,43 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const counts: Record<AgentSource, number> = { project: 0, user: 0, bundled: 0 };
 		for (const agent of allAgents) counts[agent.source]++;
 		const scopes: TspPickerScope[] = [
-			{ id: "all", label: "All agents", icon: "users", count: allAgents.length },
+			{ id: "all", label: tr("coda.ui.panel.allAgents"), icon: "users", count: allAgents.length },
 			...SOURCES.map((source): TspPickerScope => ({
 				id: `source:${source}`,
 				label: SOURCE_LABEL[source],
 				icon: SOURCE_ICON[source],
 				count: counts[source],
 				group: "Source",
-				disabled: counts[source] === 0 ? `No ${source} agents` : undefined,
+				disabled: counts[source] === 0 ? tr("coda.ui.view.noAgents", { arg0: String(source) }) : undefined,
 			})),
 		];
 		const entry = activeEntry();
 		const source = entrySource(entry);
 		const chips = strip?.kind === "chips" ? strip : null;
 		const agent = selectedAgent();
-		const noAgent = agent ? undefined : "Select an agent";
+		const noAgent = agent ? undefined : tr("coda.ui.view.selectAnAgent");
 		const actions: TspPickerAction[] = chips
 			? [
-					{ id: "apply", label: chips.property ? "Apply" : "Open", keys: confirmKbd(), primary: true },
-					{ id: "back", label: chips.property ? "Back" : "Cancel", keys: pickerKeys(cancelKbd()), end: true },
+					{ id: "apply", label: chips.property ? tr("coda.ui.view.apply") : tr("coda.ui.view.open"), keys: confirmKbd(), primary: true },
+					{ id: "back", label: chips.property ? tr("coda.ui.panel.back2") : tr("coda.ui.panel.cancel"), keys: pickerKeys(cancelKbd()), end: true },
 				]
 			: [
-					{ id: "configure", label: agent ? "Configure" : "Create", keys: confirmKbd(), primary: true },
+					{ id: "configure", label: agent ? tr("coda.ui.view.configure") : tr("coda.ui.view.create"), keys: confirmKbd(), primary: true },
 					{
 						id: "toggle",
-						label: "Toggle",
+						label: tr("coda.ui.panel.toggle"),
 						keys: ["space"],
 						on: agent ? !agent.disabled : undefined,
 						disabled: noAgent,
 					},
-					{ id: "model", label: "Model", disabled: noAgent },
-					{ id: "new", label: "New agent" },
-					{ id: "reload", label: "Reload", keys: ["ctrl", "r"] },
+					{ id: "model", label: tr("coda.ui.panel.model2"), disabled: noAgent },
+					{ id: "new", label: tr("coda.ui.panel.newAgent") },
+					{ id: "reload", label: tr("coda.ui.panel.reload"), keys: ["ctrl", "r"] },
 					closeAction(),
 				];
 		const selected = rows[rowIndex];
 		return {
-			title: "Agents",
+			title: tr("coda.ui.panel.agents"),
 			subtitle: notice ?? undefined,
 			icon: "users",
 			noun: "agents",
@@ -936,7 +937,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			preview: "side",
 			query: search.text,
 			cursor: search.cursor,
-			placeholder: "Search agents…",
+			placeholder: tr("coda.ui.panel.searchAgents"),
 			scopes,
 			scope: source ? entry.id : "all",
 			columns: source ? AGENT_COLUMNS : [...AGENT_COLUMNS, SOURCE_COLUMN],
@@ -966,8 +967,8 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (!row) return [];
 		if (row.kind === "new")
 			return [
-				<text text="New agent" role="omp.picker.title" />,
-				<md text="Describe what the agent should do; the architect drafts its name, when to use it and its system prompt." />,
+				<text text={tr("coda.ui.panel.newAgent")} role="omp.picker.title" />,
+				<md text={tr("coda.ui.view.describeWhatTheAgentShouldDoThe")} />,
 			];
 		const agent = row.agent;
 		const { patterns, resolved } = modelFor(agent);
@@ -1002,13 +1003,13 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const statusSpans = (): TspSpan[] => {
 		if (loadError) return [span(loadError, "error")];
 		if (assigning) {
-			const what = assigning.property === "model" ? "model override" : `${assigning.property} model`;
+			const what = assigning.property === "model" ? tr("coda.ui.view.modelOverride") : tr("coda.ui.view.model2", { arg0: String(assigning.property) });
 			return [span(`Picking ${what} for `, "accent"), span(assigning.agent.name, "accent strong")];
 		}
 		if (createActive()) return [span("New agent — describe it and let the architect draft it", "accent")];
 		if (notice) return [span(notice, "success")];
 		const entry = activeEntry();
-		const label = entry.kind === "source" ? `${entry.label} agents` : "All agents";
+		const label = entry.kind === "source" ? tr("coda.ui.view.agents", { arg0: String(entry.label) }) : tr("coda.ui.panel.allAgents");
 		return [span(`${label} · ${rows.filter(row => row.kind === "agent").length}`, "muted")];
 	};
 
@@ -1114,7 +1115,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 					</col>,
 				);
 			if (generating) {
-				nodes.push(<spinner key="generating" label="Generating…" />);
+				nodes.push(<spinner key="generating" label={tr("coda.ui.panel.generating")} />);
 				if (streamed) nodes.push(<code key="stream" text={streamed} lang="json" wrap />);
 			}
 		}
@@ -1129,54 +1130,54 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const nav = [actionKeyId("tui.select.up", "up"), actionKeyId("tui.select.down", "down")];
 		if (strip) {
 			if (strip.kind === "pattern") {
-				const values = strip.property === "model" ? "a model pattern" : '"on", "off", or a model pattern';
+				const values = strip.property === "model" ? tr("coda.ui.view.aModelPattern") : tr("coda.ui.view.onOffOrAModelPattern");
 				return [
-					{ keys: [confirm], label: `${values} (role aliases like @smol and :level suffixes work; empty clears)` },
-					{ keys: [cancel], label: "back" },
+					{ keys: [confirm], label: tr("coda.ui.panel.roleAliasesLikeSmolAndLevelSuffixes", { arg0: String(values) }) },
+					{ keys: [cancel], label: tr("coda.ui.panel.back") },
 				];
 			}
 			return [
-				{ keys: ["left", "right"], label: "choose" },
+				{ keys: ["left", "right"], label: tr("coda.ui.panel.choose") },
 				{ keys: [confirm], label: strip.property ? "apply" : "open" },
 				{ keys: [cancel], label: strip.property ? "back" : "cancel" },
 			];
 		}
 		if (assigning)
 			return [
-				{ keys: [confirm], label: "pick" },
-				{ keys: nav, label: "models" },
-				{ keys: [], label: "type to search" },
-				{ keys: [cancel], label: "cancel" },
+				{ keys: [confirm], label: tr("coda.ui.panel.pick") },
+				{ keys: nav, label: tr("coda.ui.panel.models") },
+				{ keys: [], label: tr("coda.ui.panel.typeToSearch") },
+				{ keys: [cancel], label: tr("coda.ui.panel.cancel2") },
 			];
 		if (createActive()) {
 			if (spec)
 				return [
-					{ keys: [confirm], label: "save" },
-					{ keys: ["tab"], label: "scope" },
-					{ keys: ["r"], label: "regenerate" },
-					{ keys: [cancel], label: "cancel" },
+					{ keys: [confirm], label: tr("coda.ui.panel.save") },
+					{ keys: ["tab"], label: tr("coda.ui.panel.scope") },
+					{ keys: ["r"], label: tr("coda.ui.panel.regenerate") },
+					{ keys: [cancel], label: tr("coda.ui.panel.cancel2") },
 				];
 			if (generating) return [];
 			return [
-				{ keys: appFollowUpKeys(), label: "generate" },
-				{ keys: [confirm], label: "newline" },
-				{ keys: ["tab"], label: "scope" },
-				{ keys: [cancel], label: "cancel" },
+				{ keys: appFollowUpKeys(), label: tr("coda.ui.panel.generate") },
+				{ keys: [confirm], label: tr("coda.ui.panel.newline") },
+				{ keys: ["tab"], label: tr("coda.ui.panel.scope") },
+				{ keys: [cancel], label: tr("coda.ui.panel.cancel2") },
 			];
 		}
 		if (focus === "scope")
 			return [
-				{ keys: nav, label: "scopes" },
-				{ keys: ["right", confirm], label: "agents" },
-				{ keys: [cancel], label: "close" },
+				{ keys: nav, label: tr("coda.ui.panel.scopes2") },
+				{ keys: ["right", confirm], label: tr("coda.ui.panel.agents2") },
+				{ keys: [cancel], label: tr("coda.ui.panel.close2") },
 			];
 		return [
-			{ keys: [confirm], label: "configure" },
-			{ keys: ["space"], label: "enable/disable" },
-			{ keys: nav, label: "rows" },
-			{ keys: [], label: "type to search" },
-			{ keys: ["ctrl+r"], label: "reload" },
-			{ keys: [cancel], label: "close" },
+			{ keys: [confirm], label: tr("coda.ui.panel.configure") },
+			{ keys: ["space"], label: tr("coda.ui.panel.enableDisable") },
+			{ keys: nav, label: tr("coda.ui.panel.rows") },
+			{ keys: [], label: tr("coda.ui.panel.typeToSearch") },
+			{ keys: ["ctrl+r"], label: tr("coda.ui.panel.reload2") },
+			{ keys: [cancel], label: tr("coda.ui.panel.close2") },
 		];
 	};
 
@@ -1308,7 +1309,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (strip?.kind === "pattern")
 			return {
 				kind: "pattern",
-				label: `${strip.agent.name} ${strip.property} pattern:`,
+				label: tr("coda.ui.panel.pattern2", { arg0: String(strip.agent.name), arg1: String(strip.property) }),
 				text: strip.text,
 				cursor: strip.cursor,
 			};
@@ -1419,7 +1420,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		sheetMode() ? (
 			<picker
 				{...handlers}
-				title="Agents"
+				title={tr("coda.ui.panel.agents")}
 				subtitle={() => pickerProps().subtitle}
 				icon="users"
 				noun="agents"
@@ -1428,7 +1429,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				preview="side"
 				query={() => pickerProps().query}
 				cursor={() => pickerProps().cursor}
-				placeholder="Search agents…"
+				placeholder={tr("coda.ui.panel.searchAgents")}
 				scopes={() => pickerProps().scopes}
 				scope={() => pickerProps().scope}
 				columns={() => pickerProps().columns}

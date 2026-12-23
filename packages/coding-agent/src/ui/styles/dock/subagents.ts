@@ -10,6 +10,7 @@
  * then the dim expander. Every row is cut to the width. Clicks on an agent's
  * rows send `subagents.focus=<id>`, on the expander `subagents.toggle`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
@@ -120,7 +121,7 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 		});
 	});
 	if (layout.toggle) {
-		const label = layout.toggle === "expand" ? `… ${entries.length - layout.items} more — expand` : "… show less";
+		const label = layout.toggle === "expand" ? tr("coda.ui.view.moreExpand", { arg0: String(entries.length - layout.items) }) : tr("coda.ui.view.showLess");
 		hits.push({
 			row: rows.length,
 			col: 0,

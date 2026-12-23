@@ -5,6 +5,7 @@
  * the highlighted model's thinking level in its color), the model list
  * (`styles/pickers/model-browser`), and the mode's key hints.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import type { Hit, PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { definePickerLook, type PickerTerm, sheetHit } from "@oh-my-pi/pi-tui/term/painters/picker";
@@ -60,7 +61,7 @@ function paintModelPicker(node: UiNode, cx: PaintContext) {
 	const term = props.term;
 	const view = term.browser.view(key => theme.symbols.symbol(key));
 	let status = theme.style(term.status.tone, ` ${term.status.text}`);
-	if (term.thinking === "frozen") status += theme.style("dim", " · no thinking");
+	if (term.thinking === "frozen") status += theme.style("dim", tr("coda.ui.view.noThinking"));
 	else if (term.thinking)
 		status += `${theme.style("muted", " · thinking ")}${theme.fg(term.thinking.color, term.thinking.label)}`;
 	const rows = [frameTop(theme, width, term.heading, term.tone), frameRow(theme, width, status, term.tone)];

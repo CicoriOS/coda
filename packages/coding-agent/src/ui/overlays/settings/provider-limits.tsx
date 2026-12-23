@@ -1,11 +1,12 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * The in-flight request limits editor (`providers.maxInFlightRequests`): a
- * provider list (each with its cap, plus "Clear all limits" once any is set)
+ * provider list (each with its cap, plus tr("coda.settings.clearLimits") once any is set)
  * and, for the picked provider, a number field. The settings page has no
  * control for a per-provider map, so the window shows this as an
  * `omp.prefs.editor` child; its keys are the program's.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
 import type { SettingsHost } from "../../../config/settings-defs";
 import { editLine, type LineState } from "./line-edit";
@@ -65,10 +66,10 @@ export function createProviderLimitsEditor(
 		const out: Choice[] = ids.map(id => ({
 			value: id,
 			label: id,
-			detail: current[id] === undefined ? "Unlimited" : `Limit: ${current[id]}`,
+			detail: current[id] === undefined ? tr("coda.settings.unlimited") : tr("coda.settings.limit", { value: current[id] }),
 		}));
 		if (Object.keys(current).length > 0)
-			out.push({ value: CLEAR_ALL, label: "Clear all limits", detail: "Make every provider unlimited" });
+			out.push({ value: CLEAR_ALL, label: tr("coda.settings.clearLimits"), detail: tr("coda.settings.allUnlimited") });
 		return out;
 	};
 	const list = signal(choices());
@@ -91,7 +92,7 @@ export function createProviderLimitsEditor(
 		else {
 			const limit = Number(value);
 			if (!Number.isFinite(limit) || limit <= 0) {
-				error.set("Limit must be a positive number.");
+				error.set(tr("coda.settings.positive"));
 				return;
 			}
 			next[id] = Math.max(1, Math.floor(limit));
@@ -150,24 +151,24 @@ export function createProviderLimitsEditor(
 				if (editing !== null)
 					return (
 						<Field
-							label={`Max In-Flight Requests: ${editing}`}
-							description="Enter a positive number. Decimals round down. Clear the field to make this provider unlimited."
+							label={tr("coda.settings.limitTitle", { provider: editing })}
+							description={tr("coda.settings.limitHelp")}
 							control={
 								<input text={() => line().text} cursor={() => line().cursor} prompt="> " sendable={false} />
 							}
 							error={error}
-							hint={`  ${bindingGlyph("tui.input.submit", "enter")} to save · ${bindingGlyph("tui.select.cancel", "escape")} to cancel · Clear field to unset`}
+							hint={"  " + tr("coda.settings.save", { confirm: bindingGlyph("tui.input.submit", "enter"), cancel: bindingGlyph("tui.select.cancel", "escape") })}
 						/>
 					);
 				return (
 					<Field
-						label="Max In-Flight Requests"
-						description="Select a provider, enter a positive number to cap concurrent LLM requests, or clear it for unlimited."
+						label={tr("coda.settings.field.providers.maxInFlightRequests.label")}
+						description={tr("coda.settings.limitList")}
 						control={
 							<col role="omp.select">
 								<list
 									key="list"
-									empty="No items"
+									empty={tr("coda.settings.empty")}
 									max={() => ({ lines: Math.min(list().length || 1, LIST_ROWS) })}
 									selected={() => list()[selected()]?.value ?? null}
 								>
@@ -184,7 +185,7 @@ export function createProviderLimitsEditor(
 							</col>
 						}
 						error={error}
-						hint={`  ${bindingGlyph("tui.select.confirm", "enter")} to edit provider · ${bindingGlyph("tui.select.cancel", "escape")} to go back`}
+						hint={"  " + tr("coda.settings.limitKeys", { confirm: bindingGlyph("tui.select.confirm", "enter"), cancel: bindingGlyph("tui.select.cancel", "escape") })}
 					/>
 				);
 			}}

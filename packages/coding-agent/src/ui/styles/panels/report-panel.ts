@@ -3,6 +3,7 @@
  * scrolled to the panel's offset (with a scrollbar when it overflows), and
  * the key hint; cut to the panel's most rows.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { boxRows, termOf } from "./common";
@@ -38,7 +39,7 @@ defineRolePainter("col", "omp.report", (node, cx): Block => {
 			return `${row}${" ".repeat(Math.max(0, inner - 1 - visibleWidth(row)))}${bar}`;
 		});
 	}
-	const hint = `${overflow ? "PgUp/PgDn scroll · " : ""}${term.closeKey ?? "Esc"} to close`;
+	const hint = tr("coda.ui.view.toClose", { arg0: String(overflow ? "PgUp/PgDn scroll · " : ""), arg1: String(term.closeKey ?? "Esc") });
 	const content = ["", ...rows, "", theme.fg("muted", hint)];
 	const box = boxRows(theme, (term.title ?? "").replace(/\s*\n\s*/g, " "), content, cx.width);
 	return { rows: term.maxRows === undefined ? box : box.slice(0, Math.max(0, term.maxRows)) };

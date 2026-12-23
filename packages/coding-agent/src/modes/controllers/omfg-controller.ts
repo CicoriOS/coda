@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, prompt } from "@oh-my-pi/pi-utils";
 import { invalidate as invalidateCapabilityCache } from "../../capability";
@@ -69,13 +70,13 @@ export class OmfgController {
 	async start(complaint: string): Promise<void> {
 		const trimmedComplaint = complaint.trim();
 		if (!trimmedComplaint) {
-			this.ctx.showStatus("Usage: /omfg <complaint>");
+			this.ctx.showStatus(tr("coda.ui.notice.usageOmfgComplaint"));
 			return;
 		}
 
 		const model = this.ctx.session.model;
 		if (!model) {
-			this.ctx.showError("No active model available for /omfg.");
+			this.ctx.showError(tr("coda.ui.notice.noActiveModelAvailableForOmfg"));
 			return;
 		}
 
@@ -281,7 +282,7 @@ export class OmfgController {
 			this.#registerLive(savedRule);
 			// Dismiss on success; errors keep the panel so the user can read them.
 			this.#closeActiveRequest({ abort: false });
-			this.ctx.showStatus(`Saved TTSR rule to ${shortenPath(target.filePath)}`);
+			this.ctx.showStatus(tr("coda.ui.notice.savedTTSRRuleTo", { arg0: String(shortenPath(target.filePath)) }));
 			return { kind: "saved" };
 		}
 	}

@@ -14,6 +14,7 @@
  * sheet). A text terminal draws nothing here (the status line counts agents
  * and jobs; the subagents HUD lists agents).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { computed, createRoot, type JSXNode, resolveChildren, signal, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspPropNode, TspSpan } from "@oh-my-pi/pi-wire";
 import {
@@ -49,8 +50,8 @@ const MINI_SPARK_POINTS = 16;
 const HOVERCARD_JOBS = 4;
 
 /** `1 job running`, `2 agents running`. */
-function running(count: number, noun: string): string {
-	return `${count} ${noun}${count === 1 ? "" : "s"} running`;
+function running(count: number, noun: "agent" | "job"): string {
+	return tr(noun === "agent" ? "coda.ui.view.runningAgents" : "coda.ui.view.runningJobs", { count });
 }
 
 /** The first spark block, cut to its newest values. */
@@ -121,7 +122,7 @@ function jobsHovercard(entries: readonly JobWidgetEntry[]): TspPropNode | undefi
 					<text
 						spans={[
 							{
-								t: `+${rest} more ${rest === 1 ? "job" : "jobs"} · /jobs`,
+								t: tr("coda.ui.panel.moreJobsJobs", { arg0: String(rest) }),
 								s: "dim",
 							},
 						]}
@@ -172,7 +173,7 @@ export function MiniSpark(props: { readonly spark: JobWidgetSparkBlock }): JSXNo
 function AgentsSegment(props: { readonly running: number; readonly inSession: number }): JSXNode {
 	const shortcut = formatTooltipDoubleTap("left");
 	if (props.running === 0) {
-		const label = `No agents running · ${props.inSession} in this session`;
+		const label = tr("coda.ui.view.noAgentsRunningInThisSession", { arg0: String(props.inSession) });
 		return (
 			<row
 				key="agents"

@@ -4,6 +4,7 @@
  * key hints (a `kbd` beside a muted label) and the hint strip
  * (`omp.overlay.hints`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type JSXNode,
 	type KeyEvent,
@@ -100,9 +101,9 @@ export function EscCloseButton(props: { readonly act?: string; readonly nodeKey?
 	const actions = { click: props.act ?? "close" };
 	return () =>
 		nativeSupports("button") ? (
-			<button key={key} role="omp.btn" keys={["escape"]} actions={actions} title="Close  esc" aria="Close" />
+			<button key={key} role="omp.btn" keys={["escape"]} actions={actions} title={tr("coda.ui.panel.closeEsc")} aria="Close" />
 		) : (
-			<row key={key} role="omp.btn" align="center" actions={actions} title="Close  esc">
+			<row key={key} role="omp.btn" align="center" actions={actions} title={tr("coda.ui.panel.closeEsc")}>
 				<kbd keys={["escape"]} />
 			</row>
 		);

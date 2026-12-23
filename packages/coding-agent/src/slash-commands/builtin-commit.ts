@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { errorMessage, prompt } from "@oh-my-pi/pi-utils";
 import { draftFor } from "../commit/selective/prelude-definition";
@@ -14,7 +15,7 @@ export const BUILTIN_COMMIT_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "commit",
 		icon: "branch",
-		description: "Commit only the changes this agent and its subagents made",
+		get description() { return tr("coda.ui.slash.commitOnlyTheChangesThisAgentAnd"); },
 		inlineHint: "[instructions]",
 		allowArgs: true,
 		handle: async (command, runtime) => {

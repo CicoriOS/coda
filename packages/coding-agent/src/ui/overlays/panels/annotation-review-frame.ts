@@ -5,12 +5,14 @@
  * and whole-text notes on top), then the review mode and the actions, then
  * the key hints, the note editor or the note chooser.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { padTo, replaceTabs, sliceColumns, truncate, visibleWidth, wrap, wrapChars } from "@oh-my-pi/pi-tui/text/width";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import type { ReviewDiffFile } from "../../../extensibility/custom-commands/bundled/annotate/annotation-types";
 import { keyGlyph } from "../../styles/panels/common";
 import {
 	type AnnotationReviewModel,
+	CONTINUE_CODE_REVIEW_ACTION,
 	DISCARD_ANNOTATIONS_ACTION,
 	fileLabel,
 	isSourceRow,
@@ -100,20 +102,20 @@ interface Body {
 
 function diffBody(model: AnnotationReviewModel, width: number, cursor: number, theme: Theme): Body {
 	const file = model.currentFile();
-	if (!file) return { lines: [theme.fg("dim", "No reviewable files")], rowBySource: [] };
+	if (!file) return { lines: [theme.fg("dim", tr("coda.ui.panel.noReviewableFiles"))], rowBySource: [] };
 	const lines: string[] = [];
 	const rowBySource: number[] = [];
 	const notes = model.notes.filter(entry => entry.fileIndex === model.fileIndex);
 	// File notes describe the whole change: above everything.
 	for (const entry of notes) {
-		if (entry.annotation.scope === "file") lines.push(...callout(theme, entry.annotation.note, width, "file note"));
+		if (entry.annotation.scope === "file") lines.push(...callout(theme, entry.annotation.note, width, tr("coda.ui.panel.fileNote")));
 	}
 	if (file.isBinary) {
-		lines.push(theme.fg("dim", "Binary diff; no annotatable source rows"));
+		lines.push(theme.fg("dim", tr("coda.ui.view.binaryDiffNoAnnotatableSourceRows")));
 		return { lines, rowBySource };
 	}
 	if (file.rows.length === 0) {
-		lines.push(theme.fg("dim", "No diff hunks; this may be a rename-only change"));
+		lines.push(theme.fg("dim", tr("coda.ui.view.noDiffHunksThisMayBeA")));
 		return { lines, rowBySource };
 	}
 	const nav = theme.symbols.symbol("nav.cursor");
@@ -155,7 +157,7 @@ function textBody(model: AnnotationReviewModel, width: number, cursor: number, t
 	const textWidth = Math.max(1, width - GUTTER);
 	const nav = theme.symbols.symbol("nav.cursor");
 	for (const entry of model.textNotes) {
-		if (entry.annotation.scope === "text") lines.push(...callout(theme, entry.annotation.note, width, "text note"));
+		if (entry.annotation.scope === "text") lines.push(...callout(theme, entry.annotation.note, width, tr("coda.ui.view.textNote")));
 	}
 	model.textLines.forEach((source, sourceIndex) => {
 		for (const entry of model.textNotes) {
@@ -201,7 +203,7 @@ function header(model: AnnotationReviewModel, width: number, theme: Theme): stri
 		return truncate(`${theme.style("strong", statusText(model.textSource.label))}${suffix}`, width, "…");
 	}
 	const file = model.currentFile();
-	if (!file) return theme.fg("dim", "No reviewable files");
+	if (!file) return theme.fg("dim", tr("coda.ui.panel.noReviewableFiles"));
 	const count = model.noteCount(model.fileIndex);
 	const suffix = `  +${file.linesAdded}/-${file.linesRemoved}${count ? `  ✎${count}` : ""}`;
 	return truncate(`${theme.style("strong", statusText(fileLabel(file)))}${theme.fg("dim", suffix)}`, width, "…");
@@ -230,7 +232,9 @@ function railRows(model: AnnotationReviewModel, rows: number, width: number, the
 function actionRows(model: AnnotationReviewModel, theme: Theme): string[] {
 	const nav = theme.symbols.symbol("nav.cursor");
 	return model.actions.map((action, index) => {
-		const label = action === DISCARD_ANNOTATIONS_ACTION && model.discardArmed ? "Confirm: discard all notes" : action;
+		const label = action === DISCARD_ANNOTATIONS_ACTION
+			? tr(model.discardArmed ? "coda.ui.view.confirmDiscardAllNotes" : "coda.ui.view.discardNotes")
+			: tr(action === CONTINUE_CODE_REVIEW_ACTION ? "coda.ui.view.continueReview" : "coda.ui.view.pasteNotes");
 		const selected = index === model.actionIndex;
 		const text = model.actionDisabled(index)
 			? theme.fg("dim", label)
@@ -246,14 +250,14 @@ function noteLocation(model: AnnotationReviewModel, index: number): string {
 		const entry: TextNote | undefined = model.textNotes[index];
 		if (!entry) return "";
 		const label = statusText(model.textSource.label);
-		return entry.annotation.scope === "text" ? `${label} · text` : `${label} · line ${entry.annotation.line}`;
+		return entry.annotation.scope === "text" ? tr("coda.ui.view.text", { arg0: String(label) }) : tr("coda.ui.view.line", { arg0: String(label), arg1: String(entry.annotation.line) });
 	}
 	const entry: DiffNote | undefined = model.notes[index];
 	if (!entry) return "";
 	const file = fileLabel(model.files[entry.fileIndex] as ReviewDiffFile);
 	const annotation = entry.annotation;
 	return annotation.scope === "file"
-		? `${file} · file`
+		? tr("coda.ui.view.file", { arg0: String(file) })
 		: `${file} · ${annotation.oldLine ?? "-"}/${annotation.newLine ?? "-"}`;
 }
 
@@ -280,11 +284,11 @@ function chooserRows(model: AnnotationReviewModel, width: number, maxRows: numbe
 			? 0
 			: Math.max(0, Math.min(chooser.selected - Math.floor(limit / 2), chooser.entries.length - limit));
 	const options = chooser.entries.slice(start, start + limit).map((index, i) => entry(index, start + i));
-	const keys = `${key("up")}/${key("down")} choose · ${key("confirm")} edit · ${key(model.cancelKey)} cancel`;
+	const keys = tr("coda.ui.view.chooseEditCancel", { arg0: String(key("up")), arg1: String(key("down")), arg2: String(key("confirm")), arg3: String(key(model.cancelKey)) });
 	const lines =
 		available === 2
-			? [theme.fg("dim", `Edit annotation · ${keys}`), ...options.slice(0, 1)]
-			: [theme.fg("dim", `Edit annotation · ${keys}`), ...options, theme.fg("dim", keys)];
+			? [theme.fg("dim", tr("coda.ui.view.editAnnotation", { arg0: String(keys) })), ...options.slice(0, 1)]
+			: [theme.fg("dim", tr("coda.ui.view.editAnnotation", { arg0: String(keys) })), ...options, theme.fg("dim", keys)];
 	return Number.isFinite(available) ? lines.slice(0, available) : lines;
 }
 
@@ -295,20 +299,20 @@ export function noteCaption(model: AnnotationReviewModel): { action: string; loc
 	const editing = model.editingIndex !== undefined;
 	if (model.textSource) {
 		const label = statusText(model.textSource.label);
-		location = model.scope === "text" ? `${label} · text` : `${label} · line ${model.sourceIndex + 1}`;
-		action = editing ? "Edit annotation" : model.scope === "text" ? "Annotate text" : "Annotate line";
+		location = model.scope === "text" ? tr("coda.ui.view.text", { arg0: String(label) }) : tr("coda.ui.view.line", { arg0: String(label), arg1: String(model.sourceIndex + 1) });
+		action = editing ? tr("coda.ui.panel.editAnnotation") : model.scope === "text" ? tr("coda.ui.view.annotateText") : tr("coda.ui.view.annotateLine");
 	} else {
 		const file = model.currentFile();
 		const source = model.currentSourceRows()[model.sourceIndex];
 		location =
 			model.scope === "file"
 				? file
-					? `${fileLabel(file)} · file`
+					? tr("coda.ui.view.file", { arg0: String(fileLabel(file)) })
 					: "file"
 				: source && file
 					? `${fileLabel(file)} · ${source.oldLine ?? "-"}/${source.newLine ?? "-"}`
-					: "diff row";
-		action = editing ? "Edit annotation" : model.scope === "file" ? "Annotate file" : "Annotate line";
+					: tr("coda.ui.view.diffRow");
+		action = editing ? tr("coda.ui.panel.editAnnotation") : model.scope === "file" ? tr("coda.ui.view.annotateFile") : tr("coda.ui.view.annotateLine");
 	}
 	return { action, location: statusText(location) };
 }
@@ -344,12 +348,12 @@ function helpText(model: AnnotationReviewModel): string {
 	const upDown = `${key("up")}/${key("down")}`;
 	const focus =
 		model.focus === "files"
-			? `${upDown} file · ${key("confirm")} diff · a/${key("shift+a")} file note · e edit note`
+			? tr("coda.ui.view.fileDiffAFileNoteEEdit", { arg0: String(upDown), arg1: String(key("confirm")), arg2: String(key("shift+a")) })
 			: model.focus === "diff"
-				? `${upDown} line · ${key("shift")} faster · ${key("pageUp")}/${key("pageDown")} · g/${key("shift+g")} ends · a line note · ${key("shift+a")} ${model.textSource ? "text" : "file"} note · e edit note`
-				: `${upDown} select · ${key("confirm")} confirm`;
-	const editor = model.callbacks.onExternalEditor ? ` · ${key(model.externalEditorKey)} editor` : "";
-	return `${focus} · u undo · ${key("tab")} regions${editor} · ${key(model.cancelKey)} cancel`;
+				? tr("coda.ui.view.lineFasterGEndsALineNote", { arg0: String(upDown), arg1: String(key("shift")), arg2: String(key("pageUp")), arg3: String(key("pageDown")), arg4: String(key("shift+g")), arg5: String(key("shift+a")), arg6: String(model.textSource ? "text" : "file") })
+				: tr("coda.ui.view.selectConfirm", { arg0: String(upDown), arg1: String(key("confirm")) });
+	const editor = model.callbacks.onExternalEditor ? tr("coda.ui.view.editor", { arg0: String(key(model.externalEditorKey)) }) : "";
+	return tr("coda.ui.view.uUndoRegionsCancel", { arg0: String(focus), arg1: String(key("tab")), arg2: String(editor), arg3: String(key(model.cancelKey)) });
 }
 
 function footerRows(model: AnnotationReviewModel, width: number, chooserRowsMax: number, height: number, theme: Theme) {
@@ -358,10 +362,10 @@ function footerRows(model: AnnotationReviewModel, width: number, chooserRowsMax:
 		const { action, location } = noteCaption(model);
 		const caption = truncate(`${theme.fg("dim", action)} ${theme.fg("accent", location)}`, width, "…");
 		const hints = [
-			`${key("enter")} save`,
-			`${key("shift+enter")} newline`,
-			`${key(model.cancelKey)} close, keep note`,
-			`${key(model.externalEditorKey)} editor`,
+			tr("coda.ui.view.save", { arg0: String(key("enter")) }),
+			tr("coda.ui.view.newline", { arg0: String(key("shift+enter")) }),
+			tr("coda.ui.view.closeKeepNote", { arg0: String(key(model.cancelKey)) }),
+			tr("coda.ui.panel.editor2", { arg0: String(key(model.externalEditorKey)) }),
 		];
 		const editorMax = Math.max(1, Math.min(MAX_EDITOR_ROWS, height - 12));
 		return [caption, ...editorRows(model, width, editorMax, theme), theme.fg("dim", hints.join(" · "))];
@@ -472,7 +476,7 @@ export function annotationFrame(
 		return `${padTo(source, shownWidth)}${bar}`;
 	};
 
-	const title = model.textSource ? "Annotate Text" : "Code Review";
+	const title = model.textSource ? tr("coda.ui.view.annotateText2") : tr("coda.ui.view.codeReview");
 	const row = (content: string) =>
 		`${edge(box.vertical)} ${width > 4 ? padTo(truncate(content, width - 4, "…"), width - 4) : ""} ${edge(box.vertical)}`;
 	const divider = edge(`${box.teeRight}${box.horizontal.repeat(Math.max(0, width - 2))}${box.teeLeft}`);

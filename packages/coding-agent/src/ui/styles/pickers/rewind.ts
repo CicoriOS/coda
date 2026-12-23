@@ -8,6 +8,7 @@
  * one per branch (the current path first) under a `⑂ n/m · label` head; the
  * column ←/→ moved into has the accent head.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
@@ -71,12 +72,12 @@ function paintRewind(node: UiNode, cx: PaintContext): Block {
 	const width = cx.width;
 	if (!term.turns || !term.columns || !term.counter || !term.sideLabel || width < 8) return { rows: [] };
 	const counter = theme.style(term.counter.s, term.counter.t);
-	const steps = `${selectNavGlyphs(theme)} step  ${keyLabel(theme, "left")}/${keyLabel(theme, "right")} ${term.sideLabel}`;
-	const rewind = `${keyLabel(theme, "enter")} rewind`;
+	const steps = tr("coda.ui.view.step2", { arg0: String(selectNavGlyphs(theme)), arg1: String(keyLabel(theme, "left")), arg2: String(keyLabel(theme, "right")), arg3: String(term.sideLabel) });
+	const rewind = tr("coda.ui.view.rewind", { arg0: String(keyLabel(theme, "enter")) });
 	const cancel = bindingGlyph("tui.select.cancel", "escape", theme);
 	const hints = term.filter
-		? `${steps}  ${rewind}  ${cancel} show all`
-		: `${steps}  ${keyLabel(theme, "f")} filter  ${rewind}  ${expandKeyLabel(theme)} expand  ${cancel} cancel`;
+		? tr("coda.ui.view.showAll2", { arg0: String(steps), arg1: String(rewind), arg2: String(cancel) })
+		: tr("coda.ui.view.filterExpandCancel", { arg0: String(steps), arg1: String(keyLabel(theme, "f")), arg2: String(rewind), arg3: String(expandKeyLabel(theme)), arg4: String(cancel) });
 	const status = `${counter}  ${theme.style("dim", hints)}`;
 	const footer = term.filter
 		? `${caretField(theme, ` ${theme.style("accent", "filter:")} `, term.filter.text, term.filter.cursor, width)}  ${status}`

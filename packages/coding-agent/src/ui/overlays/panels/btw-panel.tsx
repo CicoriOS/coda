@@ -9,6 +9,7 @@
  * (`canFollowUp`, `canBranch`, `canInject`) are asked whenever the state
  * changes, not continuously.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, type Signal, signal, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
@@ -103,28 +104,28 @@ function footerOf(props: BtwPanelProps): Footer {
 	return untrack(() => {
 		switch (status) {
 			case "streaming":
-				return { hints: [{ keys: interruptKbd(), label: "to cancel" }] };
+				return { hints: [{ keys: interruptKbd(), label: tr("coda.ui.panel.toCancel") }] };
 			case "branching":
-				return { hints: [], note: { s: "muted", t: `${symbols.symbol("status.pending")} Branching to chat…` } };
+				return { hints: [], note: { s: "muted", t: tr("coda.ui.panel.branchingToChat", { arg0: String(symbols.symbol("status.pending")) }) } };
 			case "aborted":
 				return {
-					status: { s: "warning", t: `${symbols.symbol("status.warning")} Cancelled` },
-					hints: [{ keys: interruptKbd(), label: "to close" }],
+					status: { s: "warning", t: tr("coda.ui.panel.cancelled2", { arg0: String(symbols.symbol("status.warning")) }) },
+					hints: [{ keys: interruptKbd(), label: tr("coda.ui.panel.toClose") }],
 				};
 			case "error":
 				return {
-					status: { s: "error", t: `${symbols.symbol("status.error")} Error` },
-					hints: [{ keys: interruptKbd(), label: "to close" }],
+					status: { s: "error", t: tr("coda.ui.panel.error2", { arg0: String(symbols.symbol("status.error")) }) },
+					hints: [{ keys: interruptKbd(), label: tr("coda.ui.panel.toClose") }],
 				};
 		}
-		if (!hasText) return { hints: [{ keys: interruptKbd(), label: "to close" }] };
+		if (!hasText) return { hints: [{ keys: interruptKbd(), label: tr("coda.ui.panel.toClose") }] };
 		const hints: KeyHint[] = [];
-		if (props.canInject?.()) hints.push({ keys: ["alt", "i"], label: "to inject" });
-		hints.push({ keys: ["c"], label: copied ? "to copy again" : "to copy" });
-		if (props.canBranch?.() ?? true) hints.push({ keys: ["b"], label: "to branch" });
-		if (props.canFollowUp()) hints.push({ keys: ["f"], label: "to follow up" });
-		hints.push({ keys: interruptKbd(), label: "to close" });
-		return copied ? { status: { s: "success", t: "✓ Copied to clipboard" }, hints } : { hints };
+		if (props.canInject?.()) hints.push({ keys: ["alt", "i"], label: tr("coda.ui.panel.toInject") });
+		hints.push({ keys: ["c"], label: copied ? tr("coda.ui.view.toCopyAgain") : tr("coda.ui.view.toCopy") });
+		if (props.canBranch?.() ?? true) hints.push({ keys: ["b"], label: tr("coda.ui.panel.toBranch") });
+		if (props.canFollowUp()) hints.push({ keys: ["f"], label: tr("coda.ui.panel.toFollowUp") });
+		hints.push({ keys: interruptKbd(), label: tr("coda.ui.panel.toClose") });
+		return copied ? { status: { s: "success", t: tr("coda.ui.panel.copiedToClipboard") }, hints } : { hints };
 	});
 }
 
@@ -153,8 +154,8 @@ export function BtwPanel(props: BtwPanelProps): JSXNode {
 		if (answer.trim() === "") {
 			const text =
 				status === "streaming"
-					? `${currentTheme().symbols.symbol("status.pending")} Waiting for response…`
-					: "No text returned.";
+					? tr("coda.ui.view.waitingForResponse", { arg0: String(currentTheme().symbols.symbol("status.pending")) })
+					: tr("coda.ui.view.noTextReturned");
 			return <text spans={[{ s: "dim", t: text }]} />;
 		}
 		const inject = props.canInject ? (state.injected() ? "sent" : "pending") : undefined;

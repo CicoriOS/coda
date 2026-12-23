@@ -6,6 +6,7 @@
  * and the key hints. Drawn for the `picker` sheet (`term.look = "omp.hook"`)
  * and for the card variant (role `omp.overlay.hook-select`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, type Block, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { boxBottom, boxRow, boxTop, definePickerLook, type PickerTerm } from "@oh-my-pi/pi-tui/term/painters/picker";
@@ -176,18 +177,18 @@ function listRows(theme: Theme, term: HookLookTerm, width: number): { text: stri
 		for (const text of optionLines(theme, option, selected, mode, width))
 			rows.push({ text, highlight: selected && !option.disabled });
 	}
-	if (options.length === 0) rows.push({ text: theme.style("dim", "  No matching options"), highlight: false });
+	if (options.length === 0) rows.push({ text: theme.style("dim", tr("coda.ui.view.noMatchingOptions")), highlight: false });
 	const searching = term.query.text.length > 0;
 	if (start > 0 || end < options.length || compact || searching) {
 		const shown = options.length === 0 ? 0 : term.cursor + 1;
 		const total =
 			term.query.text.trim() && options.length !== term.total
-				? `${shown}/${options.length} of ${term.total}`
+				? tr("coda.ui.view.of2", { arg0: String(shown), arg1: String(options.length), arg2: String(term.total) })
 				: `${shown}/${options.length}`;
 		rows.push({
 			text: term.query.text.trim()
 				? `${theme.style("dim", `  (${total})  Search: `)}${caretField(theme, "", term.query.text, term.query.cursor, visibleWidth(term.query.text) + 1)}`
-				: theme.style("dim", `  (${total})  Type to search`),
+				: theme.style("dim", tr("coda.ui.view.typeToSearch2", { arg0: String(total) })),
 			highlight: false,
 		});
 	}
@@ -221,7 +222,7 @@ export function paintHookPanel(theme: Theme, width: number, term: HookLookTerm):
 	body.push("");
 	const help =
 		term.help ??
-		`${selectNavGlyphs()} navigate  ${bindingGlyph("tui.select.confirm", "enter")} select  ${bindingGlyph("tui.select.cancel", "escape")} cancel`;
+		tr("coda.ui.view.navigateSelectCancel", { arg0: String(selectNavGlyphs()), arg1: String(bindingGlyph("tui.select.confirm", "enter")), arg2: String(bindingGlyph("tui.select.cancel", "escape")) });
 	body.push(...wrap(theme.style("dim", help), inner), "");
 	return [boxTop(theme, width, term.title), ...body.map(row => boxRow(theme, width, row)), boxBottom(theme, width)];
 }

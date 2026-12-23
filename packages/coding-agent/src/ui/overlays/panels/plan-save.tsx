@@ -3,6 +3,7 @@
  * Where to save a plan: a path field (empty saves to the suggested path),
  * Save (enter) and Cancel (ctrl+g, escape).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
 import type { PlanSaveOverlayResult } from "../../../modes/view-model/overlays/plan-save-overlay";
 import "../../styles/panels/plan-save";
@@ -67,7 +68,7 @@ export function PlanSave(props: PlanSaveProps): JSXNode {
 						key="default"
 						truncate="middle"
 						spans={[
-							{ s: "dim", t: "Empty saves to " },
+							{ s: "dim", t: tr("coda.ui.panel.emptySavesTo") },
 							{ s: "path", t: props.suggestedPath() },
 						]}
 					/>
@@ -77,14 +78,14 @@ export function PlanSave(props: PlanSaveProps): JSXNode {
 				<spacer grow={1} />
 				<ActionButton
 					id="cancel"
-					label="Cancel"
-					title={`Cancel  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+					label={tr("coda.ui.panel.cancel")}
+					title={tr("coda.ui.view.cancel2", { arg0: String(keyTitle(actionKeyId("tui.select.cancel", "escape"))) })}
 					keys={cancelKbd()}
 				/>
 				<ActionButton
 					id="save"
-					label="Save"
-					title={`Save  ${keyTitle(actionKeyId("tui.input.submit", "enter"))}`}
+					label={tr("coda.ui.panel.save2")}
+					title={tr("coda.ui.view.save2", { arg0: String(keyTitle(actionKeyId("tui.input.submit", "enter"))) })}
 					tone="accent"
 					keys={actionKbd("tui.input.submit", "enter")}
 				/>

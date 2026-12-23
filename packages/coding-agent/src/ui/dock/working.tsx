@@ -16,6 +16,7 @@
  * A function label is live: it is re-read on every terminal frame and once a
  * second natively, and kept to its first line.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Accessor,
 	computed,
@@ -98,7 +99,7 @@ function oneRow(text: string): string {
 export function workingLabel(spec: WorkingSpec): string {
 	const variant = spec.variant;
 	if (variant?.kind === "retry") {
-		const attempt = `Retrying · attempt ${variant.attempt} of ${variant.max}`;
+		const attempt = tr("coda.ui.view.retryingAttemptOf", { arg0: String(variant.attempt), arg1: String(variant.max) });
 		return variant.reason ? `${attempt} · ${variant.reason}` : attempt;
 	}
 	return oneRow(typeof spec.label === "function" ? spec.label() : spec.label);
@@ -107,10 +108,10 @@ export function workingLabel(spec: WorkingSpec): string {
 /** The line a text terminal shows at wall time `now`. */
 export function workingMessage(spec: WorkingSpec, now: number, keyLabel: (key: string) => string): string {
 	const variant = spec.variant;
-	const cancel = spec.interruptKey === undefined ? "" : ` (${keyLabel(spec.interruptKey)} to cancel)`;
+	const cancel = spec.interruptKey === undefined ? "" : tr("coda.ui.view.toCancel", { arg0: String(keyLabel(spec.interruptKey)) });
 	if (variant?.kind === "retry") {
 		const remaining = Math.max(0, variant.delayMs - (now - spec.startedAt));
-		const wait = `Retrying (${variant.attempt}/${variant.max}) in ${formatDuration(remaining)}`;
+		const wait = tr("coda.ui.view.retryingIn", { arg0: String(variant.attempt), arg1: String(variant.max), arg2: String(formatDuration(remaining)) });
 		return `${variant.reason ? `${wait} · ${variant.reason}` : `${wait}…`}${cancel}`;
 	}
 	const label = oneRow(typeof spec.label === "function" ? spec.label() : spec.label);
@@ -145,7 +146,7 @@ export function WorkingRow(props: WorkingRowProps): JSXNode {
 	const accent = computed(() => read(spec.accent));
 	const palette = computed(() => (accent() ? ACCENT_PALETTE : DEFAULT_PALETTE));
 	const spans = (): TspSpan[] => (label() === "" ? [] : [{ t: label(), s: palette().mid }]);
-	const verb = variant?.kind === "retry" ? "Cancel" : "Stop";
+	const verb = variant?.kind === "retry" ? tr("coda.ui.panel.cancel") : tr("coda.ui.view.stop");
 	const term = (): WorkingTerm => ({
 		look: variant ? "maintenance" : "working",
 		key: spec.interruptKey,
@@ -205,7 +206,7 @@ export function RetryHint(props: { readonly retryKey: string; readonly nodeKey?:
 		<row key={props.nodeKey} role="omp.hint.retry" gap="sm" align="center" term={{ key: props.retryKey }}>
 			<icon name="loop" tone="muted" />
 			<kbd key="key" keys={kbdKeys(props.retryKey)} />
-			<text spans={[{ t: "to retry", s: "muted" }]} />
+			<text spans={[{ t: tr("coda.ui.panel.toRetry"), s: "muted" }]} />
 		</row>
 	);
 }

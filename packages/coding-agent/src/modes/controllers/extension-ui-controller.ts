@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { createRoot, effect, type JSXNode, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";
@@ -338,7 +339,7 @@ export class ExtensionUiController {
 				await this.ctx.session.reload();
 				await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
 				await this.ctx.reloadTodos();
-				this.ctx.showStatus("Reloaded session");
+				this.ctx.showStatus(tr("coda.ui.notice.reloadedSession"));
 			},
 			newSession: async options => {
 				await this.ctx.prepareSessionSwitch();
@@ -380,7 +381,7 @@ export class ExtensionUiController {
 				await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
 				await this.ctx.reloadTodos();
 				this.ctx.composer.setDraft(result.selectedText, result.selectedImages);
-				this.ctx.showStatus("Branched to new session");
+				this.ctx.showStatus(tr("coda.ui.notice.branchedToNewSession"));
 
 				return { cancelled: false };
 			},
@@ -396,7 +397,7 @@ export class ExtensionUiController {
 				if (result.editorText && !this.ctx.composer.text().trim()) {
 					this.ctx.composer.setDraft(result.editorText, result.editorImages);
 				}
-				this.ctx.showStatus("Navigated to selected point");
+				this.ctx.showStatus(tr("coda.ui.notice.navigatedToSelectedPoint"));
 
 				return { cancelled: false };
 			},
@@ -480,7 +481,7 @@ export class ExtensionUiController {
 
 	#reportRenderError(what: string, error: unknown): void {
 		this.ctx.showWarning(
-			`Extension ${what} failed to render: ${error instanceof Error ? error.message : String(error)}`,
+			tr("coda.ui.notice.extensionFailedToRender", { arg0: String(what), arg1: error instanceof Error ? error.message : String(error) }),
 		);
 	}
 
@@ -1324,7 +1325,7 @@ export class ExtensionUiController {
 				this.#applyCustomMessageDisplay(wasStreaming, normalized, silentAppend ? messageCountBefore : undefined);
 			})
 			.catch((err: unknown) => {
-				this.ctx.showError(`Extension sendMessage failed: ${err instanceof Error ? err.message : String(err)}`);
+				this.ctx.showError(tr("coda.ui.notice.extensionSendMessageFailed", { arg0: err instanceof Error ? err.message : String(err) }));
 			});
 	};
 
@@ -1332,7 +1333,7 @@ export class ExtensionUiController {
 	#sendExtensionUserMessage: SendUserMessageHandler = (content, options) => {
 		const task = this.ctx.session.sendUserMessage(content, options);
 		task.catch((err: unknown) => {
-			this.ctx.showError(`Extension sendUserMessage failed: ${err instanceof Error ? err.message : String(err)}`);
+			this.ctx.showError(tr("coda.ui.notice.extensionSendUserMessageFailed", { arg0: err instanceof Error ? err.message : String(err) }));
 		});
 		return task;
 	};

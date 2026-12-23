@@ -12,6 +12,7 @@
  *   group a muted `Steering · 1` heading over dim numbered rows, then the dim
  *   hint `└ ⌥↑ to edit`; every row cut to one line.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import "../styles/dock";
@@ -48,7 +49,7 @@ export function QueuedMessages(props: { readonly model: QueueModel }): JSXNode {
 		if (groups.length === 0) return undefined;
 		const key = model.dequeueKey();
 		const count = groups.reduce((sum, group) => sum + group.messages.length, 0);
-		const title = `Edit  ${formatTooltipKey(key)}`;
+		const title = tr("coda.ui.view.edit", { arg0: String(formatTooltipKey(key)) });
 		let first = true;
 		const pills: JSXNode[] = [];
 		for (const group of groups) {
@@ -62,8 +63,8 @@ export function QueuedMessages(props: { readonly model: QueueModel }): JSXNode {
 						{lead && (
 							<badge
 								key="count"
-								text={`${count} queued`}
-								title={`${count} messages queued`}
+								text={tr("coda.ui.view.queued", { arg0: String(count) })}
+								title={tr("coda.ui.view.messagesQueued", { arg0: String(count) })}
 								role="omp.queue.count"
 							/>
 						)}
@@ -76,7 +77,7 @@ export function QueuedMessages(props: { readonly model: QueueModel }): JSXNode {
 							actions={{ click: "queue.edit" }}
 						>
 							<kbd keys={kbdKeys(key)} />
-							<text text="Edit" />
+							<text text={tr("coda.ui.view.edit2")} />
 						</row>
 					</row>,
 				);

@@ -4,6 +4,7 @@
  * `Steering · 1` over dim `  1. message` rows, then the dim hint
  * `  └ ⌥↑ to edit`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
@@ -27,7 +28,7 @@ function paintQueue(node: UiNode, cx: PaintContext): Block {
 			rows.push(line("dim", `  ${index + 1}. ${replaceTabs(message).replace(/\r?\n/g, " ↵ ")}`));
 		});
 	}
-	rows.push(line("dim", `  ${theme.symbols.symbol("tree.hook")} ${keyLabel(theme, key ?? "alt+up")} to edit`));
+	rows.push(line("dim", tr("coda.ui.view.toEdit", { arg0: String(theme.symbols.symbol("tree.hook")), arg1: String(keyLabel(theme, key ?? "alt+up")) })));
 	return { rows };
 }
 

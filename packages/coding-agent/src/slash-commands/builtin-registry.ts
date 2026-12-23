@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { clearSubmittedText, restoreDetachedDraft } from "./helpers/draft";
 import type { AutocompleteItem } from "../autocomplete/autocomplete";
 import { BUILTIN_BROWSER_CLIPBOARD_SLASH_COMMANDS, BUILTIN_COLLABORATION_SLASH_COMMANDS } from "./builtin-collaboration";
@@ -150,7 +151,7 @@ export async function executeBuiltinSlashCommand(
 	if (!parsed) return false;
 	// A pasted legacy join link contains a room key; don't fall through to the model with it.
 	if (parsed.name === "join" && parsed.args) {
-		runtime.ctx.showError("Live collaboration has moved to cgsconnect.");
+		runtime.ctx.showError(tr("coda.ui.slash.liveCollaborationHasMovedToCgsconnect"));
 		clearSubmittedText(runtime);
 		return true;
 	}

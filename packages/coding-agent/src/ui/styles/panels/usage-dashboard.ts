@@ -73,7 +73,7 @@ function cardLines(
 	const lines = [`${statusIcon(theme, cardStatus(card))} ${name}${" ".repeat(pad)}${accounts}`];
 	const indented = (color: string, text: string) => `  ${theme.fg(color, truncate(text, width - 2))}`;
 	for (const account of card.daybreakAccounts ?? [])
-		lines.push(indented("success", `daybreak · ${account.replace(/[\r\n\t]+/g, " ")}`));
+		lines.push(indented("success", tr("coda.ui.view.daybreak", { arg0: String(account.replace(/[\r\n\t]+/g, " ")) })));
 	for (const account of card.unavailableAccounts) {
 		for (const line of wrap(sanitizeDisplayLine(tr("coda.term.missing", { account })), content))
 			lines.push(`  ${theme.fg("dim", line)}`);

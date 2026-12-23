@@ -3,6 +3,7 @@
  * The theme selector: every installed theme with a swatch mark seeded by its
  * name; moving the selection previews the theme.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { JSXNode } from "@oh-my-pi/pi-tui";
 import type { TspPickerItem } from "@oh-my-pi/pi-wire";
 import { SelectSheet } from "./select-sheet";
@@ -24,20 +25,20 @@ export function themeItem(name: string): TspPickerItem {
 export function ThemeSelector(props: ThemeSelectorProps): JSXNode {
 	return (
 		<SelectSheet
-			title="Theme"
+			title={tr("coda.ui.panel.theme")}
 			icon="ink"
 			noun="themes"
 			items={props.themes.map(themeItem)}
 			initial={props.current}
 			current={[props.current]}
-			confirmLabel="Apply"
+			confirmLabel={tr("coda.ui.view.apply")}
 			query=""
 			// The terminal list marks the current theme in its detail column.
 			term={{
-				title: "Theme",
+				title: tr("coda.ui.panel.theme"),
 				hint: null,
 				search: false,
-				labels: { [props.current]: { label: props.current, detail: "(current)" } },
+				labels: { [props.current]: { label: props.current, detail: tr("coda.ui.panel.current3") } },
 			}}
 			onPick={props.onSelect}
 			onCancel={props.onCancel}

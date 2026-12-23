@@ -8,6 +8,7 @@
  * rules around the header and the footer, the transcript scrolled between
  * them (j/k, g/G, PgUp/PgDn, the wheel) and following its end.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { For, type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
@@ -156,7 +157,7 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 		<card
 			role="omp.hub.transcript"
 			head={[
-				{ s: "accent", t: "Agent Hub" },
+				{ s: "accent", t: tr("coda.ui.panel.agentHub") },
 				{ s: "dim", t: ` ${SEP} ` },
 				{ s: "accent", t: id },
 			]}
@@ -175,7 +176,7 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 								<text spans={[{ s: "strong", t: id }]} />
 								<badge text={ref.status} tone={STATUS_TONE[ref.status]} />
 								<text
-									spans={[{ s: "dim", t: ref.parentId ? `${ref.kind} ${SEP} of ${ref.parentId}` : ref.kind }]}
+									spans={[{ s: "dim", t: ref.parentId ? tr("coda.ui.view.of", { arg0: String(ref.kind), arg1: String(SEP), arg2: String(ref.parentId) }) : ref.kind }]}
 									truncate="end"
 								/>
 								{model.model && <text spans={[{ s: "muted", t: model.model }]} truncate="end" />}
@@ -212,8 +213,8 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 			))}
 			{part(() => {
 				const hints: KeyHint[] = [];
-				if (model.sendable) hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: "send" });
-				hints.push({ keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"), label: "expand" });
+				if (model.sendable) hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: tr("coda.ui.panel.send") });
+				hints.push({ keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"), label: tr("coda.ui.panel.expand") });
 				return <Hints hints={hints} />;
 			})}
 		</card>

@@ -1599,7 +1599,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			// The prediction daemon learns from history.db; nudge it once each prompt is durable.
 			storage.setAddListener(syncTextPrediction);
 			storage.setErrorListener(() => {
-				this.showWarning("Prompt history could not be saved; this prompt may be unavailable after restart.");
+				this.showWarning(tr("coda.ui.notice.promptHistoryCouldNotBeSavedThis"));
 			});
 		} catch (error) {
 			logger.warn("History storage unavailable", { error: String(error) });
@@ -1850,9 +1850,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		switch (act) {
 			case "copy-message":
 				copyToClipboard(text).then(
-					() => this.showStatus("Copied to clipboard"),
+					() => this.showStatus(tr("coda.ui.notice.copiedToClipboard2")),
 					(error: unknown) =>
-						this.showWarning(`Copy failed: ${error instanceof Error ? error.message : String(error)}`),
+						this.showWarning(tr("coda.ui.notice.copyFailed", { arg0: error instanceof Error ? error.message : String(error) })),
 				);
 				return;
 			case "edit-turn":
@@ -2127,7 +2127,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					TRUNCATE_LENGTHS.LINE,
 				);
 				this.showWarning(
-					`Session persistence failed: ${detail}. Unsaved entries remain in memory; persistence will retry on the next entry.`,
+					tr("coda.ui.notice.sessionPersistenceFailedUnsavedEntriesRemainIn", { arg0: String(detail) }),
 				);
 			}),
 			this.sessionManager.onPersistenceNotice(notice => this.showWarning(formatPersistenceNotice(notice))),
@@ -2529,7 +2529,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			setProjectDir(newCwd);
 		} catch (error) {
 			this.showError(
-				`Cannot change working directory to ${newCwd}: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.cannotChangeWorkingDirectoryTo", { arg0: String(newCwd), arg1: error instanceof Error ? error.message : String(error) }),
 			);
 			return false;
 		}
@@ -2555,14 +2555,14 @@ export class InteractiveMode implements InteractiveModeContext {
 					await rescopeSessionToCwd(this.session, scopedSettings, actual);
 				} catch {}
 				this.showError(
-					`Failed to switch to ${newCwd} (${error instanceof Error ? error.message : String(error)}), and restoring the previous workspace failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+					tr("coda.ui.notice.failedToSwitchToAndRestoringThe", { arg0: String(newCwd), arg1: error instanceof Error ? error.message : String(error), arg2: restoreError instanceof Error ? restoreError.message : String(restoreError) }),
 				);
 				throw new Error(
 					`Failed to restore workspace after failed switch to ${newCwd}: ${restoreError instanceof Error ? restoreError.message : String(restoreError)} (workspace may be inconsistent at ${actual})`,
 				);
 			}
 			this.showError(
-				`Cannot change working directory to ${newCwd}: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.cannotChangeWorkingDirectoryTo", { arg0: String(newCwd), arg1: error instanceof Error ? error.message : String(error) }),
 			);
 			return false;
 		}
@@ -2935,7 +2935,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const conditionSuffix = condition ? ` Continuing ${describeLoopCondition(condition)}.` : "";
 		const tail = hasPrompt ? "Repeating it after each turn." : "Your next prompt will repeat after each turn.";
 		this.showStatus(
-			`Loop mode enabled.${limitSuffix}${remainingSuffix}${conditionSuffix} ${tail} ${actionKey("app.interrupt", this.keybindings)} suspends the ongoing loop; /loop again to disable.`,
+			tr("coda.ui.notice.loopModeEnabledSuspendsTheOngoingLoop", { arg0: String(limitSuffix), arg1: String(remainingSuffix), arg2: String(conditionSuffix), arg3: String(tail), arg4: String(actionKey("app.interrupt", this.keybindings)) }),
 		);
 	}
 
@@ -3050,7 +3050,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		request: SessionModeRequest,
 	): { code: "conflict" | "disabled" | "invalid_request"; message: string } | (() => Promise<void>) | undefined {
 		const invalid = (message: string) => ({ code: "invalid_request" as const, message });
-		const conflict = (mode: string) => ({ code: "conflict" as const, message: `Exit ${mode} mode first.` });
+		const conflict = (mode: string) => ({ code: "conflict" as const, message: tr("coda.ui.notice.exitModeFirst", { arg0: String(mode) }) });
 		const planBlocks = this.planModeEnabled || this.planModePaused;
 		const goalBlocks = this.goalModeEnabled || this.goalModePaused;
 		switch (request?.mode) {
@@ -3068,7 +3068,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (request.action !== "enter") break;
 				if (this.planModeEnabled) return undefined;
 				if (!cfgPlanEnabled.get(this.session.settings)) {
-					return { code: "disabled", message: "Plan mode is disabled in settings (plan.enabled)." };
+					return { code: "disabled", message: tr("coda.ui.notice.planModeIsDisabledInSettingsPlan") };
 				}
 				if (goalBlocks) return conflict("goal");
 				if (this.vibeModeEnabled) return conflict("vibe");
@@ -3096,7 +3096,7 @@ export class InteractiveMode implements InteractiveModeContext {
 						}
 						if (this.goalModePaused) return invalid("Resume or drop the paused goal first.");
 						if (!cfgGoalEnabled.get(this.session.settings)) {
-							return { code: "disabled", message: "Goal mode is disabled in settings (goal.enabled)." };
+							return { code: "disabled", message: tr("coda.ui.notice.goalModeIsDisabledInSettingsGoal") };
 						}
 						if (planBlocks) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
@@ -3109,7 +3109,7 @@ export class InteractiveMode implements InteractiveModeContext {
 						if (this.goalModeEnabled) return undefined;
 						if (!this.#getPausedGoalState()) return invalid("There is no paused goal to resume.");
 						if (!cfgGoalEnabled.get(this.session.settings)) {
-							return { code: "disabled", message: "Goal mode is disabled in settings (goal.enabled)." };
+							return { code: "disabled", message: tr("coda.ui.notice.goalModeIsDisabledInSettingsGoal") };
 						}
 						return () => this.#enterGoalMode({ resume: true });
 					case "drop":
@@ -3669,7 +3669,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 */
 	startLinkHints(): boolean {
 		if (this.#linkSchemes.length === 0) return false;
-		if (!this.openLinkBrowser() && !this.#linkBrowser) this.showStatus("No extension links in the transcript");
+		if (!this.openLinkBrowser() && !this.#linkBrowser) this.showStatus(tr("coda.ui.notice.noExtensionLinksInTheTranscript"));
 		return true;
 	}
 
@@ -4341,7 +4341,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					await this.session.setModelTemporary(transition.model, transition.thinkingLevel);
 				} catch (error) {
 					this.showWarning(
-						`Failed to switch to plan model for plan mode: ${error instanceof Error ? error.message : String(error)}`,
+						tr("coda.ui.notice.failedToSwitchToPlanModelFor", { arg0: error instanceof Error ? error.message : String(error) }),
 					);
 				}
 				return;
@@ -4358,7 +4358,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			await this.session.setModelTemporary(pending.model, pending.thinkingLevel);
 		} catch (error) {
 			this.showWarning(
-				`Failed to switch model after streaming: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToSwitchModelAfterStreaming", { arg0: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}
@@ -4573,16 +4573,16 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		if (this.goalModeEnabled || this.goalModePaused) {
-			this.showWarning("Exit goal mode first.");
+			this.showWarning(tr("coda.ui.notice.exitGoalModeFirst"));
 			return;
 		}
 		if (this.vibeModeEnabled) {
-			this.showWarning("Exit vibe mode first.");
+			this.showWarning(tr("coda.ui.notice.exitVibeModeFirst"));
 			return;
 		}
 		// Plan mode ends by `propose`, which a --no-tools session does not register.
 		if (this.session.restrictToolNames) {
-			this.showWarning("Plan mode is unavailable in a --no-tools session.");
+			this.showWarning(tr("coda.ui.notice.planModeIsUnavailableInANo"));
 			return;
 		}
 
@@ -4606,7 +4606,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.session.hasBuiltInTool("write")) {
 			planAugmentations.push("write");
 		} else if (previousTools.includes("write")) {
-			this.showWarning("Plan mode: the `write` tool is provided by an extension and stays disabled while planning.");
+			this.showWarning(tr("coda.ui.notice.planModeTheWriteToolIsProvided"));
 		}
 		const uniquePlanTools = [...new Set([...previousTools.filter(name => name !== "write"), ...planAugmentations])];
 
@@ -4653,7 +4653,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		this.#updatePlanModeStatus();
 		this.sessionManager.appendModeChange("plan", this.#planModeJournalData(planFilePath));
-		this.showStatus(`Plan mode enabled. Plan file: ${planFilePath}`);
+		this.showStatus(tr("coda.ui.notice.planModeEnabledPlanFile", { arg0: String(planFilePath) }));
 	}
 
 	#planModeJournalData(planFilePath: string): Record<string, unknown> {
@@ -4850,12 +4850,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		if (this.vibeModeEnabled) {
-			this.showWarning("Exit vibe mode first.");
+			this.showWarning(tr("coda.ui.notice.exitVibeModeFirst"));
 			return;
 		}
 		// Goal mode runs through the `goal` tool, which a --no-tools session does not register.
 		if (this.session.restrictToolNames) {
-			this.showWarning("Goal mode is unavailable in a --no-tools session.");
+			this.showWarning(tr("coda.ui.notice.goalModeIsUnavailableInANo"));
 			return;
 		}
 		const enabledTools = this.session.getEnabledToolNames();
@@ -4936,13 +4936,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#updateGoalModeStatus();
 		if (!options?.silent) {
 			if (options?.reason === "completed") {
-				this.showStatus("Goal mode completed.");
+				this.showStatus(tr("coda.ui.notice.goalModeCompleted"));
 			} else if (options?.reason === "dropped") {
-				this.showStatus("Goal dropped.");
+				this.showStatus(tr("coda.ui.notice.goalDropped"));
 			} else if (options?.paused) {
-				this.showStatus("Goal mode paused.");
+				this.showStatus(tr("coda.ui.notice.goalModePaused"));
 			} else {
-				this.showStatus("Goal mode disabled.");
+				this.showStatus(tr("coda.ui.notice.goalModeDisabled"));
 			}
 		}
 	}
@@ -5156,7 +5156,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			},
 			choice: {
 				id: "keep",
-				label: "Approve and keep context",
+				label: tr("coda.ui.notice.approveAndKeepContext"),
 				meta,
 				disabled: disabled ? `Context is over ${PLAN_KEEP_CONTEXT_DISABLE_THRESHOLD_PERCENT}% full` : undefined,
 			},
@@ -5271,10 +5271,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	async #copyPlanToClipboard(content: string): Promise<void> {
 		try {
 			await copyToClipboard(content);
-			this.showStatus("Copied plan to clipboard");
+			this.showStatus(tr("coda.ui.notice.copiedPlanToClipboard"));
 		} catch (error) {
 			this.showWarning(
-				`Failed to copy plan to clipboard: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToCopyPlanToClipboard", { arg0: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}
@@ -5336,24 +5336,24 @@ export class InteractiveMode implements InteractiveModeContext {
 		try {
 			destination = resolveToCwd(selectedPath, this.sessionManager.getCwd());
 		} catch (error) {
-			this.showError(`Invalid plan save path: ${error instanceof Error ? error.message : String(error)}`);
+			this.showError(tr("coda.ui.notice.invalidPlanSavePath", { arg0: error instanceof Error ? error.message : String(error) }));
 			return;
 		}
 		try {
 			await Bun.write(destination, planContent);
 		} catch (error) {
 			this.showError(
-				`Failed to save plan to ${shortenPath(destination)}: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToSavePlanTo", { arg0: String(shortenPath(destination)), arg1: error instanceof Error ? error.message : String(error) }),
 			);
 			return;
 		}
-		this.showStatus(`Saved plan to ${shortenPath(destination)}`);
+		this.showStatus(tr("coda.ui.notice.savedPlanTo", { arg0: String(shortenPath(destination)) }));
 	}
 
 	async #openPlanInExternalEditor(planFilePath: string): Promise<void> {
 		const editorCmd = getEditorCommand();
 		if (!editorCmd) {
-			this.showWarning("No editor configured. Set $VISUAL or $EDITOR environment variable.");
+			this.showWarning(tr("coda.ui.notice.noEditorConfiguredSetVISUALOrEDITOR"));
 			return;
 		}
 
@@ -5363,10 +5363,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			currentText = await Bun.file(resolvedPath).text();
 		} catch (error) {
 			if (isEnoent(error)) {
-				this.showError(`Plan file not found at ${planFilePath}`);
+				this.showError(tr("coda.ui.notice.planFileNotFoundAt", { arg0: String(planFilePath) }));
 				return;
 			}
-			this.showWarning(`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`);
+			this.showWarning(tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }));
 			return;
 		}
 
@@ -5380,17 +5380,17 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (result !== null) {
 				await Bun.write(resolvedPath, result);
 				this.#planReview?.setPlanContent(result);
-				this.showStatus("Plan updated in external editor.");
+				this.showStatus(tr("coda.ui.notice.planUpdatedInExternalEditor"));
 			}
 		} catch (error) {
-			this.showWarning(`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`);
+			this.showWarning(tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
 	async #openPlanAnnotationInExternalEditor(draft: string, commit: (text: string | null) => void): Promise<void> {
 		const editorCmd = getEditorCommand();
 		if (!editorCmd) {
-			this.showWarning("No editor configured. Set $VISUAL or $EDITOR environment variable.");
+			this.showWarning(tr("coda.ui.notice.noEditorConfiguredSetVISUALOrEDITOR"));
 			return;
 		}
 
@@ -5398,7 +5398,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			const result = await this.suspend(() => openInEditor(editorCmd, draft, { extension: ".md" }));
 			if (result !== null) commit(result);
 		} catch (error) {
-			this.showWarning(`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`);
+			this.showWarning(tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -5408,10 +5408,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			await this.session.applyRoleModel(entry);
 			this.statusLine.refresh();
 			this.updateEditorBorderColor();
-			this.showStatus(`Continuing with ${entry.role}: ${entry.model.name || entry.model.id}`);
+			this.showStatus(tr("coda.ui.notice.continuingWith", { arg0: String(entry.role), arg1: String(entry.model.name || entry.model.id) }));
 		} catch (error) {
 			this.showWarning(
-				`Could not switch to the ${entry.role} model: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.couldNotSwitchToTheModel", { arg0: String(entry.role), arg1: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}
@@ -5529,7 +5529,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			});
 			if (autosaved) {
 				const displayPath = truncateToWidth(replaceTabs(shortenPath(autosaved)), TRUNCATE_LENGTHS.CONTENT);
-				this.showStatus(`Saved plan to ${displayPath}.`);
+				this.showStatus(tr("coda.ui.notice.savedPlanTo2", { arg0: String(displayPath) }));
 			}
 		} catch (error) {
 			const detail = truncateToWidth(
@@ -5540,7 +5540,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				),
 				TRUNCATE_LENGTHS.CONTENT,
 			);
-			this.showWarning(`Failed to autosave plan: ${detail}`);
+			this.showWarning(tr("coda.ui.notice.failedToAutosavePlan", { arg0: String(detail) }));
 		}
 
 		// Resolve the deferred plan-approval model transition. On the compact path
@@ -5565,7 +5565,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			// `AgentSession.#buildPlanReferenceMessage` injects the plan reference
 			// on the operator's next `prompt()` call.
 			this.showWarning(
-				"Plan approved, but compaction was cancelled — execution not dispatched. Submit a turn to continue.",
+				tr("coda.ui.notice.planApprovedButCompactionWasCancelledExecution"),
 			);
 			return false;
 		}
@@ -5644,7 +5644,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#planModeHasEntered = false;
 		this.#updatePlanModeStatus();
 		this.sessionManager.appendModeChange("none");
-		this.showStatus("Plan mode disabled.");
+		this.showStatus(tr("coda.ui.notice.planModeDisabled"));
 	}
 
 	async handlePlanModeCommand(
@@ -5652,11 +5652,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,
 	): Promise<boolean> {
 		if (this.goalModeEnabled || this.goalModePaused) {
-			this.showWarning("Exit goal mode first.");
+			this.showWarning(tr("coda.ui.notice.exitGoalModeFirst"));
 			return false;
 		}
 		if (this.vibeModeEnabled) {
-			this.showWarning("Exit vibe mode first.");
+			this.showWarning(tr("coda.ui.notice.exitVibeModeFirst"));
 			return false;
 		}
 		if (this.planModeEnabled) {
@@ -5682,7 +5682,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			return false;
 		}
 		if (!cfgPlanEnabled.get(this.session.settings)) {
-			this.showWarning("Plan mode is disabled. Enable it in settings (plan.enabled).");
+			this.showWarning(tr("coda.ui.notice.planModeIsDisabledEnableItIn"));
 			return false;
 		}
 		await this.#enterPlanMode();
@@ -5734,7 +5734,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			return false;
 		}
 		if (this.goalModeEnabled || this.goalModePaused) {
-			this.showWarning("Exit goal mode first.");
+			this.showWarning(tr("coda.ui.notice.exitGoalModeFirst"));
 			return false;
 		}
 		await this.#enterVibeMode();
@@ -5857,7 +5857,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		if (this.goalModeEnabled || this.goalModePaused) {
-			this.showWarning("Exit goal mode first.");
+			this.showWarning(tr("coda.ui.notice.exitGoalModeFirst"));
 			return;
 		}
 
@@ -5891,7 +5891,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#updateVibeModeStatus();
 			if (options?.persistModeChange !== false) this.sessionManager.appendModeChange("vibe", { previousTools });
 			this.showStatus(
-				"Vibe mode enabled. You direct fast/good worker sessions; toolset is read + optional parent Todo + vibe tools.",
+				tr("coda.ui.notice.vibeModeEnabledYouDirectFastGood"),
 			);
 		})();
 		this.#vibeModeEntry = entry;
@@ -5933,11 +5933,11 @@ export class InteractiveMode implements InteractiveModeContext {
 	async #handleGoalBudgetCommand(rawBudget: string): Promise<void> {
 		const state = this.session.getGoalModeState();
 		if (!this.goalModeEnabled || !state?.enabled) {
-			this.showWarning("No active goal.");
+			this.showWarning(tr("coda.ui.notice.noActiveGoal"));
 			return;
 		}
 		if (state.goal.status === "complete") {
-			this.showStatus("Goal is already complete.");
+			this.showStatus(tr("coda.ui.notice.goalIsAlreadyComplete"));
 			return;
 		}
 		const trimmed = rawBudget.trim().toLowerCase();
@@ -5945,7 +5945,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (trimmed !== "off") {
 			const parsed = Number.parseInt(trimmed, 10);
 			if (!Number.isInteger(parsed) || parsed <= 0) {
-				this.showError("Goal budget must be a positive integer or `off`.");
+				this.showError(tr("coda.ui.notice.goalBudgetMustBeAPositiveInteger"));
 				return;
 			}
 			nextBudget = parsed;
@@ -5965,18 +5965,18 @@ export class InteractiveMode implements InteractiveModeContext {
 			return false;
 		}
 		if (this.vibeModeEnabled) {
-			this.showWarning("Exit vibe mode first.");
+			this.showWarning(tr("coda.ui.notice.exitVibeModeFirst"));
 			return false;
 		}
 		if (!cfgGoalEnabled.get(this.session.settings)) {
-			this.showWarning("Goal mode is disabled. Enable it in settings (goal.enabled).");
+			this.showWarning(tr("coda.ui.notice.goalModeIsDisabledEnableItIn"));
 			return false;
 		}
 		const { sub, rest: subRest } = parseGoalSubcommand(rest ?? "");
 		if (sub) return await this.#dispatchGoalSubcommand(sub, subRest, input);
 		if (this.goalModeEnabled) {
 			if (subRest) {
-				this.showStatus("Goal mode is already active. Use /goal to manage it, or /goal drop to start over.");
+				this.showStatus(tr("coda.ui.notice.goalModeIsAlreadyActiveUseGoal"));
 				return false;
 			}
 			await this.#openGoalMenu("active");
@@ -5985,7 +5985,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const pausedState = this.#getPausedGoalState();
 		if (pausedState) {
 			if (subRest) {
-				this.showWarning("Resume the current goal first, or drop it before setting a new objective.");
+				this.showWarning(tr("coda.ui.notice.resumeTheCurrentGoalFirstOrDrop"));
 				return false;
 			}
 			await this.#openGoalMenu("paused");
@@ -6010,19 +6010,19 @@ export class InteractiveMode implements InteractiveModeContext {
 				return false;
 			}
 			if (this.vibeModeEnabled) {
-				this.showWarning("Exit vibe mode first.");
+				this.showWarning(tr("coda.ui.notice.exitVibeModeFirst"));
 				return false;
 			}
 			if (!cfgGoalEnabled.get(this.session.settings)) {
-				this.showWarning("Goal mode is disabled. Enable it in settings (goal.enabled).");
+				this.showWarning(tr("coda.ui.notice.goalModeIsDisabledEnableItIn"));
 				return false;
 			}
 			if (this.goalModeEnabled) {
-				this.showStatus("Goal mode is already active. Use /goal to manage it, or /goal drop to start over.");
+				this.showStatus(tr("coda.ui.notice.goalModeIsAlreadyActiveUseGoal"));
 				return false;
 			}
 			if (this.#getPausedGoalState()) {
-				this.showWarning("Resume the current goal first, or drop it before setting a new objective.");
+				this.showWarning(tr("coda.ui.notice.resumeTheCurrentGoalFirstOrDrop"));
 				return false;
 			}
 
@@ -6133,7 +6133,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const state = this.session.getGoalModeState();
 		const goal = state?.goal;
 		if (!goal) {
-			this.showStatus("No goal set.");
+			this.showStatus(tr("coda.ui.notice.noGoalSet"));
 			return;
 		}
 		const used = goal.tokensUsed.toLocaleString();
@@ -6165,7 +6165,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	async #pauseGoalAction(): Promise<void> {
 		using _hold = this.#holdModeChanges();
 		if (!this.goalModeEnabled) {
-			this.showWarning("No active goal to pause.");
+			this.showWarning(tr("coda.ui.notice.noActiveGoalToPause"));
 			return;
 		}
 		await this.session.goalRuntime.pauseGoal();
@@ -6174,17 +6174,17 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async #resumeGoalAction(): Promise<void> {
 		if (!this.#getPausedGoalState()) {
-			this.showWarning("No paused goal to resume.");
+			this.showWarning(tr("coda.ui.notice.noPausedGoalToResume"));
 			return;
 		}
 		await this.#enterGoalMode({ resume: true, silent: true });
-		this.showStatus("Goal mode resumed.");
+		this.showStatus(tr("coda.ui.notice.goalModeResumed"));
 		this.#scheduleGoalContinuation();
 	}
 
 	async #confirmAndDropGoal(): Promise<void> {
 		if (!this.goalModeEnabled && !this.#getPausedGoalState()) {
-			this.showWarning("No goal to drop.");
+			this.showWarning(tr("coda.ui.notice.noGoalToDrop"));
 			return;
 		}
 		const confirmed = await this.showHookConfirm(
@@ -6271,7 +6271,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,
 	): Promise<boolean> {
 		if (!this.goalModeEnabled && this.#getPausedGoalState()) {
-			this.showWarning("Resume the current goal first, or drop it before setting a new objective.");
+			this.showWarning(tr("coda.ui.notice.resumeTheCurrentGoalFirstOrDrop"));
 			return false;
 		}
 		const objective = rest.trim()
@@ -6362,7 +6362,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		options?: { abortTurn?: boolean; onOpened?: () => void },
 	): Promise<void> {
 		if (!this.planModeEnabled) {
-			this.showWarning("Plan mode is not active.");
+			this.showWarning(tr("coda.ui.notice.planModeIsNotActive"));
 			return;
 		}
 		const abortTurn = options?.abortTurn !== false;
@@ -6379,7 +6379,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.planModePlanFilePath = planFilePath;
 		const planContent = await this.#readPlanFile(planFilePath);
 		if (!planContent) {
-			this.showError(`Plan file not found at ${planFilePath}`);
+			this.showError(tr("coda.ui.notice.planFileNotFoundAt", { arg0: String(planFilePath) }));
 			return;
 		}
 		// The operator may have left plan mode or switched sessions while the turn was
@@ -6417,7 +6417,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const slider: HookSelectorSlider | undefined =
 			cycle && cycle.models.length > 1
 				? {
-						caption: "continue with",
+						caption: tr("coda.ui.notice.continueWith"),
 						index: startTierIndex,
 						segments: cycle.models.map(entry => ({
 							label: entry.role,
@@ -6440,18 +6440,18 @@ export class InteractiveMode implements InteractiveModeContext {
 			const keep = this.#planKeepContextChoice(slider ? cycle!.models[tierIndex]?.model : restoredModel);
 			return {
 				options: [
-					{ id: "execute", label: "Approve and execute", disabled: false },
-					{ id: "compact", label: "Approve and compact context", disabled: false },
+					{ id: "execute", label: tr("coda.ui.notice.approveAndExecute"), disabled: false },
+					{ id: "compact", label: tr("coda.ui.notice.approveAndCompactContext"), disabled: false },
 					keep.option,
-					{ id: "refine", label: "Refine plan", disabled: false },
-					{ id: "save", label: "Save", disabled: false },
+					{ id: "refine", label: tr("coda.ui.notice.refinePlan"), disabled: false },
+					{ id: "save", label: tr("coda.ui.panel.save2"), disabled: false },
 				],
 				choices: [
-					{ id: "execute", label: "Approve and execute", detail: "Start fresh with just the plan" },
+					{ id: "execute", label: tr("coda.ui.notice.approveAndExecute"), detail: tr("coda.ui.notice.startFreshWithJustThePlan") },
 					{
 						id: "compact",
-						label: "Approve and compact context",
-						detail: "Summarize this conversation, then execute",
+						label: tr("coda.ui.notice.approveAndCompactContext"),
+						detail: tr("coda.ui.notice.summarizeThisConversationThenExecute"),
 					},
 					keep.choice,
 				],
@@ -6492,12 +6492,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			try {
 				const latestPlanContent = content ?? editedContent ?? (await this.#readPlanFile(planFilePath));
 				if (latestPlanContent === null) {
-					this.showError(`Plan file not found at ${planFilePath}`);
+					this.showError(tr("coda.ui.notice.planFileNotFoundAt", { arg0: String(planFilePath) }));
 					return;
 				}
 				await this.#savePlan(latestPlanContent, details.title, presetPath);
 			} catch (error) {
-				this.showError(`Failed to save plan: ${error instanceof Error ? error.message : String(error)}`);
+				this.showError(tr("coda.ui.notice.failedToSavePlan", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 		};
 		this.#pendingPlanReview = {
@@ -6529,7 +6529,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			initialChoices.choices,
 			{
 				helpText,
-				refine: { id: "refine", label: "Refine plan" },
+				refine: { id: "refine", label: tr("coda.ui.notice.refinePlan") },
 				onSave: content => void savePlan(content),
 				onExternalEditor: () => void this.#openPlanInExternalEditor(planFilePath),
 				onPlanEdited: content => {
@@ -6584,7 +6584,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					await Bun.write(this.#resolvePlanFilePath(planFilePath), editedContent);
 				}
 				if (!latestPlanContent) {
-					this.showError(`Plan file not found at ${planFilePath}`);
+					this.showError(tr("coda.ui.notice.planFileNotFoundAt", { arg0: String(planFilePath) }));
 					closePlanReview();
 					return;
 				}
@@ -6627,7 +6627,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (executionDispatched) this.#planReviewAnnotationState.delete(annotationStateKey);
 			} catch (error) {
 				this.showError(
-					`Failed to finalize approved plan: ${error instanceof Error ? error.message : String(error)}`,
+					tr("coda.ui.notice.failedToFinalizeApprovedPlan", { arg0: error instanceof Error ? error.message : String(error) }),
 				);
 			}
 			closePlanReview();
@@ -6647,7 +6647,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					this.#planReviewAnnotationState.delete(annotationStateKey);
 				}
 			} catch (error) {
-				this.showError(`Failed to refine plan: ${error instanceof Error ? error.message : String(error)}`);
+				this.showError(tr("coda.ui.notice.failedToRefinePlan", { arg0: error instanceof Error ? error.message : String(error) }));
 			}
 			closePlanReview();
 			return;
@@ -6796,7 +6796,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// leaves the session exactly as it was.
 		if (options?.cancellable !== false && !(await this.session.confirmClose(signal))) {
 			this.#abandonClose();
-			this.showStatus("Session close cancelled");
+			this.showStatus(tr("coda.ui.notice.sessionCloseCancelled"));
 			// The refusal covers only this quit, not a pending `ctx.shutdown()`.
 			if (this.shutdownRequested) void this.checkShutdownRequested();
 			return;
@@ -6852,7 +6852,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const owned: SessionWorktree[] = [];
 		for (const worktree of this.#ownedWorktrees) {
 			if (this.#worktreesInHook.has(worktree)) {
-				this.showWarning(`Kept worktree ${shortenPath(worktree.path)}: its post-checkout hook is still running.`);
+				this.showWarning(tr("coda.ui.notice.keptWorktreeItsPostCheckoutHookIs", { arg0: String(shortenPath(worktree.path)) }));
 			} else {
 				owned.push(worktree);
 			}
@@ -7024,7 +7024,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// Background extensions do not submit terminal input. Start the same
 		// settled-boundary check without waiting for another user keystroke.
 		void this.checkShutdownRequested().catch(error => {
-			this.showError(`Shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.showError(tr("coda.ui.notice.shutdownFailed", { arg0: error instanceof Error ? error.message : String(error) }));
 		});
 	}
 
@@ -7276,14 +7276,14 @@ export class InteractiveMode implements InteractiveModeContext {
 		const sessionManager = this.viewSession.sessionManager;
 		const original = await readArtifactText(sessionManager, spotlight.original.url);
 		if (original === null) {
-			this.showWarning(`The original of this result is gone (${spotlight.original.url}).`);
+			this.showWarning(tr("coda.ui.notice.theOriginalOfThisResultIsGone", { arg0: String(spotlight.original.url) }));
 			return;
 		}
 		if (spotlight.holdout || spotlight.gated) {
 			const shapedUrl = spotlight.original.shapedUrl;
 			const shaped = shapedUrl ? await readArtifactText(sessionManager, shapedUrl) : null;
 			if (shaped === null) {
-				this.showWarning(`The would-be text of this held-out result is gone (${shapedUrl ?? "never saved"}).`);
+				this.showWarning(tr("coda.ui.notice.theWouldBeTextOfThisHeld", { arg0: String(shapedUrl ?? "never saved") }));
 				return;
 			}
 			reduced = shaped;
@@ -7319,9 +7319,9 @@ export class InteractiveMode implements InteractiveModeContext {
 	async #copyToClipboardWithStatus(text: string): Promise<void> {
 		try {
 			await copyToClipboard(text);
-			this.showStatus("Copied to clipboard");
+			this.showStatus(tr("coda.ui.notice.copiedToClipboard2"));
 		} catch (error) {
-			this.showWarning(`Failed to copy: ${error instanceof Error ? error.message : String(error)}`);
+			this.showWarning(tr("coda.ui.notice.failedToCopy", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 
@@ -7339,7 +7339,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.#jobsSheetHandle) return;
 		const session = this.viewSession;
 		if (!session.getAsyncJobTree()) {
-			this.showWarning("Async background jobs are unavailable in this session.");
+			this.showWarning(tr("coda.ui.notice.asyncBackgroundJobsAreUnavailableInThis"));
 			return;
 		}
 		// Output tails and pids change without events: the sheet reads the session again on this tick.
@@ -7431,7 +7431,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	#handleLspStartupEvent(event: LspStartupEvent): void {
 		if (event.type === "failed") {
-			this.showWarning(`LSP startup failed: ${event.error}. It will retry lazily on write.`);
+			this.showWarning(tr("coda.ui.notice.lspStartupFailedItWillRetryLazily", { arg0: String(event.error) }));
 			return;
 		}
 
@@ -7440,13 +7440,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (failedServers.length === 1) {
 			const failedServer = failedServers[0];
 			const detail = failedServer.error ? `: ${failedServer.error}` : "";
-			this.showWarning(`LSP startup failed for ${failedServer.name}${detail}. It will retry lazily on write.`);
+			this.showWarning(tr("coda.ui.notice.lspStartupFailedForItWillRetry", { arg0: String(failedServer.name), arg1: String(detail) }));
 			return;
 		}
 
 		if (failedServers.length > 1) {
 			const failedNames = failedServers.map(server => server.name).join(", ");
-			this.showWarning(`LSP startup failed for ${failedNames}. It will retry lazily on write.`);
+			this.showWarning(tr("coda.ui.notice.lspStartupFailedForItWillRetry2", { arg0: String(failedNames) }));
 		}
 	}
 
@@ -7693,7 +7693,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	#vibeSessionTransitionBlocked(): boolean {
 		if (!this.vibeModeEnabled) return false;
-		this.showWarning("Exit vibe mode first.");
+		this.showWarning(tr("coda.ui.notice.exitVibeModeFirst"));
 		return true;
 	}
 
@@ -7799,7 +7799,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			}
 			await this.handleWorktreeCommand(undefined, { keepChanges: false });
 		} catch (err) {
-			this.showWarning(`Worktree not created: ${err instanceof Error ? err.message : String(err)}`);
+			this.showWarning(tr("coda.ui.notice.worktreeNotCreated", { arg0: err instanceof Error ? err.message : String(err) }));
 		}
 	}
 
@@ -7823,7 +7823,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			const elapsed = active.elapsedMs;
 			await active.stop();
 			this.statusLine.setModes({ recording: false });
-			this.showStatus(`Saved ${formatDuration(elapsed)} recording to ${active.path} · replay: coda play`);
+			this.showStatus(tr("coda.ui.notice.savedRecordingToReplayCodaPlay", { arg0: String(formatDuration(elapsed)), arg1: String(active.path) }));
 			return;
 		}
 		if (this.#recorderStarting) return;
@@ -7837,13 +7837,13 @@ export class InteractiveMode implements InteractiveModeContext {
 				path: newRecordingPath(this.sessionManager.getSessionId()),
 			});
 		} catch (error) {
-			this.showError(`Could not start recording: ${error instanceof Error ? error.message : String(error)}`);
+			this.showError(tr("coda.ui.notice.couldNotStartRecording", { arg0: error instanceof Error ? error.message : String(error) }));
 			return;
 		} finally {
 			this.#recorderStarting = false;
 		}
 		this.statusLine.setModes({ recording: true });
-		this.showStatus(`Recording to ${this.#recorder.path} · /record again to stop`);
+		this.showStatus(tr("coda.ui.notice.recordingToRecordAgainToStop", { arg0: String(this.#recorder.path) }));
 	}
 
 	async showDebugSelector(): Promise<void> {
@@ -8120,7 +8120,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		try {
 			const result = await this.session.branchFromBtw(question, assistantMessage, leafId, sessionId, images);
 			if (result.cancelled) {
-				this.showStatus("/btw branch cancelled", { dim: true });
+				this.showStatus(tr("coda.ui.notice.btwBranchCancelled"), { dim: true });
 				return;
 			}
 			await this.#btwController.dispose();
@@ -8132,7 +8132,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				result.sessionFile ? `Branched /btw to ${path.basename(result.sessionFile)}` : "Branched /btw",
 			);
 		} catch (error) {
-			this.showError(`Cannot branch /btw: ${error instanceof Error ? error.message : String(error)}`);
+			this.showError(tr("coda.ui.notice.cannotBranchBtw", { arg0: error instanceof Error ? error.message : String(error) }));
 		}
 	}
 

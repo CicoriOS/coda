@@ -8,6 +8,7 @@
  * shows, and runs presses. Host answers are read when the note renders:
  * bump `revision` after they change.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, untrack } from "@oh-my-pi/pi-tui";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { BtwInjectState } from "../../../modes/view-model/overlays/btw-inject";
@@ -37,14 +38,14 @@ export function turnStatusSpans(turn: BtwHistoryTurn): TspSpan[] | undefined {
 		case "running":
 			return [
 				{ s: "accent", t: "●", fx: "pulse" },
-				{ s: "accent", t: " Answering" },
+				{ s: "accent", t: tr("coda.ui.panel.answering") },
 			];
 		case "error":
-			return [{ s: "error", t: "Failed" }];
+			return [{ s: "error", t: tr("coda.ui.panel.failed2") }];
 		case "interrupted":
-			return [{ s: "warning", t: "Interrupted" }];
+			return [{ s: "warning", t: tr("coda.ui.panel.interrupted") }];
 		case "cancelled":
-			return [{ s: "warning", t: "Cancelled" }];
+			return [{ s: "warning", t: tr("coda.ui.panel.cancelled") }];
 		default:
 			return undefined;
 	}
@@ -60,11 +61,11 @@ export function BtwTurnBody(props: {
 	const out: JSXNode[] = [];
 	if (hasAnswer)
 		out.push(<BtwAnswerBody answer={turn.answer} inject={props.inject} stream={turn.status === "running"} />);
-	else if (turn.status === "running") out.push(<text role="omp.btw.pending" spans={[{ s: "dim", t: "Thinking…" }]} />);
+	else if (turn.status === "running") out.push(<text role="omp.btw.pending" spans={[{ s: "dim", t: tr("coda.ui.panel.thinking") }]} />);
 	if (turn.status === "error") {
 		out.push(<text role="omp.btw.error" wrap="word" spans={[{ s: "error", t: flatError(turn.error) }]} />);
 	} else if (!hasAnswer && turn.status !== "running") {
-		out.push(<text role="omp.btw.pending" spans={[{ s: "dim", t: "No answer text." }]} />);
+		out.push(<text role="omp.btw.pending" spans={[{ s: "dim", t: tr("coda.ui.panel.noAnswerText") }]} />);
 	}
 	return out;
 }
@@ -100,7 +101,7 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 						role="omp.btw.note.folded"
 						align="center"
 						gap="sm"
-						title="Show this side answer"
+						title={tr("coda.ui.panel.showThisSideAnswer")}
 						actions={{ click: "btw-expand", menu, hold: menu }}
 						onAction={run}
 					>
@@ -136,7 +137,7 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 									key="copy"
 									role="omp.btw.note.tool"
 									name="copy"
-									title="Copy answer"
+									title={tr("coda.ui.panel.copyAnswer")}
 									actions={{ click: "btw-copy" }}
 								/>
 							)}
@@ -144,7 +145,7 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 								key="fold"
 								role="omp.btw.note.tool"
 								name="x"
-								title="Fold to one line"
+								title={tr("coda.ui.panel.foldToOneLine")}
 								actions={{ click: "btw-fold" }}
 							/>
 						</row>

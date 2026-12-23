@@ -4,6 +4,7 @@
  * inspector, and the key hints; the list and the inspector also draw alone
  * (roles `omp.extensions.list`, `omp.extensions.inspector`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as os from "node:os";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
@@ -118,13 +119,13 @@ function listRow(
 			: theme.fg("dim", theme.symbols.symbol("checkbox.unchecked"));
 	switch (row.type) {
 		case "master": {
-			let line = `${check(row.enabled)} ${theme.symbols.symbol("icon.package")} Enable ${row.providerName}  ${theme.fg("warning", "(Master Switch)")}`;
+			let line = tr("coda.ui.view.enable", { arg0: String(check(row.enabled)), arg1: String(theme.symbols.symbol("icon.package")), arg2: String(row.providerName), arg3: String(theme.fg("warning", "(Master Switch)")) });
 			if (selected) line = picked(line);
 			else if (!row.enabled) line = theme.fg("dim", line);
 			return truncate(line, width, "…");
 		}
 		case "user-source": {
-			let line = `${check(row.enabled)} ${theme.symbols.symbol("icon.folder")} Load ~/ ${row.providerName} config  ${theme.fg("muted", "(opt-in; project config always loads)")}`;
+			let line = tr("coda.ui.view.loadConfig", { arg0: String(check(row.enabled)), arg1: String(theme.symbols.symbol("icon.folder")), arg2: String(row.providerName), arg3: String(theme.fg("muted", "(opt-in; project config always loads)")) });
 			if (selected) line = picked(line);
 			else if (!row.enabled || masterOff) line = theme.fg("dim", line);
 			return truncate(line, width, "…");
@@ -174,7 +175,7 @@ export function listRows(
 	theme: Theme,
 	maxVisible = model.maxVisible,
 ): string[] {
-	const prefix = theme.fg("muted", "Search: ");
+	const prefix = theme.fg("muted", tr("coda.ui.panel.search2"));
 	const { text, cursor } = model.search;
 	const lines = [
 		model.focused
@@ -184,7 +185,7 @@ export function listRows(
 	];
 	const rows = model.rows;
 	if (rows.length === 0) {
-		lines.push(theme.fg("muted", "  No extensions found for this provider."));
+		lines.push(theme.fg("muted", tr("coda.ui.view.noExtensionsFoundForThisProvider")));
 		return lines;
 	}
 	const masterOff = model.masterDisabled();
@@ -302,7 +303,7 @@ function kindRows(
 	theme: Theme,
 	expandKey: string,
 ): KindRows {
-	const more = (hidden: number) => theme.fg("dim", `  … ${hidden} more (${expandKey} to expand)`);
+	const more = (hidden: number) => theme.fg("dim", tr("coda.ui.view.moreToExpand", { arg0: String(hidden), arg1: String(expandKey) }));
 	const home = os.homedir();
 	switch (ext.kind) {
 		case "mcp": {
@@ -310,7 +311,7 @@ function kindRows(
 			if (shadowed) {
 				const config: string[] = [];
 				if (isDiscoveredMcpServer(ext.raw) && ext.raw.command)
-					labeled(config, theme, "Command", shortenPath(ext.raw.command, home), width, "success");
+					labeled(config, theme, tr("coda.ui.panel.command"), shortenPath(ext.raw.command, home), width, "success");
 				if (config.length > 0) config.push("");
 				return { surface: [], contents: [], config };
 			}
@@ -335,12 +336,12 @@ function kindRows(
 				let collapsed = false;
 				for (const tool of shown) collapsed = catalogEntry(body, theme, inspector, tool, width) || collapsed;
 				if (hidden > 0) body.push(more(hidden), "");
-				else if (collapsed) body.push(theme.fg("dim", `  … args (${expandKey} to expand)`), "");
-				contents.push(...section(theme, "Tools", body, width));
+				else if (collapsed) body.push(theme.fg("dim", tr("coda.ui.view.argsToExpand", { arg0: String(expandKey) })), "");
+				contents.push(...section(theme, tr("coda.ui.panel.tools"), body, width));
 			}
 			for (const [head, entries] of [
-				["Resources", snap?.resources ?? []],
-				["Prompts", snap?.prompts ?? []],
+				[tr("coda.ui.view.resources"), snap?.resources ?? []],
+				[tr("coda.ui.view.prompts"), snap?.prompts ?? []],
 			] as const) {
 				if (entries.length === 0) continue;
 				const body: string[] = [];
@@ -351,10 +352,10 @@ function kindRows(
 				contents.push(...section(theme, head, body, width));
 			}
 			const config: string[] = [];
-			if (snap?.command) labeled(config, theme, "Command", shortenPath(snap.command, home), width, "success");
-			if (snap?.url) labeled(config, theme, "URL", snap.url, width, "success");
-			if (snap?.args?.length) labeled(config, theme, "Args", snap.args.join(" "), width, "dim");
-			if (snap && snap.envCount > 0) labeled(config, theme, "Env vars", `${snap.envCount} defined`, width, "dim");
+			if (snap?.command) labeled(config, theme, tr("coda.ui.panel.command"), shortenPath(snap.command, home), width, "success");
+			if (snap?.url) labeled(config, theme, tr("coda.ui.view.url"), snap.url, width, "success");
+			if (snap?.args?.length) labeled(config, theme, tr("coda.ui.view.args"), snap.args.join(" "), width, "dim");
+			if (snap && snap.envCount > 0) labeled(config, theme, tr("coda.ui.view.envVars"), tr("coda.ui.panel.defined", { arg0: String(snap.envCount) }), width, "dim");
 			if (config.length > 0) config.push("");
 			return {
 				title: snap?.title,
@@ -382,10 +383,10 @@ function kindRows(
 							{ name: tool.name, title: tool.label, description: tool.description, parameters: tool.parameters },
 							width,
 						) || collapsed;
-				if (collapsed) body.push(theme.fg("dim", `  … args (${expandKey} to expand)`), "");
+				if (collapsed) body.push(theme.fg("dim", tr("coda.ui.view.argsToExpand", { arg0: String(expandKey) })), "");
 				return {
 					description: data.description,
-					surface: section(theme, "Tools", body, width),
+					surface: section(theme, tr("coda.ui.panel.tools"), body, width),
 					contents: [],
 					config: [],
 				};
@@ -397,7 +398,7 @@ function kindRows(
 			return {
 				title: data.label,
 				description: data.description,
-				surface: section(theme, "Arguments", body, width),
+				surface: section(theme, tr("coda.ui.panel.arguments"), body, width),
 				contents: [],
 				config: [],
 			};
@@ -411,9 +412,9 @@ function kindRows(
 				const hidden = items.length - shown.length;
 				const indent = " ".repeat(13);
 				if (hidden > 0) {
-					labeled(body, theme, label, `${items.length} patterns`, width, "dim");
+					labeled(body, theme, label, tr("coda.ui.view.patterns", { arg0: String(items.length) }), width, "dim");
 					for (const item of shown) wrapped(body, item, width, indent);
-					body.push(theme.fg("dim", `${indent}… ${hidden} more (${expandKey} to expand)`));
+					body.push(theme.fg("dim", tr("coda.ui.view.moreToExpand2", { arg0: String(indent), arg1: String(hidden), arg2: String(expandKey) })));
 					return;
 				}
 				labeled(body, theme, label, shown[0] ?? "", width);
@@ -427,13 +428,13 @@ function kindRows(
 			if (data.agents) list("agents", data.agents);
 			if (data.interruptMode) labeled(body, theme, "interrupt", data.interruptMode, width, "dim");
 			if (!data.alwaysApply && !data.globs && !data.condition && !data.astCondition && !data.agents)
-				body.push(theme.fg("dim", "  (no apply conditions)"));
+				body.push(theme.fg("dim", tr("coda.ui.view.noApplyConditions")));
 			body.push("");
 			return {
 				description: data.description,
-				surface: section(theme, "Applies", body, width),
+				surface: section(theme, tr("coda.ui.view.applies"), body, width),
 				contents: [],
-				preview: { heading: "Rule", text: data.content },
+				preview: { heading: tr("coda.ui.panel.rule"), text: data.content },
 				config: [],
 			};
 		}
@@ -443,7 +444,7 @@ function kindRows(
 			if (data.hidden) {
 				wrapped(
 					runtimeExtra,
-					`${theme.fg("warning", "hidden")}    omitted from the system-prompt skill list`,
+					tr("coda.ui.view.omittedFromTheSystemPromptSkillList", { arg0: String(theme.fg("warning", "hidden")) }),
 					width,
 					"  ",
 				);
@@ -461,7 +462,7 @@ function kindRows(
 				runtimeExtra: runtimeExtra.length > 0 ? runtimeExtra : undefined,
 				surface,
 				contents: [],
-				preview: { heading: "Instruction", text: data.content },
+				preview: { heading: tr("coda.ui.panel.instruction"), text: data.content },
 				config: [],
 			};
 		}
@@ -473,9 +474,9 @@ function kindRows(
 			body.push("");
 			return {
 				description: data.description,
-				surface: section(theme, "Invocation", body, width),
+				surface: section(theme, tr("coda.ui.view.invocation"), body, width),
 				contents: [],
-				preview: { heading: "Template", text: data.body },
+				preview: { heading: tr("coda.ui.panel.template"), text: data.body },
 				config: [],
 			};
 		}
@@ -487,7 +488,7 @@ function kindRows(
 			body.push("");
 			return {
 				description: ext.description,
-				surface: section(theme, "Hook", body, width),
+				surface: section(theme, tr("coda.ui.view.hook"), body, width),
 				contents: [],
 				config: [],
 			};
@@ -498,7 +499,7 @@ function kindRows(
 				description: ext.description,
 				surface: [],
 				contents: [],
-				preview: { heading: ext.kind === "prompt" ? "Prompt" : "Preview", text: contentData(ext).content },
+				preview: { heading: ext.kind === "prompt" ? tr("coda.ui.view.prompt") : tr("coda.ui.view.preview"), text: contentData(ext).content },
 				config: [],
 			};
 		case "instruction": {
@@ -508,20 +509,20 @@ function kindRows(
 				const body: string[] = [];
 				labeled(body, theme, "files", data.applyTo, width);
 				body.push("");
-				surface.push(...section(theme, "Applies", body, width));
+				surface.push(...section(theme, tr("coda.ui.view.applies"), body, width));
 			}
 			return {
 				description: ext.description,
 				surface,
 				contents: [],
-				preview: { heading: "Instruction", text: data.content },
+				preview: { heading: tr("coda.ui.panel.instruction"), text: data.content },
 				config: [],
 			};
 		}
 		default:
 			return {
 				description: ext.description,
-				surface: ext.trigger ? section(theme, "Trigger", [`  ${theme.fg("accent", ext.trigger)}`, ""], width) : [],
+				surface: ext.trigger ? section(theme, tr("coda.ui.view.trigger"), [`  ${theme.fg("accent", ext.trigger)}`, ""], width) : [],
 				contents: [],
 				config: [],
 			};
@@ -537,7 +538,7 @@ export function inspectorRows(
 	height = inspector.height,
 ): string[] {
 	const ext = inspector.extension;
-	if (!ext) return [theme.fg("muted", "Select an extension"), theme.fg("dim", "to view details")];
+	if (!ext) return [theme.fg("muted", tr("coda.ui.view.selectAnExtension")), theme.fg("dim", tr("coda.ui.view.toViewDetails"))];
 	const lines: string[] = [];
 	const kind = kindRows(inspector, ext, width, theme, expandKey);
 	const name = sanitizeDisplayLine(ext.displayName);
@@ -562,19 +563,19 @@ export function inspectorRows(
 		else
 			lines.push(
 				...rows.slice(0, DESCRIPTION_LINES),
-				theme.fg("dim", `  … ${rows.length - DESCRIPTION_LINES} more (${expandKey} to expand)`),
+				theme.fg("dim", tr("coda.ui.view.moreToExpand", { arg0: String(rows.length - DESCRIPTION_LINES), arg1: String(expandKey) })),
 			);
 		lines.push("");
 	}
-	lines.push(theme.fg("muted", "Origin:"));
-	const level = ext.source.level === "user" ? "User" : ext.source.level === "project" ? "Project" : "Native";
-	wrapped(lines, theme.style("em", `via ${sanitizeDisplayText(ext.source.providerName)} (${level})`), width, "  ");
+	lines.push(theme.fg("muted", tr("coda.ui.view.origin2")));
+	const level = ext.source.level === "user" ? tr("coda.ui.view.user") : ext.source.level === "project" ? tr("coda.ui.view.project") : tr("coda.ui.notice.native");
+	wrapped(lines, theme.style("em", tr("coda.ui.view.via", { arg0: String(sanitizeDisplayText(ext.source.providerName)), arg1: String(level) })), width, "  ");
 	wrapped(lines, theme.fg("dim", sanitizeDisplayText(shortenPath(ext.path, os.homedir()))), width, "  ");
 	lines.push("", ...kind.surface, ...kind.contents);
 	if (kind.preview) {
 		const budget = height > 0 ? Math.max(4, height - (lines.length + 2) - (kind.config.length + 1)) : PREVIEW_LINES;
 		const body: string[] = [];
-		if (!kind.preview.text) body.push(theme.fg("dim", "  (empty)"));
+		if (!kind.preview.text) body.push(theme.fg("dim", tr("coda.ui.view.empty")));
 		else {
 			const rows: string[] = [];
 			for (const raw of sanitizeDisplayText(kind.preview.text).split("\n")) {
@@ -586,7 +587,7 @@ export function inspectorRows(
 				const shown = Math.max(1, budget - 1);
 				body.push(
 					...rows.slice(0, shown),
-					theme.fg("dim", `  … ${rows.length - shown} more (${expandKey} to expand)`),
+					theme.fg("dim", tr("coda.ui.view.moreToExpand", { arg0: String(rows.length - shown), arg1: String(expandKey) })),
 				);
 			}
 		}

@@ -3,6 +3,7 @@
  * `cleanse` dock slot above the editor, drives the shared cleanse core against it, and maps Esc to
  * cancel-then-dismiss (mirroring the `/omfg` panel).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { runCleanse } from "../../cleanse";
 import type { CleanseCheckerDescriptor } from "../../cleanse/checkers";
 import { actionKey } from "../../ui/keys/hints";
@@ -59,7 +60,7 @@ export class CleanseCommandController {
 	async start(args: string): Promise<void> {
 		if (this.#active) {
 			this.ctx.showStatus(
-				`A /cleanse run is already active — ${actionKey("app.interrupt", this.ctx.keybindings)} cancels it.`,
+				tr("coda.ui.notice.aCleanseRunIsAlreadyActiveCancels", { arg0: String(actionKey("app.interrupt", this.ctx.keybindings)) }),
 			);
 			return;
 		}

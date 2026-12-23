@@ -16,6 +16,7 @@
  *   {@link TodoChecklist}, a `checklist` HUD pill holding the whole plan, or
  *   on a host without `checklist` {@link TodoHud}'s tree with a progress bar.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, computed, type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import type { TspChecklistItem, TspChecklistPhase, TspSpan, TspTreeNode } from "@oh-my-pi/pi-wire";
 import {
@@ -238,7 +239,7 @@ export function TodoHud(props: { readonly model: TodoHudModel }): JSXNode {
 		return (
 			<col key="todo" role="omp.hud.todo" term={{ todo: model }}>
 				<row gap="sm" align="center">
-					<text spans={[{ t: "TODO", s: "accent strong" }]} />
+					<text spans={[{ t: tr("coda.ui.panel.todo"), s: "accent strong" }]} />
 					<progress value={view.closed / view.total} label={`${view.closed}/${view.total}`} />
 				</row>
 				<tree nodes={todoTreeNodes(view)} />

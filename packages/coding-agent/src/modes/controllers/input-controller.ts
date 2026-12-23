@@ -1,3 +1,4 @@
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
@@ -966,7 +967,7 @@ export class InputController {
 		}
 		if (this.ctx.keybindings.matches(key, "app.links.hint") || key.id === "pageUp") {
 			// Leaves link-hint mode whether or not the browser opens.
-			if (!this.ctx.openLinkBrowser()) this.ctx.showStatus("No extension links in the transcript");
+			if (!this.ctx.openLinkBrowser()) this.ctx.showStatus(tr("coda.ui.notice.noExtensionLinksInTheTranscript"));
 			return true;
 		}
 		if (/^[a-z]$/.test(key.id)) this.ctx.typeLinkHint(key.id);
@@ -1232,7 +1233,7 @@ export class InputController {
 				this.#armedBareCommand = { text, sessionId: this.ctx.sessionManager.getSessionId() };
 				this.ctx.composer.setText(text);
 				this.ctx.showStatus(
-					`Press Enter again to run ${bareSlashCommand.command}; add a leading space to send "${text}" as a message`,
+					tr("coda.ui.notice.pressEnterAgainToRunAddA", { arg0: String(bareSlashCommand.command), arg1: String(text) }),
 				);
 				return;
 			}
@@ -1316,7 +1317,7 @@ export class InputController {
 				if (command) {
 					if (this.ctx.session.isBashRunning) {
 						this.ctx.showWarning(
-							`A bash command is already running. Press ${actionKey("app.interrupt", this.ctx.keybindings)} to cancel it first.`,
+							tr("coda.ui.notice.aBashCommandIsAlreadyRunningPress", { arg0: String(actionKey("app.interrupt", this.ctx.keybindings)) }),
 						);
 						this.ctx.composer.setText(text);
 						return;
@@ -1337,7 +1338,7 @@ export class InputController {
 				if (code) {
 					if (this.ctx.session.isEvalRunning) {
 						this.ctx.showWarning(
-							`A Python execution is already running. Press ${actionKey("app.interrupt", this.ctx.keybindings)} to cancel it first.`,
+							tr("coda.ui.notice.aPythonExecutionIsAlreadyRunningPress", { arg0: String(actionKey("app.interrupt", this.ctx.keybindings)) }),
 						);
 						this.ctx.composer.setText(text);
 						return;
@@ -1687,7 +1688,7 @@ export class InputController {
 		}
 		if (text && (text.startsWith("/") || text.startsWith("!") || parsePythonCommandInput(text))) {
 			this.ctx.showStatus(
-				`Only ${FOCUSED_VIEW_COMMAND_LIST} run here; other commands run in the main session — press ${formatDoubleTap("left")} to return first`,
+				tr("coda.ui.notice.onlyRunHereOtherCommandsRunIn", { arg0: String(FOCUSED_VIEW_COMMAND_LIST), arg1: String(formatDoubleTap("left")) }),
 			);
 			// Enter took the draft; give it back so the user can return to main and send it there.
 			this.#restoreResetSubmission(text);
@@ -1778,7 +1779,7 @@ export class InputController {
 		// shape for SIGSTOP). No-op on platforms that cannot suspend.
 		if (process.platform === "win32") {
 			this.ctx.showStatus(
-				`Suspend (${actionKey("app.suspend", this.ctx.keybindings)}) is not supported on this platform`,
+				tr("coda.ui.notice.suspendIsNotSupportedOnThisPlatform", { arg0: String(actionKey("app.suspend", this.ctx.keybindings)) }),
 			);
 			return;
 		}
@@ -1840,7 +1841,7 @@ export class InputController {
 				},
 				(err: unknown) => {
 					const reason = err instanceof Error ? err.message : String(err);
-					this.ctx.showError(`Failed to suspend: ${reason}`);
+					this.ctx.showError(tr("coda.ui.notice.failedToSuspend", { arg0: String(reason) }));
 				},
 			)
 			.finally(() => clearInterval(suspendKeepalive));
@@ -1849,7 +1850,7 @@ export class InputController {
 	handleDequeue(): void {
 		const popped = this.#popLastQueuedMessage();
 		if (!popped) {
-			this.ctx.showStatus("No queued messages to restore");
+			this.ctx.showStatus(tr("coda.ui.notice.noQueuedMessagesToRestore"));
 			return;
 		}
 		// Drop only the popped message's local-submission signature; the messages
@@ -1857,7 +1858,7 @@ export class InputController {
 		// as local and does not blank the editor the dequeue just restored to.
 		this.ctx.locallySubmittedUserSignatures.delete(`${popped.text}\u0000${popped.images?.length ?? 0}`);
 		this.#restoreEntriesToEditor([popped], { queued: this.#restoresAsQueued(popped) });
-		this.ctx.showStatus("Restored last queued message to editor");
+		this.ctx.showStatus(tr("coda.ui.notice.restoredLastQueuedMessageToEditor"));
 	}
 
 	/**
@@ -1961,7 +1962,7 @@ export class InputController {
 		const didRetry = await this.ctx.viewSession.retry();
 		// Composer text is an unsent draft, not the request retry() resends.
 		if (!didRetry) {
-			this.ctx.showStatus("Nothing to retry");
+			this.ctx.showStatus(tr("coda.ui.notice.nothingToRetry"));
 		}
 	}
 
@@ -1997,7 +1998,7 @@ export class InputController {
 		const splitMessages = splitQueuedMessages(text);
 		if (splitMessages.length === 0 && !options.images?.length) {
 			if (options.detachedText === undefined) this.#clearDraft();
-			this.ctx.showWarning("Usage: /queue <message> (or start a prompt with -> / =>)");
+			this.ctx.showWarning(tr("coda.ui.notice.usageQueueMessageOrStartAPrompt"));
 			return;
 		}
 
@@ -2617,7 +2618,7 @@ export class InputController {
 	async #pasteHtml(html: string): Promise<void> {
 		const parts = htmlToPaste(html);
 		if (!parts) {
-			this.ctx.showStatus("Clipboard paste was empty");
+			this.ctx.showStatus(tr("coda.ui.notice.clipboardPasteWasEmpty"));
 			return;
 		}
 		if (parts.every(part => typeof part === "string")) {
@@ -2659,7 +2660,7 @@ export class InputController {
 		}
 		const target = this.#focusedPromptPasteTarget();
 		if (!target) {
-			this.ctx.showStatus("Image paste is not supported in this prompt");
+			this.ctx.showStatus(tr("coda.ui.notice.imagePasteIsNotSupportedInThis"));
 			return;
 		}
 		const promptPaste = this.#beginPromptImagePaste(target);
@@ -2724,7 +2725,7 @@ export class InputController {
 				}
 				// Image-only prompts keep the path as text, like other unattachable pastes.
 				sink.pasteText(path);
-				this.ctx.showStatus("Video paste is not supported in this prompt");
+				this.ctx.showStatus(tr("coda.ui.notice.videoPasteIsNotSupportedInThis"));
 				return;
 			}
 			const image = await loadImageInput({ path, cwd: this.ctx.sessionManager.getCwd(), autoResize: false });
@@ -2733,7 +2734,7 @@ export class InputController {
 				// locked transient screenshot file). Prefer the clipboard bytes.
 				if (await this.#tryPasteClipboardImage(sink)) return;
 				sink.pasteText(path);
-				this.ctx.showStatus("Pasted path is not a supported image");
+				this.ctx.showStatus(tr("coda.ui.notice.pastedPathIsNotASupportedImage"));
 				return;
 			}
 			await sink.attach(
@@ -2777,7 +2778,7 @@ export class InputController {
 			}
 			if (await this.#tryPasteClipboardImage(sink)) return;
 			sink.pasteText(path);
-			this.ctx.showStatus("Failed to read pasted image path");
+			this.ctx.showStatus(tr("coda.ui.notice.failedToReadPastedImagePath"));
 		}
 	}
 
@@ -2849,7 +2850,7 @@ export class InputController {
 			const image = await this.clipboard.readImage();
 			if (image) {
 				if (textOnlyFocus) {
-					this.ctx.showStatus("Image paste is not supported in this prompt");
+					this.ctx.showStatus(tr("coda.ui.notice.imagePasteIsNotSupportedInThis"));
 					return false;
 				}
 				return await sink.attach(
@@ -2864,7 +2865,7 @@ export class InputController {
 			// this keypress, so a miss here must not dead-end.
 			const text = await textPromise;
 			if (!text) {
-				this.ctx.showStatus("Clipboard is empty");
+				this.ctx.showStatus(tr("coda.ui.notice.clipboardIsEmpty"));
 				return false;
 			}
 			// #3506: when the clipboard text is an explicit image file path,
@@ -2884,7 +2885,7 @@ export class InputController {
 			sink.pasteText(text);
 			return true;
 		} catch {
-			this.ctx.showStatus("Failed to read clipboard");
+			this.ctx.showStatus(tr("coda.ui.notice.failedToReadClipboard"));
 			return false;
 		} finally {
 			promptPaste?.finish();
@@ -2901,10 +2902,10 @@ export class InputController {
 			if (text) {
 				this.ctx.composer.insertText(text);
 			} else {
-				this.ctx.showStatus("No text in clipboard to paste raw");
+				this.ctx.showStatus(tr("coda.ui.notice.noTextInClipboardToPasteRaw"));
 			}
 		} catch {
-			this.ctx.showStatus("Failed to paste raw text from clipboard");
+			this.ctx.showStatus(tr("coda.ui.notice.failedToPasteRawTextFromClipboard"));
 		}
 	}
 
@@ -2940,12 +2941,12 @@ export class InputController {
 			choice = await this.ctx.showHookSelector(
 				`Pasted ${lineCount} lines`,
 				[
-					{ label: WRAPPED_BLOCK, description: "Wrap the text in <attachment> tags, collapsed to a chip" },
+					{ label: WRAPPED_BLOCK, description: tr("coda.ui.notice.wrapTheTextInAttachmentTagsCollapsed") },
 					{
 						label: LOCAL_FILE,
 						description: "Save the text to a local://paste file",
 					},
-					{ label: INLINE, description: "Collapse the text to an inline chip" },
+					{ label: INLINE, description: tr("coda.ui.notice.collapseTheTextToAnInlineChip") },
 				],
 				{
 					helpText: `${actionKey("tui.select.cancel", this.ctx.keybindings)} to paste inline`,
@@ -3002,7 +3003,7 @@ export class InputController {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			this.ctx.composer.insertTextAttachment(text);
-			this.ctx.showError("Failed to save paste to a file — attached as a text chip instead");
+			this.ctx.showError(tr("coda.ui.notice.failedToSavePasteToAFile"));
 		}
 	}
 
@@ -3067,16 +3068,16 @@ export class InputController {
 	handleCopyCurrentLine(): void {
 		const { text } = this.#caretLine();
 		if (!text) {
-			this.ctx.showStatus("Nothing to copy");
+			this.ctx.showStatus(tr("coda.ui.panel.nothingToCopy"));
 			return;
 		}
 		try {
 			copyToClipboard(text);
 			const sanitized = sanitizeText(text);
 			const preview = sanitized.length > 30 ? `${sanitized.slice(0, 30)}...` : sanitized;
-			this.ctx.showStatus(`Copied line: ${preview}`);
+			this.ctx.showStatus(tr("coda.ui.notice.copiedLine", { arg0: String(preview) }));
 		} catch {
-			this.ctx.showWarning("Failed to copy to clipboard");
+			this.ctx.showWarning(tr("coda.ui.notice.failedToCopyToClipboard"));
 		}
 	}
 
@@ -3084,23 +3085,23 @@ export class InputController {
 	handleCopyPrompt(): void {
 		const text = this.ctx.composer.text();
 		if (!text) {
-			this.ctx.showStatus("Nothing to copy");
+			this.ctx.showStatus(tr("coda.ui.panel.nothingToCopy"));
 			return;
 		}
 		try {
 			copyToClipboard(text);
 			const sanitized = sanitizeText(text);
 			const preview = sanitized.length > 30 ? `${sanitized.slice(0, 30)}...` : sanitized;
-			this.ctx.showStatus(`Copied: ${preview}`);
+			this.ctx.showStatus(tr("coda.ui.notice.copied", { arg0: String(preview) }));
 		} catch {
-			this.ctx.showWarning("Failed to copy to clipboard");
+			this.ctx.showWarning(tr("coda.ui.notice.failedToCopyToClipboard"));
 		}
 	}
 
 	cycleThinkingLevel(): void {
 		const newLevel = this.ctx.viewSession.cycleThinkingLevel();
 		if (newLevel === undefined) {
-			this.ctx.showStatus("Current model does not support thinking");
+			this.ctx.showStatus(tr("coda.ui.notice.currentModelDoesNotSupportThinking"));
 		} else {
 			this.ctx.statusLine.refresh();
 			this.ctx.updateEditorBorderColor();
@@ -3112,7 +3113,7 @@ export class InputController {
 			const cycleOrder = cfgCycleOrder.get(settings);
 			const result = await this.ctx.viewSession.cycleRoleModels(cycleOrder, direction);
 			if (!result) {
-				this.ctx.showStatus("Only one role model available");
+				this.ctx.showStatus(tr("coda.ui.notice.onlyOneRoleModelAvailable"));
 				return;
 			}
 
@@ -3136,11 +3137,11 @@ export class InputController {
 		if (this.ctx.hideToolActivity) {
 			const visibilityKey = actionKey("app.tools.toggleVisibility", this.ctx.keybindings);
 			const visibilityHint = visibilityKey ? `${visibilityKey} or /settings` : "/settings";
-			this.ctx.showStatus(`Tool activity is hidden — show it with ${visibilityHint} before expanding`);
+			this.ctx.showStatus(tr("coda.ui.notice.toolActivityIsHiddenShowItWith", { arg0: String(visibilityHint) }));
 			return;
 		}
 		this.setToolsExpanded(!this.ctx.toolOutputExpanded);
-		this.ctx.showStatus(`Tool output expansion: ${this.ctx.toolOutputExpanded ? "enabled" : "disabled"}`);
+		this.ctx.showStatus(tr("coda.ui.notice.toolOutputExpansion", { arg0: String(this.ctx.toolOutputExpanded ? tr("coda.ui.state.enabled") : tr("coda.ui.state.disabled")) }));
 	}
 
 	toggleToolActivityVisibility(): void {
@@ -3150,7 +3151,7 @@ export class InputController {
 		// Live blocks follow the flag; tool rows already retired to terminal history change only
 		// when the scrollback is rebuilt.
 		this.ctx.shell.host?.replayHistory();
-		this.ctx.showStatus(`Tool activity: ${this.ctx.hideToolActivity ? "hidden" : "visible"}`);
+		this.ctx.showStatus(tr("coda.ui.notice.toolActivity", { arg0: String(this.ctx.hideToolActivity ? tr("coda.ui.panel.hidden") : tr("coda.ui.state.visible")) }));
 	}
 
 	setToolsExpanded(expanded: boolean): void {
@@ -3168,7 +3169,7 @@ export class InputController {
 		const thinkingOff =
 			((this.ctx.viewSession ?? this.ctx.session)?.thinkingLevel ?? ThinkingLevel.Off) === ThinkingLevel.Off;
 		if (thinkingOff && !this.ctx.hasDisplayableThinkingContent) {
-			this.ctx.showStatus("Thinking is off — enable thinking to show blocks");
+			this.ctx.showStatus(tr("coda.ui.notice.thinkingIsOffEnableThinkingToShow"));
 			return;
 		}
 		this.ctx.hideThinkingBlock = !this.ctx.hideThinkingBlock;
@@ -3176,13 +3177,13 @@ export class InputController {
 		// An explicit display gesture: rebuild terminal history so the change also applies to rows
 		// already retired from the viewport (#10177).
 		this.ctx.shell.host?.replayHistory();
-		this.ctx.showStatus(`Thinking blocks: ${this.ctx.hideThinkingBlock ? "hidden" : "visible"}`);
+		this.ctx.showStatus(tr("coda.ui.notice.thinkingBlocks", { arg0: String(this.ctx.hideThinkingBlock ? tr("coda.ui.panel.hidden") : tr("coda.ui.state.visible")) }));
 	}
 
 	async openExternalEditor(): Promise<void> {
 		const editorCmd = getEditorCommand();
 		if (!editorCmd) {
-			this.ctx.showWarning("No editor configured. Set $VISUAL or $EDITOR environment variable.");
+			this.ctx.showWarning(tr("coda.ui.notice.noEditorConfiguredSetVISUALOrEDITOR"));
 			return;
 		}
 
@@ -3192,7 +3193,7 @@ export class InputController {
 			if (result !== null) this.ctx.composer.setText(result);
 		} catch (error) {
 			this.ctx.showWarning(
-				`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }),
 			);
 		}
 	}

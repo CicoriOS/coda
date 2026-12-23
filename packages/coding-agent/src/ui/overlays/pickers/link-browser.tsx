@@ -13,6 +13,7 @@
  *
  * The terminal look is `omp.overlay.linkBrowser` (`src/ui/styles/pickers/link-browser.ts`).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { computed, type JSXNode, type KeyEvent, read, type Reactive, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { lexMarkdown, type Token, type Tokens } from "@oh-my-pi/pi-tui/text/markdown/lexer";
 import "../../styles/pickers/link-browser";
@@ -170,10 +171,10 @@ export function LinkBrowser(props: LinkBrowserProps): JSXNode {
 		>
 			<text
 				key="note"
-				spans={[{ s: "muted", t: "Pick an extension link anywhere in the transcript" }]}
+				spans={[{ s: "muted", t: tr("coda.ui.panel.pickAnExtensionLinkAnywhereInThe") }]}
 				wrap="word"
 			/>
-			<list key="links" actions={{ click: "activate" }} empty={[{ s: "muted", t: "No extension links" }]}>
+			<list key="links" actions={{ click: "activate" }} empty={[{ s: "muted", t: tr("coda.ui.panel.noExtensionLinks") }]}>
 				{() =>
 					links().map((link, index) => (
 						<item key={String(index)} label={link.label} detail={[{ s: "dim", t: link.url }]} />

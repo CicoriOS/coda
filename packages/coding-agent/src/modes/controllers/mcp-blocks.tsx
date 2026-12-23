@@ -1,5 +1,6 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 /** Transcript blocks the `/mcp` command controller mounts (OAuth prompt, connection spinner, test hint). */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Accessor, type JSXNode, onCleanup, signal } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { AnsiText } from "../../ui/transcript/ansi-text";
@@ -16,9 +17,9 @@ function Line(props: { readonly color: string; readonly text: string }): JSXNode
 export function mcpOAuthBlock(props: { url: string; launchUrl?: string; interruptKey: string }): JSXNode {
 	return (
 		<col>
-			<Line color="accent" text="━━━ OAuth Authorization Required ━━━" />
+			<Line color="accent" text={tr("coda.ui.oauth.oauthAuthorizationRequired")} />
 			<spacer />
-			<Line color="muted" text="Preparing browser authorization..." />
+			<Line color="muted" text={tr("coda.ui.oauth.preparingBrowserAuthorization")} />
 			<spacer />
 			<Line
 				color="muted"
@@ -28,9 +29,9 @@ export function mcpOAuthBlock(props: { url: string; launchUrl?: string; interrup
 			<spacer />
 			<Line color="accent" text="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" />
 			<spacer />
-			<Line color="success" text="→ Attempting to open browser..." />
+			<Line color="success" text={tr("coda.ui.oauth.attemptingToOpenBrowser")} />
 			<spacer />
-			<Line color="muted" text="Alternative if browser did not open:" />
+			<Line color="muted" text={tr("coda.ui.oauth.alternativeIfBrowserDidNotOpen")} />
 			<McpAuthorizationLink url={props.url} launchUrl={props.launchUrl} />
 		</col>
 	);

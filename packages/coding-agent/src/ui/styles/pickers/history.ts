@@ -4,6 +4,7 @@
  * words marked, age flush right; the selected row bold on the selection
  * band) and the key hints, set apart by blank rows.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import type { Block, Hit, PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import {
@@ -44,7 +45,7 @@ function hints(theme: Theme): (readonly [string, string])[] {
 	return [
 		[selectNavGlyphs(theme), "navigate"],
 		[bindingGlyph("tui.select.confirm", "enter", theme), "select"],
-		[keyLabel(theme, "delete"), "delete at end"],
+		[keyLabel(theme, "delete"), tr("coda.ui.view.deleteAtEnd")],
 		[bindingGlyph("tui.select.cancel", "escape", theme), "cancel"],
 	];
 }
@@ -59,7 +60,7 @@ function paintHistory(node: UiNode, cx: PaintContext): Block {
 	const hits: Hit[] = [];
 	const entries = pickerEntries(props);
 	if (entries.length === 0) {
-		const message = term.searched ? "No matching history" : "No history yet";
+		const message = term.searched ? tr("coda.ui.view.noMatchingHistory") : tr("coda.ui.panel.noHistoryYet");
 		body.push(theme.style("muted", `  ${theme.symbols.symbol("status.info")} ${message}`));
 	} else {
 		const visible = pickerPage(node);

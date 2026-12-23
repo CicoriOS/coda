@@ -4,6 +4,7 @@
  * message and an `esc cancel` hint. Escape (or the native `cancel` action)
  * calls `onAbort`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { JSXNode, Reactive } from "@oh-my-pi/pi-tui";
 import "../../styles/panels/bordered-loader";
 import { Hints } from "./common";
@@ -36,7 +37,7 @@ export function BorderedLoader(props: BorderedLoaderProps): JSXNode {
 					<text key="message" spans={() => [{ s: "muted", t: message() }]} />
 				</row>
 			</row>
-			<Hints hints={[{ keys: cancelKbd(), label: "cancel" }]} />
+			<Hints hints={[{ keys: cancelKbd(), label: tr("coda.ui.panel.cancel2") }]} />
 		</card>
 	);
 }

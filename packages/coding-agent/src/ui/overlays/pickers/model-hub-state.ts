@@ -163,7 +163,7 @@ export const MODEL_KIND_LABELS: Readonly<Record<"all" | ModelKind, string>> = {
 };
 
 /** Accepted compaction-limit input, shown beside the field. */
-export const COMPACTION_INPUT_HINT = "400k base · f400k fixed · 80% · empty resets";
+export const compactionInputHint = () => tr("coda.ui.view.compactionInput");
 const RECENT_LIMIT = 15;
 /** Stable key of a Roles-view row (picker item id). */
 export function rolesRowKey(row: RolesRow, index: number): string {
@@ -510,17 +510,17 @@ export class ModelHubState {
 	emptyStateMessage(): string | undefined {
 		if (this.#configError) return `  ${this.#configError}`;
 		const entry = this.activeEntry();
-		if (entry.kind === "recent") return "  No recently used models yet";
+		if (entry.kind === "recent") return tr("coda.ui.view.noRecentlyUsedModelsYet");
 		if (entry.kind !== "provider" || entry.locked) return undefined;
 		if (this.browser.query.trim()) {
-			return `  No matching models in ${entry.label}. Switch to All models to search every provider.`;
+			return tr("coda.ui.view.noMatchingModelsInSwitchToAll", { arg0: String(entry.label) });
 		}
 		return undefined;
 	}
 
 	/** How a signed-out provider signs in. */
 	lockedMessage(entry: SidebarEntry): string {
-		return `${entry.label} has no credentials configured.`;
+		return tr("coda.ui.view.hasNoCredentialsConfigured", { arg0: String(entry.label) });
 	}
 
 	/** Catalog models of a signed-out provider (none in a --models scope). */
@@ -918,8 +918,8 @@ export class ModelHubState {
 				item,
 				role,
 				chips: [
-					{ label: "project", action: "scope", scope: "project" },
-					{ label: "global", action: "scope", scope: "global" },
+					{ label: tr("coda.ui.panel.project"), action: "scope", scope: "project" },
+					{ label: tr("coda.ui.panel.global"), action: "scope", scope: "global" },
 				],
 				index: 0,
 				returnToRoles,
@@ -983,11 +983,11 @@ export class ModelHubState {
 			}
 		}
 		chips.push(
-			{ label: `fallbacks:${modelLabel(item.model)}`, action: "fallbackModel" },
-			{ label: `fallbacks:${modelGroup(item.model)}/*`, action: "fallbackProvider" },
+			{ label: tr("coda.ui.panel.fallbacks", { arg0: String(modelLabel(item.model)) }), action: "fallbackModel" },
+			{ label: tr("coda.ui.panel.fallbacks2", { arg0: String(modelGroup(item.model)) }), action: "fallbackProvider" },
 		);
 		// `retry-fallback` appends to the default chain: chat-capable models only.
-		if (this.source.getRoleInfo("default").accepts(item.model)) chips.push({ label: "fallback", action: "fallback" });
+		if (this.source.getRoleInfo("default").accepts(item.model)) chips.push({ label: tr("coda.ui.panel.fallback"), action: "fallback" });
 		this.#strip = { kind: "role", item, chips, index: 0, returnToRoles: false };
 	}
 
@@ -1202,8 +1202,8 @@ export class ModelHubState {
 			kind: "role",
 			item,
 			chips: [
-				{ label: `for ${modelTitle(item.model)}`, action: "fallbackModel" },
-				{ label: `for ${modelGroup(item.model)}/*`, action: "fallbackProvider" },
+				{ label: tr("coda.ui.panel.for", { arg0: String(modelTitle(item.model)) }), action: "fallbackModel" },
+				{ label: tr("coda.ui.panel.for2", { arg0: String(modelGroup(item.model)) }), action: "fallbackProvider" },
 			],
 			index: 0,
 			returnToRoles: false,

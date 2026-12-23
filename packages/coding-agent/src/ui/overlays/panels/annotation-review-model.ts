@@ -11,6 +11,7 @@
  * geometry at the terminal's size ({@link AnnotationReviewModel.reference})
  * is what paging and the cursor's scrolling act on.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { Accessor, TextEdit } from "@oh-my-pi/pi-tui";
 import { signal } from "@oh-my-pi/pi-tui";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -136,7 +137,7 @@ export class AnnotationReviewModel {
 		this.externalEditorKey = options.externalEditorKey ?? "ctrl+e";
 		if (input.kind === "text") {
 			this.files = [];
-			this.mode = "Annotating text";
+			this.mode = tr("coda.ui.view.annotatingText");
 			this.actions = [PASTE_CODE_REVIEW_ACTION, DISCARD_ANNOTATIONS_ACTION];
 			this.textSource = { ...input.source };
 			this.textLines = splitTextLines(input.source.text);
@@ -587,7 +588,7 @@ export class AnnotationReviewModel {
 		const file = this.currentFile();
 		const source = this.currentSourceRows()[this.sourceIndex];
 		if (!file || (scope === "line" && (file.isBinary || !source))) {
-			this.callbacks.onWarning?.("This file has no annotatable diff rows");
+			this.callbacks.onWarning?.(tr("coda.ui.view.thisFileHasNoAnnotatableDiffRows"));
 			return;
 		}
 		const entry = existing === undefined ? undefined : this.notes[existing];
@@ -715,7 +716,7 @@ export class AnnotationReviewModel {
 		if (this.#external || !this.annotating) return;
 		const open = this.callbacks.onAnnotationExternalEditor;
 		if (!open) {
-			this.callbacks.onWarning?.("External editor is unavailable in this UI host.");
+			this.callbacks.onWarning?.(tr("coda.ui.view.externalEditorIsUnavailableInThisUI"));
 			return;
 		}
 		this.#external = true;
@@ -725,7 +726,7 @@ export class AnnotationReviewModel {
 			});
 		} catch (error) {
 			this.callbacks.onWarning?.(
-				`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }),
 			);
 		} finally {
 			this.#external = false;
@@ -741,7 +742,7 @@ export class AnnotationReviewModel {
 			await open();
 		} catch (error) {
 			this.callbacks.onWarning?.(
-				`Failed to open external editor: ${error instanceof Error ? error.message : String(error)}`,
+				tr("coda.ui.notice.failedToOpenExternalEditor", { arg0: error instanceof Error ? error.message : String(error) }),
 			);
 		} finally {
 			this.#external = false;

@@ -8,6 +8,7 @@
  * (`i/n · label · N lines  ⧉ copy  ↗ open`), the focused one boxed; the
  * wheel scrolls the view.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import type { Block, PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { definePickerLook, type PickerTerm, sheetHit } from "@oh-my-pi/pi-tui/term/painters/picker";
@@ -97,7 +98,7 @@ function paintCopy(node: UiNode, cx: PaintContext): Block {
 						outlined: turn.outlined,
 						label:
 							turn.outlined && turn.count > 0
-								? ` ${turn.count} block${turn.count === 1 ? "" : "s"} → `
+								? tr("coda.ui.view.blocks2", { arg0: String(turn.count) })
 								: undefined,
 					},
 				],
@@ -106,20 +107,20 @@ function paintCopy(node: UiNode, cx: PaintContext): Block {
 	const hints = descended
 		? [
 				term.counter,
-				"↑/↓ block",
-				"←/⎋ back",
+				tr("coda.ui.view.block"),
+				tr("coda.ui.view.back"),
 				`⏎ ${term.action}`,
-				focused?.link && term.opens ? "o open" : "",
-				"click ⧉/↗",
+				focused?.link && term.opens ? tr("coda.ui.view.oOpen") : "",
+				tr("coda.ui.view.click"),
 			]
 		: [
 				term.counter,
-				"↑/↓ step",
-				term.turns.some(turn => turn.outlined && turn.count > 0) ? "→ blocks" : "",
+				tr("coda.ui.view.step"),
+				term.turns.some(turn => turn.outlined && turn.count > 0) ? tr("coda.ui.view.blocks3") : "",
 				`⏎ ${term.action}`,
-				term.truncated ? "a earlier turns" : "",
-				`${expandKeyLabel(theme)} expand`,
-				"⎋ close",
+				term.truncated ? tr("coda.ui.view.aEarlierTurns") : "",
+				tr("coda.ui.view.expand2", { arg0: String(expandKeyLabel(theme)) }),
+				tr("coda.ui.view.close3"),
 			];
 	const head = term.heading
 		? ` ${theme.style("strong", term.heading)}`

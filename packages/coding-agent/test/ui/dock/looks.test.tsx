@@ -33,6 +33,7 @@ import {
 	WorkingRow,
 	workingMessage,
 } from "../../../src/ui/dock";
+import { keyLabel } from "../../../src/ui/keys/hints";
 
 const NOW = 1_700_000_000_000;
 const env = staticEnvironment(loadThemeSync("dark"), { now: NOW });
@@ -273,7 +274,7 @@ test("queued messages keep one line each", () => {
 		"",
 		" Steering · 1",
 		"   1. first ↵ second",
-		"   └ ⌥↑ to edit",
+		`   └ ${keyLabel(loadThemeSync("dark"), "alt+up")} to edit`,
 	]);
 });
 
