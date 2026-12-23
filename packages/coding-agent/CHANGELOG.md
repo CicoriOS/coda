@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Setup, settings navigation, keyboard shortcuts, approval dialogs and usage summaries now follow the interface language.
 - RPC UI sessions can run local commands such as `/login` before an account has supplied any models.
 - Model role assignment, presets and fallback chains now follow the interface language.
 - Signing out in a headless SDK session now removes the account’s models immediately.

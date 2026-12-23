@@ -6,11 +6,12 @@
  * providers on one line, then draws the activity calendar to the width;
  * Details shows the classic report. The wheel scrolls two rows a notch.
  */
+import { codaLocale, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
 import { fgSgr } from "@oh-my-pi/pi-tui/theme/color";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
-import { sliceCells, truncate, truncateMiddle, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
+import { padTo, sliceCells, truncate, truncateMiddle, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { formatDuration } from "@oh-my-pi/pi-utils";
 import { colorLuma, hexToRgb, rgbToHex } from "@oh-my-pi/pi-utils/color";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
@@ -32,7 +33,7 @@ const CARD_MIN_WIDTH = 32;
 const CARD_GUTTER = 3;
 const CARD_MIN_BAR_WIDTH = 12;
 const CARD_MAX_LABEL_LINES = 2;
-const DAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"];
+const DAY_LABELS = { en: "MTWTFSS", "zh-Hans": "一二三四五六日" };
 /** `NN%` right-aligned in five cells. */
 const PCT_WIDTH = 5;
 
@@ -65,7 +66,7 @@ function cardLines(
 	geometry: RowGeometry,
 ): string[] {
 	const content = Math.max(1, width - 2);
-	const accounts = card.accounts > 1 ? theme.fg("dim", `${card.accounts} accts`) : "";
+	const accounts = card.accounts > 1 ? theme.fg("dim", tr("coda.term.accounts", { count: card.accounts })) : "";
 	const nameBudget = width - 2 - visibleWidth(accounts) - (accounts ? 1 : 0);
 	const name = theme.style("strong", truncate(card.name, Math.max(4, nameBudget)));
 	const pad = Math.max(0, width - 2 - visibleWidth(name) - visibleWidth(accounts));
@@ -74,11 +75,11 @@ function cardLines(
 	for (const account of card.daybreakAccounts ?? [])
 		lines.push(indented("success", `daybreak · ${account.replace(/[\r\n\t]+/g, " ")}`));
 	for (const account of card.unavailableAccounts) {
-		for (const line of wrap(sanitizeDisplayLine(`${account} — usage unavailable`), content))
+		for (const line of wrap(sanitizeDisplayLine(tr("coda.term.missing", { account })), content))
 			lines.push(`  ${theme.fg("dim", line)}`);
 	}
 	if (card.unlimited) {
-		lines.push(`  ${theme.fg("dim", "no limits")}`);
+		lines.push(`  ${theme.fg("dim", tr("coda.term.limits"))}`);
 		return lines;
 	}
 	for (let index = 0; index < Math.min(card.windows.length, CARD_MAX_WINDOWS); index++) {
@@ -107,12 +108,12 @@ function cardLines(
 		for (const line of wrap(`${prefix}${text}`, content)) lines.push(`  ${line}`);
 	}
 	const hidden = card.windows.length - CARD_MAX_WINDOWS;
-	if (hidden > 0) lines.push(`  ${theme.fg("dim", `+${hidden} more`)}`);
+	if (hidden > 0) lines.push(`  ${theme.fg("dim", tr("coda.term.more", { count: hidden }))}`);
 	return lines;
 }
 
 function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): string[] {
-	if (model.cards.length === 0) return [theme.fg("dim", "No usage data available.")];
+	if (model.cards.length === 0) return [theme.fg("dim", tr("coda.usage.noData"))];
 	const active = model.cards.filter(card => !card.idle);
 	const idle = model.cards.filter(card => card.idle);
 	const columns = Math.max(1, Math.floor((inner + CARD_GUTTER) / (CARD_MIN_WIDTH + CARD_GUTTER)));
@@ -171,7 +172,7 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 	if (idle.length > 0) {
 		if (active.length > 0) lines.push("");
 		const names = idle.map(card => card.name).join(" · ");
-		lines.push(truncate(`${statusIcon(theme, "ok")} ${theme.fg("dim", `untouched: ${names}`)}`, inner));
+		lines.push(truncate(`${statusIcon(theme, "ok")} ${theme.fg("dim", tr("coda.term.untouched", { names }))}`, inner));
 	}
 	return lines;
 }
@@ -196,32 +197,33 @@ function heatRamp(theme: Theme): string[] {
 function calendarLines(theme: Theme, model: UsageDashboardModel, inner: number): string[] {
 	if (model.activityError) {
 		const detail = activityErrorDetail(model.activityError);
-		return [theme.fg("dim", detail ? `Usage history unavailable (${detail}).` : "Usage history unavailable.")];
+		return [theme.fg("dim", detail ? tr("coda.usage.historyError", { error: detail }) : tr("coda.usage.history"))];
 	}
 	const points = model.activity;
-	if (!points) return [theme.fg("dim", "Loading usage history…")];
-	const labelWidth = 2;
+	if (!points) return [theme.fg("dim", tr("coda.usage.loadingHistory"))];
+	const days = DAY_LABELS[codaLocale()];
+	const labelWidth = visibleWidth(days[0]!) + 1;
 	const weeks = Math.max(4, Math.min(53, Math.floor((inner - labelWidth) / 2)));
 	const calendar = buildCalendar(points, weeks, model.now());
 	const ramp = heatRamp(theme);
 	const state = model.syncing
-		? theme.fg("dim", " · syncing…")
+		? theme.fg("dim", tr("coda.term.syncing"))
 		: model.syncError
 			? theme.fg("dim", ` · ${model.staleNote()}`)
 			: "";
 	const lines = [
-		`${theme.style("strong", theme.fg("accent", "Activity"))} ${theme.fg("dim", `${activityTotals(calendar)} · last ${weeks} weeks`)}${state}`,
+		`${theme.style("strong", theme.fg("accent", tr("coda.usage.activity")))} ${theme.fg("dim", `${activityTotals(calendar)} · ${tr("coda.usage.weeks", { weeks })}`)}${state}`,
 		"",
 	];
 	let months = " ".repeat(labelWidth);
 	for (let week = 0; week < weeks; week++) {
 		const label = calendar.monthLabels[week];
 		const at = labelWidth + week * 2;
-		if (label && at >= visibleWidth(months)) months = months.padEnd(at) + label;
+		if (label && at >= visibleWidth(months)) months = padTo(months, at) + label;
 	}
 	lines.push(theme.fg("dim", truncate(months, inner)));
 	for (let day = 0; day < 7; day++) {
-		let line = `${theme.fg("dim", DAY_LABELS[day]!)} `;
+		let line = `${theme.fg("dim", days[day]!)} `;
 		for (let week = 0; week < weeks; week++) {
 			const cell = calendar.cells[day]![week];
 			if (cell === null) line += "  ";
@@ -251,15 +253,15 @@ defineRolePainter("col", "omp.usage.dashboard", (node, cx): Block => {
 	if (model.scroll > maxScroll) model.scroll = maxScroll;
 	const fetchedAt = model.fetchedAt();
 	const checked = model.refreshing
-		? "refreshing…"
+		? tr("coda.term.refreshing")
 		: fetchedAt
-			? `checked ${formatDuration(model.nowMs - fetchedAt)} ago`
+			? tr("coda.term.checked", { time: formatDuration(model.nowMs - fetchedAt) })
 			: "";
 	const hints = [
-		maxScroll > 0 && `${selectNavGlyphs()} scroll`,
-		model.options.refresh && "r refresh",
-		detail ? `${keyGlyph("tab")} overview` : `${bindingGlyph("tui.select.confirm", "enter")} details`,
-		`${bindingGlyph("tui.select.cancel", "escape")} ${detail ? "back" : "close"}`,
+		maxScroll > 0 && `${selectNavGlyphs()} ${tr("coda.term.scroll")}`,
+		model.options.refresh && tr("coda.term.refresh"),
+		detail ? `${keyGlyph("tab")} ${tr("coda.term.overview")}` : `${bindingGlyph("tui.select.confirm", "enter")} ${tr("coda.term.details")}`,
+		`${bindingGlyph("tui.select.cancel", "escape")} ${detail ? tr("coda.term.back") : tr("coda.term.close")}`,
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -268,7 +270,7 @@ defineRolePainter("col", "omp.usage.dashboard", (node, cx): Block => {
 	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints)];
 	const rows = boxRows(
 		theme,
-		detail ? "Usage · Details" : "Usage",
+		detail ? tr("coda.term.detail") : tr("coda.term.usage"),
 		content.map(line => truncate(line, cx.width - 4)),
 		cx.width,
 	);

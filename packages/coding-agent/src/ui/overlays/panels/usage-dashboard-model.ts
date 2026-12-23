@@ -5,6 +5,7 @@
  * (`usage-dashboard.tsx`) and the terminal look (`styles/panels/usage-dashboard.ts`)
  * both read {@link UsageDashboardModel}.
  */
+import { codaLocale, t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as os from "node:os";
 import { resolveUsedFraction, type UsageLimit, type UsageReport } from "@oh-my-pi/pi-ai";
 import { signal, untrack } from "@oh-my-pi/pi-tui";
@@ -92,8 +93,8 @@ export function pressureTone(status: LimitStatus): "error" | "warning" | undefin
 /** A bar-less bucket's text: its amount, else exhausted/no data. */
 export function amountText(amount: string | undefined, status: LimitStatus, capitalized: boolean): string {
 	if (amount !== undefined) return amount;
-	if (status === "exhausted") return capitalized ? "Exhausted" : "exhausted";
-	return capitalized ? "No data" : "no data";
+	if (status === "exhausted") return tr(capitalized ? "coda.usage.exhausted" : "coda.usage.spent");
+	return tr(capitalized ? "coda.usage.absent" : "coda.usage.absentLower");
 }
 
 function windowTag(window: NonNullable<UsageLimit["window"]>): string {
@@ -114,9 +115,10 @@ export function absoluteAmount(limits: readonly UsageLimit[]): string | undefine
 		const unit = first.amount.unit;
 		if (!limits.every(limit => limit.amount.unit === unit)) return undefined;
 		const used = Math.max(0, ...limits.map(limit => limit.amount.used ?? 0));
-		if (unit === "usd") return `$${used.toFixed(2)} used`;
-		if (unit === "currency") return `${cgsCurrencyPrefix()}${used.toFixed(2)} used`;
-		return `${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(used)} ${unit} used`;
+		const amount = unit === "usd" || unit === "currency"
+			? (unit === "usd" ? "$" : cgsCurrencyPrefix()) + used.toFixed(2)
+			: `${compactCount(used)} ${unit}`;
+		return tr("coda.usage.used", { amount });
 	}
 	return formatRemainingOnlyTotal(limits);
 }
@@ -129,7 +131,7 @@ export function bucketKey(label: string, limit: UsageLimit): string {
 function accountIdentity(report: UsageReport, index: number): string {
 	const metadata = report.metadata;
 	const pick = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? `account ${index + 1}`;
+	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? tr("coda.usage.accountId", { index: index + 1 });
 }
 
 /**
@@ -217,8 +219,20 @@ export function buildProviderCards(
 
 // ─── Activity calendar ───────────────────────────────────────────────────────
 
-export const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function calendarFormats(locale: string) {
+	const month = new Intl.DateTimeFormat(locale, { month: "short" });
+	return {
+		months: Array.from({ length: 12 }, (_, i) => month.format(new Date(2024, i, 1))),
+		day: new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }),
+		date: new Intl.DateTimeFormat(locale, { year: "numeric", day: "numeric", month: "short" }),
+		count: new Intl.NumberFormat(locale === "en-GB" ? "en-US" : locale, { notation: "compact", maximumFractionDigits: 1 }),
+	};
+}
+const formats = { en: calendarFormats("en-GB"), "zh-Hans": calendarFormats("zh-Hans") };
+
+export function calendarDate(date: Date): string {
+	return formats[codaLocale()].date.format(date);
+}
 
 export function localIso(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -235,7 +249,7 @@ function startOfDay(ms: number): Date {
 
 /** `Mon 28 Sep`. */
 export function shortDate(date: Date): string {
-	return `${WEEKDAY_NAMES[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
+	return formats[codaLocale()].day.format(date).replace(",", "");
 }
 
 /** Monday-first week columns ending with today's week. */
@@ -273,7 +287,7 @@ export function buildCalendar(points: readonly DailyActivityPoint[], weeks: numb
 	let month = -1;
 	for (let week = 0; week < weeks; week++) {
 		const monday = addDays(start, week * 7);
-		monthLabels.push(monday.getMonth() !== month ? MONTH_NAMES[monday.getMonth()] : undefined);
+		monthLabels.push(monday.getMonth() !== month ? formats[codaLocale()].months[monday.getMonth()] : undefined);
 		month = monday.getMonth();
 		for (let day = 0; day < 7; day++) {
 			const date = addDays(monday, day);
@@ -350,13 +364,15 @@ export function activityFigures(points: readonly DailyActivityPoint[], calendar:
 }
 
 const WHOLE_DOLLARS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-export const COMPACT_COUNT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+export function compactCount(count: number): string {
+	return formats[codaLocale()].count.format(count);
+}
 
 /** `$1,234 · 5.6K requests`. */
 export function activityTotals(calendar: Calendar): string {
 	const cost =
 		calendar.totalCost >= 1 ? `$${WHOLE_DOLLARS.format(calendar.totalCost)}` : `$${calendar.totalCost.toFixed(2)}`;
-	return `${cost} · ${COMPACT_COUNT.format(calendar.totalRequests)} requests`;
+	return `${cost} · ${requestsText(calendar.totalRequests)}`;
 }
 
 /** `$1,234`, `$84.20`, `$0`: cents below $100. */
@@ -366,7 +382,7 @@ export function formatCost(cost: number): string {
 }
 
 export function requestsText(requests: number): string {
-	return `${COMPACT_COUNT.format(requests)} request${requests === 1 ? "" : "s"}`;
+	return tr(requests === 1 ? "coda.usage.request" : "coda.usage.requests", { count: compactCount(requests) });
 }
 
 /** An activity error on one line: no controls, tabs or runs of space, home as `~`, no trailing dots. */
@@ -384,8 +400,11 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 	const at = new Date(nowMs + resetMs);
 	const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 	return {
-		text: `resets in ${formatDuration(resetMs)}`,
-		title: `Resets ${shortDate(at)} ${at.getFullYear()}, ${clock}`,
+		text: tr("coda.usage.resetIn", { time: formatDuration(resetMs) }),
+		title: tr("coda.usage.resetAt", {
+			date: codaLocale() === "en" ? `${shortDate(at)} ${at.getFullYear()}` : calendarDate(at),
+			clock,
+		}),
 	};
 }
 
@@ -472,7 +491,7 @@ export class UsageDashboardModel {
 	/** `not synced (busy)`: the shown history predates a failed sync. */
 	staleNote(): string {
 		const detail = activityErrorDetail(this.syncError ?? "");
-		return detail ? `not synced (${detail})` : "not synced";
+		return detail ? tr("coda.term.reason", { detail }) : tr("coda.term.stale");
 	}
 
 	/** Newest report time (0 without reports). */
