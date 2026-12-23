@@ -1,3 +1,4 @@
+import { setCodaLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { combine, effect, register, type Setting } from "../config/registry";
 import type { Settings } from "../config/settings";
 import { MOTION_MODES, MOTION_PRESETS } from "../config/motion-presets";
@@ -58,6 +59,27 @@ export const cfgGitEnabled = register({
 // ────────────────────────────────────────────────────────────────────────
 // Appearance
 // ────────────────────────────────────────────────────────────────────────
+
+export const cfgCodaLocale = register({
+	id: "cicori.locale",
+	type: "enum",
+	values: ["system", "zh-Hans", "en"] as const,
+	default: "system",
+	ui: {
+		tab: "appearance",
+		group: "Theme",
+		get label() { return t("coda.language.label"); },
+		get description() { return t("coda.language.description"); },
+		get options() {
+			return [
+				{ value: "system", label: t("coda.language.system") },
+				{ value: "zh-Hans", label: "简体中文" },
+				{ value: "en", label: "English" },
+			];
+		},
+	},
+});
+effect(cfgCodaLocale, setCodaLocale);
 
 // Theme
 export const cfgThemeDark = register({

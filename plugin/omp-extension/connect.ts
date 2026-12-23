@@ -1,4 +1,5 @@
 /// <reference path="./omp-host.d.ts" />
+import { CHORUS, codaLocale, t } from "../../packages/utils/src/coda-i18n";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -208,22 +209,21 @@ export async function openDaemonInferTunnel(file: string, channel: string): Prom
   };
 }
 
-const MESSAGES: Record<string, string> = {
-  remote_not_allowed: "This account is not allowed to use remote access. Ask your administrator to enable it.",
-  password_required: "Set a password first: run /conduit.",
-  remote_api_unreachable: "The Chorus server could not be reached.",
-};
-
 function describe(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
-  return Object.hasOwn(MESSAGES, raw) ? MESSAGES[raw]! : "Cicori Conduit could not complete this command. Check the Cicori Coda logs.";
+  switch (raw) {
+    case "remote_not_allowed": return t("coda.conduit.notAllowed");
+    case "password_required": return t("coda.conduit.required");
+    case "remote_api_unreachable": return t("coda.conduit.unreachable", { brand: CHORUS });
+    default: return t("coda.conduit.failed", { brand: "Cicori Conduit", app: "Cicori Coda" });
+  }
 }
 
 function stateOf(s: UnitStatus, now: number): string {
-  if (!s.enabled) return "off";
-  if (s.refused !== null) return `refused by the server (code ${s.refused})`;
-  const lock = s.lock.until > now ? `; locked for ${Math.ceil((s.lock.until - now) / 1000)} s (/conduit unlock clears it)` : "";
-  return `${s.online ? "online" : "connecting"}${lock}`;
+  if (!s.enabled) return t("coda.conduit.off");
+  if (s.refused !== null) return t("coda.conduit.refused", { code: s.refused });
+  const state = t(s.online ? "coda.conduit.online" : "coda.conduit.connecting");
+  return s.lock.until > now ? t("coda.conduit.locked", { state, seconds: Math.ceil((s.lock.until - now) / 1000) }) : state;
 }
 
 /** How long the takeover notice stays on screen before the TUI closes; the desktop waits up to 5 s (ADR 0047). */
@@ -244,6 +244,7 @@ function yieldBy(line: string): string {
 export interface Connect {
   /** Starts the unit in the background when signed in, reporting failures outside stdio. */
   resume(): Promise<void>;
+  disconnectAccount(): Promise<void>;
   /** The /conduit handler. */
   run(args: string, ctx: CommandContext): Promise<void>;
   /** The TUI event (ADR 0027): this terminal registers as a live session, standing by only while a browser is attached. */
@@ -377,7 +378,7 @@ export function createConnect(o: ConnectOptions): Connect {
     r.handle = undefined;
     const ctx = tuiCtx;
     if (!ctx) return;
-    const message = why === "refused" ? `This session is open in ${by}. Close it there, then resume.` : `Taken over by ${by}.`;
+    const message = t(why === "refused" ? "coda.conduit.busy" : "coda.conduit.yield", { by });
     try {
       ctx.ui.notify(message, "info");
     } catch (error) {
@@ -430,7 +431,7 @@ export function createConnect(o: ConnectOptions): Connect {
     const port = await unit;
     if (stopped) return;
     const baseUrl = o.origin ? await o.origin() : a.baseUrl;
-    if (stopped) return;
+    if (stopped || account()?.accessToken !== a.accessToken) return;
     const childEnv: Record<string, string> = {};
     for (const [k, v] of Object.entries(env)) if (v !== undefined) childEnv[k] = v;
     await port.call("configure", {
@@ -459,36 +460,40 @@ export function createConnect(o: ConnectOptions): Connect {
 
   async function askPassword(ctx: CommandContext): Promise<string | null> {
     const ui = ctx.ui;
-    if (!ui.input) { ui.notify("This screen cannot take a masked password.", "error"); return null; }
-    const first = await ui.input("Remote access password (min " + MIN_PASSWORD + " characters)", undefined, { secret: true });
+    if (!ui.input) { ui.notify(t("coda.conduit.masked"), "error"); return null; }
+    const first = await ui.input(t("coda.conduit.password", { min: MIN_PASSWORD }), undefined, { secret: true });
     if (first === undefined) return null;
-    if (first.length < MIN_PASSWORD) { ui.notify(`The password needs at least ${MIN_PASSWORD} characters.`, "error"); return null; }
-    const again = await ui.input("Type the password again", undefined, { secret: true });
+    if (first.length < MIN_PASSWORD) { ui.notify(t("coda.conduit.short", { min: MIN_PASSWORD }), "error"); return null; }
+    const again = await ui.input(t("coda.conduit.again"), undefined, { secret: true });
     if (again === undefined) return null;
-    if (again !== first) { ui.notify("The two entries differ; nothing was changed.", "error"); return null; }
+    if (again !== first) { ui.notify(t("coda.conduit.mismatch"), "error"); return null; }
     return first;
   }
 
   function report(ctx: CommandContext, s: UnitStatus): void {
-    const lines = [`Remote access: ${stateOf(s, now())}`, `Device mark: ${s.fingerprint.emoji.join(" ")}`, `Authorized browsers: ${s.browsers.length}${s.sessions.authenticated > 0 ? `, ${s.sessions.authenticated} connected` : ""}`];
-    ctx.ui.notify(lines.join("\n"), "info");
+    const total = s.browsers.length.toLocaleString(codaLocale());
+    const count = s.sessions.authenticated > 0
+      ? t("coda.conduit.connected", { total, active: s.sessions.authenticated.toLocaleString(codaLocale()) }) : total;
+    ctx.ui.notify(t("coda.conduit.status", { state: stateOf(s, now()), mark: s.fingerprint.emoji.join(" "), count }), "info");
   }
 
   async function devices(ctx: CommandContext, port: UnitPort, s: UnitStatus): Promise<void> {
-    if (s.browsers.length === 0) return ctx.ui.notify("No browser is authorized.", "info");
+    if (s.browsers.length === 0) return ctx.ui.notify(t("coda.conduit.none"), "info");
     if (!ctx.ui.select) return ctx.ui.notify(s.browsers.map((b) => `${b.name} (${b.id})`).join("\n"), "info");
-    const labels = s.browsers.map((b) => `${b.name} (${b.id.slice(0, 8)}), added ${new Date(b.addedAt).toISOString().slice(0, 10)}`);
-    const picked = await ctx.ui.select("Revoke a browser", labels);
+    const labels = s.browsers.map((b) => t("coda.conduit.added", {
+      name: b.name, id: b.id.slice(0, 8), date: new Date(b.addedAt).toLocaleDateString(codaLocale()),
+    }));
+    const picked = await ctx.ui.select(t("coda.conduit.revoke"), labels);
     const browser = picked === undefined ? undefined : s.browsers[labels.indexOf(picked)];
     if (!browser) return;
-    if (ctx.ui.confirm && !(await ctx.ui.confirm("Revoke this browser?", `${browser.name} will need the password again.`))) return;
+    if (ctx.ui.confirm && !(await ctx.ui.confirm(t("coda.conduit.confirmRevoke"), t("coda.conduit.needsPassword", { name: browser.name })))) return;
     await port.call("revokeBrowser", { id: browser.id });
-    ctx.ui.notify(`Revoked ${browser.name}.`, "info");
+    ctx.ui.notify(t("coda.conduit.revoked", { name: browser.name }), "info");
   }
 
   async function first(ctx: CommandContext, port: UnitPort, s: UnitStatus): Promise<void> {
     const ent = await port.call<{ allowed: boolean }>("entitlement");
-    if (!ent.allowed) return ctx.ui.notify(MESSAGES.remote_not_allowed!, "error");
+    if (!ent.allowed) return ctx.ui.notify(t("coda.conduit.notAllowed"), "error");
     if (!s.hasPassword) {
       const password = await askPassword(ctx);
       if (password === null) return;
@@ -509,29 +514,38 @@ export function createConnect(o: ConnectOptions): Connect {
         return report(ctx, await enable(port));
       case "off": {
         const r = await port.call<UnitStatus & { serverNotified: boolean }>("disable");
-        ctx.ui.notify(r.serverNotified ? "Remote access is off. The password and authorized browsers are kept; /conduit on resumes." : "Remote access is off here, but the server could not be told; the console may still show this device online until it times out.", r.serverNotified ? "info" : "warning");
+        ctx.ui.notify(t(r.serverNotified ? "coda.conduit.disabled" : "coda.conduit.offline"), r.serverNotified ? "info" : "warning");
         return;
       }
       case "forget":
-        if (ctx.ui.confirm && !(await ctx.ui.confirm("Forget remote access?", "This removes the password and every authorized browser, and turns remote access off."))) return;
+        if (ctx.ui.confirm && !(await ctx.ui.confirm(t("coda.conduit.forget"), t("coda.conduit.forgetDetail")))) return;
         await port.call("forget");
-        return ctx.ui.notify("Remote access was reset: no password, no authorized browsers.", "info");
+        return ctx.ui.notify(t("coda.conduit.reset"), "info");
       case "password": {
         const password = await askPassword(ctx);
         if (password === null) return;
         await port.call("setPassword", { password });
-        return ctx.ui.notify("Password changed; every browser must sign in again.", "info");
+        return ctx.ui.notify(t("coda.conduit.changed"), "info");
       }
       case "devices": return devices(ctx, port, s);
       case "unlock":
         await port.call("unlock");
-        return ctx.ui.notify("Password lock cleared.", "info");
+        return ctx.ui.notify(t("coda.conduit.unlocked"), "info");
       default:
-        return ctx.ui.notify("usage: /conduit [status | on | off | forget | password | devices | unlock]", "warning");
+        return ctx.ui.notify(t("coda.conduit.usage"), "warning");
     }
   }
 
   return {
+    async disconnectAccount() {
+      if (registration) unregister(registration, true);
+      try {
+        const port = await unit;
+        await port?.call("unconfigure");
+      } catch (error) {
+        notices?.log("remote service sign-out failed", error);
+      }
+    },
     async resume() {
       if (stopped) return;
       try {
@@ -551,8 +565,8 @@ export function createConnect(o: ConnectOptions): Connect {
     async run(args, ctx) {
       if (stopped) return;
       const a = account();
-      if (a?.isChinaMainland) return ctx.ui.notify("Cicori Conduit is unavailable for this account.", "error");
-      if (!a) return ctx.ui.notify("Not logged in to Chorus: use /login first.", "error");
+      if (a?.isChinaMainland) return ctx.ui.notify(t("coda.conduit.unavailable", { brand: "Cicori Conduit" }), "error");
+      if (!a) return ctx.ui.notify(t("coda.auth.notSignedIn", { brand: CHORUS }), "error");
       try {
         const port = await ready(a);
         if (port) await dispatch(ctx, port, args.trim().toLowerCase());
@@ -570,7 +584,7 @@ export function createConnect(o: ConnectOptions): Connect {
 export function registerConnectCommand(pi: ConnectExtensionApi, o: ConnectOptions): Connect {
   const connect = createConnect(o);
   pi.registerCommand("conduit", {
-    description: "Cicori Conduit: remote access from the Chorus web console (on | off | forget | password | devices | unlock)",
+    get description() { return t("coda.conduit.description", { brand: "Cicori Conduit", site: CHORUS }); },
     handler: (args, ctx) => connect.run(args, ctx),
   });
   pi.on("tui_attach", (event, ctx) => connect.tuiAttach(event, ctx));

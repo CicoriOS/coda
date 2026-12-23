@@ -1,3 +1,4 @@
+import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { CommandMetadata } from "@oh-my-pi/pi-utils/cli";
 
 export const acpHelp = {
@@ -59,7 +60,7 @@ export const findHelp = {
 export const grepHelp = { description: "Test grep tool" } satisfies CommandMetadata;
 
 export const loginHelp = {
-	description: "Log in to Cicori Chorus",
+	get description() { return t("coda.auth.login", { brand: CHORUS }); },
 } satisfies CommandMetadata;
 
 export const imagesHelp = {

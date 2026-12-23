@@ -953,6 +953,7 @@ export interface ProviderConfigInput {
 	oauth?: {
 		name: string;
 		login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials | string>;
+		logout?(): Promise<boolean>;
 		refreshToken?(credentials: OAuthCredentials): Promise<OAuthCredentials>;
 		getApiKey?(credentials: OAuthCredentials): string;
 	};

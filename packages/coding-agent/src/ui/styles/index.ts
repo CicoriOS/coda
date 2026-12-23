@@ -66,7 +66,6 @@ import "./pickers/link-browser";
 import "./pickers/model-browser";
 import "./pickers/model-hub";
 import "./pickers/model-picker";
-import "./pickers/oauth";
 import "./pickers/rewind";
 import "./pickers/sessions";
 import "./pickers/tree";

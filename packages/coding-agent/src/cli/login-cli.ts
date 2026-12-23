@@ -1,5 +1,6 @@
 import * as readline from "node:readline/promises";
 import { getOAuthProvider } from "@oh-my-pi/pi-ai";
+import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { getAgentDbPath, getProjectDir } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { ModelRegistry } from "../config/model-registry";
@@ -16,7 +17,11 @@ export async function runLoginCommand(): Promise<void> {
 		const modelRegistry = new ModelRegistry(authStorage);
 		await loadCliExtensionProviders(modelRegistry, settings, cwd);
 		const info = getOAuthProvider("cgs");
-		if (!info) throw new Error("Cicori Chorus login is unavailable");
+		if (!info) {
+			process.stderr.write(chalk.red(t("coda.auth.unavailable", { brand: CHORUS }) + "\n"));
+			process.exitCode = 1;
+			return;
+		}
 		const identity = await authStorage.oauth.login(info.id, {
 			onAuth({ url, instructions }) {
 				process.stdout.write(`${url}\n`);
@@ -27,15 +32,18 @@ export async function runLoginCommand(): Promise<void> {
 			onPrompt: prompt => rl.question(prompt.message),
 		});
 		if (!identity) {
-			process.stdout.write(chalk.yellow(`No credentials were stored for ${info.name}.\n`));
+			process.stdout.write(chalk.yellow(t("coda.auth.empty") + "\n"));
 			return;
 		}
 		const who = identity.email ?? identity.accountId;
-		process.stdout.write(chalk.green(`\nLogged in to ${info.name}${who ? ` as ${who}` : ""}\n`));
+		const message = who
+			? t("coda.auth.signedInAs", { brand: CHORUS, account: who })
+			: t("coda.auth.signedIn", { brand: CHORUS });
+		process.stdout.write(chalk.green(`\n${message}\n`));
 		const destination = getAgentDbPath();
-		process.stdout.write(chalk.dim(`Credentials saved to ${destination}\n`));
-	} catch (error) {
-		process.stderr.write(chalk.red(`Login failed: ${error instanceof Error ? error.message : String(error)}\n`));
+		process.stdout.write(chalk.dim(t("coda.auth.saved", { path: destination }) + "\n"));
+	} catch {
+		process.stderr.write(chalk.red(t("coda.auth.failed") + "\n"));
 		process.exitCode = 1;
 	} finally {
 		rl.close();

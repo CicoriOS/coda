@@ -11,8 +11,9 @@ export async function logoutCredential(
 	const provider = login.storeCredentialsAs ?? loginProvider;
 	const { credentials, keys } = session.modelRegistry.authStorage;
 	await credentials.reload();
-	if (!credentials.has(provider)) return { removed: false };
-	await credentials.remove(provider);
+	const shared = await login.logout?.();
+	if (credentials.has(provider)) await credentials.remove(provider);
+	else if (!shared) return { removed: false };
 	await session.refreshScopedModels();
 	return { removed: true, remainingSource: keys.describe(provider) };
 }

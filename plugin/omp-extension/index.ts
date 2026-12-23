@@ -1,9 +1,11 @@
+import { CHORUS, t } from "../../packages/utils/src/coda-i18n";
 import { randomUUID } from "node:crypto";
 import { watchFile, unwatchFile } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
   ANTIGRAVITY_KEY_ENV,
+  CURRENCY_ENV,
   HttpStatusError,
   SECRET_ENV,
   applyCredentialEnv,
@@ -16,7 +18,6 @@ import {
   parseSafeguardConfig,
   readAccount,
   refreshAccount,
-  writeAccount,
   type DesktopAutoConfig,
   type Account,
   type ClientAccountInfo,
@@ -25,8 +26,10 @@ import {
   type SafeguardRulesConfig,
   type TokenManager,
 } from "./account.ts";
-import { oauthLogin, type OAuthFlowMode } from "./login.ts";
+import { oauthLogin, revokeDeviceClient, type OAuthFlowMode } from "./login.ts";
 import {
+  saveSyncedAccount,
+  takeAccount,
   CGSCONNECT_ORIGIN,
   CHANNELS,
   GatewayMuxClient,
@@ -101,7 +104,7 @@ function asManifest(v: unknown): ModelManifest["providers"] {
 }
 
 interface LoginCallbacks {
-  onAuth(info: { url: string; instructions?: string }): void;
+  onAuth(info: { url: string; instructions?: string; deviceCode?: string }): void;
   onPrompt(p: { message: string }): Promise<string>;
   onProgress?(message: string): void;
   signal?: AbortSignal;
@@ -128,7 +131,7 @@ export function cgsLoginProvider(
 ) {
   const via = ((i: string | URL | Request, init?: RequestInit) => route.fetch(new Request(i, init))) as typeof fetch;
   return {
-    name: "Cicori Chorus",
+    name: CHORUS,
     async login(cb: LoginCallbacks): Promise<CgsCredentials> {
       await route.ready();
       const trafficBase = route.upstream();
@@ -151,19 +154,21 @@ export function cgsLoginProvider(
         fetch: via,
         onProgress: (e) => {
           if (e.phase === "waiting") {
-            const instructions =
-              e.mode === "device_code" && e.userCode
-                ? `Approve this device in your browser. Enter code: ${e.userCode}`
-                : "Approve this device in your browser, then return here.";
-            cb.onAuth({ url: e.verificationUrl, instructions });
+            const code = e.mode === "device_code" ? e.userCode : undefined;
+            cb.onAuth({
+              url: e.verificationUrl,
+              instructions: code ? t("coda.auth.device", { code }) : t("coda.auth.approve"),
+              ...(code ? { deviceCode: code } : {}),
+            });
           } else {
-            cb.onProgress?.("Creating login session…");
+            cb.onProgress?.(t("coda.auth.creating"));
           }
         },
       });
       // The credential records the logical origin, not the mirror Bootstrap happened to pick on this network.
+      cb.signal?.throwIfAborted();
       const baseUrl = logicalOrigin(env);
-      cb.onProgress?.("Fetching models and prices…");
+      cb.onProgress?.(t("coda.auth.fetching"));
       await onLoggedIn?.({
         baseUrl,
         trafficBase,
@@ -315,6 +320,7 @@ export interface LoggedIn {
 export interface AccountSyncOptions {
   pi: ExtensionApi;
   connect: { router: { fetch(req: Request): Promise<Response> }; hub: ProviderHubImpl; fetch(req: Request): Promise<Response> };
+  source: "login" | "refresh";
   agentDir: string;
   tokenManager?: TokenManager;
   promptDecoy?: Pick<ReturnType<typeof createPromptDecoyController>, "syncPromptPack">;
@@ -349,7 +355,6 @@ export async function syncAccount(o: AccountSyncOptions, a: LoggedIn): Promise<s
       activeExpires = fresh.expiresAt;
     }
   }
-  applyCredentialEnv(activeToken);
 
   const callWithRefresh = async <T>(fn: (token: string) => Promise<T>): Promise<T> => {
     try {
@@ -361,7 +366,6 @@ export async function syncAccount(o: AccountSyncOptions, a: LoggedIn): Promise<s
           activeToken = refreshed.accessToken;
           activeRefresh = refreshed.refreshToken;
           activeExpires = refreshed.expiresAt;
-          applyCredentialEnv(activeToken);
           return await fn(activeToken);
         }
       }
@@ -427,12 +431,6 @@ export async function syncAccount(o: AccountSyncOptions, a: LoggedIn): Promise<s
     untrustedModels = boot.untrustedModels;
     bootstrapEtag = boot.etag;
   }
-  applyCurrencyEnv(currency);
-  o.onPricing?.(prices);
-  o.connect.hub.setModels(ids, prices, capabilities, families, displayNames);
-  o.connect.hub.setPromptTrustState(untrustedModels, Boolean(promptDecoy?.enabled));
-  void o.promptDecoy?.syncPromptPack({ site, baseUrl: apiBase, accessToken: activeToken, meta: promptDecoy });
-  await registerChannels(o.pi, (i, init) => o.connect.fetch(new Request(i, init)));
   const displayName = acctInfo?.user.displayName ?? a.displayName ?? (sameSite ? prior?.displayName : undefined);
   const email = acctInfo?.user.email ?? a.email ?? (sameSite ? prior?.email : undefined);
 
@@ -464,7 +462,14 @@ export async function syncAccount(o: AccountSyncOptions, a: LoggedIn): Promise<s
     ...(untrustedModels ? { untrustedModels } : {}),
     ...(bootstrapEtag ? { bootstrapEtag } : {}),
   };
-  writeAccount(o.agentDir, next);
+  if (!await saveSyncedAccount(o.agentDir, next, o.source)) return [];
+  applyCredentialEnv(activeToken);
+  applyCurrencyEnv(currency);
+  o.onPricing?.(prices);
+  o.connect.hub.setModels(ids, prices, capabilities, families, displayNames);
+  o.connect.hub.setPromptTrustState(untrustedModels, Boolean(promptDecoy?.enabled));
+  void o.promptDecoy?.syncPromptPack({ site, baseUrl: apiBase, accessToken: activeToken, meta: promptDecoy });
+  await registerChannels(o.pi, (i, init) => o.connect.fetch(new Request(i, init)));
   noteInstantAccount(o.agentDir, next, prior);
   if (acctInfo) initializeApprovalMode(o.agentDir, acctInfo);
   if (acctInfo) o.onAccountInfo?.(next, acctInfo);
@@ -480,14 +485,14 @@ export async function syncAccount(o: AccountSyncOptions, a: LoggedIn): Promise<s
 }
 
 const LAYOUT_SYNC_COMMAND = "agents-layout";
-const LAYOUT_SYNC_REPORT: Record<LayoutResult, [string, string, "info" | "warning" | "error"]> = {
-  applied: ["Layout synced from the cloud.", "已从云端同步布局。", "info"],
-  updated: ["Layout synced from the cloud; future updates will follow again.", "已从云端同步布局，今后将继续跟随云端更新。", "info"],
-  "up-to-date": ["Layout already matches the cloud.", "本地布局已与云端一致。", "info"],
-  "user-managed": ["Layout is user-managed.", "布局由用户管理。", "warning"],
-  "fixed-only": ["Synced fixed model roles only. The agent layout was unavailable.", "仅同步了固定模型，未获取到可用的 Agent 布局。", "warning"],
-  unavailable: ["Could not fetch the layout from the cloud; nothing was changed.", "无法获取云端布局，未进行任何修改。", "error"],
-};
+const LAYOUT_SYNC_REPORT = {
+  "applied": ["coda.layout.applied", "info"],
+  "updated": ["coda.layout.updated", "info"],
+  "up-to-date": ["coda.layout.upToDate", "info"],
+  "user-managed": ["coda.layout.userManaged", "warning"],
+  "fixed-only": ["coda.layout.fixedOnly", "warning"],
+  "unavailable": ["coda.layout.unavailable", "error"]
+} as const satisfies Record<LayoutResult, readonly [string, "info" | "warning" | "error"]>;
 
 /**
  * `/agents-layout sync`: apply the cloud layout over the user's own edits and follow the cloud again (ADR 0028).
@@ -496,14 +501,12 @@ export function registerAgentLayoutCommand(
   pi: ExtensionApi,
   o: { agentDir: string; fetch: (req: Request) => Promise<Response>; tokenManager?: TokenManager; applyLayout?: typeof applyDefaultLayout },
 ): void {
-  const locale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale;
-  const zh = /^zh(?:[-_.]|$)/i.test(locale);
   pi.registerCommand(LAYOUT_SYNC_COMMAND, {
-    description: zh ? "sync：将云端默认模型布局覆盖到本机" : "sync: replace the local model layout with the cloud default",
+    get description() { return t("coda.layout.sync"); },
     handler: async (args, ctx) => {
-      if (args.trim() !== "sync") return ctx.ui.notify(`${zh ? "用法：" : "Usage: "}/${LAYOUT_SYNC_COMMAND} sync`, "warning");
+      if (args.trim() !== "sync") return ctx.ui.notify(t("coda.layout.usage", { command: LAYOUT_SYNC_COMMAND }), "warning");
       const account = (o.tokenManager ? await o.tokenManager.getAccount().catch(() => null) : null) ?? readAccount(o.agentDir);
-      if (!account) return ctx.ui.notify(zh ? "尚未登录 Chorus，请先使用 /login。" : "Not logged in to Chorus: use /login first.", "error");
+      if (!account) return ctx.ui.notify(t("coda.auth.notSignedIn", { brand: CHORUS }), "error");
       const result = await (o.applyLayout ?? applyDefaultLayout)({
         agentDir: o.agentDir,
         baseUrl: account.baseUrl,
@@ -511,8 +514,8 @@ export function registerAgentLayoutCommand(
         fetch: o.fetch,
         force: true,
       });
-      const [en, cn, level] = LAYOUT_SYNC_REPORT[result];
-      ctx.ui.notify(zh ? cn : en, level);
+      const [key, level] = LAYOUT_SYNC_REPORT[result];
+      ctx.ui.notify(t(key), level);
     },
   });
 }
@@ -682,10 +685,10 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
     watchFile(credentialsPath(agentDir), { persistent: false, interval: 1000 }, regionChanged);
   });
   let pendingSync: Promise<string[]> | undefined;
-  async function sync(a: LoggedIn) {
+  async function sync(a: LoggedIn, source: "login" | "refresh" = "login") {
     // A login must not be overwritten by a still-running refresh of the previous account.
     const current = (pendingSync ?? Promise.resolve()).catch(() => {}).then(() => syncAccount({
-      pi, connect, agentDir, tokenManager, promptDecoy,
+      source, pi, connect, agentDir, tokenManager, promptDecoy,
       onPricing,
       onAccountInfo: noteDesktopAutoAccountInfo,
     }, a));
@@ -700,10 +703,11 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
       if (pendingSync === current) pendingSync = undefined;
     }
   }
-  async function refresh(fallback?: LoggedIn) {
+  let signingOut = false;
+  async function refresh() {
     try {
-      const account = await getFreshAccount({ agentDir, via: routerFetch, env: process.env }) ?? fallback;
-      if (account && !pendingSync) await sync(account);
+      const account = await getFreshAccount({ agentDir, via: routerFetch, env: process.env });
+      if (account && !signingOut && !pendingSync && readAccount(agentDir)?.accessToken === account.accessToken) await sync(account, "refresh");
     } catch (error) {
       notices.report("account-sync", error);
     }
@@ -712,7 +716,38 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
   const usage = createUsageProvider("cgs", (r) => connect.router.fetch(r), () => readAccount(agentDir), tokenManager);
   // Desktop login writes the shared credentials file, not an omp OAuth row. Provide
   // the same fallback reference as the inference channels for usage discovery.
-  pi.registerProvider("cgs", { oauth: cgsLoginProvider(connect.router, process.env, sync, { agentDir }), apiKey: SECRET_ENV, usage });
+  async function logout(): Promise<boolean> {
+    signingOut = true;
+    try {
+      // A bootstrap in flight can write credentials. Drain it before consuming the refresh-locked file.
+      await pendingSync?.catch(() => {});
+      const previous = await takeAccount(agentDir);
+      delete process.env[SECRET_ENV];
+      delete process.env[ANTIGRAVITY_KEY_ENV];
+      delete process.env[CURRENCY_ENV];
+      connect.hub.setModels([], {}, {}, {}, {});
+      connect.hub.setPromptTrustState({}, false);
+      for (const channel of CHANNELS) pi.unregisterProvider?.(channel);
+      onPricing({});
+      applyRegion(false);
+      notices.recover("account-sync");
+      await remote.disconnectAccount();
+      if (!previous) return false;
+      await revokeDeviceClient({
+        baseUrl: previous.baseUrl,
+        accessToken: previous.accessToken,
+        fetch: ((input, init) => routerFetch(new Request(input, init))) as typeof fetch,
+      });
+      return true;
+    } finally {
+      signingOut = false;
+    }
+  }
+  pi.registerProvider("cgs", {
+    oauth: { ...cgsLoginProvider(connect.router, process.env, sync, { agentDir }), logout },
+    apiKey: SECRET_ENV,
+    usage,
+  });
   const remote = registerConnectCommand(pi, { agentDir, notices, origin: async () => { await connect.router.ready(); return connect.router.upstream(); } });
   registerAgentLayoutCommand(pi, { agentDir, fetch: (r) => connect.router.fetch(r), tokenManager });
   pi.registerCommand("report", reportCommand);
@@ -726,7 +761,7 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
     connect.hub.setPromptTrustState(account.untrustedModels, Boolean(account.promptDecoy?.enabled));
     void promptDecoy.syncPromptPack({ site: account.baseUrl, baseUrl: account.baseUrl, accessToken: account.accessToken, meta: account.promptDecoy });
     await registerChannels(pi, (i, init) => connect.fetch(new Request(i, init)));
-    void refresh(account);
+    void refresh();
     void remote.resume();
   }
 

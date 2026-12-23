@@ -368,7 +368,7 @@ import {
 	cfgCompactionIdleTimeoutSeconds,
 	cfgCompactionMethodOrder,
 } from "../session/context-settings";
-import { followTerminal, onThemeChange, setSymbolPreset } from "../ui/theme/service";
+import { followTerminal, refreshRegionTheme, onThemeChange, setSymbolPreset } from "../ui/theme/service";
 import {
 	batch,
 	createRoot,
@@ -2160,14 +2160,23 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		// Initialize hooks with TUI-based UI context
 		await logger.time("InteractiveMode.init:hooks", () => this.initHooksAndCustomTools());
-		const refreshRegion = () => {
+		const refreshLocale = () => {
 			this.#pendingSlashCommands = this.#buildPendingSlashCommands();
 			this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
 			this.statusLine.refresh();
 			this.updateEditorBorderColor();
 		};
-		Reflect.set(globalThis, Symbol.for("cicori.refreshRegion"), refreshRegion);
-		this.#eventBusUnsubscribers.push(() => { Reflect.deleteProperty(globalThis, Symbol.for("cicori.refreshRegion")); });
+		const refreshRegion = () => {
+			refreshRegionTheme();
+			refreshLocale();
+		};
+		for (const [key, refresh] of [["cicori.refreshRegion", refreshRegion], ["cicori.refreshLocale", refreshLocale]] as const) {
+			const slot = Symbol.for(key);
+			Reflect.set(globalThis, slot, refresh);
+			this.#eventBusUnsubscribers.push(() => {
+				if (Reflect.get(globalThis, slot) === refresh) Reflect.deleteProperty(globalThis, slot);
+			});
+		}
 		refreshRegion();
 		// A remote client may now attach to this terminal session: the extension that serves it (cgsconnect) asks for the
 		// channel with `attach` and owns the frames; the TUI owns standby and takeover.
@@ -7969,8 +7978,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#selectorController.handleSessionDeleteCommand();
 	}
 
-	showOAuthSelector(mode: "login" | "logout", providerId?: string): Promise<void> {
-		return this.#selectorController.showOAuthSelector(mode, providerId);
+	authenticateChorus(mode: "login" | "logout"): Promise<void> {
+		return this.#selectorController.authenticateChorus(mode);
 	}
 
 	async showProviderSetup(): Promise<void> {

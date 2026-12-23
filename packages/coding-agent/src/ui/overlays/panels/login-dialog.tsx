@@ -13,6 +13,7 @@
  * terminal draws the flow's transcript in a box titled `Login to …`.
  */
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { OAuthPrompt } from "@oh-my-pi/pi-ai/oauth/types";
 import { type JSXNode, nativeRendering, type Signal, signal, type TextEdit, untrack } from "@oh-my-pi/pi-tui";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
@@ -32,10 +33,6 @@ const DEVICE_CODE_INSTRUCTIONS = /^(.*\bcode:?\s+)([A-Za-z0-9][A-Za-z0-9-]{3,})\
 const PRESS_KEY_SUFFIX = /,?\s*then press\s+\S+\s*:?\s*$/i;
 /** Progress reporting a problem rather than a finished stage. */
 const PROGRESS_PROBLEM = /\b(?:fail(?:ed|ure)?|error|unavailable|in use|could ?n[o']t|unable)\b/i;
-/** The field's error when the flow asks for the manual code again. */
-const RETRY_MESSAGE = "Couldn't read a code from that. Paste the authorization code or the full redirect URL.";
-/** Status while the browser half runs and the provider reports nothing. */
-const BROWSER_WAIT = "Waiting for you to finish in the browser…";
 
 /** A text field of the flow. */
 export interface LoginField {
@@ -134,29 +131,29 @@ export class LoginDialogState {
 		return undefined;
 	}
 
-	showAuth(url: string, instructions?: string, launchUrl?: string): void {
+	showAuth(url: string, instructions?: string, launchUrl?: string, deviceCode?: string): void {
 		const pieces: LoginPiece[] = [
 			{ kind: "spacer" },
 			{ kind: "url", url },
 			{
 				kind: "text",
-				text: `${formatKeyHint(keyHintPlatform() === "darwin" ? "super" : "ctrl")}+click to open`,
+				text: t("coda.auth.click", { key: formatKeyHint(keyHintPlatform() === "darwin" ? "super" : "ctrl") }),
 				style: "dim",
 				href: url,
 			},
 		];
 		if (launchUrl && launchUrl !== url) {
-			pieces.push({ kind: "text", text: `Local shortcut (this machine only): ${launchUrl}`, style: "dim" });
+			pieces.push({ kind: "text", text: t("coda.auth.shortcut", { url: launchUrl }), style: "dim" });
 		}
 		if (instructions) pieces.push({ kind: "spacer" }, { kind: "text", text: instructions, style: "warning" });
 		this.pieces.set(pieces);
 		const plain = instructions ? stripEscapes(instructions) : undefined;
-		const device = plain ? DEVICE_CODE_INSTRUCTIONS.exec(plain) : null;
+		const device = deviceCode ?? (plain ? DEVICE_CODE_INSTRUCTIONS.exec(plain)?.[2] : undefined);
 		this.auth.set({
 			url,
 			...(launchUrl && launchUrl !== url ? { launchUrl } : {}),
 			...(plain ? { instructions: plain } : {}),
-			...(device ? { device: device[2]! } : {}),
+			...(device ? { device } : {}),
 		});
 		this.steps.set([]);
 		this.openUrl(url);
@@ -170,7 +167,7 @@ export class LoginDialogState {
 		this.field.set(field);
 		if (mounted !== -1) {
 			// Asked again only when the last paste carried no usable code.
-			field.error.set(RETRY_MESSAGE);
+			field.error.set(t("coda.auth.retry"));
 			this.pieces.set(pieces.map((piece, i) => (i === mounted ? { kind: "field", field } : piece)));
 			this.steps.set(
 				untrack(this.steps).map(step =>
@@ -183,7 +180,7 @@ export class LoginDialogState {
 				{ kind: "spacer" },
 				{ kind: "text", text: prompt, style: "dim" },
 				{ kind: "field", field },
-				{ kind: "text", text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel)`, style: "dim" },
+				{ kind: "text", text: t("coda.auth.cancelHint", { key: bindingGlyph("tui.select.cancel", "escape") }), style: "dim" },
 			);
 		}
 		if (signal?.aborted) {
@@ -222,12 +219,15 @@ export class LoginDialogState {
 		const field = newField(prompt.secret === true, placeholder);
 		this.field.set(field);
 		pieces.push({ kind: "spacer" }, { kind: "text", text: prompt.message, style: "text" });
-		if (prompt.placeholder) pieces.push({ kind: "text", text: `e.g., ${prompt.placeholder}`, style: "dim" });
+		if (prompt.placeholder) pieces.push({ kind: "text", text: t("coda.auth.example", { value: prompt.placeholder }), style: "dim" });
 		pieces.push(
 			{ kind: "field", field },
 			{
 				kind: "text",
-				text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel, ${bindingGlyph("tui.input.submit", "enter")} to submit)`,
+					text: t("coda.auth.promptHint", {
+						cancel: bindingGlyph("tui.select.cancel", "escape"),
+						submit: bindingGlyph("tui.input.submit", "enter"),
+					}),
 				style: "dim",
 			},
 		);
@@ -243,7 +243,7 @@ export class LoginDialogState {
 		this.#push(
 			{ kind: "spacer" },
 			{ kind: "text", text: message, style: "dim" },
-			{ kind: "text", text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel)`, style: "dim" },
+			{ kind: "text", text: t("coda.auth.cancelHint", { key: bindingGlyph("tui.select.cancel", "escape") }), style: "dim" },
 		);
 		this.steps.set([...untrack(this.steps), { kind: "progress", message: stripEscapes(message) }]);
 	}
@@ -266,7 +266,7 @@ export class LoginDialogState {
 		const reject = this.#reject;
 		this.#resolve = this.#reject = undefined;
 		reject?.(new Error("Login cancelled"));
-		this.onComplete(false, "Login cancelled");
+		this.onComplete(false, t("coda.auth.cancelled"));
 	}
 
 	/** An edit of the live field (masked edits address one bullet per character). */
@@ -332,7 +332,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 	return (
 		<col
 			term={() => ({
-				title: `Login to ${state.providerName}`,
+				title: t("coda.auth.login", { brand: state.providerName }),
 				pieces: state.pieces(),
 				caret: state.focused() && !state.terminalCursor(),
 			})}
@@ -362,7 +362,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 			<overlay
 				key="sheet"
 				role="omp.overlay.login"
-				head={`Sign in to ${state.providerName}`}
+				head={t("coda.auth.login", { brand: state.providerName })}
 				anchor="center"
 				size="md"
 				modal
@@ -376,10 +376,10 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 							const body: JSXNode[] = [];
 							if (auth) {
 								const lead = auth.device
-									? "Enter this code on the sign-in page to connect your account."
+									? t("coda.auth.codeLead")
 									: auth.instructions
 										? sheetText(auth.instructions)
-										: "Continue in your browser. If it didn't open, open or copy the link below.";
+										: t("coda.auth.browser");
 								body.push(<text key="lead" role="omp.login.lead" wrap="word" text={lead} />);
 								if (auth.device) {
 									body.push(
@@ -389,7 +389,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 											align="center"
 											actions={{ click: "copy" }}
 											href={auth.device}
-											title="Copy code"
+											title={t("coda.auth.copyCode")}
 										>
 											<text key="value" spans={[{ s: "mono", t: auth.device }]} />
 											<icon key="icon" name="copy" />
@@ -410,9 +410,9 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 										<ActionButton
 											id="copy"
 											nodeKey="copyLink"
-											label="Copy"
+											label={t("common.action.copy")}
 											href={auth.url}
-											title="Copy the sign-in link"
+											title={t("coda.auth.copyLink")}
 										/>
 									</row>,
 								);
@@ -425,7 +425,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 											lines={1}
 											title={auth.launchUrl}
 											spans={[
-												{ s: "dim", t: "On this machine  " },
+												{ s: "dim", t: `${t("coda.auth.local")}  ` },
 												{ s: "mono", t: auth.launchUrl, href: auth.launchUrl } as TspSpan,
 											]}
 										/>,
@@ -460,7 +460,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 									),
 								);
 							});
-							if (auth && live === -1 && !field) status.push(<Live message={BROWSER_WAIT} nodeKey="browser" />);
+							if (auth && live === -1 && !field) status.push(<Live message={t("coda.auth.wait")} nodeKey="browser" />);
 							if (status.length > 0) {
 								body.push(
 									<col key="status" role="omp.login.status" gap="xs">
@@ -478,9 +478,9 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 							<ActionButton
 								id="open"
 								nodeKey="openLink"
-								label="Open sign-in page"
+								label={t("coda.auth.open")}
 								href={auth.url}
-								title={`Open ${urlPlace(auth.url)} in your browser`}
+								title={t("coda.auth.openUrl", { url: urlPlace(auth.url) })}
 								icon="open"
 								tone={field ? undefined : "accent"}
 							/>
@@ -489,8 +489,8 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 						const cancel = (
 							<ActionButton
 								id="cancel"
-								label="Cancel"
-								title={`Cancel  ${keyTitle(cancelKey)}`}
+								label={t("common.action.cancel")}
+								title={`${t("common.action.cancel")}  ${keyTitle(cancelKey)}`}
 								keys={kbdOf(cancelKey)}
 							/>
 						);
@@ -502,8 +502,8 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 								{field ? (
 									<ActionButton
 										id="submit"
-										label="Continue"
-										title={`Continue  ${keyTitle(actionKeyId("tui.input.submit", "enter"))}`}
+										label={t("coda.auth.continue")}
+										title={`${t("coda.auth.continue")}  ${keyTitle(actionKeyId("tui.input.submit", "enter"))}`}
 										tone="accent"
 										keys={actionKbd("tui.input.submit", "enter")}
 									/>

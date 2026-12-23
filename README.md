@@ -13,9 +13,11 @@ bun add -g @cicori/coda
 coda
 ```
 
-进入后输入 `/login`，选择 Cicori，用设备流程登录。登录后即可使用 Cicori AI 网关提供的各家模型。
+进入后输入 `/login` 直接登录 Cicori Chorus。`/logout` 退出本机共享的 Chorus 账号，不清除 MCP 凭据。
 
 `CICORI_OAUTH_FLOW=device_code` 可强制使用设备码登录，`pkce` 可强制使用本机浏览器回调。默认按 SSH 与图形环境选择。
+
+用 `/language zh-Hans` 或 `/language en` 切换界面语言，`/language system` 恢复跟随系统。选择保存在 `cicori.locale`。
 
 正式包绑定 Cicori API，登录和推理使用内置的官方入口及站点域名发现。运行时设置 `CICORI_BASE_URL` 不会切换站点。
 
@@ -63,6 +65,8 @@ Safeguard 模型审核总计最多 28 秒。网络故障最多重试三次；模
 | `NOTICE` / `THIRD_PARTY.md` | 许可分层、上游归属与第三方声明 |
 
 ## 开发与构建
+
+先在同级目录 `../i18n` 检出 [共享词典](https://github.com/CicoriOS/i18n)，在该目录执行 `bun install --frozen-lockfile` 和 `bun run build`，再回到本仓库：
 
 ```sh
 bun install --frozen-lockfile

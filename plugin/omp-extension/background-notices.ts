@@ -1,19 +1,20 @@
+import { CHORUS, t } from "../../packages/utils/src/coda-i18n";
 import { diagnosticFields, type DiagnosticSink } from "../../packages/connect/src/diagnostics.ts";
 
 type Issue = "account-sync" | "live-registration";
 type Ui = { notify(message: string, level: "warning"): void };
 
-const MESSAGES: Record<Issue, string> = {
-  "account-sync": "Cicori Coda could not refresh account and model settings. Cached settings are still in use; if this persists, use /login.",
-  "live-registration": "Cicori Conduit could not register this terminal with the local service. Check /conduit status.",
-};
+type Notice = Issue | "expired";
 
 export function createBackgroundNotices(warn: DiagnosticSink) {
   let ui: Ui | undefined;
   let closed = false;
-  const issues = new Map<Issue, string>();
+  const issues = new Map<Issue, Notice>();
 
-  function show(message: string): void {
+  function show(notice: Notice): void {
+    const message = notice === "expired" ? t("coda.auth.expired", { brand: CHORUS })
+      : notice === "account-sync" ? t("coda.auth.syncFailed", { brand: "Cicori Coda" })
+      : t("coda.conduit.registration", { brand: "Cicori Conduit" });
     try {
       ui?.notify(message, "warning");
     } catch (error) {
@@ -41,8 +42,7 @@ export function createBackgroundNotices(warn: DiagnosticSink) {
       warn(`Cicori Coda: ${issue}`, fields);
       if (closed) return;
       const message = issue === "account-sync" && (fields.kind === "credentials_revoked" || fields.status === 401)
-        ? "Chorus sign-in has expired. Use /login to sign in again."
-        : MESSAGES[issue];
+        ? "expired" : issue;
       if (issues.get(issue) === message) return;
       issues.set(issue, message);
       show(message);

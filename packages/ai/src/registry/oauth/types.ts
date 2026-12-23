@@ -97,6 +97,8 @@ export type OAuthAuthInfo = {
 	 */
 	launchUrl?: string;
 	instructions?: string;
+	/** Explicit device code for clients that offer a separate copy action. */
+	deviceCode?: string;
 };
 
 export interface OAuthProviderInfo {
@@ -140,6 +142,8 @@ export interface OAuthProviderInterface {
 	readonly name: string;
 	readonly sourceId?: string;
 	login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials | string>;
+	/** Clear the extension-owned session, including desktop-only credentials. */
+	logout?(): Promise<boolean>;
 	/**
 	 * Refresh a stored grant; the signal bounds provider network work to refresh ownership.
 	 * `reason` is why the refresh was requested; undefined means the grant is near expiry.

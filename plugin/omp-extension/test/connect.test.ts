@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "bun:test";
+import { saveSyncedAccount, takeAccount } from "@cgscli/connect";
 import { createConnect, inheritedArgs, remoteStateFile, selfCommand, YIELD_NOTICE_MS, type UnitPort, type UnitStatus } from "../connect.ts";
 import { readAccount as storedAccount, writeAccount } from "../account.ts";
 import { createBackgroundNotices } from "../background-notices.ts";
@@ -15,6 +16,22 @@ function agentDir(): string {
   writeAccount(d, { baseUrl: "https://cgs.example", accessToken: "secret", refreshToken: "r", expiresAt: Date.now() + 60_000, deviceId: 7, models: [], pricing: {}, capabilities: {} });
   return d;
 }
+
+test("a delayed bootstrap cannot restore a signed-out account or overwrite a replacement grant", async () => {
+  const dir = agentDir();
+  const previous = await takeAccount(dir);
+  if (!previous) throw new Error("Expected a shared login");
+  const late = { ...previous, models: ["stale"] };
+  expect(await saveSyncedAccount(dir, late, "refresh")).toBe(false);
+  expect(storedAccount(dir)).toBeNull();
+
+  const replacement = { ...previous, accessToken: "new-access", refreshToken: "new-refresh" };
+  await saveSyncedAccount(dir, replacement, "login");
+  expect(await saveSyncedAccount(dir, late, "refresh")).toBe(false);
+  expect(storedAccount(dir)?.accessToken).toBe(replacement.accessToken);
+  await saveSyncedAccount(dir, { ...replacement, models: ["current"] }, "refresh");
+  expect(storedAccount(dir)?.models).toEqual(["current"]);
+});
 
 function status(over: Partial<UnitStatus> = {}): UnitStatus {
   return { enabled: false, hasPassword: false, online: false, refused: null, sessions: { authenticated: 0 }, lock: { failures: 0, until: 0 }, browsers: [], fingerprint: { emoji: ["🦊", "🌲"] }, ...over };

@@ -14,6 +14,7 @@ import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import { gradientArt, LOGO } from "../../welcome/logo";
 import { centered, splashRows, starRow } from "./splash";
 
@@ -51,7 +52,7 @@ function headRows(cx: PaintContext, term: SceneFrameTerm): string[] {
 	const room = Math.max(1, width - BODY_INDENT);
 	const rows = [""];
 	for (const row of gradientArt(LOGO, "truecolor")) rows.push(truncate(centered(row, width), width));
-	rows.push(centered(theme.style("strong", theme.fg("accent", "omp")), width));
+	rows.push(centered(theme.style("strong", theme.fg("accent", "Cicori Coda")), width));
 	rows.push(centered(theme.fg("muted", term.step), width));
 	rows.push("");
 	rows.push(`${indent}${truncate(theme.style("strong", term.title), room)}`);
@@ -111,8 +112,8 @@ function paintOutro(node: UiNode, cx: PaintContext): Block {
 	const content: string[] = [];
 	for (const row of gradientArt(LOGO, "truecolor")) content.push(centered(row, width));
 	content.push("");
-	content.push(centered(theme.fg("success", `${theme.symbols.symbol("status.success")} Setup saved`), width));
-	content.push(centered(theme.fg("muted", "Handing off to the normal CLI…"), width));
+	content.push(centered(theme.fg("success", `${theme.symbols.symbol("status.success")} ${t("coda.setup.ready")}`), width));
+	content.push(centered(theme.fg("muted", t("coda.setup.starting", { brand: "Cicori Coda" })), width));
 	content.push("");
 	const barWidth = Math.max(1, width - BODY_INDENT * 2);
 	const filled = Math.max(1, Math.min(barWidth, Math.round((elapsed / (term?.ms ?? 1)) * barWidth)));
@@ -120,11 +121,11 @@ function paintOutro(node: UiNode, cx: PaintContext): Block {
 		`${" ".repeat(BODY_INDENT)}${theme.fg("accent", "━".repeat(filled))}${theme.fg("dim", "─".repeat(barWidth - filled))}`,
 	);
 	const top = Math.max(0, Math.floor((height - content.length) / 2));
-	const t = cx.reduceMotion ? 0 : cx.now();
+	const now = cx.reduceMotion ? 0 : cx.now();
 	const rows: string[] = [];
 	for (let y = 0; y < height; y++) {
 		const at = y - top;
-		rows.push(at >= 0 && at < content.length ? content[at]! : starRow(theme, y, width, t, 11));
+		rows.push(at >= 0 && at < content.length ? content[at]! : starRow(theme, y, width, now, 11));
 	}
 	return { rows, hits: [{ row: 0, col: 0, width, height, node, act: "continue" }] };
 }

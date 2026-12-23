@@ -1,5 +1,6 @@
 import { clearSubmittedText } from "./helpers/draft";
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
+import { CHORUS, codaLocale, t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { cfgCodaLocale } from "../modes/settings";
 import { journalJudgmentUsage, resolveJudge } from "../judgment";
 import type { AgentSession } from "../session/agent-session";
 import {
@@ -546,77 +547,52 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "login",
 		icon: "signIn",
-		description: "Login with OAuth provider",
-		inlineHint: "[provider|redirect URL]",
+		get description() { return t("coda.auth.login", { brand: CHORUS }); },
 		allowArgs: true,
-		getTuiAutocompleteDescription: runtime =>
-			runtime.ctx.oauthManualInput.hasPending()
-				? `Login: waiting for ${runtime.ctx.oauthManualInput.pendingProviderId ?? "OAuth"} callback`
-				: "Login: choose provider",
+		getTuiAutocompleteDescription: ({ ctx }) => ctx.oauthManualInput.hasPending()
+			? t("coda.auth.pending") : t("coda.auth.login", { brand: CHORUS }),
 		handleTui: (command, runtime) => {
-			const manualInput = runtime.ctx.oauthManualInput;
+			const { ctx } = runtime;
 			const args = command.args.trim();
-			if (args.length > 0) {
-				const matchedProvider = getOAuthProviders().find(provider => provider.id === args);
-				if (matchedProvider) {
-					if (manualInput.hasPending()) {
-						const pendingProvider = manualInput.pendingProviderId;
-						const message = pendingProvider
-							? `OAuth login already in progress for ${pendingProvider}. Paste the redirect URL with /login <url>.`
-							: "OAuth login already in progress. Paste the redirect URL with /login <url>.";
-						runtime.ctx.showWarning(message);
-						clearSubmittedText(runtime);
-						return;
-					}
-					void runtime.ctx.showOAuthSelector("login", matchedProvider.id);
-					clearSubmittedText(runtime);
-					return;
-				}
-				const submitted = manualInput.submit(args);
-				if (submitted) {
-					runtime.ctx.showStatus("OAuth callback received; completing login…");
-				} else {
-					runtime.ctx.showWarning("No OAuth login is waiting for a manual callback.");
-				}
-				clearSubmittedText(runtime);
-				return;
-			}
-
-			if (manualInput.hasPending()) {
-				const provider = manualInput.pendingProviderId;
-				const message = provider
-					? `OAuth login already in progress for ${provider}. Paste the redirect URL with /login <url>.`
-					: "OAuth login already in progress. Paste the redirect URL with /login <url>.";
-				runtime.ctx.showWarning(message);
-				clearSubmittedText(runtime);
-				return;
-			}
-
-			void runtime.ctx.showOAuthSelector("login");
 			clearSubmittedText(runtime);
+			// A pending MCP flow owns pasted callbacks. Never send one to a provider or the model.
+			if (args) {
+				if (ctx.oauthManualInput.submit(args)) ctx.showStatus(t("coda.auth.callback"));
+				else ctx.showWarning(t("coda.auth.noCallback"));
+			} else if (ctx.oauthManualInput.hasPending()) {
+				ctx.showWarning(t("coda.auth.pending"));
+			} else {
+				void ctx.authenticateChorus("login");
+			}
 		},
 	},
 	{
 		name: "logout",
 		icon: "signOut",
-		description: "Logout from OAuth provider",
-		inlineHint: "[provider]",
+		get description() { return t("coda.auth.logout", { brand: CHORUS }); },
 		allowArgs: true,
 		handleTui: (command, runtime) => {
-			const providerId = command.args.trim();
-			if (providerId) {
-				const matchedProvider = getOAuthProviders().find(provider => provider.id === providerId);
-				if (!matchedProvider) {
-					runtime.ctx.showWarning(`Unknown OAuth provider: ${providerId}`);
-					clearSubmittedText(runtime);
-					return;
-				}
-				void runtime.ctx.showOAuthSelector("logout", matchedProvider.id);
-				clearSubmittedText(runtime);
+			clearSubmittedText(runtime);
+			if (command.args.trim()) runtime.ctx.showWarning(t("coda.auth.noProvider", { command: "/logout" }));
+			else void runtime.ctx.authenticateChorus("logout");
+		},
+	},
+	{
+		name: "language",
+		get description() { return t("coda.language.description"); },
+		inlineHint: "system | zh-Hans | en",
+		allowArgs: true,
+		handleTui: async (command, runtime) => {
+			const { ctx } = runtime;
+			const value = command.args.trim();
+			clearSubmittedText(runtime);
+			if (value !== "system" && value !== "zh-Hans" && value !== "en") {
+				ctx.showStatus(t("coda.language.current", { locale: codaLocale() }));
 				return;
 			}
-			void runtime.ctx.showOAuthSelector("logout");
-			clearSubmittedText(runtime);
+			cfgCodaLocale.set(ctx.settings, value);
+			await ctx.settings.flush();
+			ctx.showStatus(t("coda.language.changed"));
 		},
 	},
 	{

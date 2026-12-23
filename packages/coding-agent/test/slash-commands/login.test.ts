@@ -3,102 +3,36 @@ import { OAuthManualInputManager } from "@oh-my-pi/pi-coding-agent/modes/oauth-m
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 
-type RuntimeHarness = {
-	runtime: { ctx: InteractiveModeContext };
-	getStatus: () => string | undefined;
-	getWarning: () => string | undefined;
-	getSelectorMode: () => "login" | "logout" | undefined;
-	getSelectorProvider: () => string | undefined;
-};
-
-const createRuntimeHarness = (manualInput: OAuthManualInputManager): RuntimeHarness => {
-	let statusMessage: string | undefined;
-	let warningMessage: string | undefined;
-	let selectorMode: "login" | "logout" | undefined;
-	let selectorProvider: string | undefined;
+function harness() {
+	const actions: string[] = [];
+	const oauthManualInput = new OAuthManualInputManager();
 	const ctx = {
-		oauthManualInput: manualInput,
-		composer: {
-			setText: () => {},
-		} as unknown as InteractiveModeContext["composer"],
-		showStatus: (message: string) => {
-			statusMessage = message;
-		},
-		showWarning: (message: string) => {
-			warningMessage = message;
-		},
-		showOAuthSelector: async (mode: "login" | "logout", providerId?: string) => {
-			selectorMode = mode;
-			selectorProvider = providerId;
-		},
-	} as InteractiveModeContext;
+		oauthManualInput,
+		composer: { setText() {} },
+		showStatus() {},
+		showWarning() { actions.push("warning"); },
+		async authenticateChorus(mode: "login" | "logout") { actions.push(mode); },
+	} as unknown as InteractiveModeContext;
+	return { actions, oauthManualInput, run: (input: string) => executeBuiltinSlashCommand(input, { ctx }) };
+}
 
-	return {
-		runtime: {
-			ctx,
-		},
-		getStatus: () => statusMessage,
-		getWarning: () => warningMessage,
-		getSelectorMode: () => selectorMode,
-		getSelectorProvider: () => selectorProvider,
-	};
-};
-
-describe("/login slash command", () => {
-	it("submits manual callback URL without opening selector", async () => {
-		const manualInput = new OAuthManualInputManager();
-		const callbackUrl = "http://localhost:1455/auth/callback?code=abc&state=xyz";
-		const pending = manualInput.waitForInput("openai-codex");
-		const harness = createRuntimeHarness(manualInput);
-
-		const handled = await executeBuiltinSlashCommand(`/login ${callbackUrl}`, harness.runtime);
-
-		expect(handled).toBe(true);
-		expect(harness.getSelectorMode()).toBeUndefined();
-		expect(harness.getStatus()).toBe("OAuth callback received; completing login…");
-		expect(await pending).toBe(callbackUrl);
+describe("Chorus authentication", () => {
+	it("never dispatches provider arguments or forwards pasted credentials to chat", async () => {
+		const { actions, run } = harness();
+		await run("/login");
+		expect(await run("/login other")).toBe(true);
+		expect(await run("/logout other")).toBe(true);
+		await run("/logout");
+		expect(actions).toEqual(["login", "warning", "warning", "logout"]);
 	});
 
-	it("opens selector when no args are provided", async () => {
-		const manualInput = new OAuthManualInputManager();
-		const harness = createRuntimeHarness(manualInput);
-
-		const handled = await executeBuiltinSlashCommand("/login", harness.runtime);
-
-		expect(handled).toBe(true);
-		expect(harness.getSelectorMode()).toBe("login");
-	});
-
-	it("routes /login kagi to direct provider login", async () => {
-		const manualInput = new OAuthManualInputManager();
-		const harness = createRuntimeHarness(manualInput);
-
-		const handled = await executeBuiltinSlashCommand("/login kagi", harness.runtime);
-
-		expect(handled).toBe(true);
-		expect(harness.getSelectorMode()).toBe("login");
-		expect(harness.getSelectorProvider()).toBe("kagi");
-	});
-
-	it("routes /login parallel to direct provider login", async () => {
-		const manualInput = new OAuthManualInputManager();
-		const harness = createRuntimeHarness(manualInput);
-
-		const handled = await executeBuiltinSlashCommand("/login parallel", harness.runtime);
-
-		expect(handled).toBe(true);
-		expect(harness.getSelectorMode()).toBe("login");
-		expect(harness.getSelectorProvider()).toBe("parallel");
-	});
-
-	it("warns when no pending login exists for manual callback", async () => {
-		const manualInput = new OAuthManualInputManager();
-		const harness = createRuntimeHarness(manualInput);
-
-		const handled = await executeBuiltinSlashCommand("/login http://localhost/callback", harness.runtime);
-
-		expect(handled).toBe(true);
-		expect(harness.getSelectorMode()).toBeUndefined();
-		expect(harness.getWarning()).toBe("No OAuth login is waiting for a manual callback.");
+	it("delivers a pending MCP callback without starting a second login", async () => {
+		const { actions, oauthManualInput, run } = harness();
+		const pending = oauthManualInput.waitForInput("mcp:docs");
+		await run("/login");
+		const url = "http://localhost/callback?code=abc&state=xyz";
+		expect(await run(`/login ${url}`)).toBe(true);
+		expect(await pending).toBe(url);
+		expect(actions).toEqual(["warning"]);
 	});
 });

@@ -36,7 +36,6 @@ export interface SetupHost {
 	/** Name of the theme in use when setup started. */
 	readonly themeName: string;
 	readonly autoUpdate: boolean;
-	readonly disabledProviders: readonly string[];
 	readonly authStorage: AuthStorage;
 	/** Agent directory (custom themes live under it). */
 	readonly agentDir?: string;

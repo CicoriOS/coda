@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `/login` opens Cicori Chorus directly. `/logout` clears the shared Chorus session without touching MCP credentials.
+- Choose English, Simplified Chinese, or system language in Appearance or with `/language`.
+
 ### Removed
 
 - Fast mode and model-browser tier labels no longer assume a direct subscription or unadvertised ultrafast access.

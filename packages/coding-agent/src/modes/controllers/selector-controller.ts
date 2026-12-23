@@ -1,7 +1,8 @@
 import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@oh-my-pi/pi-ai";
-import { getOAuthProviders, type OAuthProvider } from "@oh-my-pi/pi-ai/oauth";
+import { getOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
+import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as path from "node:path";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@oh-my-pi/pi-tui";
@@ -81,7 +82,6 @@ import { cfgTodoBackend, NATIVE_TODO_BACKEND } from "../../tools/settings";
 import { type AskToolDetails } from "../../tools/details/ask";
 import { sanitizeDisplayWarnings, shortenPath } from "../../utils/render-utils";
 import { ToolAbortError } from "../../tools/tool-errors";
-import { captureBrowserSession } from "../../utils/browser-session";
 import { copyToClipboard } from "../../utils/clipboard";
 import { openPath } from "../../utils/open";
 import { setSessionTerminalTitle } from "../../utils/title-generator";
@@ -121,7 +121,6 @@ import { HistorySearch } from "../../ui/overlays/pickers/history-search";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
 import type { ModelHubState } from "../../ui/overlays/pickers/model-hub-state";
 import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui/overlays/pickers/model-picker";
-import { type OAuthAuthState, OAuthSelector } from "../../ui/overlays/pickers/oauth-selector";
 import { RewindSelector, rewindTargets } from "../../ui/overlays/pickers/rewind-selector";
 import { SessionSelector, type SessionSelectorProps } from "../../ui/overlays/pickers/session-selector";
 import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
@@ -147,7 +146,7 @@ import {
 
 import { cfgAdvisorSyncBacklog } from "../../advisor/settings";
 import { cfgBranchSummaryEnabled } from "../../session/context-settings";
-import { cfgCycleOrder, cfgDisabledProviders, cfgModelRoleStorage } from "../../config/model-settings";
+import { cfgCycleOrder, cfgModelRoleStorage } from "../../config/model-settings";
 import { cfgDefaultThinkingLevel, cfgRetryFallbackChains, cfgSessionWorktreeScope } from "../../session/settings";
 import { cfgTreeFilterMode } from "../settings";
 import { cfgTaskAgentModelOverrides } from "../../task/settings";
@@ -1230,7 +1229,7 @@ export class SelectorController {
 
 	/** /login round-trip for a locked provider; reopen the hub on that provider only after a successful login. */
 	async #loginThenReopenModelHub(providerId: string): Promise<void> {
-		const succeeded = await this.#handleOAuthLogin(providerId);
+		const succeeded = await this.#handleOAuthLogin();
 		if (succeeded) {
 			this.#showModelHub({ initialProviderId: providerId });
 		}
@@ -2215,16 +2214,20 @@ export class SelectorController {
 	}
 
 	/**
-	 * Run the OAuth login flow for `providerId` inside a cancellable login
+	 * Run the Chorus login flow inside a cancellable login
 	 * dialog in the composer's place. Esc aborts: the dialog's abort signal
 	 * reaches the provider flow, any pending prompt rejects, and the composer
 	 * comes back at once. Returns true when credentials were stored.
 	 */
-	async #handleOAuthLogin(providerId: string): Promise<boolean> {
-		this.ctx.showStatus(`Logging in to ${providerId}…`);
+	async #handleOAuthLogin(): Promise<boolean> {
+		if (!getOAuthProvider("cgs")) {
+			this.ctx.showError(t("coda.auth.unavailable", { brand: CHORUS }));
+			return false;
+		}
+		this.ctx.showStatus(t("coda.auth.loggingIn", { brand: CHORUS }));
 		const restoreEditor = () => handle.close();
 		const dialog = new LoginDialogState(
-			providerId,
+			"cgs",
 			(_success, message) => {
 				// Fires on Esc: unblock the composer at once; the aborted flow's
 				// rejection settles the awaited login below.
@@ -2235,121 +2238,56 @@ export class SelectorController {
 		);
 		const handle = this.ctx.showEditorAreaDialog(() => LoginDialog({ state: dialog }));
 		try {
-			const identity = await this.ctx.session.modelRegistry.authStorage.oauth.login(providerId as OAuthProvider, {
+			const identity = await this.ctx.session.modelRegistry.authStorage.oauth.login("cgs", {
 				signal: dialog.signal,
-				onBrowserSession: captureBrowserSession,
-				onAuth: (info: { url: string; launchUrl?: string; instructions?: string }) => {
-					// The dialog shows the full URL (SSH-safe copy target) and
-					// opens the browser best-effort.
-					dialog.showAuth(info.url, info.instructions, info.launchUrl);
+				onAuth: info => {
+					dialog.showAuth(info.url, info.instructions, info.launchUrl, info.deviceCode);
 				},
 				onPrompt: prompt => dialog.showPrompt(prompt),
 				onProgress: (message: string) => {
 					dialog.showProgress(message);
 				},
 			});
-			if (!identity) return false;
+			if (!identity) {
+				this.ctx.showError(t("coda.auth.empty"));
+				return false;
+			}
 			await this.ctx.session.refreshScopedModels();
 			const who = identity.email ?? identity.accountId;
 			const destination = shortenPath(getAgentDbPath());
 			this.ctx.present(() =>
 				outcomeLinesView([
-					["success", successText(`Successfully logged in to ${providerId}${who ? ` as ${who}` : ""}`)],
-					["dim", `Credentials saved to ${destination}`],
+					["success", successText(who
+						? t("coda.auth.signedInAs", { brand: CHORUS, account: who })
+						: t("coda.auth.signedIn", { brand: CHORUS }))],
+					["dim", t("coda.auth.saved", { path: destination })],
 				]),
 			);
 			return true;
-		} catch (error: unknown) {
+		} catch {
 			if (dialog.signal.aborted) {
 				// User-cancelled: the dialog already restored the composer and
 				// surfaced "Login cancelled".
 				return false;
 			}
-			this.ctx.showError(`Login failed: ${error instanceof Error ? error.message : String(error)}`);
+			this.ctx.showError(t("coda.auth.failed"));
 			return false;
 		} finally {
 			restoreEditor();
 		}
 	}
 
-	async #handleCredentialLogout(providerId: string): Promise<void> {
-		try {
-			const source = shortenPath(getAgentDbPath());
-			const { removed, remainingSource } = await logoutCredential(this.ctx.session, providerId);
-			if (!removed) {
-				this.ctx.showError(`Logout skipped: no stored credentials for ${providerId}.`);
-				return;
-			}
-
-			const lines: [string, string][] = [
-				["success", successText(`Successfully logged out from ${providerId}`)],
-				["dim", `Credential removed from ${source}`],
-			];
-			if (remainingSource) lines.push(["warning", `${providerId} is still authenticated via ${remainingSource}`]);
-			this.ctx.present(() => outcomeLinesView(lines));
-		} catch (error: unknown) {
-			this.ctx.showError(`Logout failed: ${error instanceof Error ? error.message : String(error)}`);
-		}
-	}
-
-	async showOAuthSelector(mode: "login" | "logout", providerId?: string): Promise<void> {
-		if (providerId) {
-			if (mode === "login") {
-				await this.#handleOAuthLogin(providerId);
-			} else {
-				await this.#handleCredentialLogout(providerId);
-			}
+	async authenticateChorus(mode: "login" | "logout"): Promise<void> {
+		if (mode === "login") {
+			await this.#handleOAuthLogin();
 			return;
 		}
-
-		if (mode === "logout") {
-			await this.ctx.session.modelRegistry.authStorage.credentials.reload();
-			const oauthProviders = getOAuthProviders();
-			const loggedInProviders = oauthProviders.filter(provider =>
-				this.ctx.session.modelRegistry.authStorage.credentials.has(provider.storeCredentialsAs ?? provider.id),
-			);
-			if (loggedInProviders.length === 0) {
-				this.ctx.showStatus("No stored provider credentials to log out. Remove env or config auth at its source.");
-				return;
-			}
+		try {
+			const { removed } = await logoutCredential(this.ctx.session, "cgs");
+			this.ctx.showStatus(t(removed ? "coda.auth.signedOut" : "coda.auth.notSignedIn", { brand: CHORUS }));
+		} catch {
+			this.ctx.showError(t("coda.auth.logoutFailed"));
 		}
-
-		// Each credential the picker can act on is checked once while it is open; a closed picker drops late answers.
-		const authState = signal<ReadonlyMap<string, OAuthAuthState>>(new Map());
-		let open = true;
-		const authSession = this.ctx.session;
-		const authStorage = authSession.modelRegistry.authStorage;
-		for (const provider of mode === "login" ? getOAuthProviders() : []) {
-			if (!authStorage.keys.source(provider.id)) continue;
-			authState.set(new Map([...authState.peek(), [provider.id, "checking"]]));
-			void authSession.modelRegistry
-				.getApiKeyForProvider(provider.id, authSession.sessionId)
-				.then(
-					apiKey => !!apiKey,
-					() => false,
-				)
-				.then(valid => {
-					if (open) authState.set(new Map([...authState.peek(), [provider.id, valid ? "valid" : "invalid"]]));
-				});
-		}
-		this.#showInEditorArea(done => {
-			const close = () => {
-				open = false;
-				done();
-			};
-			return OAuthSelector({
-				mode,
-				auth: this.ctx.session.modelRegistry.authStorage,
-				disabledProviders: cfgDisabledProviders.get(settings),
-				authState,
-				onSelect: selectedProviderId => {
-					close();
-					if (mode === "login") void this.#handleOAuthLogin(selectedProviderId);
-					else void this.#handleCredentialLogout(selectedProviderId);
-				},
-				onCancel: close,
-			});
-		});
 	}
 
 	async showDebugSelector(): Promise<void> {

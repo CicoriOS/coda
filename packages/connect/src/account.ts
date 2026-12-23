@@ -212,6 +212,27 @@ export function clearAccount(agentDir: string): void {
   fs.rmSync(credentialsPath(agentDir), { force: true });
 }
 
+/** Remove and return the latest grant atomically with respect to rotating refresh tokens. */
+export function takeAccount(agentDir: string): Promise<Account | null> {
+  return withCrossProcessLock(agentDir, async () => {
+    const account = readAccount(agentDir);
+    clearAccount(agentDir);
+    return account;
+  });
+}
+
+/** A background bootstrap may update a grant, but never recreate it after logout or replace a newer login. */
+export function saveSyncedAccount(agentDir: string, account: Account, source: "login" | "refresh"): Promise<boolean> {
+  return withCrossProcessLock(agentDir, async () => {
+    if (source === "refresh") {
+      const current = readAccount(agentDir);
+      if (!current || current.accessToken !== account.accessToken || current.refreshToken !== account.refreshToken) return false;
+    }
+    writeAccount(agentDir, account);
+    return true;
+  });
+}
+
 export function applyCredentialEnv(accessToken: string, env: NodeJS.ProcessEnv = process.env): void {
   env[SECRET_ENV] = accessToken;
   // omp expects the Antigravity channel's credential as JSON {token, projectId}; the gateway ignores the project.

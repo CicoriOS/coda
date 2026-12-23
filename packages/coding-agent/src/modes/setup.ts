@@ -8,7 +8,8 @@ import { type JSXNode, jsx, type PageProps, signal, type UiNode } from "@oh-my-p
 import { terminalIdentity } from "@oh-my-pi/pi-tui/driver/session";
 import { getAgentDir, VERSION } from "@oh-my-pi/pi-utils";
 import { canSelfUpdate } from "../cli/update-cli";
-import { cfgDisabledProviders, cfgModelRoleStorage } from "../config/model-settings";
+import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { cfgModelRoleStorage } from "../config/model-settings";
 import type { Settings } from "../config/settings";
 import { CURRENT_SETUP_VERSION } from "../config/setup-version";
 import { presentFullscreen } from "../ui/apps/fullscreen";
@@ -88,9 +89,6 @@ export function createSetupHost(ctx: InteractiveModeContext): SetupHost {
 			return cfgColorBlindMode.get(ctx.settings);
 		},
 		themeName: startLook.theme,
-		get disabledProviders() {
-			return cfgDisabledProviders.get(ctx.settings);
-		},
 		get autoUpdate() {
 			return cfgUpdateAuto.get(ctx.settings);
 		},
@@ -222,7 +220,7 @@ export async function runSetupWizard(
 export async function runProviderSetupWizard(ctx: InteractiveModeContext): Promise<void> {
 	const providers = ALL_SCENES.find(scene => scene.id === "providers");
 	if (!providers) {
-		ctx.showError("Provider setup is unavailable.");
+		ctx.showError(t("coda.auth.unavailable", { brand: CHORUS }));
 		return;
 	}
 	await runSetupWizard(ctx, [providers], { markComplete: false, playWelcomeIntro: false });

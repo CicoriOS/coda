@@ -78,7 +78,6 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
 		colorBlindMode: false,
 		themeName: "dark",
 		autoUpdate: options.autoUpdate ?? true,
-		disabledProviders: [],
 		authStorage,
 		agentDir: "/corpus-home/.omp/agent",
 		previewSymbolPreset: options.previewSymbolPreset,

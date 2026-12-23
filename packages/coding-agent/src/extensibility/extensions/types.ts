@@ -72,7 +72,6 @@ import type {
 	TSchema,
 	UsageProvider,
 } from "@oh-my-pi/pi-ai";
-import type { OAuthCredentials, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai/oauth/types";
 import type { KeyEvent } from "@oh-my-pi/pi-tui";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
@@ -2365,16 +2364,7 @@ export interface ProviderConfig extends Pick<ProviderConfigInput, "stream" | "ge
 	/** Optional normalized usage fetcher used by AuthStorage for this provider. */
 	usage?: UsageProvider;
 	/** OAuth provider for /login support. */
-	oauth?: {
-		/** Display name in login UI. */
-		name: string;
-		/** Run the provider login flow and return credentials (or a plain API key) to persist. */
-		login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials | string>;
-		/** Refresh expired credentials. */
-		refreshToken?(credentials: OAuthCredentials): Promise<OAuthCredentials>;
-		/** Convert credentials to an API key string for requests. */
-		getApiKey?(credentials: OAuthCredentials): string;
-	};
+	oauth?: ProviderConfigInput["oauth"];
 }
 
 /** Configuration for a model within a provider. */

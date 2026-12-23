@@ -21,6 +21,7 @@ import { TreeSelector, type TreeSelectorNode } from "../src/ui/overlays/pickers/
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
 import { nativeShell } from "./helpers/native-shell";
+import { registerTestModels } from "./helpers/model-fixtures";
 
 /** The lookup of the native-shell helper these checks read the document through. */
 interface NativeDocument {
@@ -47,6 +48,7 @@ describe("inline selectors in a Tern terminal", () => {
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		const modelRegistry = new ModelRegistry(authStorage);
+		registerTestModels(modelRegistry, "anthropic");
 		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
 		session = new AgentSession({
@@ -134,65 +136,56 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(mode.shell.transcript.blocks().length).toBeGreaterThan(blocks);
 	});
 
-	function registerTestLogin(): void {
+	it("/login opens only the Chorus dialog and Escape aborts its grant", async () => {
+		const started = Promise.withResolvers<AbortSignal>();
 		registerOAuthProvider({
-			id: "native-login",
-			name: "Native Login",
+			id: "cgs",
+			name: "Cicori Chorus",
 			sourceId: "native-picker-test",
-			async login() {
-				throw new Error("Opening a picker must not initiate a login");
+			async login({ signal, onPrompt }) {
+				if (!signal) throw new Error("Expected a cancellable grant");
+				started.resolve(signal);
+				return onPrompt({ message: "Code" });
 			},
 		});
-	}
-
-	it("/login marks a provider without a credential as not signed in, not as failed", async () => {
-		registerTestLogin();
 		await using ui = await nativeShell(mode.shell);
-		const checked = vi.spyOn(session.modelRegistry, "getApiKeyForProvider");
-		await mode.showOAuthSelector("login");
-
-		const picker = sheet(ui);
-		expect(picker).toMatchObject({ title: "Sign in", layout: "cards", size: "md" });
-		const unconfigured = picker.items!.filter(item => item.detail === "Not configured");
-		expect(unconfigured.map(item => item.id)).toContain("native-login");
-		expect(unconfigured.every(item => item.dot === "muted")).toBe(true);
-		// Only credentials the picker can act on are validated.
-		const validated = new Set(checked.mock.calls.map(call => call[0]));
-		expect(unconfigured.some(item => validated.has(item.id))).toBe(false);
-
-		ui.type(ESCAPE);
+		const login = mode.authenticateChorus("login");
+		const signal = await started.promise;
 		expect(has(ui, "picker")).toBe(false);
+		expect(has(ui, "input")).toBe(true);
+		ui.type(ESCAPE);
+		await login;
+		expect(signal.aborted).toBe(true);
+		expect(authStorage.credentials.has("cgs")).toBe(false);
 		expect(has(ui, "editor")).toBe(true);
 	});
 
-	it("/logout removes the selected login without opening an account picker", async () => {
-		registerTestLogin();
-		await authStorage.credentials.set("native-login", {
-			type: "oauth",
-			access: "token-a",
-			refresh: "refresh-a",
-			expires: Date.now() + 3_600_000,
-			email: "org-a@example.test",
+	it("/logout removes both Chorus stores but leaves MCP credentials alone", async () => {
+		let shared = true;
+		registerOAuthProvider({
+			id: "cgs",
+			name: "Cicori Chorus",
+			sourceId: "native-picker-test",
+			async login() { throw new Error("Unexpected login"); },
+			async logout() {
+				const previous = shared;
+				shared = false;
+				return previous;
+			},
+		});
+		await authStorage.credentials.set("mcp:docs", { type: "api_key", key: "docs" });
+		await authStorage.credentials.set("cgs", {
+			type: "oauth", access: "token-a", refresh: "refresh-a", expires: Date.now() + 3_600_000,
 		});
 		await using ui = await nativeShell(mode.shell);
-		await mode.showOAuthSelector("logout");
-		const providers = sheet(ui);
-		expect(providers.title).toBe("Sign out");
-		expect(providers.items!.map(item => item.id)).toEqual(["native-login"]);
-
-		const removed = Promise.withResolvers<void>();
-		const unsubscribe = authStorage.credentials.onGeneration(() => {
-			if (!authStorage.credentials.has("native-login")) removed.resolve();
-		});
-		try {
-			ui.send({ ev: "action", sf: ui.sf, id: ui.node("picker").id, act: "confirm" });
-			await removed.promise;
-		} finally {
-			unsubscribe();
-		}
-		expect(authStorage.credentials.has("native-login")).toBe(false);
+		await mode.authenticateChorus("logout");
+		expect(shared).toBe(false);
+		expect(authStorage.credentials.has("cgs")).toBe(false);
+		shared = true; // A desktop-only login has no OAuth row.
+		await mode.authenticateChorus("logout");
+		expect(shared).toBe(false);
+		expect(authStorage.credentials.has("mcp:docs")).toBe(true);
 		expect(has(ui, "picker")).toBe(false);
-		expect(has(ui, "editor")).toBe(true);
 	});
 
 	it("/effort is a hoisted picker whose row click highlights and whose confirm applies the level", async () => {

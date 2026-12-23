@@ -130,14 +130,14 @@ describe("the setup page in Tern", () => {
 
 		ui.type(ESCAPE);
 		await settle();
-		// The step is the scene under the setup header; its provider sheet sits in the page's layer.
+		// The sign-in action lives in the scene; no provider picker covers the page.
 		expect(screen(ui.page())).toEqual(["col:omp.setup.scene"]);
 		expect(names(byRole(region(ui.page(), "main"), "omp.setup.scene")?.c)).toEqual([
 			"row:omp.setup.head",
 			"col:omp.setup.body",
 		]);
-		expect(names(region(ui.page(), "layer"))).toEqual(["picker:omp.setup.sheet"]);
-		expect(region(ui.page(), "layer")[0]?.p?.title).toBe("Sign in to your providers");
+		expect(byRole(region(ui.page(), "main"), "omp.setup.sign-in")).toBeDefined();
+		expect(region(ui.page(), "layer")).toEqual([]);
 
 		ui.type(CTRL_C);
 		ui.type(ENTER);
@@ -155,7 +155,7 @@ describe("the setup page in Tern", () => {
 
 		ui.type(ESCAPE);
 		await settle();
-		expect(names(region(ui.page(), "layer"))).toEqual(["picker:omp.setup.sheet"]);
+		expect(byRole(region(ui.page(), "main"), "omp.setup.sign-in")).toBeDefined();
 
 		ui.type(ESCAPE);
 		await settle();
@@ -203,7 +203,7 @@ describe("the setup page in Tern", () => {
 
 	it("shows a sign-in as a sheet over the page, typed into and left with Escape", async () => {
 		await using ui = await nativeShell();
-		const id = "setup-sign-in-test";
+		const id = "cgs";
 		registerOAuthProvider({ id, name: "Test login", login: callbacks => callbacks.onPrompt({ message: "Code" }) });
 		try {
 			const done = runProviderSetupWizard(setupContext(ui.shell).ctx);
@@ -221,7 +221,7 @@ describe("the setup page in Tern", () => {
 
 			ui.type(ESCAPE);
 			await settle();
-			expect(names(region(ui.page(), "layer"))).toEqual(["picker:omp.setup.sheet"]);
+		expect(byRole(region(ui.page(), "main"), "omp.setup.sign-in")).toBeDefined();
 			expect(screen(ui.page())).toEqual(["col:omp.setup.scene"]);
 
 			ui.type(ESCAPE);

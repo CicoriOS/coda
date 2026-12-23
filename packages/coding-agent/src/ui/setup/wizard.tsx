@@ -23,6 +23,7 @@ import {
 	untrack,
 } from "@oh-my-pi/pi-tui";
 import { bubbleKey, pathTo } from "@oh-my-pi/pi-tui/dispatch";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { TspTone } from "@oh-my-pi/pi-wire";
 import "../styles/setup";
 import type { OutroTerm, SceneFrameTerm, WizardTerm } from "../styles/setup/wizard";
@@ -165,8 +166,16 @@ export function SetupWizard(props: SetupWizardProps & { readonly ref?: (model: S
 	effect(() => {
 		if (model.phase().kind === "done") untrack(() => props.onDone());
 	});
-	const footer = (): string =>
-		`${keyLabel(actionKeyId("tui.select.up", "up"))}/${keyLabel(actionKeyId("tui.select.down", "down"))} select · ${keyLabel(actionKeyId("tui.select.confirm", "enter"))} confirm · ${keyLabel(actionKeyId("tui.select.cancel", "escape"))} skip · ${keyLabel("ctrl+c")} exit setup`;
+	const footer = (): string => {
+		const keys = {
+			confirm: keyLabel(actionKeyId("tui.select.confirm", "enter")),
+			skip: keyLabel(actionKeyId("tui.select.cancel", "escape")),
+			exit: keyLabel("ctrl+c"),
+		};
+		if (model.scenes[model.index()]?.id === "providers") return t("coda.setup.signInFooter", keys);
+		const move = `${keyLabel(actionKeyId("tui.select.up", "up"))}/${keyLabel(actionKeyId("tui.select.down", "down"))}`;
+		return t("coda.setup.footer", { ...keys, move });
+	};
 	const onKey = (key: KeyEvent): boolean => {
 		const phase = untrack(model.phase);
 		if (phase.kind === "done") return false;
@@ -257,7 +266,7 @@ function SceneFrame(props: {
 		return {
 			title: current.title,
 			subtitle: current.subtitle || undefined,
-			step: `Setup step ${model.index() + 1} of ${model.scenes.length}`,
+			step: t("coda.setup.step", { index: model.index() + 1, count: model.scenes.length }),
 			footer: props.footer(),
 			dissolve: { from: model.dissolveFrom(), ms: DISSOLVE_MS, splashStart: model.start },
 		};
@@ -266,9 +275,9 @@ function SceneFrame(props: {
 		<col key="scene" role="omp.setup.scene" grow={1} term={term}>
 			<row key="head" role="omp.setup.head" align="center">
 				<row key="brand" role="omp.setup.brand" align="center">
-					<image key="logo" role="omp.setup.mark" builtin="omp" alt="omp" w={22} />
-					<text key="name" role="omp.setup.brand.name" wrap="none" spans={[{ s: "strong", t: "omp" }]} />
-					<text key="label" role="omp.setup.brand.label" wrap="none" spans={[{ s: "muted", t: "Setup" }]} />
+					<image key="logo" role="omp.setup.mark" builtin="omp" alt="Cicori Coda" w={22} />
+					<text key="name" role="omp.setup.brand.name" wrap="none" spans={[{ s: "strong", t: "Cicori Coda" }]} />
+					<text key="label" role="omp.setup.brand.label" wrap="none" spans={[{ s: "muted", t: t("coda.setup.name") }]} />
 				</row>
 				<row key="steps" role="omp.setup.steps" align="center">
 					<For each={() => model.scenes.map((_, index) => index)}>
@@ -277,8 +286,8 @@ function SceneFrame(props: {
 				</row>
 				<ActionButton
 					id="exit"
-					label="Exit setup"
-					title={`Exit setup  ${keyTitle("ctrl+c")}`}
+					label={t("coda.setup.exit")}
+					title={`${t("coda.setup.exit")}  ${keyTitle("ctrl+c")}`}
 					keys={["ctrl", "c"]}
 				/>
 			</row>
@@ -372,8 +381,8 @@ function Outro(props: { readonly model: SetupWizardModel; readonly host: SetupHo
 	return (
 		<col key="outro" role="omp.setup.outro" grow={1} align="center" actions={{ click: "continue" }} term={term}>
 			<spacer key="top" grow={1} />
-			<image key="logo" role="omp.setup.outro.mark" builtin="omp" alt="omp" w={72} />
-			<text key="title" role="omp.setup.outro.title" wrap="none" spans={[{ s: "strong", t: "You're all set" }]} />
+			<image key="logo" role="omp.setup.outro.mark" builtin="omp" alt="Cicori Coda" w={72} />
+			<text key="title" role="omp.setup.outro.title" wrap="none" spans={[{ s: "strong", t: t("coda.setup.ready") }]} />
 			{current ? (
 				<text
 					key="model"
@@ -381,13 +390,13 @@ function Outro(props: { readonly model: SetupWizardModel; readonly host: SetupHo
 					wrap="none"
 					truncate="end"
 					spans={[
-						{ s: "muted", t: "Default model" },
+						{ s: "muted", t: t("coda.setup.model") },
 						{ s: "dim", t: " · " },
 						{ s: "muted", t: current.name },
 					]}
 				/>
 			) : null}
-			<text key="status" role="omp.setup.outro.status" wrap="none" spans={[{ s: "muted", t: "Starting omp…" }]} />
+			<text key="status" role="omp.setup.outro.status" wrap="none" spans={[{ s: "muted", t: t("coda.setup.starting", { brand: "Cicori Coda" }) }]} />
 			<progress key="progress" role="omp.setup.outro.progress" value={null} />
 			<spacer key="bottom" grow={1} />
 		</col>

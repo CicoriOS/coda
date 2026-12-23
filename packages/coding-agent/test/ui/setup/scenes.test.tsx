@@ -7,14 +7,11 @@ import { afterAll } from "bun:test";
 import type { StaticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { listThemes, loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { setAgentDir } from "@oh-my-pi/pi-utils/dirs";
-import type { OAuthLoginCallbacks } from "@oh-my-pi/pi-ai/oauth/types";
 import type { CorpusCase } from "@oh-my-pi/pi-tui/testing/corpus";
 import {
 	composerScene,
 	modelScene,
 	type SceneView,
-	signInScene,
 	glyphScene,
 	type SetupScene,
 	type ThemeLook,
@@ -78,35 +75,6 @@ corpusSuite({
 			"key enter (loading themes)": driver => driver.press("\r"),
 			"themes loaded": settle,
 		})),
-});
-
-setAgentDir("/corpus-home/.omp/agent");
-
-type Login = NonNullable<FakeHostOptions["login"]>;
-
-const LOGINS: Record<string, Login> = {
-	"pending-browser-auth": async (_provider, callbacks) => {
-		const cb = callbacks as OAuthLoginCallbacks;
-		cb.onAuth({ url: "https://example.com/oauth/authorize?state=pending&very=long&query=string&for=wrapping" });
-		cb.onProgress?.("Waiting for the browser…");
-		const pending = Promise.withResolvers<void>();
-		cb.signal?.addEventListener("abort", () => pending.reject(new Error("Login cancelled")));
-		await pending.promise;
-	},
-	success: async (_provider, callbacks) => {
-		(callbacks as OAuthLoginCallbacks).onAuth({ url: "https://example.com/oauth/authorize?state=ok" });
-	},
-	failure: async () => {
-		throw new Error("token exchange failed — ünïcode détail");
-	},
-};
-
-corpusSuite({
-	dir: "setup/sign-in",
-	mount: (name, corpusCase) => {
-		const flow = name.replace(/-(unbounded|maxlines-\d+)$/, "");
-		return mountScene(signInScene, corpusCase, { login: LOGINS[flow] });
-	},
 });
 
 const MODELS = [
