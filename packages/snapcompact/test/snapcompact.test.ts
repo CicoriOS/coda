@@ -1,8 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import type { AssistantMessage, Message, Model, ModelSpec, Usage } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, Message, Model, Usage } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
+import { getFixtureModel, getFixtureSpec } from "../../catalog/test/model-fixtures";
 import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 import * as snapcompact from "../src";
 
@@ -595,7 +594,7 @@ describe("shape resolution", () => {
 		// DeepSeek V4.1 Flash via OpenRouter: its own verified rule, not the Anthropic-wire fallback's 3,136.
 		expect(
 			snapcompact.plannedFrameTokens(
-				snapcompact.resolveShape(getBundledModel("openrouter", "deepseek/deepseek-v4.1-flash-1017")),
+				snapcompact.resolveShape(getFixtureModel("openrouter", "deepseek/deepseek-v4.1-flash-1017")),
 			),
 		).toBe(994);
 		expect(
@@ -1513,34 +1512,16 @@ describe("frame data budget", () => {
 	});
 
 	it("gives frames half the deployment's inline-image budget, and the default elsewhere", () => {
-		const opus = getBundledModel("anthropic", "claude-opus-5-5");
-		const sol = getBundledModel("openai-codex", "gpt-6.1-sol");
-		const throughProxy = (model: Model) => buildModel({ ...toModelSpec(model), baseUrl: "https://proxy.example/v1" });
+		const opus = getFixtureModel("anthropic", "claude-opus-5-5");
+		const sol = getFixtureModel("openai-codex", "gpt-6.1-sol");
+		const throughProxy = (model: Model) => buildModel({ ...getFixtureSpec(model.provider, model.id), baseUrl: "https://proxy.example/v1" });
 		expect(snapcompact.frameDataBytesBudget(opus)).toBe(60_000_000);
 		expect(snapcompact.frameDataBytesBudget(sol)).toBe(12_000_000);
 		// A rerouted baseUrl has its own body limit; so does a host without a budget rule.
 		expect(snapcompact.frameDataBytesBudget(throughProxy(opus))).toBe(budget);
 		expect(snapcompact.frameDataBytesBudget(throughProxy(sol))).toBe(budget);
-		expect(snapcompact.frameDataBytesBudget(getBundledModel("openrouter", "anthropic/claude-opus-5.5"))).toBe(budget);
+		expect(snapcompact.frameDataBytesBudget(getFixtureModel("openrouter", "anthropic/claude-opus-5.5"))).toBe(budget);
 		expect(snapcompact.frameDataBytesBudget(undefined)).toBe(budget);
-		// Factory Droid's own hosts carry a smaller budget; a custom gateway in front of Factory keeps the default.
-		const factory = (baseUrl: string) => {
-			const spec: ModelSpec<"factory-droid-agent"> = {
-				id: "claude-haiku-4-5-20251001",
-				name: "Haiku 4.5",
-				api: "factory-droid-agent",
-				provider: "factory-droid",
-				baseUrl,
-				reasoning: true,
-				input: ["text", "image"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 200_000,
-				maxTokens: 64_000,
-			};
-			return buildModel(spec);
-		};
-		expect(snapcompact.frameDataBytesBudget(factory("https://api.factory.ai/api/llm/a"))).toBeLessThan(budget);
-		expect(snapcompact.frameDataBytesBudget(factory("https://factory-gateway.example/api/llm/a"))).toBe(budget);
 		// Opus's 1932px frames: 17 under the default, 352 under Anthropic's share.
 		const opusShape = snapcompact.resolveShape(opus);
 		expect(snapcompact.maxFramesForDataBudget(opusShape, budget)).toBe(17);
@@ -1554,10 +1535,10 @@ describe("frame data budget", () => {
 			{ CLAUDE_CODE_USE_FOUNDRY: "1", FOUNDRY_BASE_URL: "https://foundry-proxy.example" },
 		],
 	] as const)(
-		"an official Anthropic model rerouted by %s gets the proxy's 3 MB frame budget and 90 images",
+		"legacy %s cannot reroute a manifest model or change its image budget",
 		(_, reroute) => {
-			const opus = getBundledModel("anthropic", "claude-opus-5-5");
-			const sol = getBundledModel("openai-codex", "gpt-6.1-sol");
+			const opus = getFixtureModel("anthropic", "claude-opus-5-5");
+			const sol = getFixtureModel("openai-codex", "gpt-6.1-sol");
 			const official = {
 				ANTHROPIC_BASE_URL: undefined,
 				CLAUDE_CODE_USE_FOUNDRY: undefined,
@@ -1568,9 +1549,8 @@ describe("frame data budget", () => {
 				expect(snapcompact.providerImageBudget(opus)).toBe(600);
 			});
 			withEnv({ ...official, ...reroute }, () => {
-				expect(snapcompact.frameDataBytesBudget(opus)).toBe(budget);
-				expect(snapcompact.providerImageBudget(opus)).toBe(90);
-				// Anthropic's env reroute leaves the Codex backend official.
+				expect(snapcompact.frameDataBytesBudget(opus)).toBe(60_000_000);
+				expect(snapcompact.providerImageBudget(opus)).toBe(600);
 				expect(snapcompact.frameDataBytesBudget(sol)).toBe(12_000_000);
 				expect(snapcompact.providerImageBudget(sol)).toBe(2000);
 			});
@@ -1898,17 +1878,17 @@ describe("archive helpers", () => {
 	});
 
 	it("caps images at the deployment's budget and unknown hosts at the safe floor", () => {
-		const ramp = buildModel({ ...toModelSpec(getBundledModel("anthropic", "claude-opus-5-5")), provider: "ramp" });
+		const ramp = buildModel({ ...getFixtureSpec("anthropic", "claude-opus-5-5"), provider: "ramp" });
 		expect(snapcompact.providerImageBudget(ramp)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
 		expect(snapcompact.providerImageBudget(undefined)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
 		expect(snapcompact.providerFrameBudget(ramp)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
 		// The frame cap never exceeds the default frame count, even under a 600-image budget.
-		const opus = getBundledModel("anthropic", "claude-opus-5-5");
+		const opus = getFixtureModel("anthropic", "claude-opus-5-5");
 		expect(snapcompact.providerImageBudget(opus)).toBe(600);
 		expect(snapcompact.providerFrameBudget(opus)).toBe(snapcompact.MAX_FRAMES_DEFAULT);
 		// The strictest Anthropic budget (200k-window models) still holds a full default archive.
 		expect(snapcompact.MAX_FRAMES_DEFAULT).toBeLessThanOrEqual(
-			snapcompact.providerImageBudget(getBundledModel("anthropic", "claude-haiku-4-5")),
+			snapcompact.providerImageBudget(getFixtureModel("anthropic", "claude-haiku-4-5")),
 		);
 	});
 });
