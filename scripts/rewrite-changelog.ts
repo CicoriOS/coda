@@ -8,7 +8,7 @@
  * the final shipped behavior belongs in release notes.
  *
  * For every non-empty `[Unreleased]` section this script hands the whole section
- * to a small model (default `openai-codex/gpt-5.6-luna` via `@oh-my-pi/pi-ai`),
+ * to the configured Chorus model,
  * and asks for a complete replacement grouped by changelog category. The model
  * returns structured sections/items; markdown is rendered locally so only the
  * Unreleased section changes and formatting stays deterministic.
@@ -23,11 +23,8 @@
  *   bun scripts/rewrite-changelog.ts --dry-run             # report only
  *   bun scripts/rewrite-changelog.ts --check               # exit 1 if any would change
  *   bun scripts/rewrite-changelog.ts --package coding-agent
- *   bun scripts/rewrite-changelog.ts --model google/gemini-3.5-flash
+ *   bun scripts/rewrite-changelog.ts --model @default
  *
- * Auth: requests go through an omp auth-storage key resolver (auth broker when
- * configured, else ~/.omp/agent/agent.db, or env var fallback), so invalidated or
- * exhausted credentials are refreshed, disabled, or rotated like in a session.
  */
 
 import * as path from "node:path";
@@ -36,15 +33,13 @@ import { type } from "@oh-my-pi/omptype";
 import {
 	type Api,
 	type ApiKey,
-	type AuthStorage,
 	completeSimple,
 	Effort,
 	type Model,
 	type Tool,
 	type ToolCall,
 } from "@oh-my-pi/pi-ai";
-import { discoverAuthStorage } from "@oh-my-pi/pi-ai/auth-broker";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { type ChorusModels, openChorusModels } from "./chorus-models";
 import {
 	type ChangelogDocument,
 	changelogPaths,
@@ -56,8 +51,7 @@ import {
 	resolveRepoRoot,
 } from "./fix-changelogs";
 
-const SOURCE_LABEL = "rewrite-changelog";
-const DEFAULT_MODEL = "openai-codex/gpt-5.6-luna";
+const DEFAULT_MODEL = "@smol";
 /** Tried in order after the primary model fails (quota exhaustion, auth, hard API errors). */
 const FALLBACK_MODELS: string[] = [];
 
@@ -104,27 +98,6 @@ interface RewriteModel {
 	model: Model<Api>;
 	apiKey: ApiKey;
 	spec: string;
-}
-
-/**
- * Resolves `<provider>/<model-id>` against the bundled catalog and binds it to a
- * `storage` key resolver. A resolver (not a captured bearer) lets
- * `completeSimple` refresh, disable, and rotate a rejected credential, which
- * also reports revoked tokens back to the auth broker.
- */
-async function openModel(modelSpec: string, storage: AuthStorage): Promise<RewriteModel> {
-	const slash = modelSpec.indexOf("/");
-	if (slash <= 0) throw new Error(`--model must be <provider>/<model-id>, got "${modelSpec}"`);
-	const provider = modelSpec.slice(0, slash);
-	const modelId = modelSpec.slice(slash + 1);
-	const model = getBundledModel(provider as GeneratedProvider, modelId);
-	if (!model) throw new Error(`unknown model "${modelSpec}" (not in bundled catalog)`);
-	if (!(await storage.keys.get(provider))) {
-		throw new Error(
-			`no credentials for provider "${provider}" via ${SOURCE_LABEL} (check broker or run \`omp login\`)`,
-		);
-	}
-	return { model, apiKey: storage.keys.resolver(provider), spec: modelSpec };
 }
 
 // --------------------------------------------------------------------------
@@ -319,7 +292,7 @@ async function run(options: RunOptions): Promise<RunResult> {
 	);
 	const specs = [options.model, ...FALLBACK_MODELS.filter(spec => spec !== options.model)];
 	const opened = new Map<string, Promise<RewriteModel>>();
-	let auth: Promise<AuthStorage> | undefined;
+	let auth: Promise<ChorusModels> | undefined;
 	// Once a model spec fails (all requestRewrite retries or open error), later
 	// files skip straight to the next spec instead of re-burning its retries.
 	let activeSpec = 0;
@@ -331,8 +304,8 @@ async function run(options: RunOptions): Promise<RunResult> {
 			try {
 				let model = opened.get(spec);
 				if (!model) {
-					auth ??= discoverAuthStorage({ sourceLabel: SOURCE_LABEL });
-					model = auth.then(storage => openModel(spec, storage));
+					auth ??= openChorusModels();
+					model = auth.then(models => models.resolve(spec));
 					opened.set(spec, model);
 				}
 				return await requestRewrite(await model, packageName, unreleasedBody);
@@ -394,10 +367,8 @@ async function run(options: RunOptions): Promise<RunResult> {
 	try {
 		await Promise.all(workers);
 	} finally {
-		// Broker-backed storage runs a background SSE/long-poll loop that keeps
-		// the event loop alive; release it once requests are done.
 		await auth?.then(
-			storage => storage.close(),
+			models => models[Symbol.dispose](),
 			() => {},
 		);
 	}

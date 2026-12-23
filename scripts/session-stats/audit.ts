@@ -9,7 +9,7 @@
  * failures, compactions).
  *
  * Phase 2 (classify): for the costliest sessions, builds a compact digest and
- * asks a small model (default: anthropic/claude-sonnet-4-6 via @oh-my-pi/pi-ai)
+ * asks the configured Chorus classifier model
  * to judge:
  *   a) session hygiene — multiple topics in one chat, missed handoff points,
  *   b) task-spawn quality — wasteful spawns, context-transfer failures,
@@ -22,8 +22,6 @@
  *   bun scripts/session-stats/audit.ts --folder Projects-pi --max-llm 6
  *   bun scripts/session-stats/audit.ts --json out.json
  *
- * Auth: resolves an API key for the classifier provider through omp's auth
- * storage (~/.omp/agent/agent.db: stored key, OAuth, or env var fallback).
  */
 
 import type { Dirent } from "node:fs";
@@ -33,19 +31,17 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 import {
 	type Api,
-	AuthStorage,
 	completeSimple,
 	type Model,
-	SqliteAuthCredentialStore,
 	type Tool,
 	type ToolCall,
 } from "@oh-my-pi/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { getAgentDbPath, isEnoent } from "@oh-my-pi/pi-utils";
+import { openChorusModels } from "../chorus-models";
+import { isEnoent } from "@oh-my-pi/pi-utils";
 import SYSTEM_PROMPT from "./audit-prompt.md" with { type: "text" };
 
 const SESSIONS_ROOT = path.join(os.homedir(), ".omp", "agent", "sessions");
-const DEFAULT_MODEL = "anthropic/claude-sonnet-4-6";
+const DEFAULT_MODEL = "@smol";
 const CACHE_PATH = path.join(os.homedir(), ".omp", "stats-audit-cache.json");
 
 // --------------------------------------------------------------------------
@@ -998,23 +994,6 @@ interface Classifier {
 	apiKey: string;
 }
 
-async function openClassifier(modelSpec: string): Promise<Classifier> {
-	const slash = modelSpec.indexOf("/");
-	if (slash <= 0) throw new Error(`--model must be <provider>/<model-id>, got "${modelSpec}"`);
-	const provider = modelSpec.slice(0, slash);
-	const modelId = modelSpec.slice(slash + 1);
-	const model = getBundledModel(provider as GeneratedProvider, modelId);
-	if (!model) throw new Error(`unknown model "${modelSpec}" (not in bundled catalog)`);
-	const store = await SqliteAuthCredentialStore.open(getAgentDbPath());
-	const storage = new AuthStorage(store);
-	await storage.credentials.reload();
-	const apiKey = await storage.keys.get(provider);
-	if (!apiKey) {
-		throw new Error(`no credentials for provider "${provider}" (omp login or env var required)`);
-	}
-	return { model, apiKey };
-}
-
 async function completeStructured<T>(
 	cls: Classifier,
 	prompt: string,
@@ -1352,7 +1331,8 @@ async function main(): Promise<void> {
 					: `\n(no sessions ≥ ${fmtMoney(opts.minCost)}; skipping LLM analysis)`,
 			);
 		} else {
-			const cls = await openClassifier(opts.model);
+			using models = await openChorusModels();
+			const cls = await models.resolve(opts.model);
 			res.classifierModel = `${cls.model.provider}/${cls.model.id}`;
 			process.stderr.write(`\nclassifying ${candidates.length} sessions with ${res.classifierModel} …\n`);
 			if (opts.digestDir) await fs.mkdir(opts.digestDir, { recursive: true });

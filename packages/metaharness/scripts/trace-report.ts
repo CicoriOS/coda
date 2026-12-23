@@ -20,20 +20,18 @@
  *   bun scripts/trace-report.ts "<run>|<trace>"            # or run/trace
  *   ... --focus "known-correct fix is X; compare"          # reviewer notes
  *   ... --out report.md
- *   ... --tiny openrouter/inclusionai/ling-2.6-flash
- *   ... --synth openrouter/openai/gpt-oss-120b
+ *   ... --tiny @smol --synth @default
  *
  * Auth: provider API keys resolve through omp's auth storage
  * (~/.omp/agent/agent.db: stored key, OAuth, or env var fallback).
  */
 
 import { parseArgs } from "node:util";
-import { type Api, AuthStorage, completeSimple, type Model, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { getAgentDbPath } from "@oh-my-pi/pi-utils";
+import { type Api, completeSimple, type Model } from "@oh-my-pi/pi-ai";
+import { openChorusModels } from "../../../scripts/chorus-models";
 
-const DEFAULT_TINY = "openrouter/inclusionai/ling-2.6-flash";
-const DEFAULT_SYNTH = "openrouter/openai/gpt-oss-120b";
+const DEFAULT_TINY = "@smol";
+const DEFAULT_SYNTH = "@default";
 const DEFAULT_BASE = "http://localhost:4700";
 
 // --------------------------------------------------------------------------
@@ -114,20 +112,6 @@ interface OpenedModel {
 	apiKey: string;
 	spec: string;
 	usage: { input: number; output: number; calls: number };
-}
-
-async function openModel(modelSpec: string, storage: AuthStorage): Promise<OpenedModel> {
-	const slash = modelSpec.indexOf("/");
-	if (slash <= 0) throw new Error(`model must be <provider>/<model-id>, got "${modelSpec}"`);
-	const provider = modelSpec.slice(0, slash);
-	const modelId = modelSpec.slice(slash + 1);
-	const model = getBundledModel(provider as GeneratedProvider, modelId);
-	if (!model) throw new Error(`unknown model "${modelSpec}" (not in bundled catalog)`);
-	const apiKey = await storage.keys.get(provider);
-	if (!apiKey) {
-		throw new Error(`no credentials for provider "${provider}" (run \`omp login\` or set the provider env var)`);
-	}
-	return { model, apiKey, spec: modelSpec, usage: { input: 0, output: 0, calls: 0 } };
 }
 
 /** One retried oneshot text completion. Throws after `attempts` failures. */
@@ -346,11 +330,12 @@ async function main(): Promise<void> {
 	const turnCount = items.filter(item => item.kind === "turn").length;
 	console.error(`[trace-report] ${items.length} log items (${turnCount} turns) from ${traceData.totalEvents} events`);
 
-	const store = await SqliteAuthCredentialStore.open(getAgentDbPath());
-	const storage = new AuthStorage(store);
-	await storage.credentials.reload();
-	const tiny = await openModel(values.tiny, storage);
-	const synth = values.synth === values.tiny ? tiny : await openModel(values.synth, storage);
+	using models = await openChorusModels();
+	const open = async (spec: string): Promise<OpenedModel> => ({
+		...await models.resolve(spec), usage: { input: 0, output: 0, calls: 0 },
+	});
+	const tiny = await open(values.tiny);
+	const synth = values.synth === values.tiny ? tiny : await open(values.synth);
 
 	// Map: one grounded sentence per assistant turn.
 	let completed = 0;

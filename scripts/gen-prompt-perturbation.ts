@@ -21,18 +21,16 @@
  *   bun scripts/gen-prompt-perturbation.ts                 # sync: prune stale, fill new
  *   bun scripts/gen-prompt-perturbation.ts --all           # regenerate every fragment
  *   bun scripts/gen-prompt-perturbation.ts --check         # validate only, report coverage
- *   bun scripts/gen-prompt-perturbation.ts --model openai-codex/gpt-5.6-terra
+ *   bun scripts/gen-prompt-perturbation.ts --model @default
  *
- * Auth goes through the same auth-storage key resolver as a session (broker,
- * else agent.db, else env), so expired credentials refresh and rotate.
+ * Uses the signed-in Chorus manifest.
  */
 
 import * as path from "node:path";
 import { parseArgs } from "node:util";
-import { type Api, type ApiKey, type AuthStorage, completeSimple, type Model } from "@oh-my-pi/pi-ai";
-import { discoverAuthStorage } from "@oh-my-pi/pi-ai/auth-broker";
+import { type Api, type ApiKey, completeSimple, type Model } from "@oh-my-pi/pi-ai";
 import { promptFragments } from "@oh-my-pi/pi-ai/prompts/perturbation";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { openChorusModels } from "./chorus-models";
 
 const REPO_ROOT = path.join(import.meta.dir, "..");
 const POOL_PATH = path.join(REPO_ROOT, "packages/ai/src/prompts/perturbation-pool.json.txt");
@@ -43,7 +41,7 @@ const POOL_PATH = path.join(REPO_ROOT, "packages/ai/src/prompts/perturbation-poo
 const PROMPT_GLOBS = ["packages/coding-agent/src/**/*.md", "crates/edit/prompts/*.md"];
 /** Markdown that never reaches a model: UI preview samples. */
 const NON_PROMPT = /^packages\/coding-agent\/src\/ui\//;
-const DEFAULT_MODEL = "openrouter/deepseek/deepseek-v4.1-flash";
+const DEFAULT_MODEL = "@smol";
 const MAX_LENGTH_DRIFT = 0.25;
 /** Fragments shorter than this carry no fingerprint worth paraphrasing. */
 const MIN_FRAGMENT_LENGTH = 24;
@@ -153,18 +151,6 @@ async function collectFragments(): Promise<Map<string, string>> {
 interface GeneratorModel {
 	model: Model<Api>;
 	apiKey: ApiKey;
-}
-
-async function openModel(spec: string, storage: AuthStorage): Promise<GeneratorModel> {
-	const slash = spec.indexOf("/");
-	if (slash <= 0) throw new Error(`--model must be <provider>/<model-id>, got "${spec}"`);
-	const provider = spec.slice(0, slash);
-	const model = getBundledModel(provider as GeneratedProvider, spec.slice(slash + 1));
-	if (!model) throw new Error(`unknown model "${spec}" (not in bundled catalog)`);
-	if (!(await storage.keys.get(provider))) {
-		throw new Error(`no credentials for provider "${provider}" (check broker or run \`omp login\`)`);
-	}
-	return { model, apiKey: storage.keys.resolver(provider) };
 }
 
 function textOf(content: readonly unknown[]): string {
@@ -324,20 +310,16 @@ async function run(): Promise<void> {
 	console.log(`Pruned ${stale.length} stale fragments; ${missing.length} new.`);
 
 	if (pending.length > 0) {
-		const storage = await discoverAuthStorage();
-		try {
-			const generator = await openModel(values.model, storage);
-			console.log(`Regenerating ${pending.length} fragments with ${values.model}...`);
-			await regenerate(
-				pending,
-				generator,
-				Math.max(1, Number(values.batch) || 100),
-				Math.max(1, Number(values.concurrency) || 8),
-			);
-			pool.generatedWith = values.model;
-		} finally {
-			storage.close();
-		}
+		using models = await openChorusModels();
+		const generator = await models.resolve(values.model);
+		console.log(`Regenerating ${pending.length} fragments with ${generator.spec}...`);
+		await regenerate(
+			pending,
+			generator,
+			Math.max(1, Number(values.batch) || 100),
+			Math.max(1, Number(values.concurrency) || 8),
+		);
+		pool.generatedWith = generator.spec;
 	}
 
 	// Whatever still lacks variants stays unperturbed and is retried next sync.
