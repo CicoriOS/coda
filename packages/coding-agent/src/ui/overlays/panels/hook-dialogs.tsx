@@ -9,6 +9,7 @@
  * sends the same). With `tui.vimMode` the hook editor's box is a Vim box:
  * Escape first leaves Insert mode, and only a quiet Normal mode cancels.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { type Accessor, type JSXNode, onCleanup, type Signal, signal, type TextEdit, untrack } from "@oh-my-pi/pi-tui";
 import type { EditorTerm } from "@oh-my-pi/pi-tui/term/painters/editor";
@@ -51,7 +52,7 @@ function frameTitle(title: string): string {
 /** The cancel button, on the interrupt key (`app.interrupt`). */
 function CancelButton(): JSXNode {
 	const key = appInterruptKeys()[0] ?? "escape";
-	return <ActionButton id="cancel" label="Cancel" title={`Cancel  ${keyTitle(key)}`} keys={kbdOf(key)} />;
+	return <ActionButton id="cancel" label={tr("coda.dialog.cancel")} title={`${tr("coda.dialog.cancel")}  ${keyTitle(key)}`} keys={kbdOf(key)} />;
 }
 
 // ─── Hook input ─────────────────────────────────────────────────────────────
@@ -125,7 +126,7 @@ export function HookInput(props: HookInputProps): JSXNode {
 						<row
 							key="timer"
 							role="omp.hook-input.timer"
-							title="Cancels when the time runs out; typing restarts it"
+							title={tr("coda.dialog.timeout")}
 						>
 							<elapsed format="short" age={-timeout} />
 						</row>
@@ -159,8 +160,8 @@ export function HookInput(props: HookInputProps): JSXNode {
 				<CancelButton />
 				<ActionButton
 					id="submit"
-					label="Submit"
-					title={`Submit  ${keyTitle(submitKey)}`}
+					label={tr("coda.dialog.submit")}
+					title={`${tr("coda.dialog.submit")}  ${keyTitle(submitKey)}`}
 					tone="accent"
 					keys={kbdOf(submitKey)}
 				/>
@@ -331,7 +332,7 @@ export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: Ho
 		const edited = await options.externalEditor(untrack(line).text);
 		if (edited !== null) edit({ text: edited, cursor: edited.length });
 	};
-	const placeholder = prompt ? "Type your answer" : "Type here";
+	const placeholder = prompt ? tr("coda.dialog.answer") : tr("coda.dialog.input");
 	const externalKey = appExternalEditorKeys()[0] ?? "ctrl+g";
 	// Ctrl+Q leads: Ctrl+Enter does not reach every terminal (#1903).
 	const followUpKeys = appFollowUpKeys();
@@ -412,8 +413,8 @@ export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: Ho
 				{options.externalEditor && (
 					<ActionButton
 						id="external"
-						label="Open in editor"
-						title={`Edit in your external editor  ${keyTitle(externalKey)}`}
+						label={tr("coda.dialog.open")}
+						title={`${tr("coda.dialog.external")}  ${keyTitle(externalKey)}`}
 						keys={kbdOf(externalKey)}
 					/>
 				)}
@@ -421,11 +422,11 @@ export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: Ho
 				<CancelButton />
 				<ActionButton
 					id="submit"
-					label="Submit"
+					label={tr("coda.dialog.submit")}
 					title={
 						prompt
-							? `Submit  ${keyTitle("enter")} · New line  ${keyTitle("shift+enter")}`
-							: `Submit  ${keyTitle(followUpKey)} · New line  ${keyTitle("enter")}`
+							? `${tr("coda.dialog.submit")}  ${keyTitle("enter")} · ${tr("coda.dialog.newline")}  ${keyTitle("shift+enter")}`
+							: `${tr("coda.dialog.submit")}  ${keyTitle(followUpKey)} · ${tr("coda.dialog.newline")}  ${keyTitle("enter")}`
 					}
 					tone="accent"
 					keys={kbdOf(prompt ? "enter" : followUpKey)}

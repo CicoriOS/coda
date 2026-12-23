@@ -13,6 +13,7 @@
  * text. Escape hands the keys back to the composer. The terminal draws the
  * same column in a scrolling box ({@link AskDialogModel} is what it reads).
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { type Accessor, type JSXNode, onCleanup, signal, untrack } from "@oh-my-pi/pi-tui";
 import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
@@ -36,7 +37,7 @@ import { ActionButton } from "./common";
 export const OTHER_OPTION = "Other (type your own)";
 const RECOMMENDED_SUFFIX = " (Recommended)";
 /** Native label of the free-text row. */
-const OTHER_LABEL = "Other…";
+const OTHER_LABEL = tr("coda.dialog.other");
 /** Widest a folded question's text grows, in cells, before it is cut. */
 const MAX_FOLD_QUESTION_WIDTH = 200;
 /** Rows a guest participant appends; options sanitizing to them disambiguate the same way on both sides. */
@@ -272,7 +273,7 @@ export class AskDialogModel {
 		const labels = displayLabels(question);
 		const noteText = submittedNote(question, state)?.text.trim();
 		const note = noteText ? inlineText(noteText) : undefined;
-		const custom = state.customInput === undefined ? undefined : `Other: “${inlineText(state.customInput)}”`;
+		const custom = state.customInput === undefined ? undefined : tr("coda.dialog.custom", { answer: inlineText(state.customInput) });
 		if (custom !== undefined && !question.multi) return { kind: "answer", text: custom, ...(note ? { note } : {}) };
 		const pills: AskPill[] = question.options.map((option, optionIndex) => ({
 			label: optionLabelSpans(question, optionIndex, labels[optionIndex] ?? option.label)
@@ -517,7 +518,7 @@ export class AskDialogModel {
 					? undefined
 					: { text: state.customInput, images: state.customInputImages });
 			const outcome = promptOutcome(
-				await this.#prompt({ title: "Custom answer", question: question.question }, prefill),
+				await this.#prompt({ title: tr("coda.dialog.customTitle"), question: question.question }, prefill),
 			);
 			if (this.closed) return;
 			if (!outcome.submitted) {
@@ -560,7 +561,7 @@ export class AskDialogModel {
 					? { text: state.note, images: state.noteImages }
 					: undefined;
 			const outcome = promptOutcome(
-				await this.#prompt({ title: `Note for ${row.label}`, question: question.question }, prefill),
+				await this.#prompt({ title: tr("coda.dialog.noteTitle", { label: row.label }), question: question.question }, prefill),
 			);
 			if (this.closed || !outcome.submitted) return;
 			state.note = outcome.text;
@@ -690,7 +691,7 @@ export function FoldSummaryNode(props: {
 					text={`+${hidden}`}
 					size="sm"
 					actions={{ click: props.more }}
-					title="Show every option"
+					title={tr("coda.dialog.show")}
 				/>
 			)}
 			{shown.some(pill => pill.chosen) && note}
@@ -707,7 +708,7 @@ function FoldedQuestion(props: { readonly model: AskDialogModel; readonly index:
 			motionKey={`q${index}`}
 			role="omp.ask.fold"
 			gap="xs"
-			title="Answer this question"
+			title={tr("coda.dialog.respond")}
 			actions={{ click: `open:${index}` }}
 		>
 			<row role="omp.ask.fold.head" gap="sm" align="baseline">
@@ -757,7 +758,7 @@ function OpenQuestion(props: { readonly model: AskDialogModel; readonly index: n
 							{ s: "em", t: inlineText(state.note) },
 						);
 					}
-					if (detail.length === 0 && row.kind === "other") detail.push({ t: "Type your own answer" });
+					if (detail.length === 0 && row.kind === "other") detail.push({ t: tr("coda.dialog.own") });
 					const role =
 						row.kind === "other"
 							? question.multi
@@ -772,13 +773,13 @@ function OpenQuestion(props: { readonly model: AskDialogModel; readonly index: n
 							role={role}
 							label={
 								row.kind === "other"
-									? [{ t: OTHER_LABEL }]
+									? [{ t: tr("coda.dialog.other") }]
 									: optionLabelSpans(question, row.optionIndex!, row.label)
 							}
 							detail={detail.length > 0 ? detail : undefined}
 							value={
 								row.kind === "option" && question.recommended === row.optionIndex
-									? [{ t: "Recommended" }]
+									? [{ t: tr("coda.dialog.recommended") }]
 									: undefined
 							}
 							tone={checked ? "accent" : undefined}
@@ -870,9 +871,9 @@ export function AskDialog(props: AskDialogProps): JSXNode {
 					<elapsed format="short" age={-model.options.timeout} />
 				)}
 				<spacer grow={1} />
-				<ActionButton id="note" label="Note" title="Add a note to the highlighted answer  n" keys={["n"]} />
-				<ActionButton id="cancel" label="Cancel" title="Cancel without answering" />
-				<ActionButton id="submit" label="Submit" title="Submit the answers" tone="accent" />
+				<ActionButton id="note" label={tr("coda.dialog.note")} title={tr("coda.dialog.noteHint")} keys={["n"]} />
+				<ActionButton id="cancel" label={tr("coda.dialog.cancel")} title={tr("coda.dialog.cancelHint")} />
+				<ActionButton id="submit" label={tr("coda.dialog.submit")} title={tr("coda.dialog.submitHint")} tone="accent" />
 			</row>
 		</col>
 	);

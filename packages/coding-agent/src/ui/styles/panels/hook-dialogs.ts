@@ -7,6 +7,7 @@
  * - hook editor: the text in a rounded composer box, or after `> ` in the
  *   prompt style.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { inputLine } from "@oh-my-pi/pi-tui/term/painters/prefs";
@@ -33,7 +34,7 @@ defineRolePainter("col", "omp.overlay.hook-input", (node, cx): Block => {
 	const field = `> ${inputLine(text, props.cursor ?? text.length, inner - 2, "")}`;
 	const hints = theme.fg(
 		"dim",
-		`${bindingGlyph("tui.input.submit", "enter", theme)} submit  ${interruptGlyph(theme)} cancel`,
+		`${bindingGlyph("tui.input.submit", "enter", theme)} ${tr("coda.term.submit")}  ${interruptGlyph(theme)} ${tr("coda.term.cancel")}`,
 	);
 	const title = termOf<{ title: string }>(node).title ?? "";
 	return { rows: boxRows(theme, title, ["", field, "", ...wrap(hints, inner), ""], cx.width) };
@@ -111,11 +112,11 @@ defineRolePainter("col", "omp.overlay.hook-editor", (node, cx): Block => {
 		});
 	}
 	const cancel = term.prompt ? keyLabel(theme, "escape") : interruptGlyph(theme);
-	const tail = `${cancel} cancel  ${keyLabel(theme, appExternalEditorKeys()[0] ?? "ctrl+g")} external editor`;
+	const tail = `${cancel} ${tr("coda.term.cancel")}  ${keyLabel(theme, appExternalEditorKeys()[0] ?? "ctrl+g")} ${tr("coda.term.external")}`;
 	const followUp = appFollowUpKeys();
 	const hint = term.prompt
-		? `${keyLabel(theme, "enter")} or ${keyLabel(theme, followUp[0]!)} submit  ${tail}`
-		: `${keyLabels(theme, followUp)} submit  ${tail}`;
+		? `${keyLabel(theme, "enter")} ${tr("coda.term.or")} ${keyLabel(theme, followUp[0]!)} ${tr("coda.term.submit")}  ${tail}`
+		: `${keyLabels(theme, followUp)} ${tr("coda.term.submit")}  ${tail}`;
 	content.push("", ...wrap(theme.fg("dim", hint), inner), "");
 	return { rows: boxRows(theme, term.title ?? "", content, cx.width) };
 });

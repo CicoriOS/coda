@@ -5,6 +5,7 @@
  * (`ctrl+r`; Tern draws them as keycaps), then Close. Esc or Close dismisses
  * it. A terminal drawing rows gets the markdown report instead.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { JSXNode } from "@oh-my-pi/pi-tui";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { KeybindingsManager } from "../../../config/keybindings/keybindings";
@@ -18,7 +19,7 @@ function keySpans(parts: readonly HotkeyPart[]): TspSpan[] {
 	for (const part of parts) {
 		if ("text" in part) spans.push({ t: part.text, s: "dim" });
 		else if ("token" in part) spans.push({ t: part.token, s: "code" });
-		else if (part.keys.length === 0) spans.push({ t: "Disabled", s: "dim" });
+		else if (part.keys.length === 0) spans.push({ t: tr("coda.dialog.disabled"), s: "dim" });
 		else {
 			for (const [index, id] of part.keys.entries()) {
 				if (index > 0) spans.push({ t: " ", s: "dim" });
@@ -65,8 +66,8 @@ export function HotkeysSheet(props: HotkeysSheetProps): JSXNode {
 					<table
 						role="omp.hotkeys.table"
 						cols={[
-							{ id: "keys", head: "Key" },
-							{ id: "action", head: "Action", grow: 1 },
+							{ id: "keys", head: tr("coda.dialog.key") },
+							{ id: "action", head: tr("coda.dialog.action"), grow: 1 },
 						]}
 						rows={group.rows.map((row, rowIndex) => ({
 							id: String(rowIndex),
@@ -77,7 +78,7 @@ export function HotkeysSheet(props: HotkeysSheetProps): JSXNode {
 			))}
 			<row key="actions" role="omp.actions" align="center" gap="sm">
 				<spacer grow={1} />
-				<ActionButton id="close" label="Close" title="Close  esc" keys={["escape"]} />
+				<ActionButton id="close" label={tr("coda.dialog.close")} title={tr("coda.dialog.closeHint")} keys={["escape"]} />
 			</row>
 		</col>
 	);

@@ -3,6 +3,7 @@
  * action with the keys the user's bindings give it, as markdown tables
  * (Navigation, Editing, Other). Unbound actions read `Disabled`.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { canonicalKeyId } from "../../config/keybindings/key-id";
 import type { KeybindingsManager } from "../../config/keybindings/keybindings";
@@ -27,7 +28,7 @@ export interface HotkeyGroup {
 function cell(part: HotkeyPart): string {
 	if ("text" in part) return part.text;
 	if ("token" in part) return `\`${part.token}\``;
-	return `\`${part.keys.length > 0 ? formatKeyHints(part.keys) : "Disabled"}\``;
+	return `\`${part.keys.length > 0 ? formatKeyHints(part.keys) : tr("coda.dialog.disabled")}\``;
 }
 
 /** The shortcut groups (Navigation, Editing, Other), built from the effective bindings. */
@@ -45,89 +46,89 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 	if (deletingExitKeys.length > 0)
 		exitRows.push({
 			keys: [{ keys: deletingExitKeys }],
-			action: "Delete char forward (with draft) / exit (empty prompt)",
+			action: tr("coda.dialog.keys.exitDraft"),
 		});
 	if (quittingExitKeys.length > 0 || deletingExitKeys.length === 0)
-		exitRows.push({ keys: [{ keys: quittingExitKeys }], action: "Exit" });
+		exitRows.push({ keys: [{ keys: quittingExitKeys }], action: tr("coda.dialog.keys.exit") });
 	return [
 		{
-			title: "Navigation",
+			title: tr("coda.dialog.keys.navigation"),
 			rows: [
 				{
 					keys: [keys("up", "down", "left", "right")],
-					action: `Move cursor / browse history (${formatKeyHint("up")} when empty)`,
+					action: tr("coda.dialog.move", { key: formatKeyHint("up") }),
 				},
-				{ keys: [keys("alt+left", "alt+right")], action: "Move by word" },
+				{ keys: [keys("alt+left", "alt+right")], action: tr("coda.dialog.keys.word") },
 				{
 					keys: [isMac ? keys("ctrl+a", "home", "super+left") : keys("ctrl+a", "home")],
-					action: "Start of line",
+					action: tr("coda.dialog.keys.start"),
 				},
-				{ keys: [isMac ? keys("ctrl+e", "end", "super+right") : keys("ctrl+e", "end")], action: "End of line" },
+				{ keys: [isMac ? keys("ctrl+e", "end", "super+right") : keys("ctrl+e", "end")], action: tr("coda.dialog.keys.end") },
 			],
 		},
 		{
-			title: "Editing",
+			title: tr("coda.dialog.keys.editing"),
 			rows: [
-				{ keys: [keys("enter")], action: "Send message" },
-				{ keys: [keys("shift+enter", "alt+enter")], action: "New line" },
-				{ keys: [keys("ctrl+w", "alt+backspace")], action: "Delete word backwards" },
-				{ keys: [keys("ctrl+u")], action: "Delete to start of line" },
-				{ keys: [keys("ctrl+k")], action: "Delete to end of line" },
-				{ keys: [act("app.clipboard.copyLine")], action: "Copy current line" },
-				{ keys: [act("app.clipboard.copyPrompt")], action: "Copy whole prompt" },
+				{ keys: [keys("enter")], action: tr("coda.dialog.keys.send") },
+				{ keys: [keys("shift+enter", "alt+enter")], action: tr("coda.dialog.keys.newline") },
+				{ keys: [keys("ctrl+w", "alt+backspace")], action: tr("coda.dialog.keys.deleteWord") },
+				{ keys: [keys("ctrl+u")], action: tr("coda.dialog.keys.deleteStart") },
+				{ keys: [keys("ctrl+k")], action: tr("coda.dialog.keys.deleteEnd") },
+				{ keys: [act("app.clipboard.copyLine")], action: tr("coda.dialog.keys.copyLine") },
+				{ keys: [act("app.clipboard.copyPrompt")], action: tr("coda.dialog.keys.copyPrompt") },
 			],
 		},
 		{
-			title: "Other",
+			title: tr("coda.dialog.keys.other"),
 			rows: [
-				{ keys: [keys("tab")], action: "Path completion / accept autocomplete" },
-				{ keys: [act("app.interrupt")], action: "Cancel autocomplete / interrupt active work" },
-				{ keys: [act("app.clear")], action: "Clear editor (first) / exit (second)" },
+				{ keys: [keys("tab")], action: tr("coda.dialog.keys.complete") },
+				{ keys: [act("app.interrupt")], action: tr("coda.dialog.keys.interrupt") },
+				{ keys: [act("app.clear")], action: tr("coda.dialog.keys.clear") },
 				...exitRows,
-				{ keys: [act("app.suspend")], action: "Suspend to background" },
-				{ keys: [act("app.display.reset")], action: "Reset terminal display" },
-				{ keys: [act("app.thinking.cycle")], action: "Cycle thinking level" },
-				{ keys: [act("app.model.cycleForward")], action: "Cycle role models (slow/default/smol)" },
-				{ keys: [act("app.model.cycleBackward")], action: "Cycle role models (backward)" },
-				{ keys: [act("app.model.selectTemporary")], action: "Select model (temporary)" },
-				{ keys: [act("app.model.select")], action: "Select model (set roles)" },
-				{ keys: [act("app.plan.toggle")], action: "Toggle plan mode" },
-				{ keys: [act("app.history.search")], action: "Search prompt history" },
-				{ keys: [act("app.tools.expand")], action: "Toggle tool output expansion" },
-				{ keys: [act("app.tools.toggleVisibility")], action: "Toggle tool activity visibility" },
+				{ keys: [act("app.suspend")], action: tr("coda.dialog.keys.suspend") },
+				{ keys: [act("app.display.reset")], action: tr("coda.dialog.keys.reset") },
+				{ keys: [act("app.thinking.cycle")], action: tr("coda.dialog.keys.thinking") },
+				{ keys: [act("app.model.cycleForward")], action: tr("coda.dialog.keys.roles") },
+				{ keys: [act("app.model.cycleBackward")], action: tr("coda.dialog.keys.reverse") },
+				{ keys: [act("app.model.selectTemporary")], action: tr("coda.dialog.keys.temporary") },
+				{ keys: [act("app.model.select")], action: tr("coda.dialog.keys.assign") },
+				{ keys: [act("app.plan.toggle")], action: tr("coda.dialog.keys.plan") },
+				{ keys: [act("app.history.search")], action: tr("coda.dialog.keys.history") },
+				{ keys: [act("app.tools.expand")], action: tr("coda.dialog.keys.expand") },
+				{ keys: [act("app.tools.toggleVisibility")], action: tr("coda.dialog.keys.visibility") },
 				{
 					keys: [act("app.links.hint")],
-					action: "Pick an extension link on screen by its tag; press again to browse the whole transcript",
+					action: tr("coda.dialog.keys.link"),
 				},
-				{ keys: [act("app.ask.hide")], action: "Hide/show a pending ask question" },
-				{ keys: [act("app.ask.note")], action: "Add or edit a note on an ask option" },
-				{ keys: [act("app.approval.approve")], action: "Approve a pending tool call" },
-				{ keys: [act("app.thinking.toggle")], action: "Toggle thinking block visibility" },
-				{ keys: [act("app.editor.external")], action: "Edit message in external editor" },
-				{ keys: [act("app.local.open")], action: "Open a local:// file in external editor" },
-				{ keys: [act("app.retry")], action: "Retry last failed assistant turn" },
-				{ keys: [act("app.clipboard.pasteImage")], action: "Paste image or text from clipboard" },
+				{ keys: [act("app.ask.hide")], action: tr("coda.dialog.keys.hide") },
+				{ keys: [act("app.ask.note")], action: tr("coda.dialog.keys.note") },
+				{ keys: [act("app.approval.approve")], action: tr("coda.dialog.keys.approve") },
+				{ keys: [act("app.thinking.toggle")], action: tr("coda.dialog.keys.reasoning") },
+				{ keys: [act("app.editor.external")], action: tr("coda.dialog.keys.editor") },
+				{ keys: [act("app.local.open")], action: tr("coda.dialog.keys.local") },
+				{ keys: [act("app.retry")], action: tr("coda.dialog.keys.retry") },
+				{ keys: [act("app.clipboard.pasteImage")], action: tr("coda.dialog.keys.paste") },
 				{
 					keys: [
 						act("app.agents.hub"),
 						{ text: " / " },
 						act("app.session.observe"),
-						{ text: " / double-tap " },
+						{ text: ` / ${tr("coda.dialog.double")} ` },
 						keys("left"),
-						{ text: " (empty editor)" },
+						{ text: ` (${tr("coda.dialog.empty")})` },
 					],
-					action: "Open the agent hub",
+					action: tr("coda.dialog.keys.hub"),
 				},
-				{ keys: [{ token: "#<number>" }], action: "GitHub issue/PR reference (e.g. `#3164` → `pr://`/`issue://`)" },
+				{ keys: [{ token: "#<number>" }], action: tr("coda.dialog.keys.issue") },
 				{
 					keys: [{ token: "#" }, { text: " / " }, { token: "#<text>" }],
-					action: "Prompt actions (copy / undo / move cursor)",
+					action: tr("coda.dialog.keys.prompt"),
 				},
-				{ keys: [{ token: "/" }], action: "Slash commands" },
-				{ keys: [{ token: "!" }], action: "Run bash command" },
-				{ keys: [{ token: "!!" }], action: "Run bash command (excluded from context)" },
-				{ keys: [{ token: "$" }], action: "Run Python in shared kernel" },
-				{ keys: [{ token: "$$" }], action: "Run Python (excluded from context)" },
+				{ keys: [{ token: "/" }], action: tr("coda.dialog.keys.slash") },
+				{ keys: [{ token: "!" }], action: tr("coda.dialog.keys.bash") },
+				{ keys: [{ token: "!!" }], action: tr("coda.dialog.keys.bashHidden") },
+				{ keys: [{ token: "$" }], action: tr("coda.dialog.keys.python") },
+				{ keys: [{ token: "$$" }], action: tr("coda.dialog.keys.pythonHidden") },
 			],
 		},
 	];
@@ -138,7 +139,7 @@ export function buildHotkeysMarkdown(keybindings: KeybindingsManager): string {
 	const lines: string[] = [];
 	for (const [index, group] of hotkeyGroups(keybindings).entries()) {
 		if (index > 0) lines.push("");
-		lines.push(`**${group.title}**`, "| Key | Action |", "|-----|--------|");
+		lines.push(`**${group.title}**`, `| ${tr("coda.dialog.key")} | ${tr("coda.dialog.action")} |`, "|-----|--------|");
 		for (const row of group.rows) lines.push(`| ${row.keys.map(cell).join("")} | ${row.action} |`);
 	}
 	return lines.join("\n");

@@ -10,6 +10,7 @@
  * the terminal and never below ten rows; the column scrolls inside it,
  * following the highlighted row.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Painter } from "@oh-my-pi/pi-tui/term/paint";
 import { highlightCode } from "@oh-my-pi/pi-tui/text/highlight";
@@ -119,10 +120,10 @@ function rowLines(theme: Theme, model: AskDialogModel, row: AskRow, selected: bo
 	const glyph = theme.symbols.symbol(symbol);
 	const marker = `${theme.fg(checked ? "success" : "dim", glyph)} `;
 	const cursor = selected ? theme.fg("accent", `${theme.symbols.symbol("nav.cursor")} `) : "  ";
-	const noteMarker = state.note && state.noteRowKey === row.key ? theme.fg("success", "  ✎ note") : "";
+	const noteMarker = state.note && state.noteRowKey === row.key ? theme.fg("success", `  ✎ ${tr("coda.term.note")}`) : "";
 	const prefixWidth = visibleWidth(cursor) + visibleWidth(marker);
 	const labelWidth = Math.max(1, width - prefixWidth - visibleWidth(noteMarker));
-	const label = markdownRows(theme, row.label, labelWidth, color);
+	const label = markdownRows(theme, row.kind === "other" ? tr("coda.dialog.other") : row.label, labelWidth, color);
 	const lines = [`${cursor}${marker}${label[0] ?? ""}${noteMarker}`];
 	if (label.length > 1) {
 		const indent = " ".repeat(prefixWidth);
@@ -221,12 +222,16 @@ function dialogHeight(theme: Theme, model: AskDialogModel, width: number, termin
 	return Math.min(Math.max(MIN_DIALOG_ROWS, PANEL_CHROME_ROWS + Math.max(MIN_BODY_ROWS, body)), max);
 }
 
+function askTitle(model: AskDialogModel): string {
+	return model.remaining === undefined ? tr("coda.term.ask") : tr("coda.term.askTimed", { seconds: model.remaining });
+}
+
 function title(model: AskDialogModel): string {
-	const head = model.remaining === undefined ? "Ask" : `Ask (${model.remaining}s)`;
+	const head = askTitle(model);
 	const total = model.questions.length;
 	if (total < 2) return head;
 	const answered = model.questions.filter((_, index) => model.answered(index)).length;
-	return `${head} · ${answered} of ${total} answered`;
+	return `${head} · ${tr("coda.term.answered", { answered, total })}`;
 }
 
 const looks = new Map<string, Painter>();
@@ -251,11 +256,11 @@ defineRolePainter("col", "omp.ask.card", (node: UiNode, cx): Block => {
 	if (model.hidden) {
 		const label = theme.fg(
 			"accent",
-			`${model.remaining === undefined ? "Ask" : `Ask (${model.remaining}s)`} hidden:`,
+			tr("coda.term.hidden", { title: askTitle(model) }),
 		);
-		const more = model.questions.length > 1 ? theme.fg("dim", ` (+${model.questions.length - 1} more)`) : "";
+		const more = model.questions.length > 1 ? theme.fg("dim", ` (${tr("coda.term.more", { count: model.questions.length - 1 })})`) : "";
 		const show = `${bindingGlyph("app.ask.hide", "alt+h")}/${bindingGlyph("tui.select.confirm", "enter")}`;
-		const hint = theme.fg("dim", ` · ${show} show · ${bindingGlyph("tui.select.cancel", "escape")} composer`);
+		const hint = theme.fg("dim", ` · ${show} ${tr("coda.term.show")} · ${bindingGlyph("tui.select.cancel", "escape")} ${tr("coda.term.composer")}`);
 		const room = Math.max(1, cx.width - visibleWidth(label) - visibleWidth(more) - visibleWidth(hint) - 1);
 		const summary = truncate(inlineText(model.questions[model.current]?.question ?? ""), room, "…");
 		return { rows: [truncate(`${label} ${theme.fg("muted", summary)}${more}${hint}`, cx.width, "…")] };

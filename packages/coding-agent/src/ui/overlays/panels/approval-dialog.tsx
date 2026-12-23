@@ -11,6 +11,7 @@
  * host, typing edits the composer draft; submitting it steers and denies the
  * call. An explicit Deny leaves the draft in place.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Accessor,
 	type JSXNode,
@@ -132,12 +133,12 @@ export function ApprovalDialog(props: ApprovalDialogProps): JSXNode {
 	const selected = signal("once");
 	const drafting = () => options.draft?.hasDraft() ?? false;
 	const current = () => (drafting() ? "deny" : selected());
-	const onceLabel = grants.length > 0 ? "Approve Once" : "Approve";
+	const onceLabel = grants.length > 0 ? tr("coda.dialog.once") : tr("coda.dialog.approve");
 	const expandKey = actionKeyId("app.tools.expand", "ctrl+o");
 	const labelOf = (id: string): string => {
 		if (id === "remember") {
 			const glyph = currentTheme().symbols.symbol(remember() ? "checkbox.checked" : "checkbox.unchecked");
-			return `${glyph} Remember across sessions`;
+			return `${glyph} ${tr("coda.dialog.remember")}`;
 		}
 		if (id.startsWith("grant")) {
 			const grant = grants[Number(id.slice(5))]!;
@@ -145,7 +146,7 @@ export function ApprovalDialog(props: ApprovalDialogProps): JSXNode {
 		}
 		if (id === "once") return onceLabel;
 		if (id === "session") return options.session!.label;
-		return "Deny";
+		return tr("coda.dialog.deny");
 	};
 	const armed = () => now() - openedAt >= APPROVE_ARM_MS;
 	const choose = (id: string) => {
@@ -304,22 +305,22 @@ export function ApprovalDialog(props: ApprovalDialogProps): JSXNode {
 				{full && (
 					<ActionButton
 						id="expand"
-						label={() => (expanded() ? "Less" : "Details")}
-						title={() => `${expanded() ? "Summarize" : "Show every detail of"} this call  ${keyTitle(expandKey)}`}
+						label={() => (expanded() ? tr("coda.dialog.less") : tr("coda.dialog.details"))}
+						title={() => `${expanded() ? tr("coda.dialog.summary") : tr("coda.dialog.expand")}  ${keyTitle(expandKey)}`}
 						keys={kbdOf(expandKey)}
 					/>
 				)}
 				<ActionButton
 					id="deny"
-					label="Deny"
-					title={`Deny this call  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+					label={tr("coda.dialog.deny")}
+					title={`${tr("coda.dialog.reject")}  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
 					tone="error"
 					keys={cancelKbd()}
 				/>
 				<ActionButton
 					id="approve"
 					label={onceLabel}
-					title={`Approve this call  ${keyTitle(appApproveKeys()[0] ?? "ctrl+enter")}`}
+					title={`${tr("coda.dialog.allow")}  ${keyTitle(appApproveKeys()[0] ?? "ctrl+enter")}`}
 					tone="accent"
 					keys={kbdOf(appApproveKeys()[0] ?? "ctrl+enter")}
 				/>

@@ -4,6 +4,7 @@
  * scrollbar when they overflow), the choices (`❯` and the choice's tone on
  * the selected one), a rule, and the dim key hints.
  */
+import { t as tr } from "@oh-my-pi/pi-utils/coda-i18n";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
@@ -29,7 +30,7 @@ defineRolePainter("col", "omp.editor.ask.approval", (node, cx): Block => {
 	if (cx.width < 8) return EMPTY_BLOCK;
 	const inner = cx.width - 4;
 	const term = termOf<ApprovalTerm>(node);
-	const details = findNode(node, child => child.key() === "details");
+	const details = findNode(node, child => child.key() === tr("coda.term.details"));
 	const entries = (details?.children() ?? []).map((line: UiNode) => {
 		const props = propsOf<TspTextProps>(line);
 		const text = props.spans ? styledText(theme, props.spans) : theme.fg("accent", props.text ?? "");
@@ -58,7 +59,7 @@ defineRolePainter("col", "omp.editor.ask.approval", (node, cx): Block => {
 		const props = propsOf<TspItemProps & { tone?: string }>(choice);
 		let label = plainText(props.label);
 		const id = choice.key();
-		if (id === "deny" && term.drafting) label = "Deny and send message";
+		if (id === "deny" && term.drafting) label = tr("coda.term.denyDraft");
 		if (id === selected)
 			content.push(
 				theme.style(
@@ -68,24 +69,24 @@ defineRolePainter("col", "omp.editor.ask.approval", (node, cx): Block => {
 			);
 		else content.push(`  ${label}`);
 	}
-	const approve = `${keyLabels(theme, appApproveKeys())} approve`;
-	const deny = `${bindingGlyph("tui.select.cancel", "escape", theme)} deny`;
+	const approve = `${keyLabels(theme, appApproveKeys())} ${tr("coda.term.approve")}`;
+	const deny = `${bindingGlyph("tui.select.cancel", "escape", theme)} ${tr("coda.term.deny")}`;
 	const hints = term.drafting
-		? [`${bindingGlyph("tui.input.submit", "enter", theme)} deny and send`, approve, deny]
+		? [`${bindingGlyph("tui.input.submit", "enter", theme)} ${tr("coda.term.send")}`, approve, deny]
 		: [
-				`${selectNavGlyphs(theme)} choose`,
-				`${bindingGlyph("tui.select.confirm", "enter", theme)} select`,
+				`${selectNavGlyphs(theme)} ${tr("coda.term.choose")}`,
+				`${bindingGlyph("tui.select.confirm", "enter", theme)} ${tr("coda.term.select")}`,
 				approve,
 				deny,
 			];
-	if (term.expandable) hints.push(`${expandKeyLabel(theme)} ${term.expanded ? "less" : "details"}`);
+	if (term.expandable) hints.push(`${expandKeyLabel(theme)} ${term.expanded ? tr("coda.term.less") : tr("coda.term.details")}`);
 	// A draft holds the keys: no scrolling, and typing already steers.
 	if (!term.drafting) {
 		if (lines.length > DETAIL_ROWS)
 			hints.push(
-				`${bindingGlyph("tui.select.pageUp", "pageUp", theme)}/${bindingGlyph("tui.select.pageDown", "pageDown", theme)} scroll`,
+				`${bindingGlyph("tui.select.pageUp", "pageUp", theme)}/${bindingGlyph("tui.select.pageDown", "pageDown", theme)} ${tr("coda.term.scroll")}`,
 			);
-		if (term.draftHost) hints.push("type to deny and steer");
+		if (term.draftHost) hints.push(tr("coda.term.steer"));
 	}
 	const box = theme.symbols.box;
 	const rows = boxRows(
