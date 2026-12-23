@@ -103,12 +103,13 @@ describe("model hub flows the corpus does not record", () => {
 		const paid = mk("opaque", "cgs-openai");
 		paid.name = "Lark";
 		paid.capabilities = { vendorName: "Acme" };
-		const rows = [paid, instant];
+		const unlabeled = mk("other", "cgs-openai");
+		const rows = [paid, instant, unlabeled];
 		const hub = new ModelHubState(source, { ...registry, getAvailable: () => rows, getAll: () => rows },
 			rows.map(model => ({ model })), { onAssign: () => true, onUnassign: () => {}, onCancel: () => {} });
 		try {
 			const groups = hub.entries.filter(entry => entry.kind === "provider");
-			expect(groups.map(entry => entry.label)).toEqual(["Chorus Special", "Acme"]);
+			expect(groups.map(entry => entry.label)).toEqual(["Chorus Special", "Acme", "Cicori Chorus"]);
 			hub.clickSidebarEntry(groups[1]!.id);
 			expect(hub.browser.baseCount).toBe(1);
 			const selected = hub.browser.selected()!;

@@ -22,8 +22,9 @@ function channelLabel(provider: string): string {
 	switch (provider) {
 		case "cgs-claude": return "Anthropic";
 		case "cgs-antigravity": return "Google";
-		case "cgs-codex":
-		case "cgs-openai": return "OpenAI";
+		case "cgs-codex": return "OpenAI";
+		// An OpenAI-compatible transport does not establish the vendor of a BYOK model.
+		case "cgs-openai": return formatProviderName(provider);
 		default: return provider.replace(/^cgs-/, "");
 	}
 }
