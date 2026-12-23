@@ -727,7 +727,7 @@ export class SessionMaintenance {
 		if (!controller || !model || isInstant(model) || this.isCompacting || this.isBackgroundCompacting ||
 			this.#host.isDisposed() || this.#host.isSessionTransitioning() || !controller.available()) return false;
 		const policy = desktopPolicy(model, controller.policies);
-		if (!policy) return false;
+		if (!policy || model.contextWindow === null) return false;
 		const manager = this.#host.sessionManager;
 		const sessionId = manager.getSessionId();
 		if (context && !(await this.#host.persistTurnMessagesForMidRunCompaction(context))) return false;

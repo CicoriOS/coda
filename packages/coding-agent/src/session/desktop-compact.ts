@@ -13,7 +13,8 @@ export interface DesktopController {
 	output: (event: object) => void;
 }
 
-export function desktopPolicy(model: { provider: string; id: string; contextWindow: number }, policies: DesktopController["policies"]) {
+export function desktopPolicy(model: { provider: string; id: string; contextWindow: number | null }, policies: DesktopController["policies"]) {
+	if (model.contextWindow === null || model.contextWindow <= 0) return;
 	if (!/^cgs-(?:claude|codex|antigravity|openai)$/.test(model.provider)) {
 		return { threshold_percent: model.contextWindow >= 1_000_000 ? 40 : 75,
 			tool_use_threshold: 20, idle_seconds: 1800, mode: "snapcompact" as const };
