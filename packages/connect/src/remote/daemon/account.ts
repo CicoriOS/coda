@@ -286,7 +286,7 @@ export class AccountPoller {
             }
           } catch (re) {
             this.#o.warn?.(`Cicori Conduit: ${operation} refresh failed`, diagnosticFields(re));
-            if (re instanceof TokenRevokedError || (re instanceof HttpStatusError && re.status === 401)) {
+            if (re instanceof TokenRevokedError) {
               return { ok: false, kind: "revoked" };
             }
             return { ok: false, kind: "error" };

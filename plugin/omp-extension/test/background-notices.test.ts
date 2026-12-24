@@ -1,6 +1,44 @@
 import { expect, test } from "bun:test";
 import { HttpStatusError, TokenRevokedError } from "../account.ts";
 import { createBackgroundNotices } from "../background-notices.ts";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { readAccount, refreshAccount, writeAccount } from "../../../packages/connect/src/account.ts";
+
+test("an offline or intercepted refresh keeps the grant and never requests login; a revoked grant does both", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "coda-refresh-"));
+  const notices = createBackgroundNotices(() => {});
+  const display: string[] = [];
+  notices.attach({ notify: message => display.push(message) });
+  try {
+    const grant = { baseUrl: "https://panel.test", accessToken: "cgc_test", refreshToken: "cgr_test",
+      expiresAt: 1, models: [], capabilities: {}, pricing: {}, userId: 1, deviceId: 2 };
+    for (const code of ["invalid_refresh_token", "refresh_token_reused"]) {
+      writeAccount(dir, grant);
+      for (const response of [null, new Response(null, { status: 403 }), new Response("proxy", { status: 401 }),
+        Response.json({ error: { code } }, { status: 401 })]) {
+        notices.recover("account-sync");
+        const error = await refreshAccount({ agentDir: dir, env: {}, via: async () => {
+          if (!response) throw new Error("offline");
+          return response;
+        } }).catch((e: unknown) => e);
+        notices.report("account-sync", error);
+        if (error instanceof TokenRevokedError) {
+          expect(response?.headers.get("content-type")).toContain("json");
+          expect(display.at(-1)).toContain("/login");
+        } else {
+          expect(display.at(-1)).not.toContain("/login");
+          expect(readAccount(dir)?.deviceId).toBe(2);
+        }
+      }
+      expect(readAccount(dir)).toBeNull();
+    }
+  } finally {
+    notices.detach();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("startup failures wait for the local TUI, and closing it ends delivery without dropping diagnostics", () => {
   const diagnostics: unknown[] = [];

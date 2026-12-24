@@ -36,7 +36,7 @@ export function bootstrap(candidates: readonly URL[], o: BootstrapOptions): Prom
   };
   candidates.forEach((c, i) => {
     void (async () => {
-      const r = await o.direct(new Request(new URL(HEALTH_PATH, c), { signal }));
+      const r = await o.direct(new Request(new URL(HEALTH_PATH, c), { signal, redirect: "error", cache: "no-store" }));
       await r.arrayBuffer();
       if (r.status >= 300 || !r.headers.get(ORIGIN_HEADER)) throw new Error(`${c.host}: HTTP ${r.status}${r.headers.get(ORIGIN_HEADER) ? "" : " without origin marker"}`);
     })().then(

@@ -9,6 +9,11 @@ export function remoteCalls(traffic: Traffic): CallHandlerFactory {
       if (ctx.state().phase !== "ready") throw new CallError("signed_out");
       const account = await manager.getAccount();
       if (!account?.deviceId) throw new CallError("signed_out");
+      if (target) {
+        const router = traffic.router();
+        await router.ready(true);
+        if (router.relayEndpoints()?.length === 0) throw new CallError("remote_unavailable");
+      }
       const path = target ? "/cgi/client/remote/tickets" : "/cgi/client/remote/devices";
       const send = (token: string) => traffic.fetch(new Request(new URL(path, account.baseUrl), {
         method: target ? "POST" : "GET", redirect: "manual", signal: AbortSignal.timeout(15000),
@@ -18,17 +23,20 @@ export function remoteCalls(traffic: Traffic): CallHandlerFactory {
       let res = await send(account.accessToken);
       if (res.status === 401) {
         const fresh = await manager.refreshAfter401(account.accessToken);
-        if (!fresh || fresh.deviceId !== account.deviceId || fresh.baseUrl !== account.baseUrl) throw new CallError("signed_out");
+        if (!fresh || fresh.deviceId !== account.deviceId || fresh.userId !== account.userId ||
+            fresh.baseUrl !== account.baseUrl || fresh.scope !== account.scope) throw new CallError("signed_out");
         res = await send(fresh.accessToken);
       }
       if (!res.ok) throw new CallError(res.status === 403 ? "remote_forbidden" : `remote_http_${res.status}`);
       const data = await res.json() as Record<string, unknown>;
       const origin = new URL(await traffic.origin()).origin;
       const current = readAccount(ctx.agentDir);
-      if (current?.deviceId !== account.deviceId || current.baseUrl !== account.baseUrl || current.userId !== account.userId) throw new CallError("signed_out");
+      if (current?.deviceId !== account.deviceId || current.baseUrl !== account.baseUrl ||
+          current.userId !== account.userId || current.scope !== account.scope) throw new CallError("signed_out");
       if (target) {
         if (typeof data.ticket !== "string" || !data.ticket) throw new CallError("remote_unavailable");
-        return { ticket: data.ticket, origin };
+        const relayEndpoints = traffic.router().relayEndpoints();
+        return { ticket: data.ticket, origin, ...(relayEndpoints !== undefined ? { relayEndpoints } : {}) };
       }
       if (data.device_id !== account.deviceId || (account.userId && data.user_id !== account.userId) || !Array.isArray(data.items)) throw new CallError("remote_directory_invalid");
       return { ...data, origin };

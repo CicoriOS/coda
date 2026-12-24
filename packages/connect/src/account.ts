@@ -1154,15 +1154,14 @@ export async function refreshAccount(o: RefreshAccountOptions): Promise<Account 
       }
 
       const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      if (res.status === 401 || res.status === 403) {
-        const err = extractApiError(body);
-        const code = err.code ?? "invalid_refresh_token";
-        clearAccount(o.agentDir);
-        o.onRevoked?.();
-        throw new TokenRevokedError(code, err.message ?? "Session revoked or expired; sign in again");
-      }
       if (!res.ok) {
         const err = extractApiError(body);
+        // A proxy denial or an unreadable response is not proof that this grant is dead.
+        if (res.status === 401 && (err.code === "invalid_refresh_token" || err.code === "refresh_token_reused")) {
+          clearAccount(o.agentDir);
+          o.onRevoked?.();
+          throw new TokenRevokedError(err.code, err.code);
+        }
         throw new HttpStatusError(res.status, err.code, err.message ?? `Token refresh failed (HTTP ${res.status})`);
       }
 

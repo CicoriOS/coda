@@ -13,7 +13,7 @@ import {
 import { logger } from "@oh-my-pi/pi-utils";
 import { getCustomApi } from "./api-registry";
 import { withCgsSessionIdentity } from "./cgs-session";
-import { cgsInference, cgsReplayForbidden, newCgsInference } from "./cgs-inference";
+import { bindCgsContext, cgsInference, cgsReplayForbidden, newCgsInference } from "./cgs-inference";
 import {
 	type ApiKeyResolution,
 	createAuthRetryKeyState,
@@ -49,6 +49,7 @@ import type {
 	ThinkingBudgets,
 	ToolChoice,
 } from "./types";
+import { resolveCacheRetention } from "./utils";
 import { AssistantMessageEventStream } from "./utils/event-stream";
 import { applyGlyphCodec } from "./utils/glyph-codec";
 import { wrapLeakedThinkingStream } from "./utils/leaked-thinking-stream";
@@ -286,6 +287,9 @@ export function stream<TApi extends Api>(
 	if (model.provider.startsWith("cgs-") && !cgsInference.getStore()) {
 		return cgsInference.run(newCgsInference(options?.maxHttpAttempts), () => stream(model, context, options));
 	}
+	if (model.provider.startsWith("cgs-")) {
+		bindCgsContext(options?.sessionId, resolveCacheRetention(options?.cacheRetention) !== "none");
+	}
 	if (model.resolveHeaders) {
 		return withResolvedModelHeaders(model, options?.signal, resolvedModel => stream(resolvedModel, context, options));
 	}
@@ -382,6 +386,8 @@ const THINKING_LOOP_RETRY_MAX_DELAY_MS = 8_000;
 
 function isRetryableThinkingLoop(message: AssistantMessage): boolean {
 	return (
+		!message.retryStopped &&
+		!cgsReplayForbidden() &&
 		message.stopReason === "error" &&
 		message.content.length === 0 &&
 		AIError.is(message.errorId, AIError.Flag.ThinkingLoop)
@@ -433,6 +439,9 @@ export async function complete<TApi extends Api>(
 	context: Context,
 	options?: OptionsForApi<TApi>,
 ): Promise<AssistantMessage> {
+	if (model.provider.startsWith("cgs-") && !cgsInference.getStore()) {
+		return cgsInference.run(newCgsInference(options?.maxHttpAttempts), () => complete(model, context, options));
+	}
 	return resolveWithThinkingLoopRetries(options?.signal, () => stream(model, context, options));
 }
 
@@ -512,6 +521,9 @@ export function streamSimple<TApi extends Api>(
 ): AssistantMessageEventStream {
 	if (model.provider.startsWith("cgs-") && !cgsInference.getStore()) {
 		return cgsInference.run(newCgsInference(options?.maxHttpAttempts), () => streamSimple(model, context, options));
+	}
+	if (model.provider.startsWith("cgs-")) {
+		bindCgsContext(options?.sessionId, resolveCacheRetention(options?.cacheRetention) !== "none");
 	}
 	const sessionOptions = withInferenceSessionId(options);
 	// Requests without an effort keep unknown thinking controls off the wire.
@@ -691,6 +703,9 @@ export async function completeSimple<TApi extends Api>(
 		onAttempt?: (message: AssistantMessage) => void;
 	},
 ): Promise<AssistantMessage> {
+	if (model.provider.startsWith("cgs-") && !cgsInference.getStore()) {
+		return cgsInference.run(newCgsInference(options?.maxHttpAttempts), () => completeSimple(model, context, options));
+	}
 	const { onAttempt, ...streamOptions } = options ?? {};
 	const sessionOptions = withInferenceSessionId(streamOptions);
 	return resolveWithThinkingLoopRetries(

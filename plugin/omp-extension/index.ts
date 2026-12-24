@@ -603,16 +603,26 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
   // while the parent is still consuming its response stream (ADR 0088).
   const gateway = sharedGatewayLifetime().acquire(async () => {
     await connect.router.ready();
-    const upstream = connect.router.gatewayOrigins();
     let probe = await openDaemonInferTunnel(remoteStateFile(agentDir), `infer:${randomUUID()}`).catch(() => null);
     if (!probe) {
-      const mux = new GatewayMuxClient({ upstream, cloudflare, dataDir: connectDir, env: process.env, tokenManager, log: (msg) => pi.logger.warn(msg) });
-      return { fetch: (req: Request) => mux.fetch(req), close: () => mux.stop() };
+      const start = () => new GatewayMuxClient({
+        upstream, site: logicalOrigin(), gatewayRoutes: connect.router.gatewayRoutes, cloudflare,
+        dataDir: connectDir, env: process.env, tokenManager, log: (msg) => pi.logger.warn(msg),
+      });
+      let mux = start();
+      return {
+        fetch(req: Request) {
+          const stopped = mux.stopError();
+          if (stopped && !("code" in stopped && stopped.code === "edge_unavailable")) mux = start();
+          return mux.fetch(req);
+        },
+        close: () => mux.stop(),
+      };
     }
     const bridge = createDaemonGatewayTransport({
       agentDir,
       dataDir: connectDir,
-      upstream,
+      upstream: connect.router.gatewayOrigins(),
       cloudflare,
       env: process.env,
       openTunnel: async () => {

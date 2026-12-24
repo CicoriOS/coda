@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fetchSiteDomains, type SiteDomains } from "../packages/connect/src/site-domains.ts";
+import { PANEL_ORIGINS } from "../packages/connect/src/remote/wire/discovery.ts";
 
 export const TARGET = path.join(import.meta.dir, "..", "packages", "connect", "src", "domains.generated.ts");
 export const DEFAULT_BASE = "https://ai.cicori.com";
@@ -74,6 +75,10 @@ export function checkText(text: string): string[] {
     if (url.pathname !== "/" || url.search || url.hash) problems.push(`not a bare origin: ${seed}`);
   }
   if (new Set(parsed).size !== parsed.length) problems.push("DISCOVERED_SEEDS repeats an origin");
+  if (parsed.length !== PANEL_ORIGINS.length || !PANEL_ORIGINS.every(panel => parsed.includes(panel))) {
+    problems.push("DISCOVERED_SEEDS must contain only the two fixed Chorus panels");
+  }
+  if (source && !PANEL_ORIGINS.includes(JSON.parse(source[1]!))) problems.push("SEED_SOURCE must be a fixed Chorus panel");
   if (source && !problems.length) {
     const expected = render(parsed, JSON.parse(source[1]!));
     if (expected !== text) problems.push("file is not what it declares: regenerate it");
@@ -97,12 +102,21 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (!PANEL_ORIGINS.includes(base)) {
+    console.error("Only the fixed Chorus panels can supply bootstrap seeds");
+    process.exit(1);
+  }
   const domains = await fetchSiteDomains(fetch, base);
   if (!domains) {
     console.error(`${base}/cgi/domains did not declare any host role; keeping the committed seeds`);
     process.exit(1);
   }
   const text = render(seedsFrom(domains), base);
+  const problems = checkText(text);
+  if (problems.length) {
+    console.error(`Invalid bootstrap seeds: ${problems.join("; ")}; keeping the committed seeds`);
+    process.exit(1);
+  }
   fs.writeFileSync(TARGET, text);
   console.log(`wrote ${path.relative(process.cwd(), TARGET)}`);
 }

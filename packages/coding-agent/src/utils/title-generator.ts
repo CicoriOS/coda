@@ -401,6 +401,9 @@ export async function generateSessionTitle(
 
 			return title;
 		} catch (err) {
+			// A thrown transport failure can mean a response was lost after
+			// submission. Don't start a second title invocation on another model.
+			if (model.provider.startsWith("cgs-")) return null;
 			if (signal?.aborted || (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"))) {
 				logger.debug("title-generator: aborted", {
 					...modelContext,

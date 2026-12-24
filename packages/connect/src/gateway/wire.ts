@@ -1,5 +1,6 @@
 // Binary HTTP-in-WS envelope and local IPC packet framing (ADR 0064 / cgsapi ADR 0025).
-import type { Permit } from "../providers/inference.ts";
+import type { GatewayMetadata, Permit } from "../providers/inference.ts";
+import type { EdgeEvidence } from "@cgscli/wire";
 
 export const GATEWAY_WS_PATH = "/cgi/gateway/ws";
 export const DEFAULT_CHUNK_BYTES = 65_536;
@@ -19,16 +20,34 @@ export interface AttachLimits {
   replay_buffer_bytes: number;
 }
 
+export interface ContextCursor {
+  context_id: string;
+  revision: string;
+}
+
+export interface UploadMetadata {
+  context_id: string;
+  encoding: "full" | "delta";
+  base_revision?: string;
+  body_length: number;
+  body_digest: string;
+  retain: boolean;
+}
+
 export type GatewayOutboundCtrl =
-  | { type: "attach"; connection_id: string; streams?: AttachStreamCursor[] }
+  | { type: "attach"; connection_id: string; streams?: AttachStreamCursor[]; delta_version: 1; contexts?: ContextCursor[] }
   | { type: "ping"; ts?: number }
-  | { type: "req_head"; request_id: string; method: string; path: string; headers: HeaderPair[]; eof: boolean }
+  | ({ type: "req_head"; request_id: string; method: string; path: string; headers: HeaderPair[]; eof: boolean } & Partial<UploadMetadata>)
   | { type: "req_body"; request_id: string; seq: number; eof: boolean }
   | { type: "ack"; request_id: string; seq: number }
   | { type: "cancel"; request_id: string; reason?: string };
 
 export type GatewayInboundCtrl =
-  | { type: "attach_ok"; connection_id: string; generation: number; limits: AttachLimits; server_boot_id?: string }
+  | { type: "attach_ok"; connection_id: string; generation: number; limits: AttachLimits; server_boot_id?: string;
+      delta_version?: number; edge_id?: string; contexts?: (ContextCursor & { context_ready: boolean })[] }
+  | ({ type: "base_ok"; request_id: string } & ContextCursor)
+  | { type: "base_miss"; request_id: string; forwarded: boolean }
+  | ({ type: "error"; code: string; message?: string } & Partial<EdgeEvidence>)
   | { type: "pong"; ts?: number }
   | { type: "accepted"; request_id: string; state: "uploading" | "running" }
   | { type: "resp_head"; request_id: string; seq: number; status: number; headers: HeaderPair[] }
@@ -40,12 +59,12 @@ export type GatewayInboundCtrl =
       req_ack_seq?: number;
       latest_seq?: number;
     }
-  | { type: "stream_error"; request_id: string; seq?: number; code: string; message: string }
+  | ({ type: "stream_error"; request_id: string; seq?: number; code: string; message: string } & Partial<EdgeEvidence>)
   | { type: "cancel_ack"; request_id: string; state: "cancelled" | "already_finished" | "unknown" };
 
 /** Local-only IPC control frames carried inside the exact same binary envelope over `infer:` daemon tunnels. */
 export type IpcGatewayCtrl =
-  | (GatewayOutboundCtrl & { permit?: Permit })
+  | (GatewayOutboundCtrl & { permit?: Permit; metadata?: GatewayMetadata })
   | GatewayInboundCtrl
   | {
       type: "ipc_hello";
@@ -62,7 +81,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** Encodes `[4B u32_be ctrl_len][ctrl_json][raw_payload]` without copying payload twice. */
-export function encodeEnvelope(ctrl: object, payload?: Uint8Array): Uint8Array {
+export function encodeEnvelope(ctrl: object, payload?: Uint8Array): Uint8Array<ArrayBuffer> {
   const jsonBytes = encoder.encode(JSON.stringify(ctrl));
   const bodyLen = payload?.byteLength ?? 0;
   const out = new Uint8Array(4 + jsonBytes.byteLength + bodyLen);

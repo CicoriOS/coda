@@ -26,6 +26,32 @@ function claudeThreads(states: States): Map<string, unknown> {
 }
 
 describe("CGS session identity switch (cgscli patch P9)", () => {
+	it("independent side calls reuse only their own opaque transport slots and honor explicit no-retention", async () => {
+		const model = buildModel({
+			id: "chat", name: "Chat", provider: "cgs-openai", api: "openai-completions",
+			baseUrl: "https://relay.example", reasoning: false, input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024,
+		});
+		const seen: { slot?: string; retain?: boolean }[] = [];
+		for (const sessionId of ["main", "title", "main"]) {
+			await stream(model, { messages: [{ role: "user", content: "test", timestamp: 0 }] }, {
+				apiKey: "test",
+				sessionId,
+				cacheRetention: sessionId === "title" ? "none" : "short",
+				fetch: async () => {
+					const state = cgsInference.getStore();
+					seen.push({ slot: state?.contextId, retain: state?.retain });
+					return Response.json({ error: { message: "Invalid request" } }, { status: 400 });
+				},
+			}).result();
+		}
+		expect(seen).toHaveLength(3);
+		expect(seen[0]?.slot).not.toBe("main");
+		expect(seen[0]?.slot).not.toBe(seen[1]?.slot);
+		expect(seen[0]?.slot).toBe(seen[2]?.slot);
+		expect(seen[1]?.retain).toBe(false);
+	});
+
 	it.each(["success", "repeat", "never", "inner-stop", "exhausted", "unsafe"])("Gemini rotation: %s", async mode => {
 		const repeated = mode === "repeat";
 		let epoch = 0;

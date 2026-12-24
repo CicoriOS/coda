@@ -11,6 +11,7 @@ import { isCloudflareHeaders, loadRanges, pinnedFetch, preferIps, probeIp, type 
 import { HOP, h2Request, http2Connection, openDirectConnection, type Connection } from "./connection.ts";
 import { proxyFor } from "./proxy.ts";
 import { fetchSiteDomains, type SiteDomains } from "../site-domains.ts";
+import { PANEL_ORIGINS } from "../remote/wire/discovery.ts";
 
 export const CONTROL_PREFIX = "/_cgs-agent/";
 const MAX_REQUEST_BODY = 64 << 20;
@@ -57,6 +58,20 @@ export interface RouterOptions {
 /** The options Bun's WebSocket takes that the Router sets: headers, an http(s) proxy, or the name to verify when it connects to a pinned IP. */
 export interface SocketInit { headers: Record<string, string>; proxy?: string; tls?: { serverName: string } }
 
+export interface GatewayRoute { origin: URL; edgeId?: string; ip?: string }
+
+/** Upgrade denials must not feed transport failover counters. */
+export function upgradeDenial(error: unknown): number | undefined {
+  const event = error as { message?: unknown; status?: unknown; statusCode?: unknown; code?: unknown };
+  const status = event?.status ?? event?.statusCode ?? event?.code;
+  if (status === 401 || status === 4401) return 4401;
+  if (status === 403 || status === 4403 || status === 1008) return 4403;
+  const message = event?.message;
+  if (typeof message !== "string") return;
+  if (/\b401\b|unauthorized/i.test(message)) return 4401;
+  if (/\b403\b|forbidden|legacy_protocol_disabled/i.test(message)) return 4403;
+}
+
 type RouteMode = "direct" | "pinned" | "relay";
 type RouteObserver = (mode: RouteMode, route: number) => void;
 
@@ -77,18 +92,20 @@ export interface RouterImpl extends Router {
   handleControl(req: Request): Promise<Response | null>;
   controlStatus(): ControlStatus;
   stop(): void;
-  /** Resolves when the first Bootstrap has finished (immediately with a single candidate). */
-  ready(): Promise<void>;
+  /** Wait for initial discovery, or refresh the publication before exchanging a new relay ticket. */
+  ready(refresh?: boolean): Promise<void>;
   /** Origin currently used for direct requests. */
   upstream(): string;
   /** Selected origin first, then alternatives for a new inference connection. */
   gatewayOrigins(): string[];
+  gatewayRoutes(refresh?: boolean): Promise<GatewayRoute[]>;
+  /** Omitted only for legacy deployments. */
+  relayEndpoints(): string[] | undefined;
   /**
    * Opens a WebSocket to `path` on the API server (the device relay; ADR 0036 section 4). It leaves like every request does: through the
    * proxy the environment names, or to the Cloudflare IP the Router pinned. The tunnel cannot carry it (it strips `Upgrade`), so only the
-   * direct route applies, and the socket is sticky: it keeps using the node it first used (the relay's presence lives in one server
-   * instance, so moving on a hiccup would hide the device). The node changes only when it is unhealthy: `SOCKET_FAILURES` handshakes in
-   * a row fail and the node then fails Bootstrap's own health test. A connection that was open and drops does not count.
+   * direct route applies. An open socket stays put. Repeated Upgrade failures rotate the relay independently of
+   * inference, even if HTTP health checks still pass (ADR 0110).
    */
   socket(path: string, headers: Record<string, string>): Promise<WebSocket>;
 }
@@ -109,6 +126,10 @@ export function createRouter(o: RouterOptions): RouterImpl {
   let candidates = (Array.isArray(o.upstream) ? o.upstream : [o.upstream]).map((s) => new URL(s));
   if (candidates.length === 0) throw new Error("no upstream given");
   for (const c of candidates) if ((c.protocol !== "https:" && c.protocol !== "http:") || !c.host) throw new Error("upstream must be an http(s) URL with a host");
+  const panels = candidates.filter(c => PANEL_ORIGINS.includes(c.origin));
+  const production = panels.length !== 0;
+  if (production) candidates = panels;
+  const discoverDomains = production || o.discoverDomains;
   let up = candidates[0]!;
   const roots = o.roots ?? rootsFromHex(PRODUCTION_ROOT_KEYS);
   const env = o.env ?? process.env;
@@ -256,7 +277,7 @@ export function createRouter(o: RouterOptions): RouterImpl {
 
   async function directHealthy(node: URL = up): Promise<boolean> {
     try {
-      const r = await direct(new Request(new URL(HEALTH_PATH, node), { signal: AbortSignal.timeout(5000) }));
+      const r = await direct(new Request(new URL(HEALTH_PATH, node), { signal: AbortSignal.timeout(5000), redirect: "error" }));
       await r.arrayBuffer();
       return r.status < 300 && !!r.headers.get(ORIGIN_HEADER);
     } catch { return false; }
@@ -293,14 +314,16 @@ export function createRouter(o: RouterOptions): RouterImpl {
     const permit = permits.get(req);
     return permit && inferenceStore(o.dataDir).send(permit, () => true);
   }
-  const sendDirect = (req: Request, body: Uint8Array | undefined) =>
-    admitSend(req) ?? direct(new Request(new URL(new URL(req.url).pathname + new URL(req.url).search, up), {
+  const sendDirect = (req: Request, body: Uint8Array | undefined) => {
+    const url = new URL(req.url);
+    return admitSend(req) ?? direct(new Request(`${up.origin}${url.pathname}${url.search}`, {
       method: req.method,
       headers: cleanHeaders(req.headers),
       body: body as unknown as BodyInit | undefined,
       signal: req.signal,
       redirect: req.redirect,
     }));
+  };
 
   let routeIds: Map<string, number> | undefined;
   function traceRoute(onRoute: RouteObserver, mode: RouteMode, target: string) {
@@ -359,6 +382,23 @@ export function createRouter(o: RouterOptions): RouterImpl {
     await firstBoot;
     const buf = req.body ? new Uint8Array(await req.arrayBuffer()) : undefined;
     if (buf && buf.length > MAX_REQUEST_BODY) return new Response("cgs-agent: request body too large", { status: 413 });
+    const url = new URL(req.url);
+    if (permits.has(req) || ((discoverDomains || !idempotent(req.method)) && /^\/v1(?:beta|internal)?(?:[/:]|$)/.test(url.pathname))) {
+      // Native HTTP inference is not a fallback for MUX. Never let a POST
+      // with unknown delivery cross to a panel or the generic HTTP tunnel.
+      const route = (await gatewayRoutes())[0];
+      if (!route) throw Object.assign(new Error("gateway_unavailable"), { code: "edge_unavailable" });
+      const send = route.ip ? (o.cloudflareHooks?.pinned ?? pinnedFetch)(route.origin.hostname, route.ip) : direct;
+      const response = admitSend(req) ?? await send(new Request(`${route.origin.origin}${url.pathname}${url.search}`, {
+        method: req.method, headers: cleanHeaders(req.headers), body: buf as BodyInit | undefined,
+        signal: req.signal, redirect: "error",
+      })).catch(error => {
+        if (!route.edgeId || req.signal.aborted) throw error;
+        throw Object.assign(new Error("edge_unavailable"), { code: "edge_unavailable" });
+      });
+      if (route.edgeId && response.headers.get("x-cgs-edge-id") !== route.edgeId) void rebootstrap().catch(() => {});
+      return response;
+    }
     if (mode === "direct") {
       let resp: Response | null = null, err: unknown = null, sent = false;
       if (onRoute) traceDirect(onRoute);
@@ -556,6 +596,32 @@ export function createRouter(o: RouterOptions): RouterImpl {
   }
 
   const seeds = candidates;
+  let published: SiteDomains | undefined;
+  let legacyApis: URL[] = [];
+  let edgeRank = new Map<string, number>();
+  let inferenceEdge: string | undefined;
+  let preferredIps = new Map<string, string>();
+  function serviceRoutes(service: "inference" | "relay"): GatewayRoute[] {
+    if (!discoverDomains) return [up, ...candidates.filter(c => c.origin !== up.origin)].map(origin => ({ origin }));
+    if (!published) return [];
+    if (!published.edges) {
+      const origins = service === "relay" ? candidates : candidates.filter(c => legacyApis.some(api => api.origin === c.origin));
+      return origins.map(origin => ({ origin }));
+    }
+    const routes = published.edges.flatMap(edge => edge[service] &&
+      (service !== "inference" || !inferenceEdge || edge.id === inferenceEdge)
+      ? edge.endpoints.map(endpoint => ({ origin: new URL(endpoint), edgeId: edge.id }))
+        .filter(route => !seeds.some(seed => seed.hostname === route.origin.hostname))
+      : []);
+    routes.sort((a, b) => (edgeRank.get(a.origin.origin) ?? Infinity) - (edgeRank.get(b.origin.origin) ?? Infinity));
+    if (service !== "inference" || !routes.length) return routes;
+    if (!inferenceEdge) return [];
+    return routes.filter(route => route.edgeId === inferenceEdge).map(route => {
+      const ip = preferredIps.get(route.origin.origin);
+      return ip ? { ...route, ip } : route;
+    });
+  }
+
   async function discover(): Promise<{ seed: URL; domains: SiteDomains } | null> {
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(Math.min(3000, probeTimeout))]);
@@ -588,10 +654,16 @@ export function createRouter(o: RouterOptions): RouterImpl {
 
   async function discoverAndPrioritize(): Promise<URL | null> {
     const discovery = await discover();
-    if (!discovery) return null;
+    if (!discovery) {
+      // A failed refresh must not authorize a new connection with an obsolete publication.
+      if (published?.edges) published = { ...published, edges: [] };
+      return null;
+    }
     const { seed, domains } = discovery;
+    // Both production panels always publish edges, even during an outage.
+    // A missing manifest must not turn legacy API hosts into CGI destinations.
+    if ((production || published?.edges) && !domains.edges) domains.edges = [];
 
-    const dashSet = new Set(domains.dashboard);
     const toUrl = (pattern: string) => {
       try { return new URL(`${seed.protocol}//${pattern}`); } catch { return null; }
     };
@@ -600,21 +672,29 @@ export function createRouter(o: RouterOptions): RouterImpl {
       return list.filter((u) => (seen.has(u.origin) ? false : (seen.add(u.origin), true)));
     };
 
-    const apiUrls = dedupeUrls(
-      domains.api.filter((p) => !p.startsWith("*.") && !dashSet.has(p)).map(toUrl).filter((u): u is URL => u !== null),
-    );
-    const dashUrls = dedupeUrls([
+    legacyApis = domains.edges ? [] : dedupeUrls(domains.api.filter((p) => !p.startsWith("*.") && !PANEL_ORIGINS.includes(`https://${p}`) &&
+      !domains.dashboard.some(d => d === p || (d.startsWith("*.") && p.endsWith(d.slice(1)))))
+      .map(toUrl).filter((u): u is URL => u !== null && !seeds.some(s => s.origin === u.origin)));
+    const apiUrls = domains.edges
+      ? domains.edges.flatMap(edge => edge.endpoints.map(endpoint => new URL(endpoint)))
+      : legacyApis;
+    const dashUrls = production ? seeds : dedupeUrls([
       seed,
       ...domains.dashboard.filter((p) => !p.startsWith("*.")).map(toUrl).filter((u): u is URL => u !== null),
       ...seeds,
     ]);
 
     if (apiUrls.length === 0) {
-      candidates = dashUrls;
+      published = domains;
+      preferredIps.clear();
+      candidates = domains.edges ? seeds : dashUrls;
+      edgeRank.clear();
       return seed;
     }
 
     const hits: { url: URL; ms: number; cf: boolean }[] = [];
+    const inferenceOrigins = new Set(domains.edges?.flatMap(edge =>
+      edge.inference && (!inferenceEdge || edge.id === inferenceEdge) ? edge.endpoints : []));
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(probeTimeout)]);
     const finished = Promise.withResolvers<void>();
@@ -623,19 +703,46 @@ export function createRouter(o: RouterOptions): RouterImpl {
     const probes = apiUrls.map(async url => {
       const started = performance.now();
       try {
-        const r = await plainDirect(new Request(new URL(HEALTH_PATH, url), { signal, redirect: "error" }));
+        const r = await plainDirect(new Request(new URL(HEALTH_PATH, url), { signal, redirect: "error", cache: "no-store" }));
         await r.arrayBuffer();
         if (signal.aborted || !r.ok || !r.headers.get(ORIGIN_HEADER)) return;
-        hits.push({ url, ms: Math.round(performance.now() - started), cf: isCloudflareHeaders(r.headers) });
-        timer ??= setTimeout(() => finished.resolve(), o.patienceMs ?? 100);
+        hits.push({ url, ms: performance.now() - started, cf: isCloudflareHeaders(r.headers) });
+        if (!inferenceOrigins.size || inferenceOrigins.has(url.origin)) {
+          timer ??= setTimeout(() => finished.resolve(), o.patienceMs ?? 100);
+        }
       } catch { /* Unreachable candidates remain available for later recovery. */ }
     });
     await Promise.race([Promise.all(probes), finished.promise]);
     clearTimeout(timer);
     stop.abort();
+    const ips = new Map<string, string>();
+    if (cf && inferenceOrigins.size && !hits.some(hit => inferenceOrigins.has(hit.url.origin))) {
+      const eligible = apiUrls.filter(url => inferenceOrigins.has(url.origin) && !url.port && !proxyFor(url, env));
+      if (eligible.length) {
+        const { cidrs } = await loadRanges({ dir: o.dataDir, fetch: (u, init) => plainDirect(new Request(u, init)), log });
+        await Promise.all(eligible.map(async url => {
+          const [best] = await preferIps(url.hostname, cf, { ...o.cloudflareHooks, ranges: cidrs, log }).catch(() => []);
+          if (!best) return;
+          hits.push({ url, ms: best.ms, cf: true });
+          ips.set(url.origin, best.ip);
+        }));
+      }
+    }
+    // Publish only after scoring: a concurrent relay refresh cannot expose an unranked manifest.
+    published = domains;
+    preferredIps = ips;
     hits.sort((a, b) => a.ms - b.ms || Number(b.cf) - Number(a.cf));
-    candidates = dedupeUrls([...hits.map(hit => hit.url), ...dashUrls, ...apiUrls]);
     pin = null;
+    if (domains.edges) {
+      // Health probes rank service endpoints only. OAuth, account refresh,
+      // and the one-use relay ticket must stay on the trusted panel.
+      edgeRank = new Map(hits.map(({ url }, i) => [url.origin, i]));
+      const winner = hits.find(hit => inferenceOrigins.has(hit.url.origin));
+      if (winner) inferenceEdge ??= domains.edges.find(edge => edge.endpoints.includes(winner.url.origin))?.id;
+      candidates = seeds;
+      return seed;
+    }
+    candidates = dedupeUrls([...hits.map(hit => hit.url), ...dashUrls, ...apiUrls]);
     if (hits.length) return hits[0]!.url;
     if (cf) {
       try {
@@ -649,13 +756,13 @@ export function createRouter(o: RouterOptions): RouterImpl {
   }
 
   function rebootstrap(): Promise<void> {
-    if (!o.discoverDomains && candidates.length < 2 && !cf) return Promise.resolve();
+    if (!discoverDomains && candidates.length < 2 && !cf) return Promise.resolve();
     booting ??= (async () => {
       const started = performance.now();
-      let won = o.discoverDomains ? await discoverAndPrioritize().catch(() => null) : null;
+      let won = discoverDomains ? await discoverAndPrioritize().catch(() => null) : null;
       // Older sites may serve health but not domains. Never restart the entry deadline.
       if (!won) {
-        const timeoutMs = o.discoverDomains ? Math.floor(Math.min(3000, probeTimeout) - (performance.now() - started)) : 5000;
+        const timeoutMs = discoverDomains ? Math.floor(Math.min(3000, probeTimeout) - (performance.now() - started)) : 5000;
         if (timeoutMs > 0) won = await bootstrap(candidates, { direct, log, timeoutMs, patienceMs: o.patienceMs });
       }
       if (!won && cf) {
@@ -669,6 +776,16 @@ export function createRouter(o: RouterOptions): RouterImpl {
   }
   const firstBoot = rebootstrap();
 
+  async function gatewayRoutes(refresh = false): Promise<GatewayRoute[]> {
+    await firstBoot;
+    if (!refresh) {
+      const routes = serviceRoutes("inference");
+      if (routes.length) return routes;
+    }
+    await rebootstrap();
+    return serviceRoutes("inference");
+  }
+
   // The node sockets use. It is chosen once and does not follow `up` around (HTTP may move on a CDN hiccup; presence may not).
   let socketNode: URL | null = null;
   let handshakeFailures = 0;
@@ -681,22 +798,35 @@ export function createRouter(o: RouterOptions): RouterImpl {
     if (generation !== socketGeneration || (healthy && handshakeFailures < SOCKET_FAILURES * SOCKET_UPGRADE_CYCLES)) return;
     // A proxy can pass HTTP probes and consistently reject Upgrade. Walk
     // past this origin, including when the first two candidates both fail.
-    const at = candidates.findIndex(c => c.origin === node.origin);
-    const others = at < 0 ? candidates : [...candidates.slice(at + 1), ...candidates.slice(0, at)];
+    const nodes = serviceRoutes("relay").map(route => route.origin);
+    const at = nodes.findIndex(c => c.origin === node.origin);
+    const others = at < 0 ? nodes : [...nodes.slice(at + 1), ...nodes.slice(0, at)];
     let next = others.length ? await bootstrap(others, { direct, log, patienceMs: o.patienceMs }) : null;
     if (!next && generation === socketGeneration) {
       await rebootstrap();
-      next = up;
+      next = serviceRoutes("relay")[0]?.origin ?? null;
     }
     if (generation === socketGeneration && next && next.origin !== node.origin) {
-      log(`socket node ${node.host} ${healthy ? "refusing websocket upgrades" : "unhealthy"}; moving to ${next.host}`);
+      const destination = published?.edges
+        ? serviceRoutes("relay").find(route => route.origin.origin === next.origin)?.edgeId
+        : next.host;
+      log(`socket node ${healthy ? "refusing websocket upgrades" : "unhealthy"}; moving to ${destination ?? "another entry"}`);
       handshakeFailures = 0;
       socketNode = next;
     }
   }
   async function socket(path: string, headers: Record<string, string>): Promise<WebSocket> {
     await firstBoot;
-    const node = (socketNode ??= up);
+    if (path !== "/cgi/relay") throw new Error("relay_path_invalid");
+    if (discoverDomains && (socketNode || !published || (published.edges && !published.edges.some(edge => edge.relay)))) await rebootstrap();
+    const routes = serviceRoutes("relay");
+    if (!routes.length) throw new Error("relay_unavailable");
+    if (!routes.some(route => route.origin.origin === socketNode?.origin)) {
+      socketNode = routes[0]!.origin;
+      handshakeFailures = 0;
+      socketGeneration++;
+    }
+    const node = socketNode!;
     const scheme = node.protocol === "https:" ? "wss:" : "ws:";
     // A pinned Cloudflare IP is dialled by address; the certificate is still verified against the host's own name (checked on Bun 1.4).
     const ip = pin && pin.host === node.host ? pin.ip : undefined;
@@ -712,11 +842,12 @@ export function createRouter(o: RouterOptions): RouterImpl {
         openTimer = null;
       }
     };
-    const refuse = () => {
+    const refuse = (event?: unknown) => {
       settled();
       if (opened || counted) return;
       counted = true;
-      void socketFailed(node).catch((error) => log(`socket health check failed: ${error instanceof Error ? error.message : error}`));
+      if (upgradeDenial(event) || [4401, 4403, 4404, 4409].includes((event as CloseEvent)?.code)) return;
+      void socketFailed(node).catch(() => log("socket health check failed"));
     };
 
     let ws: WebSocket;
@@ -725,7 +856,7 @@ export function createRouter(o: RouterOptions): RouterImpl {
     } catch (error) {
       // A constructor that refuses synchronously is a refused handshake like any other; without counting it the
       // device would retry this node forever instead of letting its health be tested.
-      refuse();
+      refuse(error);
       throw error;
     }
     ws.addEventListener("open", () => {
@@ -746,7 +877,7 @@ export function createRouter(o: RouterOptions): RouterImpl {
       // on a socket that will never emit anything.
       counted = true;
       try { ws.close(); } catch { /* still connecting */ }
-      void socketFailed(node).catch((error) => log(`socket health check failed: ${error instanceof Error ? error.message : error}`));
+      void socketFailed(node).catch(() => log("socket health check failed"));
     }, o.socketOpenTimeoutMs ?? SOCKET_OPEN_TIMEOUT_MS);
     openTimer.unref?.();
     return ws;
@@ -755,9 +886,13 @@ export function createRouter(o: RouterOptions): RouterImpl {
   return {
     fetch: routedFetch,
     startConnection,
-    ready: () => firstBoot,
+    ready: (refresh = false) => refresh && discoverDomains ? rebootstrap() : firstBoot,
     upstream: () => up.origin,
-    gatewayOrigins: () => [up.origin, ...candidates.filter(c => c.origin !== up.origin).map(c => c.origin)],
+    gatewayOrigins: () => serviceRoutes("inference").map(route => route.origin.origin),
+    relayEndpoints: () => !discoverDomains || (!production && published && !published.edges)
+      ? undefined
+      : serviceRoutes("relay").map(route => route.origin.origin),
+    gatewayRoutes,
     socket,
     status,
     controlStatus,

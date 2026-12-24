@@ -1,4 +1,5 @@
 import type { HeaderPair } from "./wire.ts";
+import { stopReplay } from "../providers/inference.ts";
 
 export type GatewayResponseFinish = "complete" | "cancel" | "error";
 
@@ -22,6 +23,9 @@ export function createGatewayResponse(req: Request, abort: () => void, onFinish?
 
   const onError = (error: Error) => {
     if (finished) return;
+    // The fetch Promise may already have resolved. Mark *its* invocation
+    // before readers observe the error, not the socket callback's ALS scope.
+    stopReplay(req, error);
     const body = controller;
     finish("error");
     if (body) body.error(error);
@@ -50,7 +54,12 @@ export function createGatewayResponse(req: Request, abort: () => void, onFinish?
           const readable = new ReadableStream<Uint8Array>({
             start(c) { body = c; },
             // A consumer abandoning its reader must not send an upstream CANCEL.
-            cancel: () => finish("cancel"),
+            cancel: () => {
+              // A provider abandoning an unfinished successful stream
+              // (e.g. first-event watchdog) cannot assume non-execution.
+              if (!finished && status >= 200 && status < 300) stopReplay(req);
+              finish("cancel");
+            },
           });
           const response = new Response(readable, { status, headers });
           controller = body;

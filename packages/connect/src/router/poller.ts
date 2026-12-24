@@ -57,7 +57,7 @@ export interface PollerEvents {
   /** Server default layout (`GET /cgi/client/bootstrap -> layout`). */
   onLayout?(layout: unknown): void;
   onUsage?(u: { usage: AccountUsage | null; stale: boolean; fetchedAt: number }): void;
-  /** Credential revoked (401 on refresh or unrecoverable 401): polling stops until `login()`. */
+  /** Confirmed revocation or a rejected non-refreshable credential stops polling until `login()`. */
   onLoggedOut?(): void;
 }
 
@@ -190,7 +190,7 @@ export class Poller {
               return { ok: true, value: await run({ baseUrl: refreshed.baseUrl, accessToken: refreshed.accessToken }) };
             }
           } catch (re) {
-            if (re instanceof TokenRevokedError || (re instanceof HttpStatusError && re.status === 401)) {
+            if (re instanceof TokenRevokedError) {
               this.markRevoked();
               return { ok: false, outcome: "unauthorized" };
             }

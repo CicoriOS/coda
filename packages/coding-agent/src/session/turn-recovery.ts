@@ -409,6 +409,7 @@ export class TurnRecovery {
 	#retryAbortController: AbortController | undefined;
 	#retryAttempt = 0;
 	inference?: CgsInference;
+	#gatewayContext?: { session: string; id: string };
 	#pendingInference?: { state: CgsInference; generation: number };
 
 	beginInference(model: Model, maxAttempts?: number): CgsInference | undefined {
@@ -420,6 +421,13 @@ export class TurnRecovery {
 		if (!model.provider.startsWith("cgs-")) return this.inference = undefined;
 		const settings = cfgRetry.get(this.#host.settings);
 		const state = newCgsInference(Math.min(maxAttempts ?? 4, settings.enabled ? settings.maxRetries + 1 : 1));
+		// Each AgentSession owns its own sequence even when a child inherits
+		// a provider session key. One-shot/title calls do not enter this slot.
+		const session = this.#host.sessionId();
+		if (!this.#gatewayContext || this.#gatewayContext.session !== session) {
+			this.#gatewayContext = { session, id: crypto.randomUUID() };
+		}
+		state.contextId = this.#gatewayContext.id;
 		state.maxDelayMs = settings.maxDelayMs;
 		state.session = true;
 		return this.inference = state;

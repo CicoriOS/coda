@@ -1,26 +1,15 @@
 import net from "node:net";
 import tls from "node:tls";
 import { proxyFor } from "./router/proxy.ts";
-import { DISCOVERED_SEEDS } from "./domains.generated.ts";
+import { matchesDomain, PANEL_ORIGINS, readSiteDomains, type SiteDomains } from "./remote/wire/discovery.ts";
 import { HEALTH_PATH } from "./router/tunnel.ts";
 
-// Server-declared host roles (cgsapi ADR 0027). Dashboard hosts serve the SPA and the API; API-only hosts serve the API
-// but no login page. Login links therefore use a dashboard host even when Bootstrap picked an API-only mirror for traffic.
-export interface SiteDomains {
-  loginMainland?: boolean;
-  dashboard: readonly string[];
-  api: readonly string[];
-}
+export type { SiteDomains, SiteEdge } from "./remote/wire/discovery.ts";
 
 type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 const LOOKUP_TIMEOUT_MS = 5_000;
 export const TLS_PROBE_TIMEOUT_MS = 5_000;
-const PRODUCTION_PANELS: Record<string, true> = {
-  "https://ai.cicori.com": true,
-  "https://ai.cubegarden.cn": true,
-};
-const HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 export interface TlsProbeOptions {
   timeoutMs?: number;
@@ -70,7 +59,6 @@ export function probeTlsHandshake(origin: string, options: TlsProbeOptions = {})
       host,
       port,
       servername: net.isIP(host) ? undefined : host,
-      rejectUnauthorized: false,
     });
   } catch {
     finish(false);
@@ -82,54 +70,20 @@ export function probeTlsHandshake(origin: string, options: TlsProbeOptions = {})
   return promise;
 }
 
-function normalizePattern(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  let pattern = value.trim().toLowerCase();
-  if (!pattern) return null;
-  if (pattern.includes("://")) {
-    try {
-      pattern = new URL(pattern).hostname.toLowerCase();
-    } catch {
-      return null;
-    }
-  }
-  pattern = pattern.replace(/:\d+$/, "").replace(/\.$/, "");
-  // Old discovery responses can outlive control of the retired domain (ADR 0113).
-  if (pattern === "cnklp.cn" || pattern.endsWith(".cnklp.cn")) return null;
-  if (pattern.startsWith("*.")) {
-    const suffix = pattern.slice(2);
-    return HOST_RE.test(suffix) ? `*.${suffix}` : null;
-  }
-  return HOST_RE.test(pattern) ? pattern : null;
-}
-
-function patterns(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    const pattern = normalizePattern(item);
-    return pattern === null ? [] : [pattern];
-  });
-}
-
 /** `GET /cgi/domains`'s host roles, or null when the server did not declare them (older server, unreachable, malformed). */
 export async function fetchSiteDomains(f: FetchFn, baseUrl: string, signal?: AbortSignal): Promise<SiteDomains | null> {
   const timeout = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
   const merged = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
-    const response = await f(`${baseUrl.replace(/\/+$/, "")}/cgi/domains`, {
+    const base = baseUrl.replace(/\/+$/, "");
+    const response = await f(`${base}/cgi/domains`, {
       headers: { accept: "application/json" },
       signal: merged,
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
     });
-    if (!response.ok) {
-      await response.body?.cancel?.().catch(() => {});
-      return null;
-    }
-    const body = (await response.json()) as { dashboard?: unknown; api?: unknown; login_mainland?: unknown } | null;
-    const dashboard = patterns(body?.dashboard);
-    const api = patterns(body?.api);
-    return dashboard.length === 0 && api.length === 0 ? null : {
-      dashboard, api, ...(typeof body?.login_mainland === "boolean" ? { loginMainland: body.login_mainland } : {}),
-    };
+    return await readSiteDomains(response, base);
   } catch {
     return null;
   }
@@ -141,11 +95,6 @@ function hostnameOf(origin: string): string | null {
   } catch {
     return null;
   }
-}
-
-function matches(pattern: string, host: string): boolean {
-  const suffix = pattern.startsWith("*.") ? pattern.slice(2) : null;
-  return suffix !== null ? host.endsWith(`.${suffix}`) && host.length > suffix.length : host === pattern;
 }
 
 export interface LoginOriginOptions {
@@ -164,15 +113,16 @@ export function loginOrigin(
   options: LoginOriginOptions = {},
 ): string {
   const base = trafficBase.replace(/\/+$/, "");
+  if (PANEL_ORIGINS.includes(base)) return base;
   const dashboard = domains?.dashboard ?? [];
   if (dashboard.length === 0) return base;
 
   const trafficHost = hostnameOf(base);
-  if (trafficHost && dashboard.some((pattern) => matches(pattern, trafficHost))) return base;
+  if (trafficHost && dashboard.some((pattern) => matchesDomain(pattern, trafficHost))) return base;
 
   for (const candidate of candidates) {
     const host = hostnameOf(candidate);
-    if (host && dashboard.some((pattern) => matches(pattern, host))) return new URL(candidate).origin;
+    if (host && dashboard.some((pattern) => matchesDomain(pattern, host))) return new URL(candidate).origin;
   }
 
   if (options.allowServerListed !== false) {
@@ -225,12 +175,12 @@ function dashboardCandidates(
   }
   for (const candidate of candidates) {
     const host = hostnameOf(candidate);
-    if (host && dashboard.some((pattern) => matches(pattern, host))) {
+    if (host && dashboard.some((pattern) => matchesDomain(pattern, host))) {
       push(new URL(candidate).origin);
     }
   }
   const trafficHost = hostnameOf(base);
-  if (trafficHost && dashboard.some((pattern) => matches(pattern, trafficHost))) {
+  if (trafficHost && dashboard.some((pattern) => matchesDomain(pattern, trafficHost))) {
     push(base);
   }
 
@@ -247,16 +197,15 @@ export async function selectDashboardOrigin(
   candidates: readonly string[] = [],
   options: SelectDashboardOriginOptions = {},
 ): Promise<string> {
-  const panels = DISCOVERED_SEEDS.filter(origin => Boolean(PRODUCTION_PANELS[origin]));
-  const production = options.allowServerListed !== false && (panels.some(panel => domains?.dashboard.includes(new URL(panel).hostname))
-    || DISCOVERED_SEEDS.some(origin => origin === trafficBase));
+  const production = options.allowServerListed !== false && (PANEL_ORIGINS.includes(trafficBase)
+    || candidates.some(origin => PANEL_ORIGINS.includes(origin)));
   const preferred = production && domains?.loginMainland !== undefined
     ? domains.loginMainland ? "https://ai.cubegarden.cn" : "https://ai.cicori.com"
     : undefined;
-  const ordered = production && panels.length > 0
+  const ordered = production
     ? preferred
-      ? [preferred, ...panels.filter(origin => origin !== preferred)]
-      : panels
+      ? [preferred, ...PANEL_ORIGINS.filter(origin => origin !== preferred)]
+      : PANEL_ORIGINS
     : dashboardCandidates(trafficBase, domains, candidates, options);
   if (ordered.length <= 1) return ordered[0]!;
 
@@ -268,7 +217,7 @@ export async function selectDashboardOrigin(
 
   for (const origin of ordered) {
     if (options.signal?.aborted) break;
-    if (PRODUCTION_PANELS[origin]) {
+    if (PANEL_ORIGINS.includes(origin)) {
       const reachable = await tlsProbe(origin, { timeoutMs: tlsTimeoutMs, signal: options.signal }).catch(() => false);
       if (!reachable) continue;
     }
@@ -276,11 +225,11 @@ export async function selectDashboardOrigin(
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const proxy = proxyFor(new URL(origin), env);
     try {
-      const init: RequestInit & { proxy?: string } = { signal };
+      const init: RequestInit & { proxy?: string } = { signal, redirect: "error", credentials: "omit", cache: "no-store" };
       if (proxy) init.proxy = proxy;
       const res = await f(new URL(HEALTH_PATH, origin).toString(), init);
       await res.arrayBuffer().catch(() => {});
-      if (res.status === 200 || res.status === 204 || res.status === 301 || res.status === 302) return origin;
+      if (!res.redirected && (res.status === 200 || res.status === 204)) return origin;
     } catch {
       if (options.signal?.aborted) break;
     }

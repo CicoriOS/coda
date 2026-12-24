@@ -33,6 +33,12 @@ test("the committed shape re-renders to the same bytes", () => {
     .toContain("file is not what it declares: regenerate it");
 });
 
+test("neither an extra HTTPS seed nor a different panel source may expand discovery authority", () => {
+  const panels = seedsFrom(domains);
+  expect(checkText(render([...panels, "https://other.test"], panels[0]!))).toContain("DISCOVERED_SEEDS must contain only the two fixed Chorus panels");
+  expect(checkText(render(panels, "https://other.test"))).toContain("SEED_SOURCE must be a fixed Chorus panel");
+});
+
 test("a hand edit, a duplicate and a wildcard seed are rejected", () => {
   const text = render(["https://a.example", "https://b.example"], "https://a.example");
   expect(checkText(text.replace("https://b.example", "https://a.example"))).toContain("DISCOVERED_SEEDS repeats an origin");

@@ -1,5 +1,5 @@
 import * as AIError from "./error";
-import { cgsInference, newCgsInference } from "./cgs-inference";
+import { cgsInference, cgsReplayForbidden, newCgsInference } from "./cgs-inference";
 import type { AssistantMessage } from "./types";
 import {
 	extractProviderRetryHint,
@@ -179,7 +179,7 @@ export async function retryTransientCompletion(
 		}
 		// A caller abort is never a transient failure — surface it immediately so
 		// cancellation stays responsive.
-		if (signal?.aborted || message?.retryStopped || cgsInference.getStore()?.stop) {
+		if (signal?.aborted || message?.retryStopped || cgsReplayForbidden()) {
 			if (thrown !== undefined) throw thrown;
 			return message as AssistantMessage;
 		}

@@ -10,6 +10,7 @@ import {
 	parseStreamingJsonThrottled,
 	type ServerSentEvent,
 } from "@oh-my-pi/pi-utils";
+import { cgsReplayForbidden } from "../cgs-inference";
 import { renderDemotedThinking } from "../dialect/demotion";
 import * as AIError from "../error";
 import { parseToolCallArguments } from "../utils/tool-call-arguments";
@@ -1098,6 +1099,7 @@ const streamOpenAICompletionsOnce = (
 			try {
 				openaiStream = await createCompletionsStream();
 			} catch (error) {
+				if (cgsReplayForbidden()) throw error;
 				const capturedErrorResponse = error instanceof OpenAIHttpError ? error.captured : undefined;
 				// A caller disable with a retained effort preference is still an
 				// explicit disable: without this, a fieldless rejection of the

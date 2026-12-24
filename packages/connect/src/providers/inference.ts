@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { edgeEvidence, type EdgeEvidence } from "@cgscli/wire";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -9,6 +10,11 @@ import type { Account } from "../account.ts";
 /** P33 carries this object only for the lifetime of one inference, never in session history. */
 export interface Inference {
   id: string;
+  edge?: EdgeEvidence;
+  failureSource?: "edge" | "chorus" | "unknown";
+  contextId?: string;
+  owner?: string;
+  retain?: boolean;
   sent: number;
   limit: number;
   unsafe?: boolean;
@@ -36,7 +42,56 @@ export interface Permit {
   generation: number;
   trial: boolean;
 }
-export const permits = new WeakMap<Request, Permit>();
+export interface GatewayMetadata {
+  contextId: string;
+  retain: boolean;
+  owner?: string;
+}
+
+// Keep local transport controls off the provider wire, including for the
+// separately bundled extension and for unmetered provider operations.
+const transportKey = Symbol.for("cgscli.gatewayRequestState");
+interface RequestState {
+  permits: WeakMap<Request, Permit>;
+  metadata: WeakMap<Request, GatewayMetadata>;
+  inferences: WeakMap<Request, Inference>;
+}
+const shared = globalThis as typeof globalThis & { [transportKey]?: RequestState };
+const requests = shared[transportKey] ??= {
+  permits: new WeakMap<Request, Permit>(),
+  metadata: new WeakMap<Request, GatewayMetadata>(),
+  inferences: new WeakMap<Request, Inference>(),
+};
+export const permits = requests.permits;
+export const gatewayMetadata = requests.metadata;
+
+export function trackInference(request: Request, state: Inference): void {
+  requests.inferences.set(request, state);
+}
+
+export function stopReplay(request: Request, failure?: unknown): void {
+  const state = requests.inferences.get(request);
+  if (!state) return;
+  state.unsafe = true;
+  const code = typeof failure === "object" && failure && "code" in failure ? failure.code : failure;
+  const evidence = edgeEvidence(failure);
+  if (evidence) {
+    state.edge = evidence;
+    state.failureSource = "edge";
+    state.stop = evidence.edge_code === 5009 ? "legacy_protocol_disabled" : "edge_error";
+  } else if (code === "legacy_protocol_disabled" || code === "edge_unavailable" ||
+             code === "account_unavailable" || code === "token_revoked") {
+    state.stop = code;
+  } else {
+    state.stop ??= "replay_forbidden";
+  }
+}
+
+/** Reuse on credential rotation only with a positively identified user and device. */
+export function gatewayOwner(account: Account): string {
+  return digest(account.baseUrl, account.userId, account.deviceId, account.scope,
+    account.userId && account.deviceId ? undefined : account.accessToken);
+}
 type Breaker = { generation: number; failures: number; until_ms: number; revision: string; trial: string; code: string };
 const stores = new Map<string, InferenceStore>();
 const digest = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -124,8 +179,8 @@ export class InferenceStore {
     }).immediate();
   }
 
-  // Check again *after* IPC, connection setup, and reconnect waits. Replaying a
-  // missing, unconfirmed req_head costs one more send; attaching to a live stream does not.
+  // Check again *after* IPC, connection setup, and reconnect waits. Replacing
+  // an explicitly unforwarded delta costs one send; attaching does not.
   send(p: Permit, write: () => boolean): Response | undefined {
     return this.db.transaction(() => {
       const cooling = this.#cooling(p, this.now());
@@ -166,8 +221,9 @@ function retryTime(value: string | null, now: number) {
 
 export async function sendInference(
   store: InferenceStore, state: Inference, account: Account | null | undefined, provider: string, wireModel: string,
-  mode: string | undefined, request: Request, transport: (req: Request) => Promise<Response>, deferred: boolean,
+  mode: string | undefined, request: Request, transport: (req: Request) => Promise<Response>, deferred: boolean, mux = false,
 ): Promise<Response> {
+  trackInference(request, state);
   const user = digest(account?.baseUrl, account?.userId ?? account?.email ?? account?.deviceId ?? request.headers.get("authorization"));
   const target = (channel: string, id: string): Permit => {
     const stem = id.replace(/-(?:tiered-xhigh|tiered-high|extra-high|extra-low|minimal|medium|xhigh|high|low|max|tiered)$/, "");
@@ -200,18 +256,18 @@ export async function sendInference(
   const admitted = !response;
   if (!response) {
     try {
+      state.failureSource = undefined;
       if (deferred) permits.set(request, p);
       else response = store.send(p, () => true);
       response ??= await transport(request);
     } catch (error) {
-      if (!request.signal.aborted || p.trial) store.settle(p, "", !request.signal.aborted);
-      if (!request.signal.aborted) {
-        const base = [0, 2000, 5000, 15000][store.count(p.id)] ?? 0;
-        state.retryAt = store.now() + Math.round(base * (1 + Math.random() * 0.2));
-      }
-      if (["gateway_replay_gap", "gateway_stream_unknown", "daemon_ipc_closed"].includes((error as {code?: string})?.code ?? "")) {
-        state.stop = "replay_forbidden";
-      }
+      // Transport failures have no HTTP result proving a retry is safe.
+      // This includes a write whose local daemon acknowledgement was lost.
+      stopReplay(request, error);
+      // An unreachable node or account service says nothing about the health of the model.
+      if (state.edge || state.stop === "edge_unavailable" || state.stop === "account_unavailable" || state.stop === "token_revoked") {
+        if (p.trial) store.settle(p, "", false);
+      } else if (!request.signal.aborted || p.trial) store.settle(p, "", !request.signal.aborted);
       throw error;
     } finally {
       state.sent = store.count(p.id);
@@ -221,17 +277,40 @@ export async function sendInference(
   const hint = retryTime(response.headers.get("retry-after"), now);
   let code = "", scope: string | undefined;
   const never = response.headers.get("x-cgs-retry")?.trim().toLowerCase() === "never";
-  if (!response.ok && (never || response.status === 422 || response.status === 429 || response.status === 503)) {
-    const body = await response.clone().json().catch(() => null) as { error?: { code?: string; scope?: string } } | null;
+  const origin = response.headers.get("x-cgs-edge-origin");
+  const header = response.headers.get("x-cgs-edge-code");
+  let evidence = !mux && header && /^\d{4}$/.test(header)
+    ? edgeEvidence({ edge_code: Number(header), origin }) : undefined;
+  if (!response.ok && (never || [400, 403, 404, 422, 429, 503].includes(response.status) ||
+      (!mux && response.headers.get("content-type")?.includes("json")))) {
+    const body = await response.clone().json().catch(() => null) as { error?: { code?: string; scope?: string } & Partial<EdgeEvidence> } | null;
     if (typeof body?.error?.code === "string") code = body.error.code;
     scope = body?.error?.scope;
+    if (!mux && !header && origin !== "responded") evidence = edgeEvidence(body?.error);
+  }
+  if (admitted && !response.ok && !response.headers.has("x-cgs-local-rejection")) {
+    if (evidence) {
+      stopReplay(request, evidence);
+      if (p.trial) store.settle(p, "", false);
+      return response;
+    }
+    state.failureSource = mux || (!header && origin === "responded") ? "chorus" : "unknown";
+    if (!mux && (origin === "unknown" || origin === "granted")) {
+      stopReplay(request);
+      if (p.trial) store.settle(p, "", false);
+      return response;
+    }
   }
   const transient = !never && !configErrors.has(code) && (response.status >= 500 || response.status === 408 || response.status === 429)
     && code !== "retry_limit_exceeded" && code !== "trust_switch_required" && code !== "instant_quota_exhausted";
   if (admitted && !response.headers.has("x-cgs-local-rejection")) {
     store.settle(p, code, transient, hint || now + 60_000, scope);
   }
-  if (never || configErrors.has(code) || code === "retry_limit_exceeded") {
+  if (code === "legacy_protocol_disabled" || code === "previous_response_not_found") {
+    // The mux receives fully built requests; never strip a lost reference
+    // without the provider's original history or resend the same delta.
+    stopReplay(request, code);
+  } else if (never || configErrors.has(code) || code === "retry_limit_exceeded") {
     state.stop = code || "gateway_retry_forbidden";
   } else if (!response.ok) {
     state.innerStopped = response.headers.get("x-should-retry")?.trim().toLowerCase() === "false";

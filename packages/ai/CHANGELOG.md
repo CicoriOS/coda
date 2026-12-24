@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Coda distinguishes Edge connection failures and numbered Edge errors from an expired login.
+
 ### Removed
 
 - Tier requests now follow the model’s protocol and declared tiers, not the upstream provider name.

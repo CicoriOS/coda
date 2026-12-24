@@ -2,6 +2,8 @@
 
 Import from `packages/connect/src/remote/wire/index.ts`. This is the same module on Bun and in a secure browser context. All fields below are public; helpers do not open sockets or access storage. Types are shown in TypeScript notation.
 
+Before dialing, pass the direct, non-redirected `/cgi/domains` response and the requested origin to `readSiteDomains`. Only the two fixed HTTPS panels can publish an explicit Relay-only node outside `api`. Inference still requires an exact `api` host. Filter the returned nodes by the requested capability; an empty `edges` array is authoritative, not a legacy fallback. A host cannot belong to multiple nodes, even across ports or capabilities.
+
 ```ts
 type PasswordVerifier = { v: 1; salt: string; secret: string };
 type AuthorizedBrowser = { id: string; name: string; publicKeyJwk: JsonWebKey; addedAt: number };

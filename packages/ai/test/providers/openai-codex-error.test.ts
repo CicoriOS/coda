@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { cgsInference, newCgsInference } from "../../src/cgs-inference";
 import {
 	createCodexProviderStreamError,
 	isRetryableCodexFailureEvent,
@@ -50,6 +51,17 @@ describe("isRetryableCodexFailureEvent", () => {
 });
 
 describe("createCodexProviderStreamError", () => {
+	it("stops a native Edge error before provider retries and never surfaces arbitrary peer text", () => {
+		const state = newCgsInference();
+		const err = cgsInference.run(state, () => createCodexProviderStreamError({
+			type: "error", error: { code: "server_error", edge_code: 5021, origin: "not_sent", message: "private" },
+		}));
+		expect(err.retryable).toBe(false);
+		expect(err.message).not.toContain("private");
+		expect(state.edge).toEqual({ edge_code: 5021, origin: "not_sent" });
+		expect(state.unsafe).toBe(true);
+	});
+
 	it("prefers nested error.code over the top-level code (aligned with isRetryable)", () => {
 		expect(createCodexProviderStreamError({ code: "outer_code", error: { code: "inner_code" } }).code).toBe(
 			"inner_code",

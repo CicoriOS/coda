@@ -137,6 +137,30 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		tempDir.removeSync();
 	});
 
+	it("keeps a slot across turns but never shares it with another agent or a replacement session", () => {
+		const primary = { ...model, provider: "cgs-claude" };
+		const host = createHost(primary, modelRegistry);
+		const parent = new TurnRecovery(host);
+		const child = new TurnRecovery(createHost(primary, modelRegistry));
+		const first = parent.beginInference(primary)!;
+		const next = parent.beginInference(primary)!;
+		expect(next.id).not.toBe(first.id);
+		expect(next.contextId).toBe(first.contextId);
+		expect(child.beginInference(primary)!.contextId).not.toBe(first.contextId);
+		host.sessionId = () => "replacement";
+		expect(parent.beginInference(primary)!.contextId).not.toBe(first.contextId);
+	});
+
+	it("an uncertain upload cannot take even an explicitly configured fallback", async () => {
+		const host = createHost(model, modelRegistry, {
+			fallbackChains: { [`${model.provider}/${model.id}`]: ["openai/gpt-4o-mini"] },
+		});
+		const recovery = new TurnRecovery(host);
+		const state = recovery.beginInference({ ...model, provider: "cgs-claude" })!;
+		state.stop = "replay_forbidden";
+		expect(await recovery.handleRetryableError(makeMessage([], model), { hardErrorFallback: true })).toBe(false);
+	});
+
 	it("CGS terminal failures never rotate or resume without an explicit eligible target", async () => {
 		const primary = { ...model, provider: "cgs-claude" };
 		for (const code of ["upstream_disabled", "retry_limit_exceeded", "no_upstream_configured"]) {

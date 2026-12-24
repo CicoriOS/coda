@@ -25,7 +25,8 @@ import {
 } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import * as AIError from "../error";
-import { cgsReplayForbidden } from "../cgs-inference";
+import { edgeEvidence } from "@cgscli/wire";
+import { cgsInference, cgsReplayForbidden } from "../cgs-inference";
 import { parseToolCallArguments, replayableToolCallArguments } from "../utils/tool-call-arguments";
 import type {
 	Api,
@@ -4640,6 +4641,15 @@ export function isRetryableCodexFailureEvent(rawEvent: Record<string, unknown>):
 }
 
 export function createCodexProviderStreamError(rawEvent: Record<string, unknown>): CodexProviderStreamError {
+	const state = cgsInference.getStore();
+	const edge = state && rawEvent.type === "error" ? edgeEvidence(rawEvent.error) : undefined;
+	if (state && edge) {
+		state.edge = edge;
+		state.failureSource = "edge";
+		state.unsafe = true;
+		state.stop = edge.edge_code === 5009 ? "legacy_protocol_disabled" : "edge_error";
+		return new CodexProviderStreamError(`edge:${edge.edge_code}`, false, state.stop);
+	}
 	const event = codexFailureEventSchema(rawEvent);
 	if (event instanceof type.errors) {
 		return new CodexProviderStreamError("Codex response failed", false);

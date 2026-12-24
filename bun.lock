@@ -44,6 +44,7 @@
       "name": "@oh-my-pi/pi-ai",
       "version": "19.2.1",
       "dependencies": {
+        "@cgscli/wire": "workspace:*",
         "@oh-my-pi/omptype": "catalog:",
         "@oh-my-pi/pi-catalog": "catalog:",
         "@oh-my-pi/pi-natives": "catalog:",

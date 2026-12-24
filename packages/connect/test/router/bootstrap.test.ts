@@ -111,7 +111,7 @@ test("a stalled primary loses to the backup and slow CF routes do not outrank a 
   }
 });
 
-test("a reset during discovery switches both HTTP and inference to the reachable API", async () => {
+test("a reset during discovery keeps CGI on the second panel and ranks reachable inference edges separately", async () => {
   const fetched: string[] = [];
   const router = createRouter({
     upstream: ["https://ai.cicori.com", "https://ai.cubegarden.cn"],
@@ -128,6 +128,7 @@ test("a reset during discovery switches both HTTP and inference to the reachable
         return Response.json({
           dashboard: ["ai.cicori.com", "ai.cubegarden.cn"],
           api: ["api.cicori.com", "api.cubegarden.cn"],
+          edges: [{ id: "edge", inference: true, relay: false, endpoints: ["https://api.cicori.com", "https://api.cubegarden.cn"] }],
         });
       }
       if (req.url === "https://api.cubegarden.cn/cgi/tunnel/health") return new Response("ok", health);
@@ -137,11 +138,28 @@ test("a reset during discovery switches both HTTP and inference to the reachable
   });
   try {
     await router.ready();
-    expect(router.upstream()).toBe("https://api.cubegarden.cn");
+    expect(router.upstream()).toBe("https://ai.cubegarden.cn");
     expect(fetched).toContain("https://ai.cubegarden.cn/cgi/domains");
     expect(router.gatewayOrigins()[0]).toBe("https://api.cubegarden.cn");
     expect(fetched.slice(0, 2)).toEqual(["https://ai.cicori.com/cgi/domains", "https://ai.cubegarden.cn/cgi/domains"]);
   } finally {
     router.stop();
   }
+});
+
+test("a dashboard listing and a redirect cannot expand login beyond the two fixed panels", async () => {
+  const probes: string[] = [];
+  const selected = await selectDashboardOrigin("https://ai.cicori.com", {
+    dashboard: ["other.test"], api: [], loginMainland: true,
+  }, [], {
+    env: {},
+    tlsProbe: async () => true,
+    fetch: async (input, init) => {
+      probes.push(String(input));
+      if (init?.redirect !== "error") throw new Error("unsafe health check");
+      return probes.length === 1 ? Response.redirect("https://other.test", 302) : new Response("ok");
+    },
+  });
+  expect(probes).toEqual(["https://ai.cubegarden.cn/cgi/tunnel/health", "https://ai.cicori.com/cgi/tunnel/health"]);
+  expect(selected).toBe("https://ai.cicori.com");
 });

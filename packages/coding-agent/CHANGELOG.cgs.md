@@ -4,6 +4,15 @@ Cicori Coda. Upstream's changelog is `CHANGELOG.md`; this file is what the start
 
 ## [Unreleased]
 
+### Changed
+
+- Coda keeps inference on one Edge node, recovers over that node’s other addresses and asks you to restart if none work. Remote control still switches independently.
+- Coda reuses confirmed upload history per agent and stops instead of replaying requests with uncertain results.
+
+### Fixed
+
+- Network failures and unconfirmed sign-in denials no longer tell you to sign in again or erase saved device credentials.
+
 ## [1.1.0]
 
 ### Added

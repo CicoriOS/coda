@@ -3,8 +3,11 @@
 // says it moved on (`refresh`, `switched`, `rotate`), the client answers by looking like a new conversation: the next
 // requests of that channel carry a new wire session id (omp patch P9 asks `sessionIdentity` for it).
 import { createHash, randomBytes } from "node:crypto";
-import type { TokenManager } from "../account.ts";
-import { inference, inferenceStore, newInference, sendInference, type InferenceStore } from "./inference.ts";
+import { TokenRevokedError, type TokenManager } from "../account.ts";
+import {
+  gatewayMetadata, gatewayOwner, inference, inferenceStore, localRejection, newInference, sendInference,
+  stopReplay, trackInference, type InferenceStore,
+} from "./inference.ts";
 import { CGSCONNECT_ORIGIN, type ChannelEvent, type IdentityEvent, type ModelCapabilities, type ProviderHub, type Router, type VendorFamily } from "../contracts.ts";
 import { buildManifest, CHANNEL_API, channelOfPath, type Channel } from "./channels.ts";
 import type { SitePrice } from "../pricing.ts";
@@ -208,6 +211,9 @@ export function createProviderHub(o: ProviderHubOptions): ProviderHubImpl {
     const target = channelOfPath(u.pathname);
     if (!target) return new Response("not found", { status: 404 });
     const { channel, rest } = target;
+    if (o.muxTransport && /^Bearer\s+sk-/i.test(req.headers.get("authorization") ?? "")) {
+      return localRejection("gateway_auth_forbidden");
+    }
     if (channel === "cgs-codex" && req.method === "POST" && rest !== "/v1/responses" && rest !== "/v1/codex/responses") {
       return Response.json({
         error: { code: "responses_required", message: "This provider requires the Responses API. Retries stopped.", retryable: false },
@@ -239,12 +245,25 @@ export function createProviderHub(o: ProviderHubOptions): ProviderHubImpl {
     }
     let usedToken: string | undefined;
     const state = inference.getStore() ?? newInference();
+    const accountFailure = (error: unknown): never => {
+      state.unsafe = true;
+      state.stop = error instanceof TokenRevokedError ? "token_revoked" : "account_unavailable";
+      throw Object.assign(new Error(state.stop), { code: state.stop });
+    };
     const sendUpstream = async (override?: Awaited<ReturnType<TokenManager["getAccount"]>>): Promise<Response> => {
+      if (state.unsafe || state.stop) return localRejection(state.stop ?? "replay_forbidden");
       const headers = new Headers(req.headers);
       if (promptMode) headers.set(PROMPT_MODE_HEADER, promptMode);
       else headers.delete(PROMPT_MODE_HEADER);
-      const acct = override ?? await o.tokenManager?.getAccount().catch(() => null);
+      const acct = override ?? await o.tokenManager?.getAccount().catch(accountFailure);
       const activeToken = acct?.accessToken;
+      const owner = acct ? gatewayOwner(acct) : undefined;
+      if (state.owner && owner !== state.owner) {
+        state.unsafe = true;
+        state.stop = "gateway_owner_changed";
+        return localRejection(state.stop);
+      }
+      state.owner ??= owner;
       if (activeToken) {
         usedToken = activeToken;
         headers.set("Authorization", `Bearer ${activeToken}`);
@@ -256,17 +275,39 @@ export function createProviderHub(o: ProviderHubOptions): ProviderHubImpl {
           signal: req.signal,
       });
       const transport = o.transport ?? o.router.fetch;
-      if (req.method !== "POST" || !modelId) return transport(request);
+      trackInference(request, state);
+      if (o.muxTransport && o.tokenManager && !acct) {
+        stopReplay(request);
+        throw new Error("not_logged_in");
+      }
+      gatewayMetadata.set(request, {
+        contextId: state.contextId ?? state.id,
+        retain: state.retain !== false && parsed?.store !== false && !/\bno-store\b/i.test(headers.get("cache-control") ?? ""),
+        owner,
+      });
+      if (req.method !== "POST" || !modelId) {
+        try { return await transport(request); }
+        catch (error) {
+          stopReplay(request, error);
+          throw error;
+        }
+      }
       store ??= inferenceStore(o.inferenceDir);
       return sendInference(store, state, acct, channel, modelId, promptMode, request, transport,
-        o.muxTransport === true || (!o.transport && !!o.inferenceDir));
+        o.muxTransport === true || (!o.transport && !!o.inferenceDir), o.muxTransport);
     };
     let upstream = await sendUpstream();
     if (!state.stop && !state.innerStopped && upstream.status === 401 && usedToken && o.tokenManager && !req.signal.aborted) {
-      const refreshed = await o.tokenManager.refreshAfter401(usedToken).catch(() => null);
-      if (refreshed?.accessToken && refreshed.accessToken !== usedToken) {
+      const refreshed = await o.tokenManager.refreshAfter401(usedToken).catch(error => {
+        void upstream.body?.cancel().catch(() => {});
+        return accountFailure(error);
+      });
+      if (refreshed?.accessToken && refreshed.accessToken !== usedToken && gatewayOwner(refreshed) === state.owner) {
         await upstream.body?.cancel().catch(() => {});
         upstream = await sendUpstream(refreshed);
+      } else {
+        state.unsafe = true;
+        state.stop = "gateway_auth_forbidden";
       }
     }
     if (state.stop) {

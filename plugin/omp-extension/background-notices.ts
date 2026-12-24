@@ -41,7 +41,7 @@ export function createBackgroundNotices(warn: DiagnosticSink) {
       const fields = diagnosticFields(error);
       warn(`Cicori Coda: ${issue}`, fields);
       if (closed) return;
-      const message = issue === "account-sync" && (fields.kind === "credentials_revoked" || fields.status === 401)
+      const message = issue === "account-sync" && fields.kind === "credentials_revoked"
         ? "expired" : issue;
       if (issues.get(issue) === message) return;
       issues.set(issue, message);

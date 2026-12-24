@@ -4,12 +4,13 @@
 import fs from "node:fs";
 import { createHost, type ChildStatus, type Host, type HostOptions, type HostResponse, type SocketHandlers, type Who } from "../host/index.ts";
 import { createDesktopPluginAdaptor, type DesktopPluginAdaptor } from "../../desktop-plugin-adaptor/index.ts";
-import { createTokenManager, readAccount, TokenRevokedError, type TokenManager } from "../../account.ts";
+import { createTokenManager, readAccount, TokenRevokedError, type Account, type TokenManager } from "../../account.ts";
 import { DeviceRelay, remoteApi, type RelayAccount, type RelayCallbacks } from "./relay.ts";
 import { Sessions, type SessionsStatus } from "./sessions.ts";
 import type { RtcPeerConfig } from "./rtc-peer.ts";
 import { LIVE_PREFIX, LiveRegistry, type LiveTunnel } from "./live.ts";
 import { trafficFor } from "../../desktop/traffic.ts";
+import { candidatesFrom, hasCustomBaseUrl, logicalOrigin } from "../../defaults.ts";
 import { createRouter, type RouterImpl, type SocketInit } from "../../router/index.ts";
 import { DaemonInferChannel, GatewayMuxClient, INFER_CHANNEL_PREFIX, type GatewayStatus, type IpcGatewayCtrl } from "../../gateway/index.ts";
 import { AccountPoller, type AccountFetch, type AccountSnapshot, type AccountTimers } from "./account.ts";
@@ -149,7 +150,7 @@ export class RemoteUnit {
   readonly #deps: UnitDeps;
   readonly #file: RemoteStateFile;
   #cfg: Configure | null = null;
-  #identity: { agentDir: string; site: string; userId?: number; deviceId?: number } | null = null;
+  #identity: { agentDir: string; site: string; userId?: number; deviceId?: number; scope?: string } | null = null;
   #reportsRequireStoredAccount = false;
   #link: Link | null = null;
   #host: Host | null = null;
@@ -215,13 +216,19 @@ export class RemoteUnit {
     const sameSite = prior?.site === site && prior.agentDir === cfg.agentDir;
     const userId = cfg.userId ?? (matchesStored ? stored.userId : undefined);
     const deviceId = cfg.deviceId ?? (matchesStored ? stored.deviceId : undefined);
+    const scope = matchesStored ? stored.scope : undefined;
     const sameIdentity =
       sameSite &&
-      (this.#cfg?.accessToken === cfg.accessToken || (userId !== undefined && prior.userId === userId)
-        || (deviceId !== undefined && prior.deviceId === deviceId)) &&
+      (this.#cfg?.accessToken === cfg.accessToken || (deviceId !== undefined && prior.deviceId === deviceId)) &&
+      (!matchesStored || prior.scope === scope) &&
       (userId === undefined || prior.userId === undefined || prior.userId === userId) &&
       (deviceId === undefined || prior.deviceId === undefined || prior.deviceId === deviceId);
-    this.#identity = { agentDir: cfg.agentDir, site, userId: userId ?? (sameIdentity ? prior.userId : undefined), deviceId: deviceId ?? (sameIdentity ? prior.deviceId : undefined) };
+    this.#identity = {
+      agentDir: cfg.agentDir, site,
+      userId: userId ?? (sameIdentity ? prior.userId : undefined),
+      deviceId: deviceId ?? (sameIdentity ? prior.deviceId : undefined),
+      scope: matchesStored ? scope : sameIdentity ? prior.scope : undefined,
+    };
     this.#reportsRequireStoredAccount = (sameIdentity && this.#reportsRequireStoredAccount) || stored !== null;
     this.#cfg = cfg;
     this.#bench.setDeviceKind(cfg.deviceKind ?? this.#deps.deviceKind);
@@ -233,6 +240,7 @@ export class RemoteUnit {
     if (!sameIdentity) {
       this.#refused = null;
       this.#stopLink();
+      if (prior) this.#stopGateways();
       // New credentials: the old poller's last value and revoked flag belong to the old account.
       this.#stopAccount();
       if (prior) this.#broadcastAccount(null);
@@ -338,8 +346,8 @@ export class RemoteUnit {
 
   gatewayStatus(): { connections: Array<{ key: string } & GatewayStatus> } {
     const connections: Array<{ key: string } & GatewayStatus> = [];
-    for (const [key, gw] of this.#gateways) {
-      connections.push({ key, ...gw.client.status() });
+    for (const gw of this.#gateways.values()) {
+      connections.push({ key: gw.client.connectionId(), ...gw.client.status() });
     }
     return { connections };
   }
@@ -438,10 +446,21 @@ export class RemoteUnit {
     if (!cfg) throw new Error("not_configured");
     const tm = this.#tokenManager();
     const unit = this;
+    const id = this.#identity;
+    const current = (account: Account | null) => {
+      if (!id || !account?.accessToken.startsWith("cgc_") || URL.parse(account.baseUrl)?.origin !== id.site ||
+          (id.deviceId !== undefined && id.deviceId !== account.deviceId) ||
+          (id.userId !== undefined && id.userId !== account.userId) || id.scope !== account.scope ||
+          (!id.deviceId && this.#cfg?.accessToken !== account.accessToken)) return null;
+      return account;
+    };
     return {
       baseUrl: cfg.baseUrl,
       get accessToken() { return unit.#cfg?.accessToken ?? cfg.accessToken; },
-      ...(tm ? { tokenManager: tm } : {}),
+      ...(tm ? { tokenManager: {
+        getAccount: async () => current(await tm.getAccount()),
+        refreshAfter401: async (failed: string) => current(await tm.refreshAfter401(failed)),
+      } } : {}),
     };
   }
 
@@ -678,18 +697,30 @@ export class RemoteUnit {
   }
 
   #gatewayFor(hello: Extract<IpcGatewayCtrl, { type: "ipc_hello" }>): GatewayMuxClient {
-    const key = JSON.stringify({ agentDir: hello.agentDir, upstream: hello.upstream });
+    // Neither a CLI's selected mirror nor an IPC hello is an authority for
+    // device credential destinations. The daemon bootstraps the site itself.
+    // An explicitly injected transport owns its dial destination; it must
+    // not bootstrap the production network. Even then ignore hello.upstream.
+    const transportSite = this.#deps.gatewayWebSocket ? readAccount(hello.agentDir)?.baseUrl : undefined;
+    const upstream = transportSite ? [transportSite] : candidatesFrom();
+    const discoverDomains = !transportSite && !hasCustomBaseUrl();
+    const key = JSON.stringify({ agentDir: hello.agentDir, upstream });
     const existing = this.#gateways.get(key);
     if (existing && existing.client.status().state !== "stopped") return existing.client;
+    // Replacing a MUX for a credential rotation must not select a different node.
+    // After node exhaustion only a new IPC hello may start fresh discovery.
+    const stopped = existing?.client.stopError();
+    const rediscover = stopped && "code" in stopped && stopped.code === "edge_unavailable";
     if (existing) {
       const reason = existing.client.stopError()?.message ?? "gateway_stopped";
       this.#deps.warn?.(`gateway replacement_started conn=${existing.client.connectionId().slice(0, 8)} (${reason})`);
-      existing.router.stop();
+      if (rediscover) existing.router.stop();
       this.#gateways.delete(key);
     }
     const env = { ...process.env, ...(hello.env ?? {}) };
-    const router = createRouter({
-      upstream: hello.upstream,
+    const router = existing && !rediscover ? existing.router : createRouter({
+      upstream,
+      discoverDomains,
       ...(hello.cloudflare ? { cloudflare: hello.cloudflare } : {}),
       ...(hello.dataDir ? { dataDir: hello.dataDir } : {}),
       env,
@@ -700,7 +731,9 @@ export class RemoteUnit {
       env,
     });
     const client = new GatewayMuxClient({
-      upstream: hello.upstream,
+      upstream,
+      site: transportSite ?? logicalOrigin(),
+      gatewayRoutes: router.gatewayRoutes,
       ...(hello.cloudflare ? { cloudflare: hello.cloudflare } : {}),
       ...(hello.dataDir ? { dataDir: hello.dataDir } : {}),
       env,

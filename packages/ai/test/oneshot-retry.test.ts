@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { retryTransientCompletion } from "@oh-my-pi/pi-ai/oneshot-retry";
 import type { AssistantMessage, Usage } from "@oh-my-pi/pi-ai/types";
+import { cgsInference } from "../src/cgs-inference";
 
 /**
  * Defends the contract every oneshot LLM call site now depends on:
@@ -54,6 +55,16 @@ const rateLimited = (): AssistantMessage =>
 const fast = { baseDelayMs: 1, maxAttempts: 3 } as const;
 
 describe("retryTransientCompletion", () => {
+	it("does not start a new one-shot request after a tool event even when the stream throws a transient error", async () => {
+		let calls = 0;
+		await expect(retryTransientCompletion(async () => {
+			calls++;
+			cgsInference.getStore()!.unsafe = true;
+			throw new Error("network error: connection reset");
+		}, { ...fast, provider: "cgs-openai" })).rejects.toThrow("connection reset");
+		expect(calls).toBe(1);
+	});
+
 	it("re-issues an Anthropic 529 error-stop and returns the eventual success", async () => {
 		const results = [overloaded(), overloaded(), message({ stopReason: "stop" })];
 		let calls = 0;
