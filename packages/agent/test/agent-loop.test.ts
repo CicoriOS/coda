@@ -5343,7 +5343,7 @@ describe("agentLoop pre-model-call gate", () => {
 
 	it("balances the synthetic error turn when the gate throws", async () => {
 		const mock = createMockModel({ responses: [{ content: ["should not be reached"] }] });
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		agent.setBeforeModelCall(() => {
 			throw new Error("gate failed");
 		});
@@ -5403,6 +5403,7 @@ describe("agentLoop pre-model-call gate", () => {
 		let toolChoiceCalls = 0;
 		let gateCalls = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () => {
 				toolChoiceCalls++;
@@ -5425,6 +5426,7 @@ describe("agentLoop pre-model-call gate", () => {
 		let gateCalls = 0;
 		let unavailableToolChoices = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () => {
 				toolChoiceCalls++;
@@ -5452,6 +5454,7 @@ describe("agentLoop pre-model-call gate", () => {
 		let toolChoiceCalls = 0;
 		let gateCalls = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () => {
 				toolChoiceCalls++;
@@ -5474,6 +5477,7 @@ describe("agentLoop pre-model-call gate", () => {
 		let toolChoiceCalls = 0;
 		let gateCalls = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () => {
 				toolChoiceCalls++;
@@ -5541,7 +5545,7 @@ describe("agentLoop pre-model-call gate", () => {
 		const mock = createMockModel({ responses: [{ content: ["should not be reached"] }] });
 		const gateEntered = Promise.withResolvers<void>();
 		const gateAborted = Promise.withResolvers<void>();
-		const agent = new Agent({ streamFn: mock.stream });
+		const agent = new Agent({ initialState: { model: mock.model }, streamFn: mock.stream });
 		agent.setBeforeModelCall(async (_context, signal) => {
 			gateEntered.resolve();
 			if (!signal) throw new Error("missing gate abort signal");
@@ -5619,6 +5623,7 @@ describe("agentLoop pre-model-call gate", () => {
 		let toolChoiceCalls = 0;
 		let gateCalls = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () => {
 				toolChoiceCalls++;
@@ -5688,6 +5693,7 @@ describe("agentLoop pre-model-call gate", () => {
 		});
 		let gateCalls = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () =>
 				pending
@@ -5730,6 +5736,7 @@ describe("agentLoop pre-model-call gate", () => {
 		});
 		let gateCalls = 0;
 		const agent = new Agent({
+			initialState: { model: mock.model },
 			streamFn: mock.stream,
 			getToolChoice: () =>
 				pending
