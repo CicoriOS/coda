@@ -6,6 +6,7 @@ import type {
 	Model,
 	ProviderPayload,
 	TextContent,
+	UserContentBlock,
 	ToolResultMessage,
 	ToolResultProviderMetadata,
 	UserMessage,
@@ -134,10 +135,10 @@ function needsImageDrop(state: ImageBudgetState): boolean {
 }
 
 function clampContent(
-	content: readonly (TextContent | ImageContent)[],
+	content: readonly UserContentBlock[],
 	state: ImageBudgetState,
-): (TextContent | ImageContent)[] | undefined {
-	let clamped: (TextContent | ImageContent)[] | undefined;
+): UserContentBlock[] | undefined {
+	let clamped: UserContentBlock[] | undefined;
 	let dropped = 0;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
@@ -210,7 +211,7 @@ function clampToolResultMessage(message: ToolResultMessage, state: ImageBudgetSt
 		// The note's prefix, call id and truncation marker.
 		state.fallbackTextBytes += Buffer.byteLength(JSON.stringify(sent)) + 256;
 	}
-	return { ...message, content, providerMetadata: undefined };
+	return { ...message, content: [...content, ...message.content.filter(part => part.type === "audio")], providerMetadata: undefined };
 }
 
 function clampImages(context: Context, state: ImageBudgetState): Context {
@@ -291,7 +292,7 @@ function newestImageMessages(
  * `stringArguments` (the Responses and Chat Completions wires), each tool call's arguments as the JSON string that
  * wire sends, whose quotes and backslashes the body escapes again. The Anthropic and Gemini wires send an object.
  */
-function measuredContent<T extends { type: string }>(content: readonly T[], stringArguments: boolean): readonly T[] {
+function measuredContent(content: Exclude<Message["content"], string>, stringArguments: boolean): readonly unknown[] {
 	if (!content.some(part => part.type === "image" || (stringArguments && part.type === "toolCall"))) return content;
 	return content.map(part => {
 		if (part.type === "image") return { ...part, data: "" };
@@ -332,7 +333,12 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 				metadata.screenshot.image_url === undefined
 					? metadata.screenshot
 					: { ...metadata.screenshot, image_url: "" };
-			return { ...message, details: undefined, content: [], providerMetadata: { ...metadata, screenshot } };
+			return {
+				...message,
+				details: undefined,
+				content: message.content.filter(part => part.type === "audio"),
+				providerMetadata: { ...metadata, screenshot },
+			};
 		}
 		const content = Array.isArray(message.content)
 			? measuredContent(message.content, stringArguments)
@@ -477,10 +483,10 @@ function inlineImageFromDataUri(imageUrl: unknown): ImageContent | undefined {
 
 /** `undefined` when every image decodes, so callers can keep the original array. */
 async function replaceUnreadableContent(
-	content: readonly (TextContent | ImageContent)[],
+	content: readonly UserContentBlock[],
 	model: Model,
-): Promise<(TextContent | ImageContent)[] | undefined> {
-	let replaced: (TextContent | ImageContent)[] | undefined;
+): Promise<UserContentBlock[] | undefined> {
+	let replaced: UserContentBlock[] | undefined;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
 		if (part.type !== "image" || !sendsInlineImageBytes(part, model)) continue;

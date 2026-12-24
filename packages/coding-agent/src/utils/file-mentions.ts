@@ -8,7 +8,8 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import type { EditStore } from "@oh-my-pi/pi-natives";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
+import { isAudioFile, readLocalAudio } from "./audio-input";
 import { countNewlines, formatAge, formatBytes, isProbablyBinary, readImageMetadata } from "@oh-my-pi/pi-utils";
 import { formatHashlineHeader, formatNumberedLines, splitAddressableFileLines } from "../tools/hashline-format";
 import { normalizeToLF } from "../edit/normalize";
@@ -196,6 +197,7 @@ export function extractFileMentions(text: string): string[] {
  * Returns empty array if no files could be read.
  */
 export interface FileMentionOptions {
+	model?: Model;
 	autoResizeImages?: boolean;
 	useHashLines?: boolean;
 	snapshotStore?: EditStore;
@@ -212,6 +214,7 @@ export async function generateFileMentionMessages(
 	const autoResizeImages = options?.autoResizeImages ?? true;
 
 	const files: FileMentionMessage["files"] = [];
+	let audioBytes = 0;
 
 	for (const filePath of filePaths) {
 		if (options?.signal?.aborted) return [];
@@ -220,6 +223,7 @@ export async function generateFileMentionMessages(
 			continue;
 		}
 		const { resolvedPath, absolutePath } = resolved;
+		let audio = false;
 		try {
 			const stat = await Bun.file(absolutePath).stat();
 			if (stat.isDirectory()) {
@@ -228,6 +232,12 @@ export async function generateFileMentionMessages(
 				continue;
 			}
 
+			if (stat.isFile() && (audio = await isAudioFile(absolutePath))) {
+				const block = await readLocalAudio(absolutePath, stat.size, options?.model, audioBytes);
+				audioBytes += block.data.length;
+				files.push({ path: resolvedPath, content: "", audio: block, byteSize: stat.size });
+				continue;
+			}
 			const imageMetadata = await readImageMetadata(absolutePath);
 			const mimeType = imageMetadata?.mimeType;
 			if (mimeType) {
@@ -355,8 +365,9 @@ export async function generateFileMentionMessages(
 				output = `${formatHashlineHeader(resolvedPath, tag)}\n${formatNumberedLines(body)}${notice}`;
 			}
 			files.push({ path: resolvedPath, content: output, lineCount });
-		} catch {
+		} catch (error) {
 			if (options?.signal?.aborted) return [];
+			if (audio) throw error;
 			// File doesn't exist or isn't readable - skip silently
 		}
 	}

@@ -22,11 +22,11 @@ describe("buildInitialMessage", () => {
 			parsed,
 			stdinContent: "stdin",
 			fileText: "file-",
-			fileImages: images,
+			fileAttachments: images,
 		});
 
 		expect(result.initialMessage).toBe("stdin\nfile-first");
-		expect(result.initialImages).toEqual(images);
+		expect(result.initialAttachments).toEqual(images);
 		expect(parsed.messages).toEqual(["second"]);
 	});
 
@@ -36,7 +36,7 @@ describe("buildInitialMessage", () => {
 		const result = buildInitialMessage({ parsed });
 
 		expect(result.initialMessage).toBeUndefined();
-		expect(result.initialImages).toBeUndefined();
+		expect(result.initialAttachments).toBeUndefined();
 		expect(parsed.messages).toEqual(["first", "second"]);
 	});
 });

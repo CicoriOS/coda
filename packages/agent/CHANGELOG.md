@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Audio blocks in tool results now survive agent-loop processing and history replay.
+
 ### Removed
 
 - Removed account-specific Codex program selection from remote compaction.

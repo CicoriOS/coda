@@ -2651,7 +2651,7 @@ export function convertMessages(
 							type: "text",
 							text,
 						} satisfies ChatCompletionContentPartText);
-					} else if (supportsImages) {
+					} else if (item.type === "image" && supportsImages) {
 						content.push({
 							type: "image_url",
 							image_url: {

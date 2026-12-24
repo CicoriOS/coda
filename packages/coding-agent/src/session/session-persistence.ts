@@ -65,16 +65,19 @@ export function isImageDataPayload(value: unknown): value is { data: string; mim
 }
 
 /**
- * True when an image payload sits in a persistence position whose base64 is
+ * True when a media payload sits in a persistence position whose base64 is
  * externalized to the blob store instead of truncated as a generic string: a
  * `content` image block, an `images[]` entry, or a snapcompact frame under
  * `frames[]`. The eager load path uses the same position check but deliberately
  * leaves snapcompact frames as references for lazy context rebuilding.
  */
-export function isExternalizableImagePosition(
+export function isExternalizableMediaPosition(
 	value: unknown,
 	key: string | undefined,
 ): value is { data: string; mimeType?: string } {
+	if ((key === TEXT_CONTENT_KEY || key === "audio") && isRecord(value) && value.type === "audio") {
+		return typeof value.data === "string";
+	}
 	if (!isImageDataPayload(value)) return false;
 	return (key === TEXT_CONTENT_KEY && isImageBlock(value)) || key === "images" || key === SNAPCOMPACT_FRAMES_KEY;
 }
@@ -83,7 +86,7 @@ function shouldExternalizeImagePayload(
 	value: unknown,
 	key: string | undefined,
 ): value is { data: string; mimeType?: string } {
-	if (!isExternalizableImagePosition(value, key)) return false;
+	if (!isExternalizableMediaPosition(value, key)) return false;
 	if (isBlobRef(value.data) || value.data.length < BLOB_EXTERNALIZE_THRESHOLD) return false;
 	return true;
 }
@@ -250,7 +253,7 @@ function truncateForPersistence(obj: unknown, blobStore: BlobStore, key?: string
 	}
 
 	if (typeof obj === "string") {
-		if (key === "image_url" && isImageDataUrl(obj)) {
+		if ((key === "image_url" && isImageDataUrl(obj)) || (key === "audio_url" && obj.startsWith("data:audio/"))) {
 			return externalizeImageDataUrlSync(blobStore, obj);
 		}
 		if (obj.length > MAX_PERSIST_CHARS) {
@@ -344,6 +347,7 @@ function persistenceNodeNeedsRewrite(obj: unknown, key?: string): boolean {
 		)
 			return true;
 		if (key === "image_url" && isImageDataUrl(obj)) return true;
+		if (key === "audio_url" && obj.startsWith("data:audio/")) return true;
 		return false;
 	}
 	if (Array.isArray(obj)) {

@@ -28,6 +28,7 @@ import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream"
 import type { HarmonyDetection } from "@oh-my-pi/pi-ai/utils/harmony-leak";
 import * as harmonyLeak from "@oh-my-pi/pi-ai/utils/harmony-leak";
 import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
+import { OPUS_A } from "../../ai/test/fixtures/ogg-opus";
 import { createAssistantMessage, createHarmonyMitigationModel, createUserMessage } from "./helpers";
 
 declare module "@oh-my-pi/pi-agent-core/types" {
@@ -77,6 +78,28 @@ function makeEchoTool(executions: string[]) {
 const harmonyMitigationModel = createHarmonyMitigationModel();
 
 describe("agentLoop with AgentMessage", () => {
+	it("passes an audio-only read result to the next model turn, not an empty result", async () => {
+		const audio = { type: "audio", data: OPUS_A, mimeType: "audio/ogg" } as const;
+		const tool: AgentTool = {
+			name: "read", label: "Read", description: "Read file", parameters: type({ path: "string" }),
+			async execute() {
+				return { content: [audio], details: {} };
+			},
+		};
+		const mock = createMockModel({
+			responses: [
+				{ content: [{ type: "toolCall", id: "call_audio", name: "read", arguments: { path: "a.ogg" } }] },
+				{ content: ["done"] },
+			],
+		});
+		const context: AgentContext = { systemPrompt: [], messages: [], tools: [tool] };
+		const config: AgentLoopConfig = { model: mock.model, convertToLlm: identityConverter };
+		await agentLoop([createUserMessage("listen")], context, config, undefined, mock.stream).result();
+		expect(mock.calls[1]?.context.messages.find(m => m.role === "toolResult")).toMatchObject({
+			toolCallId: "call_audio", content: [audio], isError: false,
+		});
+	});
+
 	it("should emit events with AgentMessage types", async () => {
 		const context: AgentContext = {
 			systemPrompt: ["You are helpful."],

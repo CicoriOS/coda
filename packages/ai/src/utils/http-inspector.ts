@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getLogsDir, isBunTestRuntime, isEnoent, isRecord, logger } from "@oh-my-pi/pi-utils";
+import { hasResponsesAudio } from "../audio-input";
 import * as AIError from "../error/flags";
 import { appendRetryAfterHint, errorMessageText, getHeadersFromError } from "./retry-after.js";
 
@@ -45,7 +46,7 @@ export function buildHttp400DumpPayload(
 ): RawHttpRequestDump & { errorResponse: { status: number | undefined; message: string } } {
 	return {
 		...sanitizeDump(dump),
-		errorResponse: { status: AIError.status(error), message },
+		errorResponse: { status: AIError.status(error), message: redactAudioError(message) },
 	};
 }
 
@@ -171,7 +172,11 @@ export async function finalizeErrorMessage(
 		? mergeCapturedBody(errorMessageText(error), captured, capturedErrorResponse?.status)
 		: errorMessageText(error);
 	const message = appendRetryAfterHint(body, capturedErrorResponse?.headers ?? getHeadersFromError(error));
-	return appendRawHttpRequestDumpFor400(message, error, rawRequestDump);
+	return appendRawHttpRequestDumpFor400(redactAudioError(message), error, rawRequestDump);
+}
+
+function redactAudioError(message: string): string {
+	return message.replace(/data:audio\/[^,\s]+,[a-z0-9+/=]*/gi, "[redacted]");
 }
 
 const STATUS_PREFIX_PATTERN = /^\s*\d{3}\s+/;
@@ -264,6 +269,7 @@ export function rewriteClinePassError(errorMessage: string, provider: string): s
 function sanitizeDump(dump: RawHttpRequestDump): RawHttpRequestDump {
 	return {
 		...dump,
+		...(hasResponsesAudio(dump.body) ? { body: "[redacted]" } : {}),
 		url: redactUrlQuery(dump.url),
 		headers: redactHeaders(dump.headers),
 	};
@@ -276,7 +282,7 @@ function sanitizeDump(dump: RawHttpRequestDump): RawHttpRequestDump {
  * matches arbitrary header names, and dumps exist to diagnose the request body,
  * not the query.
  */
-function redactUrlQuery(url: string | undefined): string | undefined {
+export function redactUrlQuery(url: string | undefined): string | undefined {
 	if (!url) return url;
 	try {
 		const parsed = new URL(url);

@@ -42,7 +42,7 @@ import type {
 	Context,
 	DeveloperMessage,
 	FetchImpl,
-	ImageContent,
+	UserContentBlock,
 	Message,
 	Model,
 	ProviderInputTransformation,
@@ -709,7 +709,7 @@ type AnthropicToolResultContent =
  * that signed thinking is bound to.
  */
 function convertContentBlocks(
-	content: (TextContent | ImageContent)[],
+	content: UserContentBlock[],
 	options: { supportsImages: boolean; rejectUnsupportedMedia?: boolean },
 ): AnthropicToolResultContent {
 	const { supportsImages, rejectUnsupportedMedia = false } = options;
@@ -726,6 +726,7 @@ function convertContentBlocks(
 			continue;
 		}
 
+		if (block.type !== "image") throw new AIError.ValidationError("Unsupported media type");
 		if (!supportsImages) {
 			blocks.push({ type: "text", text: NON_VISION_IMAGE_PLACEHOLDER });
 			continue;

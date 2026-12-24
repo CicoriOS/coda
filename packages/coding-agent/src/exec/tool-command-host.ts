@@ -50,7 +50,8 @@ async function renderToolResult(result: AgentToolResult<unknown>): Promise<Shell
 	let images = "";
 	for (const block of result.content) {
 		if (block.type === "text") text = appendLine(text, block.text);
-		else images = appendLine(images, await encodeTerminalImage(block));
+		else if (block.type === "image") images = appendLine(images, await encodeTerminalImage(block));
+		else text = appendLine(text, `[${block.mimeType}]`);
 	}
 	if (result.isError) return { stdout: images, stderr: text, exitCode: 1 };
 	return { stdout: text + images, stderr: "", exitCode: 0 };

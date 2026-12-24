@@ -41,6 +41,7 @@ import { __resetProxyCache } from "@oh-my-pi/pi-ai/utils/proxy";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import * as piUtils from "@oh-my-pi/pi-utils";
+import { OPUS_A } from "../../ai/test/fixtures/ogg-opus";
 
 const { isRecord } = piUtils;
 const TEST_INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
@@ -377,6 +378,24 @@ function toolResultFor(callId: string, custom = false): ToolResultMessage {
 }
 
 describe("buildOpenAiNativeHistory multimodal tool results", () => {
+	test("preserves user and batched tool audio during native compaction", () => {
+		const model = makeOpenAiModel({ provider: "openai-codex", input: ["text", "audio"] });
+		const audio = { type: "audio", mimeType: "audio/ogg", data: OPUS_A } as const;
+		const items = buildOpenAiNativeHistory([
+			{ role: "user", content: [audio], timestamp: 1 },
+			codexAssistant([{ callId: "call_a" }, { callId: "call_b" }], true),
+			{ ...toolResultFor("call_a"), content: [audio] },
+			toolResultFor("call_b"),
+		], model);
+		const wire = { type: "input_audio", audio_url: `data:audio/ogg;base64,${OPUS_A}` };
+		expect(items[0].content).toEqual([wire]);
+		expect(items.slice(-3)).toMatchObject([
+			{ type: "function_call_output", call_id: "call_a", output: expect.stringContaining("audio") },
+			{ type: "function_call_output", call_id: "call_b", output: "result" },
+			{ role: "user", content: [{ type: "input_text", text: expect.stringContaining("call_a") }, wire] },
+		]);
+	});
+
 	test("encodes ReadTool images inside the native function output", () => {
 		const imageData = Buffer.from("read image").toString("base64");
 		const result: ToolResultMessage = {

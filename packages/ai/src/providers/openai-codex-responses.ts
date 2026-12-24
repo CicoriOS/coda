@@ -24,6 +24,7 @@ import {
 	USER_AGENT,
 } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
+import { checkAudioSize, hasResponsesAudio, supportsAudioInput, validateNativeAudio } from "../audio-input";
 import * as AIError from "../error";
 import { edgeEvidence } from "@cgscli/wire";
 import { cgsInference, cgsReplayForbidden } from "../cgs-inference";
@@ -47,6 +48,7 @@ import type {
 	ToolChoice,
 	ToolResultMessage,
 	Usage,
+	UserContentBlock,
 } from "../types";
 import { getPremiumServiceTierRequests, parseServiceTier } from "../types";
 import {
@@ -158,6 +160,7 @@ import {
 	populateResponsesUsageFromResponse,
 	parseAssistantMessagePhase,
 	promoteResponsesToolUseStopReason,
+	ResponsesToolAudioBatch,
 	settleReasoningSummary,
 	type SequentialCutoffSummaryState,
 } from "./openai-shared";
@@ -1394,6 +1397,7 @@ export async function buildTransformedCodexRequestBody(
 	promptCacheKey = getOpenAIPromptCacheKey(options),
 	inputPrefix?: InputItem[],
 ): Promise<RequestBody> {
+	if (inputPrefix) validateNativeAudio(inputPrefix, model);
 	const input = convertMessages(model, context);
 	const params: RequestBody = {
 		model: model.requestModelId ?? model.id,
@@ -1443,6 +1447,9 @@ export async function buildTransformedCodexRequestBody(
 
 	const body = await transformRequestBody(params, model, codexOptions, { developerMessages });
 	applyCodexStableEffort(model, body, options);
+	// A previous_response_id or a MUX delta can hide most of the input. Budget
+	// the entire canonical request, not only the suffix we happen to send.
+	if (hasResponsesAudio(body)) checkAudioSize(Buffer.byteLength(JSON.stringify(body)), model);
 	return body;
 }
 
@@ -1561,6 +1568,10 @@ export async function openCodexCompactionEventStream(
 		transport: CodexTransport;
 	};
 	try {
+		if (Array.isArray(body.input) && hasResponsesAudio(body)) {
+			validateNativeAudio(body.input, model);
+			checkAudioSize(Buffer.byteLength(JSON.stringify(body)), model);
+		}
 		requestContext = createCodexRequestContext(model, toCodexRequestBody(body), options, {
 			isolateCompactionTransport: false,
 		});
@@ -1802,6 +1813,10 @@ async function openCodexWebSocketTransport(
 				? requestContext.transformedBody.input
 				: [...chainCarriedInput, ...(websocketRequest.input ?? [])];
 		}
+		if (websocketRequest.previous_response_id && hasResponsesAudio(requestContext.transformedBody)) {
+			const complete = { ...websocketRequest, input: [...chainCarriedInput, ...(websocketRequest.input ?? [])] };
+			checkAudioSize(Buffer.byteLength(JSON.stringify(complete)), model);
+		}
 		recordCodexTurnRequestDiagnostics(websocketState, websocketRequest, "websocket", canAppendBeforeRequest);
 		const requestBodyForState = cloneJsonTree(requestContext.transformedBody);
 		// `onPayload` may rewrite the outgoing frame (e.g. drop `stream_options` or
@@ -1832,7 +1847,7 @@ async function openCodexWebSocketTransport(
 				retryBudget: CODEX_WEBSOCKET_RETRY_BUDGET,
 			});
 		const eventStream = websocketConnection.streamRequest(
-			{ send: withCodexRoutingFieldsFirst(websocketRequest) },
+			{ send: withCodexRoutingFieldsFirst(websocketRequest), model },
 			timeouts,
 			requestSetup.requestSignal,
 			onSseEvent,
@@ -1892,6 +1907,7 @@ async function openCodexSseTransport(
 		requestContext.rawRequestDump.body = wireBody;
 		return requestSetup.wrapCodexSseStream(
 			await openCodexSseEventStream(
+				model,
 				requestContext.url,
 				requestContext.requestHeaders,
 				requestContext.accountId,
@@ -2388,9 +2404,14 @@ class CodexStreamProcessor {
 			return;
 		}
 		this.#steerConnection = connection;
-		this.#steerPump = new CodexSteerPump(source, connection, messages =>
-			toSteerInputItems(convertMessages(this.model, { messages: [...messages] })),
-		);
+		this.#steerPump = new CodexSteerPump(source, connection, messages => {
+			// response.steer has no complete request to budget. Return the claim to
+			// the queue so the normal turn can validate history and attachments together.
+			if (messages.some(msg => Array.isArray(msg.content) && msg.content.some(part => part.type === "audio"))) {
+				return undefined;
+			}
+			return toSteerInputItems(convertMessages(this.model, { messages: [...messages] }));
+		});
 		this.#steerPump.start(responseId);
 	}
 
@@ -3722,7 +3743,7 @@ interface CodexWebSocketRequestTimeouts {
 
 /** What {@link CodexWebSocketConnection.streamRequest} puts on the wire before reading a response. */
 type CodexWebSocketExchange =
-	| { send: Record<string, unknown> }
+	| { send: Record<string, unknown>; model: Model }
 	/** Read the successor the server creates from accepted steering; nothing is sent. */
 	| { attachSteerIds: readonly string[] };
 
@@ -4034,6 +4055,7 @@ async function getOrCreateCodexWebSocketConnection(
 }
 
 async function openCodexSseEventStream(
+	model: Model<"openai-codex-responses">,
 	url: string,
 	requestHeaders: Record<string, string> | undefined,
 	accountId: string | undefined,
@@ -4100,10 +4122,12 @@ async function openCodexSseEventStream(
 
 	let response: Response;
 	try {
+		const serialized = JSON.stringify(withCodexRoutingFieldsFirst(body));
+		if (hasResponsesAudio(body)) checkAudioSize(Buffer.byteLength(serialized), model);
 		response = await fetchWithRetry(url, {
 			method: "POST",
 			headers,
-			body: JSON.stringify(withCodexRoutingFieldsFirst(body)),
+			body: serialized,
 			signal,
 			prepareInit: () => {
 				// A retried non-2xx attempt leaves its guard armed for the retry-status
@@ -4309,7 +4333,9 @@ function convertMessages(model: Model<"openai-codex-responses">, context: Contex
 	const knownCallIds = new Set<string>();
 	const computerCallIds = new Set<string>();
 
+	const audioBatch = new ResponsesToolAudioBatch();
 	for (const msg of transformedMessages) {
+		if (msg.role !== "toolResult") audioBatch.flush(messages);
 		if (msg.role === "user" || msg.role === "developer") {
 			const providerPayload = (msg as { providerPayload?: AssistantMessage["providerPayload"] }).providerPayload;
 			const historyItems = getOpenAIResponsesHistoryItems(providerPayload, model.provider) as
@@ -4430,7 +4456,7 @@ function convertMessages(model: Model<"openai-codex-responses">, context: Contex
 		if (msg.role === "toolResult") {
 			appendResponsesToolResultMessages(
 				messages,
-				model.supportsComputerUse === true ? msg : unrollCodexComputerToolResult(msg),
+				audioBatch.separate(model.supportsComputerUse === true ? msg : unrollCodexComputerToolResult(msg), model),
 				model,
 				false,
 				model.compat.supportsImageDetailOriginal,
@@ -4444,14 +4470,13 @@ function convertMessages(model: Model<"openai-codex-responses">, context: Contex
 		msgIndex += 1;
 	}
 
+	audioBatch.flush(messages);
 	return messages;
 }
 
 function normalizeInputMessageContent(
 	model: Model<"openai-codex-responses">,
-	content:
-		| string
-		| Array<{ type: "text"; text: string } | { type: "image"; mimeType: string; data: string; url?: string }>,
+	content: string | UserContentBlock[],
 ): ResponseInputContent[] {
 	// gpt-5.x codex rejects reserved Harmony control-token spellings in input
 	// data; escape the transport copy of untrusted user text so ordinary docs or
@@ -4469,6 +4494,7 @@ function normalizeInputMessageContent(
 			model.input.includes("image"),
 			model.compat.supportsImageDetailOriginal,
 			escapeControlTokens,
+			supportsAudioInput(model),
 		) ?? []
 	);
 }

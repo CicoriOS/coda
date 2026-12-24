@@ -30,6 +30,11 @@ import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import * as piUtils from "@oh-my-pi/pi-utils";
+import { OPUS_A, OPUS_B } from "./fixtures/ogg-opus";
+import { buildResponsesInput, convertResponsesInputAudio } from "../src/providers/openai-shared";
+import { buildHttp400DumpPayload } from "../src/utils/http-inspector";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { MAX_AUDIO_REQUEST_BYTES } from "../src/audio-input";
 import { withEnv } from "./helpers";
 
 const { getAgentDir, setAgentDir, TempDir } = piUtils;
@@ -370,6 +375,120 @@ class MockWebSocket {
 }
 
 describe("openai-codex streaming", () => {
+	it("sends identical ordered Ogg Opus inputs on SSE and WS, flushing one user item per tool batch", async () => {
+		const model = createCodexTestModel("https://chatgpt.com/backend-api");
+		model.input = ["text", "image", "audio"];
+		const a = { type: "audio", mimeType: "audio/ogg", data: OPUS_A, sourcePath: "/private/answer.ogg" } as const;
+		const b = { ...a, data: OPUS_B, format: { type: "audio/ogg" } };
+		const image = { type: "image", mimeType: "image/png", data: "aW1n" } as const;
+		const text = { type: "text", text: "compare" } as const;
+		const calls = (...ids: string[]): Context["messages"][number] => ({
+			role: "assistant", api: model.api, provider: model.provider, model: model.id, stopReason: "toolUse", timestamp: 2,
+			content: ids.map(id => ({ type: "toolCall", name: "read", id, arguments: {} })),
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+		});
+		const tool = { role: "toolResult", toolName: "read", isError: false, timestamp: 3 } as const;
+		const context: Context = { messages: [
+			{ role: "user", content: [a, text, image, b], timestamp: 1 },
+			calls("call_a", "call_b"),
+			{ ...tool, toolCallId: "call_a", content: [b] },
+			{ ...tool, toolCallId: "call_b", content: [image, a, text, b] },
+			{ role: "user", content: "again", timestamp: 4 },
+			calls("call_c"),
+			{ ...tool, toolCallId: "call_c", content: [a] },
+		] };
+		const submitted = structuredClone(context);
+		const requests: string[] = [];
+		const traces: string[] = [];
+		class AudioSocket extends MockWebSocket {
+			constructor(url: string, options?: WsOptions) {
+				super(url, options);
+				this.scheduleOpen();
+			}
+			override send(data: string): void {
+				requests.push(data);
+				this.emitCodexResponse({ messageId: "msg_a", responseId: "resp_a", text: "heard" });
+			}
+		}
+		global.WebSocket = AudioSocket as unknown as typeof WebSocket;
+		const providerSessionState = new Map<string, ProviderSessionState>();
+		try {
+			for (const preferWebsockets of [false, true]) {
+				const result = await streamOpenAICodexResponses({ ...model, preferWebsockets }, context, {
+					apiKey: createCodexTestToken(), providerSessionState, sessionId: "audio-contract",
+					onSseEvent: event => traces.push(event.data),
+					fetch: async (_input, init) => {
+						if (preferWebsockets) throw new Error("Unexpected WS fallback");
+						requests.push(decodeCodexRequestBody(init?.body));
+						return new Response(createCompletedCodexSse("heard"), { headers: { "content-type": "text/event-stream" } });
+					},
+				}).result();
+				expect(result.stopReason).toBe("stop");
+			}
+		} finally {
+			for (const state of providerSessionState.values()) state.close();
+		}
+		expect(context).toEqual(submitted);
+		expect(requests).toHaveLength(2);
+		expect(requests.join("")).not.toContain("/private/");
+		expect(traces.join("")).not.toContain("data:audio/");
+		const { input } = JSON.parse(requests[0]);
+		expect(JSON.parse(requests[1])).toMatchObject({ type: "response.create", input });
+		const wireA = { type: "input_audio", audio_url: `data:audio/ogg;base64,${OPUS_A}` };
+		const wireB = { type: "input_audio", audio_url: `data:audio/ogg;base64,${OPUS_B}`, format: { type: "audio/ogg" } };
+		const wireImage = { type: "input_image", image_url: "data:image/png;base64,aW1n", detail: "auto" };
+		const wireText = { type: "input_text", text: "compare" };
+		expect(input[0].content).toEqual([wireA, wireText, wireImage, wireB]);
+		expect(input.slice(3, 5)).toMatchObject([
+			{ type: "function_call_output", call_id: "call_a", output: expect.stringContaining("audio") },
+			{ type: "function_call_output", call_id: "call_b", output: [wireImage, wireText] },
+		]);
+		const note = (id: string) => ({ type: "input_text", text: expect.stringMatching(new RegExp(`read.*${id}`)) });
+		expect(input[5]).toMatchObject({ role: "user", content: [note("call_a"), wireB, note("call_b"), wireA, note("call_b"), wireB] });
+		expect(input[6].content).toEqual([{ type: "input_text", text: "again" }]);
+		expect(input.at(-2)).toMatchObject({ type: "function_call_output", call_id: "call_c" });
+		expect(input.at(-1)).toMatchObject({ role: "user", content: [note("call_c"), wireA] });
+		const shared = buildResponsesInput({ context, model, strictResponsesPairing: true, supportsImageDetailOriginal: true });
+		expect(shared.filter(item => "role" in item && item.role === "user")).toEqual([input[0], input[5], input[6], input.at(-1)]);
+		const dump = buildHttp400DumpPayload({ provider: model.provider, model: model.id, api: model.api, body: { input } },
+			new Error("rejected"), `rejected ${wireA.audio_url}`);
+		expect(JSON.stringify(dump)).not.toContain("data:audio/");
+	});
+
+	it("rejects unsupported, unavailable, corrupt or cumulatively oversized audio before a network request", async () => {
+		const model = createCodexTestModel();
+		const audio = { type: "audio", mimeType: "audio/ogg", data: OPUS_A } as const;
+		const context: Context = { messages: [{ role: "user", content: [audio], timestamp: 0 }] };
+		const build = () => buildTransformedCodexRequestBody(model, context, undefined);
+		await expect(build()).rejects.toThrow(t("coda.audio.unsupported"));
+		model.input = ["text", "audio"];
+		const request = await build();
+		expect(request.input?.[0].content).toEqual([{ type: "input_audio", audio_url: `data:audio/ogg;base64,${OPUS_A}` }]);
+		for (const invalid of [
+			{ ...audio, data: "blob:sha256:missing" },
+			{ ...audio, data: `data:audio/ogg;base64,${OPUS_A}` },
+			{ ...audio, data: OPUS_A.slice(0, -4) },
+			{ ...audio, data: OPUS_A.slice(0, -1) + "A" },
+			{ ...audio, format: { type: "audio/pcm", sampleRate: 24000 } },
+		]) {
+			context.messages = [{ role: "user", content: [invalid], timestamp: 0 }];
+			await expect(build()).rejects.toThrow(t("coda.audio.invalid"));
+		}
+		context.messages = [{ role: "user", content: "resume", timestamp: 0, providerPayload: {
+			type: "openaiResponsesHistory", provider: model.provider,
+			items: [{ role: "user", content: [{ type: "input_audio", audio_url: "blob:sha256:missing" }] }],
+		} }];
+		await expect(build()).rejects.toThrow(t("coda.audio.invalid"));
+		context.messages = [
+			{ role: "user", content: [audio], timestamp: 0 },
+			{ role: "user", content: "字".repeat(Math.floor(MAX_AUDIO_REQUEST_BYTES / 3) - 100), timestamp: 1 },
+		];
+		await expect(build()).rejects.toThrow(t("coda.audio.limit"));
+		expect(convertResponsesInputAudio({ ...audio, mimeType: "audio/pcm", format: { type: "audio/pcm", sampleRate: 24000 } }).format)
+			.toEqual({ type: "audio/pcm", sample_rate: 24000 });
+	});
+
 	it.each(["arguments.done", "output_item.done", "terminal"])(
 		"refuses truncated final JSON via %s",
 		async finalizer => {
@@ -5719,10 +5838,14 @@ describe("openai-codex streaming", () => {
 
 		global.WebSocket = PreviousResponseMissingWebSocket as unknown as typeof WebSocket;
 		const model = createCodexTestModel("https://chatgpt.com/backend-api");
+		model.input = ["text", "audio"];
 		const providerSessionState = new Map<string, ProviderSessionState>();
 		const firstContext: Context = {
 			systemPrompt: ["You are a helpful assistant."],
-			messages: [{ role: "user", content: "First question", timestamp: Date.now() }],
+			messages: [{
+				role: "user", timestamp: Date.now(),
+				content: [{ type: "text", text: "First question" }, { type: "audio", data: OPUS_A, mimeType: "audio/ogg" }],
+			}],
 		};
 		const firstResponse = await streamOpenAICodexResponses(model, firstContext, {
 			fetch: fetchMock as FetchImpl,
@@ -5751,6 +5874,8 @@ describe("openai-codex streaming", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect(sentRequests).toHaveLength(3);
 		expect(sentRequests[2]?.prompt_cache_key).toBe("ws-expired-previous-response-session");
+		const url = `data:audio/ogg;base64,${OPUS_A}`;
+		expect(sentRequests.map(request => JSON.stringify(request.input).split(url).length - 1)).toEqual([1, 0, 1]);
 		const retryInput = sentRequests[2]?.input;
 		expect(Array.isArray(retryInput)).toBe(true);
 		expect(JSON.stringify(retryInput)).toContain("First question");

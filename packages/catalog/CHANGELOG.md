@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Model input capabilities can declare audio independently of images.
+
 ### Removed
 
 - Removed Cursor discovery-based routing and Factory account credit schedules.

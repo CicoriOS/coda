@@ -189,7 +189,7 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 						const text = item.text.toWellFormed();
 						if (text.trim().length === 0) continue;
 						parts.push({ text });
-					} else if (supportsImages) {
+					} else if (item.type === "image" && supportsImages) {
 						parts.push(convertGoogleImagePart(item));
 					} else {
 						omittedImages = true;

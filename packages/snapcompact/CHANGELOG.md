@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Image frame budgets preserve any audio attached to the same message.
+
 ## [19.1.1] - 2026-11-23
 
 ### Fixed

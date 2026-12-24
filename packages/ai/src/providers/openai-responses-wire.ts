@@ -2249,6 +2249,7 @@ export interface ResponseFunctionCallArgumentsDoneEvent {
 export type ResponseFunctionCallOutputItem =
 	| ResponseInputTextContent
 	| ResponseInputImageContent
+	| ResponseInputAudioURL
 	| ResponseInputFileContent;
 /**
  * An array of content outputs (text, image, file) for the function tool call.
@@ -2807,7 +2808,13 @@ export declare namespace ResponseInputAudio {
 /**
  * A text input to the model.
  */
-export type ResponseInputContent = ResponseInputText | ResponseInputImage | ResponseInputFile;
+export interface ResponseInputAudioURL {
+	type: "input_audio";
+	audio_url: string;
+	format?: { type: "audio/pcm"; sample_rate: number } | { type: string };
+}
+
+export type ResponseInputContent = ResponseInputText | ResponseInputImage | ResponseInputFile | ResponseInputAudioURL;
 /**
  * A file input to the model.
  */

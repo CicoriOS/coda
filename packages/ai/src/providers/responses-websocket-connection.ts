@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
-import type { RawSseEvent } from "../types";
+import { checkAudioSize, hasResponsesAudio } from "../audio-input";
+import type { Model, RawSseEvent } from "../types";
 import { createRequestDebugSession, isRequestDebugEnabled, type RequestDebugResponseLog } from "../utils/request-debug";
 import { notifyRawSseEvent } from "../utils/sse-debug";
 import {
@@ -46,7 +47,7 @@ export interface ResponsesWebSocketTimeouts {
 	idleTimeoutMs?: number;
 }
 
-export type ResponsesWebSocketExchange = { send: Record<string, unknown> } | { receive: true };
+export type ResponsesWebSocketExchange = { send: Record<string, unknown>; model?: Model } | { receive: true };
 
 export interface ResponsesWebSocketControlFrames {
 	consume(frame: Record<string, unknown>): boolean | Error;
@@ -424,7 +425,7 @@ export class ResponsesWebSocketConnection {
 				this.#debugResponseLog = debugSession
 					? await debugSession.openResponseLog("WebSocket 101 Switching Protocols", this.#handshakeHeaders)
 					: undefined;
-				this.sendControl(exchange.send);
+				this.sendControl(exchange.send, exchange.model);
 			}
 			let sawFirstEvent = false;
 			let lastProgressAt = Date.now();
@@ -509,9 +510,11 @@ export class ResponsesWebSocketConnection {
 		}
 	}
 
-	sendControl(frame: Record<string, unknown>): void {
+	sendControl(frame: Record<string, unknown>, model?: Model): void {
 		const payload = JSON.stringify(frame);
-		notifyFrame(this.#streamObserver, frame, payload, "→");
+		const audio = hasResponsesAudio(frame);
+		if (audio) checkAudioSize(Buffer.byteLength(payload), model);
+		notifyFrame(this.#streamObserver, frame, audio ? "[redacted]" : payload, "→");
 		const socket = this.#socket;
 		if (!socket || socket.readyState !== WebSocket.OPEN || this.#closedError) {
 			throw new ResponsesWebSocketTransportError("unavailable", "stream", "websocket connection is unavailable", {

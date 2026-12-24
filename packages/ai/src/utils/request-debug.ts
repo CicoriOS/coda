@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import * as fs from "node:fs/promises";
-import { redactHeaders } from "./http-inspector";
+import { hasResponsesAudio } from "../audio-input";
+import { redactHeaders, redactUrlQuery } from "./http-inspector";
 import { decodeRequestBodyBytes } from "./request-body";
 
 const REQUEST_DEBUG_ENV = "PI_REQ_DEBUG";
@@ -57,16 +58,17 @@ export function isRequestDebugEnabled(): boolean {
 
 export async function createRequestDebugSession(payload: RequestDebugPayload): Promise<RequestDebugSession> {
 	const { id, requestPath, responsePath, handle, overwrite } = await reserveRequestDebugFile();
+	const audio = hasResponsesAudio(payload.body) || payload.bodyText?.includes("data:audio/") === true;
 	const requestDump: Record<string, unknown> = {
 		id,
 		protocol: payload.protocol ?? "http",
 		method: payload.method,
-		url: payload.url,
+		url: redactUrlQuery(payload.url),
 	};
 	const headers = redactHeaders(headersToRecord(payload.headers));
 	if (headers) requestDump.headers = headers;
-	if (payload.body !== undefined) requestDump.body = payload.body;
-	if (payload.bodyText !== undefined) requestDump.bodyText = payload.bodyText;
+	if (payload.body !== undefined) requestDump.body = audio ? "[redacted]" : payload.body;
+	if (payload.bodyText !== undefined) requestDump.bodyText = audio ? "[redacted]" : payload.bodyText;
 	if (payload.bodyBase64 !== undefined) requestDump.bodyBase64 = payload.bodyBase64;
 	if (payload.bodyUnavailable !== undefined) requestDump.bodyUnavailable = payload.bodyUnavailable;
 
@@ -76,7 +78,7 @@ export async function createRequestDebugSession(payload: RequestDebugPayload): P
 		await handle.close();
 	}
 
-	return new FileRequestDebugSession(id, requestPath, responsePath, overwrite);
+	return new FileRequestDebugSession(id, requestPath, responsePath, overwrite, audio);
 }
 
 /**
@@ -103,24 +105,32 @@ class FileRequestDebugSession implements RequestDebugSession {
 	readonly requestPath: string;
 	readonly responsePath: string;
 	readonly #overwriteResponseLog: boolean;
+	readonly #audio: boolean;
 
-	constructor(id: number, requestPath: string, responsePath: string, overwriteResponseLog: boolean) {
+	constructor(id: number, requestPath: string, responsePath: string, overwriteResponseLog: boolean, audio: boolean) {
 		this.id = id;
 		this.requestPath = requestPath;
 		this.responsePath = responsePath;
 		this.#overwriteResponseLog = overwriteResponseLog;
+		this.#audio = audio;
 	}
 
 	async openResponseLog(statusLine: string, headers?: RequestDebugHeaders): Promise<RequestDebugResponseLog> {
 		const handle = await fs.open(this.responsePath, this.#overwriteResponseLog ? "w" : "wx");
 		const headerBlock = formatResponseHeaderBlock(statusLine, headers);
 		await handle.write(textEncoder.encode(headerBlock));
+		// An upstream error may echo the request, split across arbitrary chunks.
+		if (this.#audio) {
+			await handle.write("[redacted]");
+			await handle.close();
+			return new FileRequestDebugResponseLog(undefined);
+		}
 		return new FileRequestDebugResponseLog(handle);
 	}
 
 	async wrapResponse(response: Response): Promise<Response> {
 		const log = await this.openResponseLog(`HTTP ${response.status} ${response.statusText}`.trim(), response.headers);
-		if (!response.body) {
+		if (this.#audio || !response.body) {
 			await log.close();
 			return response;
 		}
@@ -166,7 +176,7 @@ class FileRequestDebugResponseLog implements RequestDebugResponseLog {
 	#pending: Promise<void> = Promise.resolve();
 	#closed: Promise<void> | undefined;
 
-	constructor(handle: fs.FileHandle) {
+	constructor(handle: fs.FileHandle | undefined) {
 		this.#handle = handle;
 	}
 

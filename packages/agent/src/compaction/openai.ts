@@ -15,6 +15,7 @@
  *   with `{ summary, shortSummary? }`.
  */
 
+import { checkAudioSize, hasResponsesAudio, supportsAudioInput, validateNativeAudio } from "@oh-my-pi/pi-ai";
 import { attach, create, Flag, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import { getCodexAttestationHeader } from "@oh-my-pi/pi-ai/providers/openai-codex-attestation";
 import { createOpenAICodexCompactionRequestContext } from "@oh-my-pi/pi-ai/providers/openai-codex-compaction";
@@ -25,10 +26,12 @@ import {
 } from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
 import { createOpenAICodexCompatibilityMetadata, resolveCodexResponsesUrl } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import {
+	convertResponsesInputContent,
 	encodeResponsesToolResultOutput,
 	getOpenAIPromptCacheKey,
 	hoistInterleavedResponsesToolBatchMessages,
 	parseTextSignature,
+	ResponsesToolAudioBatch,
 } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import type {
@@ -121,6 +124,9 @@ function collectRemoteCompactionEstimate(value: unknown, tokenizer: Tokenizer, p
 	}
 
 	const record = value as Record<string, unknown>;
+	// The bytes of a data URL are not text tokens. The serialized body limit
+	// applies independently of the compaction context-window estimate.
+	if (record.type === "input_audio") return;
 	if (record.type === "input_image") {
 		let cached = remoteImageTokenCache.get(record);
 		if (cached?.billingKey !== tokenizer.frameBillingKey) {
@@ -230,6 +236,7 @@ function probeRemoteCompactionInputBudget(
 
 function rewriteToolOutputForContextWindow(item: Record<string, unknown>): Record<string, unknown> | undefined {
 	if (item.type === "function_call_output" || item.type === "custom_tool_call_output") {
+		if (Array.isArray(item.output) && item.output.some(part => part?.type === "input_audio")) return undefined;
 		return { ...item, output: CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE };
 	}
 	if (item.type === "tool_search_output") {
@@ -566,6 +573,8 @@ export function buildOpenAiNativeHistory(
 		? adaptComputerHistoryForCompaction([...previousReplacementHistory], model.supportsComputerUse === true)
 		: [];
 	const transformedMessages = transformMessages(messages, model, id => normalizeOpenAiCompactionToolCallId(id));
+	if (previousReplacementHistory) validateNativeAudio(previousReplacementHistory, model);
+	const audioBatch = new ResponsesToolAudioBatch();
 
 	let msgIndex = 0;
 	const knownCallIds = new Set<string>();
@@ -574,6 +583,7 @@ export function buildOpenAiNativeHistory(
 	const demotedComputerCallIds = new Set<string>();
 	addOpenAiCallIds(input, knownCallIds, customCallIds, computerCallIds);
 	for (const message of transformedMessages) {
+		if (message.role !== "toolResult") audioBatch.flush(input);
 		if (message.role === "user" || message.role === "developer") {
 			const providerPayload = (message as { providerPayload?: AssistantMessage["providerPayload"] }).providerPayload;
 			const rawHistoryItems = getOpenAIResponsesHistoryItems(providerPayload, model.provider);
@@ -595,6 +605,14 @@ export function buildOpenAiNativeHistory(
 				continue;
 			}
 
+			if (Array.isArray(message.content) && message.content.some(block => block.type === "audio")) {
+				const content = convertResponsesInputContent(
+					message.content, model.input.includes("image"), supportsImageDetailOriginal, false, supportsAudioInput(model),
+				);
+				input.push({ type: "message", role: message.role, content });
+				msgIndex++;
+				continue;
+			}
 			const contentBlocks: Array<Record<string, unknown>> = [];
 			if (typeof message.content === "string") {
 				if (message.content.trim().length > 0) {
@@ -752,7 +770,9 @@ export function buildOpenAiNativeHistory(
 
 		if (message.role === "toolResult") {
 			const normalized = normalizeResponsesToolCallId(message.toolCallId);
-			const { output, outputText } = encodeResponsesToolResultOutput(message, model, supportsImageDetailOriginal);
+			const { output, outputText } = encodeResponsesToolResultOutput(
+				audioBatch.separate(message, model), model, supportsImageDetailOriginal,
+			);
 			if (demotedComputerCallIds.has(normalized.callId)) {
 				const resultItem =
 					message.providerMetadata?.type === "computer"
@@ -809,6 +829,7 @@ export function buildOpenAiNativeHistory(
 		msgIndex++;
 	}
 
+	audioBatch.flush(input);
 	for (let index = 0; index < input.length; index++) {
 		input[index] = stripOpenAIResponsesInternalMetadataForReplay(input[index]!);
 	}
@@ -842,6 +863,7 @@ export async function requestOpenAiRemoteCompaction(
 	const fetchImpl: FetchImpl = opts?.fetch ?? fetch;
 	const endpoint = `${resolveCodexResponsesUrl(model.baseUrl)}/compact`;
 	const requestModel = resolveOpenAiCompactModel(model);
+	validateNativeAudio(compactInput, model);
 	const trimmed = trimRemoteCompactionInputToContextWindow(
 		compactInput,
 		new Tokenizer(model),
@@ -916,10 +938,13 @@ export async function requestOpenAiRemoteCompaction(
 		request.include = Array.from(new Set([...(request.include ?? []), "reasoning.encrypted_content"]));
 	}
 
+	const serialized = stringifyJson(withCodexRoutingFieldsFirst(request));
+	const audio = hasResponsesAudio(request);
+	if (audio && serialized !== undefined) checkAudioSize(Buffer.byteLength(serialized), model);
 	const response = await fetchImpl(endpoint, {
 		method: "POST",
 		headers,
-		body: stringifyJson(withCodexRoutingFieldsFirst(request)),
+		body: serialized,
 		signal: ptree.combineSignals(signal, opts?.timeoutMs ?? REMOTE_COMPACTION_TIMEOUT_MS),
 	});
 
@@ -929,7 +954,7 @@ export async function requestOpenAiRemoteCompaction(
 			endpoint,
 			status: response.status,
 			statusText: response.statusText,
-			errorText: cause.captured.bodyText ?? "",
+			errorText: audio ? "[redacted]" : cause.captured.bodyText ?? "",
 		});
 		throw new ProviderHttpError(
 			`Remote compaction failed (${response.status} ${response.statusText})`,

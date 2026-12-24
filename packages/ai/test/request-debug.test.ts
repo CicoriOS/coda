@@ -92,6 +92,22 @@ async function findDebugFiles(): Promise<{ requestPath: string; responsePath: st
 }
 
 describe("PI_REQ_DEBUG request/response recording", () => {
+	it("keeps audio and echoed input out of diagnostics without changing the HTTP response", async () => {
+		Bun.env.PI_REQ_DEBUG = "1";
+		const url = "data:audio/ogg;base64,cHJpdmF0ZQ==";
+		const body = JSON.stringify({ input: [{ role: "user", content: [{ type: "input_audio", audio_url: url }] }] });
+		const wrapped = transportFetch(debugModel(), async () => new Response(body, { status: 400 }));
+		const response = await wrapped("https://provider.test/v1/responses?key=private", {
+			method: "POST", headers: { "content-type": "application/json" }, body,
+		});
+		expect(await response.text()).toBe(body);
+		const { requestPath, responsePath } = await findDebugFiles();
+		const diagnostic = (await Bun.file(requestPath).text()) + (await Bun.file(responsePath).text());
+		expect(diagnostic).not.toContain("data:audio");
+		expect(diagnostic).not.toContain("cHJpdmF0ZQ");
+		expect(diagnostic).not.toContain("key=private");
+	});
+
 	it("writes nothing when the flag is disabled", async () => {
 		delete Bun.env.PI_REQ_DEBUG;
 		const fetchImpl: FetchImpl = async () => new Response("ok");

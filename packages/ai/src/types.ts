@@ -1019,9 +1019,21 @@ export interface ProviderInputTransformation {
 	[key: string]: unknown;
 }
 
+export interface AudioContent {
+	type: "audio";
+	/** Raw audio bytes in Base64, without a data URL prefix. */
+	data: string;
+	mimeType: string;
+	format?: { type: string; sampleRate?: number };
+	/** Local provenance only; never used as a URL on the wire. */
+	sourcePath?: string;
+}
+
+export type UserContentBlock = TextContent | ImageContent | AudioContent;
+
 export interface UserMessage {
 	role: "user";
-	content: string | (TextContent | ImageContent)[];
+	content: string | UserContentBlock[];
 	/** Original sender and body of a parent-agent IRC steer, for transcript presentation only. */
 	parentIrc?: { from: string; body: string };
 	/** True if the message was injected by the system (e.g., auto-continue). */
@@ -1041,7 +1053,7 @@ export interface UserMessage {
 
 export interface DeveloperMessage {
 	role: "developer";
-	content: string | (TextContent | ImageContent)[];
+	content: string | UserContentBlock[];
 	/** Who initiated this message for billing/attribution semantics. */
 	attribution?: MessageAttribution;
 	/** True if the message was injected by the system (e.g., auto-continue) and initiates a fresh run rather than continuing the current one. */
@@ -1207,7 +1219,7 @@ export interface ToolResultMessage<TDetails = unknown> {
 	role: "toolResult";
 	toolCallId: string;
 	toolName: string;
-	content: (TextContent | ImageContent)[]; // Supports text and images
+	content: UserContentBlock[];
 	details?: TDetails;
 	isError: boolean;
 	/** Who initiated this message for billing/attribution semantics. */

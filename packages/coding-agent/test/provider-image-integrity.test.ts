@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import type {
 	Context,
 	ImageContent,
+	UserContentBlock,
 	Message,
 	Model,
 	ProviderPayload,
@@ -118,7 +119,7 @@ function nativeTextOf(part: unknown): string {
 	return part.text;
 }
 
-function textOf(part: TextContent | ImageContent | undefined): string {
+function textOf(part: UserContentBlock | undefined): string {
 	if (part?.type !== "text") throw new Error(`expected a text block, got ${part?.type}`);
 	return part.text;
 }

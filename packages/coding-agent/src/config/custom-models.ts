@@ -38,7 +38,9 @@ export function buildRegisteredModel(
 		),
 		isOAuth: api === "anthropic-messages" ? true : undefined,
 	} as ModelSpec<Api>);
-	// Wire rules can shape requests but cannot replace manifest prices or limits.
+	// Wire rules can shape requests but cannot replace Chorus's declared
+	// modalities, even when a same-named upstream model has different inputs.
+	if (provider.startsWith("cgs-")) built.input = model.input ?? ["text"];
 	built.cost = { ...model.cost };
 	built.contextWindow = model.contextWindow;
 	built.maxTokens = model.maxTokens;

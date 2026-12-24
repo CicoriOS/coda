@@ -24,7 +24,7 @@ import {
 import { buildSessionContext } from "./session-context";
 import type { FileEntry, RawFileEntry, SessionEntry, SessionHeader } from "./session-entries";
 import { migrateToCurrentVersion } from "./session-migrations";
-import { isExternalizableImagePosition, isPersistenceTruncatedString } from "./session-persistence";
+import { isExternalizableMediaPosition, isPersistenceTruncatedString } from "./session-persistence";
 import { FileSessionStorage, type SessionStorage } from "./session-storage";
 import { enotdir } from "./session-storage-errors";
 import { SESSION_HEADER_READ_LIMIT, sessionHeaderIdFromPrefix } from "./session-header-id";
@@ -602,7 +602,7 @@ interface BlobRefSite {
  * Snapcompact frames stay as references until context rebuilding selects them.
  */
 function collectBlobRefSites(value: unknown, sites: BlobRefSite[], key?: string): void {
-	if (key !== "frames" && isExternalizableImagePosition(value, key) && isBlobRef(value.data)) {
+	if (key !== "frames" && isExternalizableMediaPosition(value, key) && isBlobRef(value.data)) {
 		sites.push({ holder: value, key: "data", ref: value.data, asDataUrl: false });
 		return;
 	}
@@ -620,6 +620,9 @@ function collectBlobRefSites(value: unknown, sites: BlobRefSite[], key?: string)
 
 	if (hasImageUrl(value) && isBlobRef(value.image_url)) {
 		sites.push({ holder, key: "image_url", ref: value.image_url, asDataUrl: true });
+	}
+	if (holder.type === "input_audio" && typeof holder.audio_url === "string" && isBlobRef(holder.audio_url)) {
+		sites.push({ holder, key: "audio_url", ref: holder.audio_url, asDataUrl: true });
 	}
 
 	for (const childKey in holder) collectBlobRefSites(holder[childKey], sites, childKey);

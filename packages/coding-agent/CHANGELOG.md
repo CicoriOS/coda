@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Attach local Ogg Opus files with `@file` or `read` on audio-capable Responses models. Unsupported, damaged and oversized audio is rejected before submission.
+
 ### Changed
 
 - Chorus inference and Relay now select Edge endpoints independently. Inference reuses confirmed request snapshots per agent and resumes responses without resubmitting uncertain work.

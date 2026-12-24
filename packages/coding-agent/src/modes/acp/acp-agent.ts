@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { AgentBusyError, type AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
 import { getAgentDir, getBlobsDir, isEnoent, logger, type postmortem, VERSION } from "@oh-my-pi/pi-utils";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
 import {
 	type Agent,
 	type AgentSideConnection,
@@ -2342,8 +2343,8 @@ export class AcpAgent implements Agent {
 					textParts.push(block.title ?? block.name ?? block.uri);
 					break;
 				case "audio":
-					textParts.push("[audio omitted]");
-					break;
+					// ACP does not advertise audio. Never turn unexpected media into a text-only prompt.
+					throw RequestError.invalidParams({ type: block.type }, t("coda.audio.unsupported"));
 			}
 		}
 		return {

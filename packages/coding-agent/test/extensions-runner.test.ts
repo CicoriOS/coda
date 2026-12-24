@@ -9,7 +9,7 @@ import { Type } from "@oh-my-pi/omptype/typebox";
 import type { AgentMessage, AgentTool, AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
 import type { MessageCreateParams } from "@oh-my-pi/pi-ai/providers/anthropic-wire";
-import type { ImageContent, TextContent, TSchema } from "@oh-my-pi/pi-ai";
+import type { ImageContent, UserContentBlock, TSchema } from "@oh-my-pi/pi-ai";
 import {
 	isPerCallContextMessage,
 	kCursorExecResolved,
@@ -1735,7 +1735,7 @@ describe("ExtensionRunner", () => {
 			}),
 		};
 
-		const firstText = (result: { content: readonly (TextContent | ImageContent)[] }): string | undefined => {
+		const firstText = (result: { content: readonly UserContentBlock[] }): string | undefined => {
 			const block = result.content[0];
 			return block?.type === "text" ? block.text : undefined;
 		};

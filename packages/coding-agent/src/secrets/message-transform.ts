@@ -4,6 +4,7 @@ import type {
 	AssistantMessage,
 	Context,
 	ImageContent,
+	UserContentBlock,
 	Message,
 	ProviderPayload,
 	TextContent,
@@ -510,11 +511,11 @@ type UserFacingMessage = Extract<Message, { role: "user" | "developer" | "toolRe
 /** Obfuscate `text` blocks of a content array; image and other blocks pass through. */
 function obfuscateTextBlocks(
 	obfuscator: SecretObfuscator,
-	content: (TextContent | ImageContent)[],
+	content: UserContentBlock[],
 	sharedRegexSecretValues?: ReadonlySet<string>,
-): (TextContent | ImageContent)[] {
+): UserContentBlock[] {
 	let changed = false;
-	const result = content.map((block): TextContent | ImageContent => {
+	const result = content.map((block): UserContentBlock => {
 		if (block.type !== "text") return block;
 		const text = obfuscator.obfuscate(block.text, sharedRegexSecretValues);
 		if (text === block.text) return block;

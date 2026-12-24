@@ -6,6 +6,10 @@ type RawSseObserver = (event: RawSseEvent) => void;
 export function notifyRawSseEvent(observer: RawSseObserver | undefined, event: ServerSentEvent | RawSseEvent): void {
 	if (!observer) return;
 	try {
+		if (event.data.includes("data:audio/")) {
+			observer({ event: event.event, data: "[redacted]", raw: ["data: [redacted]"] });
+			return;
+		}
 		// Pass the event through without cloning `raw`. The only wired observer
 		// (`RawSseDebugBuffer.recordEvent`) treats `raw` as owned and never
 		// mutates it; new observers must adhere to the same contract.

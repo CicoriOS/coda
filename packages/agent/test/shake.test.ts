@@ -10,6 +10,7 @@ import {
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, ImageContent, TextContent, ToolCall, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { convertMessageToLlm } from "../src/compaction/messages";
+import { OPUS_A } from "../../ai/test/fixtures/ogg-opus";
 
 const tokenizer = new Tokenizer();
 
@@ -108,6 +109,12 @@ describe("collectShakeRegions — tool results", () => {
 		const entry = messageEntry(toolResultMessage("skill", "y".repeat(800)));
 		const regions = collectShakeRegions([entry], tokenizer, cfg({ protectedTools: ["skill"] }));
 		expect(regions).toHaveLength(0);
+	});
+
+	test("does not elide audio with a mixed tool result's prose", () => {
+		const result = toolResultMessage("read", "word ".repeat(400));
+		result.content.push({ type: "audio", mimeType: "audio/ogg", data: OPUS_A });
+		expect(collectShakeRegions([messageEntry(result)], tokenizer, cfg())).toHaveLength(0);
 	});
 
 	test("never collects already-pruned tool results", () => {

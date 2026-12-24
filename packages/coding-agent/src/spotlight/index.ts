@@ -9,7 +9,7 @@
  * plain result for the call, and the trace (`holdout: true`) records the would-be cut.
  */
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
+import type { UserContentBlock } from "@oh-my-pi/pi-ai";
 import {
 	encodeHeat,
 	keptRanges,
@@ -447,7 +447,7 @@ async function plainResult<TDetails>(
 
 /** `result` with its text blocks replaced by one block of `text`, its other blocks after it. */
 function withShapedText<TDetails>(result: AgentToolResult<TDetails>, text: string): AgentToolResult<TDetails> {
-	const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
+	const content: UserContentBlock[] = [{ type: "text", text }];
 	for (const block of result.content) {
 		if (block.type !== "text") content.push(block);
 	}
@@ -526,8 +526,8 @@ export async function shapeCalledTool(session: ToolSession, call: CalledToolResu
 }
 
 /** `content` with its text blocks replaced by one block of `text`, where the first was; other blocks stay in order. */
-function withText(content: readonly (TextContent | ImageContent)[], text: string): (TextContent | ImageContent)[] {
-	const out: (TextContent | ImageContent)[] = [];
+function withText(content: readonly UserContentBlock[], text: string): UserContentBlock[] {
+	const out: UserContentBlock[] = [];
 	let placed = false;
 	for (const block of content) {
 		if (block.type !== "text") out.push(block);

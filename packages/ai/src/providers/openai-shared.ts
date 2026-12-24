@@ -24,11 +24,14 @@ import {
 	parseStreamingJsonThrottled,
 	stringifyJson,
 } from "@oh-my-pi/pi-utils";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { supportsAudioInput, validateAudioInput } from "../audio-input";
 import * as AIError from "../error";
 import { parseToolCallArguments, replayableToolCallArguments } from "../utils/tool-call-arguments";
 import {
 	type Api,
 	type AssistantMessage,
+	type AudioContent,
 	type CacheRetention,
 	type ComputerAction,
 	type ComputerToolCallMetadata,
@@ -49,6 +52,7 @@ import {
 	type ToolCall,
 	type ToolResultMessage,
 	type Usage,
+	type UserContentBlock,
 } from "../types";
 import { mergeHeaders } from "./anthropic-headers";
 
@@ -96,6 +100,7 @@ import type {
 	ResponseCustomToolCall,
 	ResponseFunctionToolCall,
 	ResponseInput,
+	ResponseInputAudioURL,
 	ResponseInputContent,
 	ResponseInputImage,
 	ResponseInputItem,
@@ -1664,11 +1669,60 @@ function convertResponsesInputImage(image: ImageContent, supportsImageDetailOrig
 	};
 }
 
+/** Map the Responses format descriptor separately from file format admission. */
+export function convertResponsesInputAudio(item: AudioContent): ResponseInputAudioURL {
+	const audio_url = `data:${item.mimeType};base64,${item.data}`;
+	if (!item.format) return { type: "input_audio", audio_url };
+	const format = item.format.type === "audio/pcm"
+		? { type: "audio/pcm" as const, sample_rate: item.format.sampleRate ?? 16_000 }
+		: { type: item.format.type };
+	return { type: "input_audio", audio_url, format };
+}
+
+function encodeAudio(item: AudioContent, supported: boolean): ResponseInputAudioURL {
+	if (!supported) throw new Error(t("coda.audio.unsupported"));
+	validateAudioInput(item);
+	return convertResponsesInputAudio(item);
+}
+
+/** Only the wire sees this extra user item. Never split a run of tool outputs. */
+export class ResponsesToolAudioBatch {
+	#media?: ResponseInputContent[];
+
+	separate(result: ToolResultMessage, model: Model): ToolResultMessage {
+		if (!result.content.some(part => part.type === "audio")) return result;
+		const content: (TextContent | ImageContent)[] = [];
+		const callId = normalizeResponsesToolCallId(result.toolCallId).callId;
+		const tool = result.toolName.replace(/[^A-Za-z0-9_.-]/g, "_") || "tool";
+		let ordinal = 0;
+		for (const part of result.content) {
+			if (part.type !== "audio") {
+				content.push(part);
+				continue;
+			}
+			const audio = encodeAudio(part, supportsAudioInput(model));
+			(this.#media ??= []).push(
+				{ type: "input_text", text: `[${tool} result; call_id=${callId}; audio=${++ordinal}]` },
+				audio,
+			);
+		}
+		if (!content.length) content.push({ type: "text", text: "(audio attached in following user message)" });
+		return { ...result, content };
+	}
+
+	flush(messages: ResponseInput | Record<string, unknown>[]): void {
+		if (!this.#media) return;
+		messages.push({ role: "user", content: this.#media });
+		this.#media = undefined;
+	}
+}
+
 export function convertResponsesInputContent(
-	content: string | Array<TextContent | ImageContent>,
+	content: string | UserContentBlock[],
 	supportsImages: boolean,
 	supportsImageDetailOriginal: boolean,
 	escapeControlTokens = false,
+	supportsAudio = false,
 ): ResponseInputContent[] | undefined {
 	if (typeof content === "string") {
 		if (content.trim().length === 0) return undefined;
@@ -1681,8 +1735,24 @@ export function convertResponsesInputContent(
 		];
 	}
 
-	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
 	const normalizedContent: ResponseInputContent[] = [];
+	// Preserve the existing text-then-images encoding and cache key unless
+	// the message actually contains audio, where interleaving is significant.
+	if (content.some(item => item.type === "audio")) {
+		for (const item of content) {
+			if (item.type === "audio") normalizedContent.push(encodeAudio(item, supportsAudio));
+			else if (item.type === "image") {
+				normalizedContent.push(supportsImages
+					? convertResponsesInputImage(item, supportsImageDetailOriginal)
+					: { type: "input_text", text: NON_VISION_IMAGE_PLACEHOLDER });
+			} else if (item.text.trim()) {
+				const text = item.text.toWellFormed();
+				normalizedContent.push({ type: "input_text", text: escapeControlTokens ? escapeHarmonyControlTokens(text) : text });
+			}
+		}
+		return normalizedContent;
+	}
+	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
 	for (const item of textBlocks) {
 		const raw = item.text.toWellFormed();
 		const text = escapeControlTokens ? escapeHarmonyControlTokens(raw) : raw;
@@ -2105,8 +2175,10 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 	const escapeControlTokens = isHarmonyDialectModel(options.model);
 
 	let msgIndex = 0;
+	const audioBatch = new ResponsesToolAudioBatch();
 	for (let position = 0; position < transformedMessages.length; position++) {
 		const msg = transformedMessages[position];
+		if (msg.role !== "toolResult") audioBatch.flush(messages);
 		const dropEncryptedReasoning = position < encryptedReasoningFloor;
 		if (msg.role === "user" || msg.role === "developer") {
 			const providerPayload = (msg as { providerPayload?: AssistantMessage["providerPayload"] }).providerPayload;
@@ -2144,6 +2216,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 				options.model.input.includes("image"),
 				supportsImageDetailOriginal,
 				escapeControlTokens,
+				supportsAudioInput(options.model),
 			);
 			if (!content) continue;
 			const developerText =
@@ -2285,7 +2358,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 		} else if (msg.role === "toolResult") {
 			appendResponsesToolResultMessages(
 				messages,
-				msg,
+				audioBatch.separate(msg, options.model),
 				options.model,
 				options.strictResponsesPairing,
 				supportsImageDetailOriginal,
@@ -2297,6 +2370,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 		}
 		msgIndex++;
 	}
+	audioBatch.flush(messages);
 
 	// Repair orphan outputs/calls first: both can inject an assistant `message`
 	// (an `[Orphan … result]` note, a `[Computer call interrupted …]` note) in
@@ -2665,6 +2739,7 @@ export function encodeResponsesToolResultOutput<TApi extends Api>(
 		hasImages && supportsImages
 			? toolResult.content.map((block): ResponseInputContent => {
 					if (block.type === "image") return convertResponsesInputImage(block, supportsImageDetailOriginal);
+					if (block.type === "audio") return encodeAudio(block, supportsAudioInput(model));
 					const text = block.text.toWellFormed();
 					return {
 						type: "input_text",

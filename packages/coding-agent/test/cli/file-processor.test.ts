@@ -47,8 +47,8 @@ describe.skipIf(!hasFfmpeg)("processFileArguments video attachments", () => {
 	it("attaches a preview image for a video larger than the text-file limit", async () => {
 		const processed = await processFileArguments([videoPath], { autoResizeImages: false });
 
-		expect(processed.images).toHaveLength(1);
-		expect(processed.images[0]?.mimeType).toBe("image/png");
+		expect(processed.attachments).toHaveLength(1);
+		expect(processed.attachments[0]?.mimeType).toBe("image/png");
 		expect(processed.text).toContain("Video:");
 		expect(processed.text).toContain("Preview grid: 6 frames (3x2)");
 	});

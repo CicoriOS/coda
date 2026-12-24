@@ -71,6 +71,7 @@ import type {
 	TextContent,
 	TSchema,
 	UsageProvider,
+	UserContentBlock,
 } from "@oh-my-pi/pi-ai";
 import type { KeyEvent } from "@oh-my-pi/pi-tui";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -1596,7 +1597,7 @@ export type ToolCallEvent =
 interface ToolResultEventBase extends ToolEventIdentity {
 	type: "tool_result";
 	input: Record<string, unknown>;
-	content: (TextContent | ImageContent)[];
+	content: UserContentBlock[];
 	isError: boolean;
 }
 
@@ -2386,7 +2387,7 @@ export interface ProviderModelConfig {
 	/** Optional canonical thinking capability metadata for per-model effort support. */
 	thinking?: Model["thinking"];
 	/** Supported input types. */
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio")[];
 	/** Snapcompact frame shape for this model, replacing the model line's default (see `Model.snapcompactShape`). */
 	snapcompactShape?: Model["snapcompactShape"];
 	/** Cost per million tokens. */

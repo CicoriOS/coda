@@ -77,6 +77,20 @@ describe("AgentSession.dumpSessionArchiveToTmpDir", () => {
 		await tempDir.remove();
 	});
 
+	it("omits audio bytes and local sources from the request sidecar", async () => {
+		session.agent.state.messages = [{
+			role: "user", timestamp: 1,
+			content: [{ type: "audio", mimeType: "audio/ogg", sourcePath: "/private/answer.ogg", data: "private-audio" }],
+		}];
+		const sidecar = await session.dumpLlmRequestToTmpDir();
+		if (!sidecar) throw new Error("Expected a sidecar");
+		archives.push(sidecar);
+		const text = await Bun.file(sidecar).text();
+		expect(text).not.toContain("private-audio");
+		expect(text).not.toContain("/private/");
+		expect(JSON.parse(text).messages[0].content).toEqual([{ type: "audio", redacted: true }]);
+	});
+
 	it("archives the main dump and each subagent as its own file", async () => {
 		const sessionFile = session.sessionManager.getSessionFile();
 		if (!sessionFile) throw new Error("Expected a persistent session file");

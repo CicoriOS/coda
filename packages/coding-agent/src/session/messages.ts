@@ -56,7 +56,7 @@ import {
 	registerMessageCacheInvalidator,
 } from "@oh-my-pi/pi-agent-core/compaction/message-cache";
 import { convertMessageToLlm } from "@oh-my-pi/pi-agent-core/compaction/messages";
-import type { AssistantMessage, ImageContent, Message, Model, TextContent, UserMessage } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, ImageContent, Message, Model, TextContent, UserContentBlock, UserMessage } from "@oh-my-pi/pi-ai";
 import { copyPerCallContextMessage } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { isRecord, logger, prompt } from "@oh-my-pi/pi-utils";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@oh-my-pi/pi-wire";
@@ -753,7 +753,7 @@ function renderSteeringEnvelope(message: string): string {
 	return prompt.render(userInterjectionTemplate, { message });
 }
 
-function getArrayContentText(content: (TextContent | ImageContent)[]): string {
+function getArrayContentText(content: UserContentBlock[]): string {
 	let firstText: string | undefined;
 	let textParts: string[] | undefined;
 	for (const part of content) {
@@ -768,16 +768,6 @@ function getArrayContentText(content: (TextContent | ImageContent)[]): string {
 		textParts.push(part.text);
 	}
 	return textParts === undefined ? (firstText ?? "") : textParts.join("\n");
-}
-
-function getArrayContentImages(content: (TextContent | ImageContent)[]): ImageContent[] {
-	let images: ImageContent[] | undefined;
-	for (const part of content) {
-		if (part.type !== "image") continue;
-		if (images === undefined) images = [];
-		images.push(part);
-	}
-	return images ?? [];
 }
 
 function wrapSteeringUserMessage(message: SteeringUserMessage): UserMessage {
@@ -798,8 +788,8 @@ function wrapSteeringUserMessage(message: SteeringUserMessage): UserMessage {
 
 	const text = getArrayContentText(message.content);
 	if (text.length === 0) return message.role === "user" ? message : userMessage;
-	const content: (TextContent | ImageContent)[] = [{ type: "text", text: renderSteeringEnvelope(text) }];
-	content.push(...getArrayContentImages(message.content));
+	const content: UserContentBlock[] = [{ type: "text", text: renderSteeringEnvelope(text) }];
+	for (const part of message.content) if (part.type !== "text") content.push(part);
 	return { ...userMessage, content };
 }
 
@@ -833,15 +823,15 @@ export function wrapSteeringForModel(messages: AgentMessage[]): AgentMessage[] {
 	return wrappedMessages ?? messages;
 }
 
-/** Result of filtering image blocks out of a `(TextContent | ImageContent)[]` array. */
+/** Result of filtering image blocks out of a message. */
 interface StripContentResult {
-	content: (TextContent | ImageContent)[];
+	content: UserContentBlock[];
 	removed: number;
 }
 
-function stripImagesFromArrayContent(content: (TextContent | ImageContent)[]): StripContentResult {
+function stripImagesFromArrayContent(content: UserContentBlock[]): StripContentResult {
 	let removed = 0;
-	const kept: (TextContent | ImageContent)[] = [];
+	const kept: UserContentBlock[] = [];
 	for (const part of content) {
 		if (part.type === "image") {
 			removed++;
@@ -891,9 +881,7 @@ function stripImagesFromMessageContent(message: AgentMessage): number {
 			if (typeof message.content === "string") return 0;
 			const { content, removed } = stripImagesFromArrayContent(message.content);
 			if (removed > 0) {
-				// All four roles type `content` as `string | (TextContent | ImageContent)[]`;
-				// TypeScript can't narrow the assignment across the union, so cast once.
-				(message as { content: typeof content }).content = content;
+				message.content = content;
 			}
 			return removed;
 		}
@@ -959,7 +947,7 @@ export function replaceLlmImagesWithText(messages: Message[], placeholder: strin
 		if (msg.role !== "user" && msg.role !== "developer" && msg.role !== "toolResult") continue;
 		const content = msg.content;
 		if (!Array.isArray(content) || !content.some(part => part.type === "image")) continue;
-		const replaced: (TextContent | ImageContent)[] = [];
+		const replaced: UserContentBlock[] = [];
 		for (const part of content) {
 			if (part.type !== "image") {
 				replaced.push(part);
@@ -1175,6 +1163,17 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 				const inner = file.content ? `\n${file.content}\n` : "\n";
 				return `<file path="${file.path}">${inner}</file>`;
 			};
+			if (m.files.some(file => file.audio)) {
+				const content: UserContentBlock[] = [];
+				for (const file of m.files) {
+					if (file.audio) content.push(file.audio);
+					else {
+						content.push({ type: "text", text: wrap(file) });
+						if (file.image) content.push(file.image);
+					}
+				}
+				return [{ role: "user", content, attribution: "user", timestamp: m.timestamp }];
+			}
 			const textFiles = m.files.filter(file => !file.image);
 			const imageFiles = m.files.filter(file => file.image);
 			const out: Message[] = [];

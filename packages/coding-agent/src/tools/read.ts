@@ -15,7 +15,9 @@ import type {
 	ToolSpeculationExecutionContext,
 	ToolTier,
 } from "@oh-my-pi/pi-agent-core";
-import { completeSimple, type ImageContent, type TextContent } from "@oh-my-pi/pi-ai";
+import { completeSimple, type ImageContent, type TextContent, type UserContentBlock } from "@oh-my-pi/pi-ai";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { isAudioFile, isAudioPath, readLocalAudio } from "../utils/audio-input";
 import {
 	BINARY_SNIFF_BYTES,
 	type ImageMetadata,
@@ -992,8 +994,8 @@ function joinReadList(
 	list: ReadList,
 	resultOf: (part: ShapePart<ReadToolDetails>) => AgentToolResult<ReadToolDetails>,
 	hints?: ReadonlyMap<ShapePart<ReadToolDetails>, string>,
-): { content: Array<TextContent | ImageContent>; layout: (string | number)[]; parts: ShapePart<ReadToolDetails>[] } {
-	const content: Array<TextContent | ImageContent> = [];
+): { content: UserContentBlock[]; layout: (string | number)[]; parts: ShapePart<ReadToolDetails>[] } {
+	const content: UserContentBlock[] = [];
 	const layout: (string | number)[] = [];
 	const parts: ShapePart<ReadToolDetails>[] = [];
 	let block: (string | number)[] = [];
@@ -1097,7 +1099,7 @@ function repeatReadNotice(
 		hash = Bun.hash.wyhash(content.type, hash);
 		if (content.type === "text") {
 			hash = Bun.hash.wyhash(content.text, hash);
-		} else if (content.type === "image") {
+		} else {
 			hash = Bun.hash.wyhash(content.mimeType, hash);
 			hash = Bun.hash.wyhash(content.data, hash);
 		}
@@ -2162,6 +2164,9 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 		const question = imageQuestion.question;
 
 		const parsedUrlTarget = parseReadUrlTarget(readPath);
+		if ((parsedUrlTarget || scheme === "ssh") && isAudioPath(parsedUrlTarget?.path ?? readPath)) {
+			throw new ToolError(t("coda.audio.local"));
+		}
 		if (parsedUrlTarget) {
 			if (!cfgFetchEnabled.get(this.session.settings)) {
 				throw new ToolError("URL reads are disabled by settings.");
@@ -2578,6 +2583,14 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			return dirResult;
 		}
 
+		// Sniff only the signature before the whole-file snapshot. A renamed
+		// recording is subject to exactly the same preflight as an .ogg file.
+		if (isAudioPath(renderAbsolutePath) || (await isAudioFile(absolutePath))) {
+			if (located || localTarget.sel !== undefined || question !== undefined) throw new ToolError(t("coda.audio.local"));
+			const audio = await readLocalAudio(absolutePath, fileSize, this.session.getActiveModel?.());
+			return toolResult<ReadToolDetails>({ resolvedPath: renderAbsolutePath, suffixResolution }).content([audio]).done();
+		}
+
 		if (parsed.kind === "conflicts") {
 			return this.#readFileConflicts(absolutePath, suffixResolution, signal);
 		}
@@ -2643,6 +2656,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				? undefined
 				: (wholeFileBytes?.subarray(0, IMAGE_METADATA_HEADER_BYTES) ??
 					(await peekFile(absolutePath, IMAGE_METADATA_HEADER_BYTES, header => header)));
+		const header = imageHeader ?? wholeFileBytes;
 		const imageMetadata = imageHeader ? parseImageMetadata(imageHeader) : null;
 		const mimeType = imageMetadata?.mimeType;
 		// HEIC, AVIF and other HEIF stills reach the model decoded by ffmpeg instead of as binary.

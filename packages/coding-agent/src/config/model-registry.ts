@@ -967,7 +967,7 @@ export interface ProviderConfigInput {
 		/** Reasoning capability declared by the channel. */
 		reasoning?: boolean;
 		thinking?: ThinkingConfig;
-		input: ("text" | "image")[];
+		input: ("text" | "image" | "audio")[];
 		supportsTools?: boolean;
 		/** Snapcompact frame shape, replacing the model line's default (see `Model.snapcompactShape`). */
 		snapcompactShape?: Model<Api>["snapcompactShape"];

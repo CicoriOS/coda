@@ -76,11 +76,13 @@ import type {
 	ToolChoice,
 	ToolResultMessage,
 	UsageReport,
+	UserContentBlock,
 	UserMessage,
 } from "@oh-my-pi/pi-ai";
 import { type Effort, SERVICE_TIER_UNAVAILABLE_FEATURE, serviceTierFamily, streamSimple } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import { cgsFailure, cgsInference } from "@oh-my-pi/pi-ai";
+import { cgsFailure, cgsInference, redactAudioForDiagnostics } from "@oh-my-pi/pi-ai";
+import { redactHeaders, redactUrlQuery } from "@oh-my-pi/pi-ai/utils/http-inspector";
 import { clearAnthropicFastModeFallback } from "@oh-my-pi/pi-ai/providers/anthropic-state";
 import { prewarmModelConnection } from "@oh-my-pi/pi-ai/providers/connection-prewarm";
 import { isPromptPerturbationEnabled, perturbPromptText } from "@oh-my-pi/pi-ai/prompts/perturbation";
@@ -9364,6 +9366,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	async #prompt(text: string, options?: PromptOptions): Promise<boolean> {
+		if (options?.attachments?.length) {
+			const images = options.attachments.filter(part => part.type === "image");
+			options = { ...options, images: images.length ? images : undefined };
+		}
 		// Stamp the operator's submission instant before ANY async preprocessing —
 		// command execution, image normalization, vision-model description — so the
 		// prompt→yield delta includes the whole wait, whatever path the prompt takes.
@@ -9503,6 +9509,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// dropped instead of queued (same contract as the idle drop below).
 			const queueGeneration = this.#promptGeneration;
 			const queued = await this.#queueUserMessage(expandedText, options?.images, streamingBehavior, {
+				attachments: options?.attachments,
 				timestamp: submittedAt,
 				attribution: promptAttribution,
 				prependMessages: prependNotices,
@@ -9551,10 +9558,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const attachmentSourceNotices = this.#createAttachmentSourceNotices(options?.images, submittedAt);
 		const normalizedImages = await this.#normalizeImagesForModel(options?.images);
 
-		const userContent: (TextContent | ImageContent)[] = [{ type: "text", text: expandedText }];
-		if (normalizedImages?.length) {
-			userContent.push(...normalizedImages);
-		}
+		const userContent = this.#promptContent(expandedText, normalizedImages, options?.attachments);
 
 		// abort() bumps #promptGeneration and can land while image normalization
 		// above is still in flight. #promptWithMessage below
@@ -9584,6 +9588,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				throw new AgentBusyError();
 			}
 			const queued = await this.#queueUserMessage(expandedText, options?.images, streamingBehavior, {
+				attachments: options?.attachments,
 				timestamp: submittedAt,
 				attribution: promptAttribution,
 				prependMessages: prependNotices,
@@ -10192,6 +10197,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const fileMentions = extractFileMentions(expandedText);
 			if (fileMentions.length > 0) {
 				const fileMentionMessages = await generateFileMentionMessages(fileMentions, this.sessionManager.getCwd(), {
+					model: this.model,
 					autoResizeImages: cfgImagesAutoResize.get(this.settings),
 					useHashLines: resolveFileDisplayMode(this).hashLines,
 					// Mentions display tagged rows like `read`: record them where edit
@@ -10734,11 +10740,23 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 	}
 
+	#promptContent(text: string, images?: ImageContent[], attachments?: PromptOptions["attachments"]): UserContentBlock[] {
+		const content: UserContentBlock[] = [{ type: "text", text }];
+		if (attachments?.length) {
+			let index = 0;
+			for (const block of attachments) {
+				content.push(block.type === "audio" ? block : (images?.[index++] ?? block));
+			}
+		} else if (images?.length) content.push(...images);
+		return content;
+	}
+
 	async #queueUserMessage(
 		text: string,
 		images: ImageContent[] | undefined,
 		mode: "steer" | "followUp" | "aside",
 		options?: {
+			attachments?: PromptOptions["attachments"];
 			timestamp?: number;
 			attribution?: MessageAttribution;
 			prependMessages?: readonly CustomMessage[];
@@ -10799,10 +10817,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// The pre-dispatch re-check in prompt() arrives with normalization already done.
 		const attachmentSourceNotices = this.#createAttachmentSourceNotices(images, timestamp ?? Date.now());
 		const normalizedImages = preprocessed ? preprocessed.images : await this.#normalizeImagesForModel(images);
-		const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
-		if (normalizedImages?.length) {
-			content.push(...normalizedImages);
-		}
+		const content = this.#promptContent(text, normalizedImages, options?.attachments);
 		if (options?.promptGeneration !== undefined && this.#promptGeneration !== options.promptGeneration) {
 			return false;
 		}
@@ -10865,7 +10880,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#pushQueuedUserMessage(
 		mode: "steer" | "followUp",
 		companions: readonly AgentMessage[],
-		content: (TextContent | ImageContent)[],
+		content: UserContentBlock[],
 		attribution: MessageAttribution,
 		timestamp: number,
 		rawText: string,
@@ -15892,7 +15907,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Image parts of a stored user request, in submission order — index N-1 backs the
 	 *  `[Image #N]` marker in the message text, so restoring them alongside the text keeps
 	 *  positional markers resolvable on resubmit. */
-	#extractUserMessageImages(content: UserMessage["content"] | CustomMessage["content"]): ImageContent[] {
+	#extractUserMessageImages(content: UserMessage["content"]): ImageContent[] {
 		if (!Array.isArray(content)) return [];
 		return content.filter((c): c is ImageContent => c.type === "image");
 	}
@@ -16177,7 +16192,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Mirror `streamDispatch`: show the prose the model receives, not the bundled wording.
 		const perturb = model && isPromptPerturbationEnabled(model) ? perturbPromptText : (text: string) => text;
 		const payload = {
-			model: model ?? null,
+			model: model ? { ...model, baseUrl: redactUrlQuery(model.baseUrl), headers: redactHeaders(model.headers) } : null,
 			thinkingLevel: this.thinkingLevel ?? null,
 			serviceTier: this.#models.serviceTierEntry(),
 			systemPrompt: this.agent.state.systemPrompt.map(perturb),
@@ -16190,7 +16205,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			})),
 			messages: llmMessages,
 		};
-		return `${JSON.stringify(payload, null, 2)}\n`;
+		return `${JSON.stringify(payload, redactAudioForDiagnostics, 2)}\n`;
 	}
 
 	/**

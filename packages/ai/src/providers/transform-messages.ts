@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { t } from "@oh-my-pi/pi-utils/coda-i18n";
+import { supportsAudioInput, validateNativeAudio } from "../audio-input";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import { carriesReasoning } from "@oh-my-pi/pi-catalog/compat/reasoning-carry";
 import { classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
@@ -469,7 +471,10 @@ function sanitizeMalformedToolCalls(messages: Message[], model: Model): Message[
 			if (queue && queue.length > 0) {
 				const drop = queue.shift() === true;
 				if (queue.length === 0) dropQueues.delete(msg.toolCallId);
-				if (drop) continue;
+				if (drop) {
+					if (msg.content.some(part => part.type === "audio")) throw new Error(t("coda.audio.invalid"));
+					continue;
+				}
 			}
 			result.push(msg);
 			continue;
@@ -523,7 +528,7 @@ export function isReplayTurnBoundary(msg: Message): boolean {
 	if (msg.role === "assistant" || msg.role === "toolResult") return false;
 	if (hasAnthropicMessageControls(msg)) return true;
 	if (typeof msg.content === "string") return msg.content.trim().length > 0;
-	return msg.content.some(block => (block.type === "text" && block.text.trim().length > 0) || block.type === "image");
+	return msg.content.some(block => block.type !== "text" || block.text.trim().length > 0);
 }
 
 function getLatestSurvivingAssistantIndex(messages: readonly Message[], model: Model): number {
@@ -915,6 +920,15 @@ export function transformMessages<TApi extends Api>(
 	// Redact sensitive credential-like patterns from all outbound messages when
 	// the host opted in via `configureCredentialRedaction` — prevents security
 	// block errors from LLM providers (e.g. invalid_prompt).
+	const supportsAudio = supportsAudioInput(model);
+	for (const msg of messages) {
+		if (!supportsAudio && msg.role !== "assistant" && Array.isArray(msg.content) && msg.content.some(part => part.type === "audio")) {
+			throw new Error(t("coda.audio.unsupported"));
+		}
+		if (msg.role !== "toolResult" && msg.providerPayload?.type === "openaiResponsesHistory") {
+			validateNativeAudio(msg.providerPayload.items, model);
+		}
+	}
 	messages = redactSensitiveCredentialsInMessages(messages);
 
 	// Drop assistant `toolCall` blocks whose id or name the target cannot replay
@@ -1542,6 +1556,8 @@ export function transformMessages<TApi extends Api>(
 			}
 
 			if (!validToolUseIds.has(resultKey)) {
+				// An orphan note cannot preserve an audio result's call association.
+				if (msg.content.some(part => part.type === "audio")) throw new Error(t("coda.audio.invalid"));
 				// Orphan `tool_result`: the originating `tool_use` is not present in the
 				// transformed history (typically because handoff/compaction folded the
 				// assistant message into a summary string while the user-side result

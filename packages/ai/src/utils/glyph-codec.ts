@@ -2,9 +2,8 @@ import type {
 	AssistantMessage,
 	AssistantMessageEvent,
 	Context,
-	ImageContent,
+	UserContentBlock,
 	Message,
-	TextContent,
 	ToolCall,
 } from "../types";
 import { getStreamingPartialJson, setStreamingPartialJson } from "./block-symbols";
@@ -193,10 +192,10 @@ function transformRecord(input: Record<string, unknown>, transform: GlyphTextTra
 }
 
 function transformTextBlocks(
-	content: Array<TextContent | ImageContent>,
+	content: UserContentBlock[],
 	transform: GlyphTextTransform,
-): Array<TextContent | ImageContent> {
-	let output: Array<TextContent | ImageContent> | undefined;
+): UserContentBlock[] {
+	let output: UserContentBlock[] | undefined;
 	for (const [index, block] of content.entries()) {
 		let transformed = block;
 		if (block.type === "text") {

@@ -25,6 +25,7 @@ export * from "./registry";
 export { resolveCacheRetention } from "./utils";
 export * from "./stream";
 export * from "./types";
+export * from "./audio-input";
 export * from "./usage";
 export * from "./utils/anthropic-auth";
 export * from "./utils/event-stream";

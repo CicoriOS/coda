@@ -54,7 +54,7 @@ function appendTaskReminderSuffix(message: AgentMessage, suffix: string): AgentM
 	const lastText = lastTextIndex < 0 ? undefined : content[lastTextIndex];
 	if (!lastText || lastText.type !== "text") return message;
 	content[lastTextIndex] = { ...lastText, text: lastText.text + suffix };
-	return { ...message, content };
+	return Object.assign({}, message, { content });
 }
 
 /**

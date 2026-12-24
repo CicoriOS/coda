@@ -1,9 +1,10 @@
 /**
- * Process @file CLI arguments into text, document content, and image attachments
+ * Process @file CLI arguments into text, document content, and media attachments
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { AudioContent, ImageContent, Model } from "@oh-my-pi/pi-ai";
+import { isAudioFile, readLocalAudio } from "../utils/audio-input";
 import { getProjectDir, isEnoent, readImageMetadata } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { resolveReadPath } from "../tools/path-utils";
@@ -26,19 +27,21 @@ const MAX_CLI_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
 
 export interface ProcessedFiles {
 	text: string;
-	images: ImageContent[];
+	attachments: (ImageContent | AudioContent)[];
 }
 
 export interface ProcessFileOptions {
+	model?: Model;
 	/** Whether to auto-resize images to 2000x2000 max. Default: true */
 	autoResizeImages?: boolean;
 }
 
-/** Process @file arguments into text, document content, and image attachments */
+/** Process @file arguments into text, document content, and ordered media attachments. */
 export async function processFileArguments(fileArgs: string[], options?: ProcessFileOptions): Promise<ProcessedFiles> {
 	const autoResizeImages = options?.autoResizeImages ?? true;
 	let text = "";
-	const images: ImageContent[] = [];
+	const attachments: (ImageContent | AudioContent)[] = [];
+	let audioBytes = 0;
 
 	for (const fileArg of fileArgs) {
 		// Expand and resolve path (handles ~ expansion and macOS screenshot Unicode spaces)
@@ -50,6 +53,12 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 			process.exit(1);
 		}
 
+		if (stat.isFile() && await isAudioFile(absolutePath)) {
+			const audio = await readLocalAudio(absolutePath, stat.size, options?.model, audioBytes);
+			audioBytes += audio.data.length;
+			attachments.push(audio);
+			continue;
+		}
 		const imageMetadata = await readImageMetadata(absolutePath);
 		const mimeType = imageMetadata?.mimeType;
 		const ext = path.extname(absolutePath).toLowerCase();
@@ -66,7 +75,7 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 						// Keep the extracted sheet when resize fails.
 					}
 				}
-				images.push(createVideoPreviewImage(attachment, absolutePath));
+				attachments.push(createVideoPreviewImage(attachment, absolutePath));
 				const details = formatVideoDetails(absolutePath, meta, stat.size, videoMimeForPath(absolutePath));
 				text += `<file name="${absolutePath}">\n${details}\nPreview grid: ${sheet.thumbs} frames (${sheet.cols}x${sheet.rows})\n</file>\n`;
 			} catch (error) {
@@ -130,7 +139,7 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 				};
 			}
 
-			images.push(attachment);
+			attachments.push(attachment);
 
 			// Add text reference to image with optional dimension note
 			if (dimensionNote) {
@@ -158,5 +167,5 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 		}
 	}
 
-	return { text, images };
+	return { text, attachments };
 }

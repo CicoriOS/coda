@@ -72,6 +72,8 @@ export function isProtectedToolResult(
 	toolCall: AgentToolCall | undefined,
 	matchers: readonly ProtectedToolMatcher[],
 ): boolean {
+	// Text pruning cannot replace a replayable audio input with a notice.
+	if (toolResult.content.some(part => part.type === "audio")) return true;
 	for (const matcher of matchers) {
 		if (typeof matcher === "string") {
 			if (toolResult.toolName === matcher) return true;

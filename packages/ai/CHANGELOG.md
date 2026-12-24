@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Responses models that declare audio input can receive Ogg Opus user attachments and batched tool results over HTTP or WebSocket.
+
+### Changed
+
+- Chorus completions respect disabled cache retention and the same retry boundary across provider and thinking-loop retries.
+
 ### Fixed
 
 - Coda distinguishes Edge connection failures and numbered Edge errors from an expired login.

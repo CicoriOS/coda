@@ -9,7 +9,7 @@ import { modelLabel } from "./modes/view-model/chrome/format";
 import * as fsSync from "node:fs";
 import * as os from "node:os";
 import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
-import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
+import type { Model } from "@oh-my-pi/pi-ai";
 import { getModelPricingStatus, modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
 import { ensureSqliteLockShim, isEnoent, isEnotdir } from "@oh-my-pi/pi-utils";
@@ -41,7 +41,7 @@ import {
 	validateToolNames,
 } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
-import { processFileArguments } from "./cli/file-processor";
+import { type ProcessedFiles, processFileArguments } from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
@@ -734,7 +734,7 @@ async function runInteractiveMode(
 	eventBus?: EventBus,
 	subagentEventBus?: EventBus,
 	initialMessage?: string,
-	initialImages?: ImageContent[],
+	initialAttachments?: ProcessedFiles["attachments"],
 	startDeferredStartupWork?: (mode: InteractiveMode) => void,
 	startupLease?: ComposerLease,
 	startupGoal?: string,
@@ -918,7 +918,7 @@ async function runInteractiveMode(
 			// before this dispatch runs (the composer accepts input as soon as the
 			// first turn starts): the CLI message queues into that turn instead of
 			// dying with AgentBusyError.
-			await session.prompt(initialMessage, { images: initialImages, streamingBehavior: "steer" });
+			await session.prompt(initialMessage, { attachments: initialAttachments, streamingBehavior: "steer" });
 		} catch (error: unknown) {
 			const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
 			mode.showError(errorMessage);
@@ -2569,21 +2569,6 @@ export async function runRootCommand(
 			if (autoPrintNeedsArgPrompt && initialArgs.messages.length === 0 && initialArgs.fileArgs.length === 0) {
 				exitWithoutTerminal();
 			}
-			const processedFiles =
-				initialArgs.fileArgs.length > 0
-					? await logger.time("processFileArguments", () =>
-							processFileArguments(initialArgs.fileArgs, {
-								autoResizeImages: cfgImagesAutoResize.get(settingsInstance),
-							}),
-						)
-					: undefined;
-			const { initialMessage, initialImages } = buildInitialMessage({
-				parsed: initialArgs,
-				fileText: processedFiles?.text,
-				fileImages: processedFiles?.images,
-				stdinContent: pipedInput,
-			});
-
 			const showStartupSplash = shouldShowStartupSplash({
 				configured: cfgStartupShowSplash.get(settingsInstance),
 				isInteractive,
@@ -2654,6 +2639,21 @@ export async function runRootCommand(
 				});
 			}
 			const { session, setToolUIContext, modelFallbackMessage, lspServers, mcpManager } = createdSession;
+			const processedFiles =
+				initialArgs.fileArgs.length > 0
+					? await logger.time("processFileArguments", () =>
+							processFileArguments(initialArgs.fileArgs, {
+								model: session.model,
+								autoResizeImages: cfgImagesAutoResize.get(settingsInstance),
+							}),
+						)
+					: undefined;
+			const { initialMessage, initialAttachments } = buildInitialMessage({
+				parsed: initialArgs,
+				fileText: processedFiles?.text,
+				fileAttachments: processedFiles?.attachments,
+				stdinContent: pipedInput,
+			});
 			if (isInteractive)
 				session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance, session));
 			if (!isInteractive) session.validateRetryFallbackChains();
@@ -2859,7 +2859,7 @@ export async function runRootCommand(
 						eventBus,
 						subagentEventBus,
 						initialMessage,
-						initialImages,
+						initialAttachments,
 						startDeferredStartupWork,
 						startupLease,
 						initialArgs.goal,
@@ -2885,7 +2885,7 @@ export async function runRootCommand(
 					mode,
 					messages: initialArgs.messages,
 					initialMessage,
-					initialImages,
+					initialAttachments,
 					printThoughts: initialArgs.printThoughts,
 					planYolo: parsedArgs.planYolo,
 					mcpManager,

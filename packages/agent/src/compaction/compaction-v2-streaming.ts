@@ -532,6 +532,10 @@ function truncateMessageTextToTokenBudget(
 	const truncatedContent: unknown[] = [];
 	for (const part of content) {
 		if (!isRecord(part)) continue;
+		if (part.type === "input_audio") {
+			truncatedContent.push(part);
+			continue;
+		}
 		if (part.type === "input_image") {
 			if (remaining < IMAGE_TOKEN_ESTIMATE) continue;
 			truncatedContent.push(part);
