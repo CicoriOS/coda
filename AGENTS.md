@@ -1,5 +1,9 @@
 # Development Rules
 
+## 国际化纪律（强制）
+
+所有需要国际化的用户界面文案统一在 `../i18n` 维护，产品仓只通过 `@cicorios/i18n` 引用共享词条并负责界面适配。禁止在产品仓新增或维护本地词典、内联多语文案、按语言分支拼句或手写翻译补丁。新增或修改词条须同批更新简体中文、英文及该命名空间支持的其他语言，保持键与占位符一致，在 `../i18n` 执行 `bun run check`。适用范围及品牌、用户内容等例外遵循 `../i18n/AGENTS.md`。
+
 > **Cicori Coda repository.** This is a fork of Oh-My-Pi at `v19.2.1` (`b55cd1bb664d8ab46ddc77f2a34eb47555dbf1ac`) with Cicori patches replayed as commits and Cicori packages added. Upstream omp code remains MIT (`LICENSE`); Cicori-owned code and modifications are source-available under `LICENSE-CICORI`. Design docs live in `CicoriOS/cgs-client-docs`; do not add branches there and do not modify old `cgscli`/`cgs-desktop` history. Submitting a PR is deemed acceptance of `CLA.md`. See `README.md`, `NOTICE`, and `THIRD_PARTY.md` before changing licenses or packaging.
 
 ## Default Context
