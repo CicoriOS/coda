@@ -10,7 +10,7 @@ import {
   HttpStatusError,
   readAccount,
   TokenRevokedError,
-  writeAccount,
+  saveSyncedAccount,
   type Currency,
   type InstantQuota,
   type SubscriptionQuotaPool,
@@ -321,7 +321,7 @@ export class AccountPoller {
         const stored = readAccount(agentDir);
         if (stored && this.#matchesStored(stored)) {
           const { bootstrapEtag: _etag, promptDecoy: _prevPromptDecoy, untrustedModels: _prevUntrustedModels, desktopAuto: _prevDesktopAuto, ...restStored } = stored;
-          writeAccount(agentDir, {
+          const saved = await saveSyncedAccount(agentDir, {
             ...restStored,
             models: boot.models.length ? boot.models : stored.models,
             modelFamilies: Object.keys(boot.modelFamilies).length ? boot.modelFamilies : stored.modelFamilies,
@@ -335,7 +335,8 @@ export class AccountPoller {
             ...(boot.promptDecoy ? { promptDecoy: boot.promptDecoy } : {}),
             ...(boot.untrustedModels ? { untrustedModels: boot.untrustedModels } : {}),
             ...(boot.etag ? { bootstrapEtag: boot.etag } : {}),
-          });
+          }, "refresh");
+          if (!saved || !this.#current(generation)) return;
         }
       }
       this.#bootstrapEtag = boot.etag;

@@ -112,7 +112,7 @@ export interface RouterImpl extends Router {
 
 const idempotent = (m: string) => m === "GET" || m === "HEAD" || m === "OPTIONS";
 
-/** An error response without the origin marker was made up by a CDN in front of the origin: the request never arrived. */
+/** A CDN error is a routing signal, not proof the origin didn't process the request. */
 function cdnFailure(r: Response): boolean {
   if (r.headers.get(ORIGIN_HEADER)) return false;
   return r.status === 502 || r.status === 503 || r.status === 504 || (r.status >= 520 && r.status <= 530);
@@ -400,26 +400,30 @@ export function createRouter(o: RouterOptions): RouterImpl {
       return response;
     }
     if (mode === "direct") {
-      let resp: Response | null = null, err: unknown = null, sent = false;
+      let resp: Response | null = null, err: unknown = null;
       if (onRoute) traceDirect(onRoute);
-      try { resp = await sendDirect(req, buf); sent = true; } catch (e) { err = e; }
-      // The origin may have gone away while others work: re-run Bootstrap and retry once on another candidate, but only when the
-      // request cannot have been processed twice (a CDN-made error, or an idempotent method).
-      if (candidates.length > 1 && !req.signal.aborted && ((resp && cdnFailure(resp)) || (err && idempotent(req.method)))) {
+      try { resp = await sendDirect(req, buf); } catch (e) { err = e; }
+      if (resp && !cdnFailure(resp)) return resp;
+      // Re-select for the next request, but never replay a single-use token
+      // exchange across panels or through the tunnel after uncertain delivery.
+      const replayable = idempotent(req.method);
+      if (candidates.length > 1 && !req.signal.aborted) {
         const before = up;
         await rebootstrap();
         if (up !== before) {
+          if (!replayable) {
+            if (resp) return resp;
+            throw err;
+          }
           resp?.body?.cancel().catch(() => {});
           if (onRoute) traceDirect(onRoute);
           try { resp = await sendDirect(req, buf); err = null; } catch (e) { resp = null; err = e; }
           if (resp && !cdnFailure(resp)) return resp;
         }
       }
-      if (resp && !cdnFailure(resp)) return resp;
       const reason = err ? String(err instanceof Error ? err.message : err) : `HTTP ${resp!.status} without origin marker`;
-      if (req.signal.aborted || !enterRelay(reason)) { if (resp) return resp; throw err; }
-      if (resp) { if (!idempotent(req.method)) return resp; resp.body?.cancel().catch(() => {}); }
-      else if (sent && !idempotent(req.method)) throw err;
+      if (req.signal.aborted || !enterRelay(reason) || !replayable) { if (resp) return resp; throw err; }
+      resp?.body?.cancel().catch(() => {});
     }
     try { return await sendRelay(req, buf, onRoute); } catch (e) {
       if (req.signal.aborted) throw e;

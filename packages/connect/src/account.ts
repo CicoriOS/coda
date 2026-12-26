@@ -1027,13 +1027,12 @@ function pidAlive(pid: number): boolean {
 function tryClearStaleLock(lockFile: string, nowMs: number): void {
   try {
     const stat = fs.statSync(lockFile);
-    if (nowMs - stat.mtimeMs > LOCK_STALE_MS) {
-      fs.rmSync(lockFile, { force: true });
-      return;
-    }
     const content = fs.readFileSync(lockFile, "utf8");
     const pid = Number(content.split(":")[0]);
-    if (pid > 0 && !pidAlive(pid)) {
+    // A suspended process can still own an in-flight rotation. Age alone is
+    // evidence only for an incomplete lock left before its owner was written.
+    if (Number.isSafeInteger(pid) && pid > 0 ? !pidAlive(pid) : nowMs - stat.mtimeMs > LOCK_STALE_MS) {
+      if (fs.statSync(lockFile).ino !== stat.ino) return;
       fs.rmSync(lockFile, { force: true });
     }
   } catch {
@@ -1051,7 +1050,7 @@ async function withCrossProcessLock<T>(agentDir: string, fn: () => Promise<T>, n
 
   const lockFile = credentialsLockPath(agentDir);
   const nonce = `${process.pid}:${now()}:${randomUUID()}`;
-  const deadline = now() + LOCK_WAIT_MS;
+  const deadline = performance.now() + LOCK_WAIT_MS;
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
   let acquired = false;
   try {
@@ -1067,17 +1066,7 @@ async function withCrossProcessLock<T>(agentDir: string, fn: () => Promise<T>, n
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
         tryClearStaleLock(lockFile, now());
-        if (now() >= deadline) {
-          fs.rmSync(lockFile, { force: true });
-          const fd = fs.openSync(lockFile, "wx", 0o600);
-          try {
-            fs.writeFileSync(fd, `${nonce}\n`, "utf8");
-          } finally {
-            fs.closeSync(fd);
-          }
-          acquired = true;
-          break;
-        }
+        if (performance.now() >= deadline) throw new Error("Account refresh lock timeout");
         const wait = Promise.withResolvers<void>();
         setTimeout(wait.resolve, 15 + Math.floor(Math.random() * 25));
         await wait.promise;
@@ -1144,6 +1133,7 @@ export async function refreshAccount(o: RefreshAccountOptions): Promise<Account 
         res = await o.via(
           new Request(`${targetBase}/cgi/client/auth/token`, {
             method: "POST",
+            redirect: "error",
             headers: { "content-type": "application/json", Accept: "application/json" },
             body: JSON.stringify({ grant_type: "refresh_token", refresh_token: current.refreshToken }),
             signal: o.signal ?? AbortSignal.timeout(15_000),

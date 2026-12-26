@@ -205,9 +205,13 @@ export function cgsLoginProvider(
         if (next) {
           return { ...c, access: next.accessToken, refresh: next.refreshToken, expires: next.expiresAt };
         }
+        // The shared grant was removed. The OAuth row can still hold an
+        // already consumed refresh token from a previous device generation.
+        throw new Error(t("coda.auth.expired", { brand: CHORUS }));
       }
       const res = await via(`${route.upstream().replace(/\/+$/, "")}/cgi/client/auth/token`, {
         method: "POST",
+        redirect: "error",
         headers: { "content-type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ grant_type: "refresh_token", refresh_token: c.refresh }),
       });

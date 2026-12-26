@@ -147,6 +147,32 @@ test("a reset during discovery keeps CGI on the second panel and ranks reachable
   }
 });
 
+test("a failed token exchange selects a healthy panel for the next request without replaying the POST", async () => {
+  const sends: string[] = [];
+  const router = createRouter({
+    upstream: ["https://first.test", "https://second.test"],
+    env: {},
+    directFetch: async req => {
+      const { hostname } = new URL(req.url);
+      if (req.method === "GET") {
+        if (sends.length && hostname === "first.test") throw new Error("offline");
+        return new Response("ok", { headers: { [ORIGIN_HEADER]: "1" } });
+      }
+      sends.push(hostname);
+      return new Response(null, { status: hostname === "first.test" ? 504 : 200 });
+    },
+  });
+  const request = () => new Request("https://first.test/cgi/client/auth/token", { method: "POST", body: "{}" });
+  try {
+    expect((await router.fetch(request())).status).toBe(504);
+    expect(sends).toEqual(["first.test"]);
+    expect((await router.fetch(request())).status).toBe(200);
+    expect(sends).toEqual(["first.test", "second.test"]);
+  } finally {
+    router.stop();
+  }
+});
+
 test("a dashboard listing and a redirect cannot expand login beyond the two fixed panels", async () => {
   const probes: string[] = [];
   const selected = await selectDashboardOrigin("https://ai.cicori.com", {
