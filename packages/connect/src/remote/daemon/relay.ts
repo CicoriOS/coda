@@ -243,7 +243,7 @@ export class DeviceRelay {
   #socketError(gen: number, error: unknown): void {
     if (gen !== this.#gen) return;
     if (this.#cb.log) this.#log(`ws_error detail=${wsErrorDetail(error)}`);
-    void this.#lost(gen, upgradeDenial(error) ?? CLOSE_ABNORMAL);
+    void this.#lost(gen, upgradeDenial(error, "relay") ?? CLOSE_ABNORMAL);
   }
 
   // Called once per socket: the first of error/close wins, the other is stale and ignored.

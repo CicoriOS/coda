@@ -662,7 +662,7 @@ export class GatewayMuxClient {
       ws.binaryType = "arraybuffer";
     } catch (error) {
       this.#dialing = false;
-      const denial = upgradeDenial(error);
+      const denial = upgradeDenial(error, "gateway");
       if (denial) {
         this.#stop(new GatewayError("gateway_auth_forbidden", "Gateway upgrade denied"));
         return;
@@ -718,7 +718,11 @@ export class GatewayMuxClient {
           this.#stop(new GatewayError("gateway_auth_forbidden", "Gateway closed with 4401"));
           return;
         }
-        if (code === 4409 || code === 4009 || code === 1008) {
+        if (code === 4409) {
+          this.#stop(new GatewayError("token_revoked", "Device token revoked"));
+          return;
+        }
+        if (code === 4009 || code === 1008) {
           this.#stop(new GatewayError("gateway_protocol_error", `Gateway closed with ${code}`));
           return;
         }
@@ -815,7 +819,7 @@ export class GatewayMuxClient {
     ws.addEventListener("error", (ev) => {
       if (this.#socket !== socket) return;
       const msg = (ev as ErrorEvent)?.message ?? "";
-      const code = !opened ? upgradeDenial(ev) : undefined;
+      const code = !opened ? upgradeDenial(ev, "gateway") : undefined;
       const netCode = /\b(ECONNRESET|ETIMEDOUT|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE)\b/i.exec(msg)?.[1]?.toUpperCase();
       this.#record("ws_error", { endpoint: ep, ...(code !== undefined ? { code } : {}), ...(netCode ? { reason: netCode } : {}) });
       socket.disconnect(netCode ? `ws_error_${netCode}` : "ws_error", code);

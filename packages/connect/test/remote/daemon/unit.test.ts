@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Host, SocketHandlers } from "../../../src/remote/host/index.ts";
-import type { RelayCallbacks } from "../../../src/remote/daemon/relay.ts";
+import { DeviceRelay, type RelayCallbacks } from "../../../src/remote/daemon/relay.ts";
 import { RemoteUnit, type Configure, type Link, type UnitDeps, type Who } from "../../../src/remote/daemon/unit.ts";
 import { BrowserSession, createPasswordVerifier, type BrowserStore, type PasswordVerifier, type SavedBrowser, type Step, type WireMessage } from "../../../src/remote/wire/index.ts";
 
@@ -95,7 +95,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-async function world(file?: string, apiOverride?: UnitDeps["api"]): Promise<World> {
+async function world(file?: string): Promise<World> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "remote-unit-"));
   dirs.push(dir);
   const stateFile = file ?? path.join(dir, "remote.json");
@@ -111,11 +111,11 @@ async function world(file?: string, apiOverride?: UnitDeps["api"]): Promise<Worl
       links.push(link);
       return link;
     },
-    api: apiOverride ?? (async (_account, enabled) => {
+    api: async (_account, enabled) => {
       api.calls.push(enabled);
       if (enabled === true && api.refuse) throw new Error("remote_not_allowed");
       return { allowed: !api.refuse, enabled: enabled ?? false };
-    }),
+    },
     createVerifier: async () => verifier,
     now: () => clock.now,
     // The account poller starts with configure; tests must not reach relay.example.
@@ -332,19 +332,28 @@ describe("the device switch", () => {
     expect(w.links[0]!.stopped).toBe(true);
   });
 
-  test("a failed switch restore from an old link does not stop its replacement", async () => {
-    const restore = Promise.withResolvers<{ allowed: boolean; enabled: boolean }>();
-    let enabledCalls = 0;
-    const w = await world(undefined, async (_account, enabled) =>
-      enabled && ++enabledCalls === 2 ? restore.promise : { allowed: true, enabled: enabled ?? false },
-    );
-    await w.unit.configure(CFG);
-    await w.unit.setPassword(PASSWORD);
-    await w.unit.enable();
-    w.links[0]!.cb.disconnected(4409);
-    expect(enabledCalls).toBe(2);
+  test("a rejected relay upgrade stops the link without re-enabling remote access", async () => {
+    const w = await enabledWorld();
+    const link = w.links[0]!;
+    const closed = Promise.withResolvers<void>();
+    const relay = new DeviceRelay(CFG, {
+      ...link.cb,
+      disconnected(code) {
+        link.cb.disconnected(code);
+        closed.resolve();
+      },
+    }, async () => { throw new Error("Expected 101 status code, got HTTP 409"); });
+    try {
+      relay.start();
+      await closed.promise;
+      expect((await w.unit.status()).refused).toBe(4409);
+      expect(link.stopped).toBe(true);
+      expect(w.api.calls).toEqual([true]);
+    } finally {
+      relay.stop();
+    }
     await w.unit.configure({ ...CFG, deviceId: 2 });
-    restore.reject(new Error("old link refused"));
+    link.cb.disconnected(4409);
     expect(await w.unit.status()).toMatchObject({ refused: null, online: true });
     expect(w.links[1]!.stopped).toBe(false);
   });

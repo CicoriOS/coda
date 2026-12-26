@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Network failures no longer replay a sign-in refresh across routes, and disabled remote access stops reconnecting.
 - Fixed recurring skill optimization failures at startup when using Codex for routing hints.
 
 ### Removed

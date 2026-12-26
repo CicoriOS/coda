@@ -120,9 +120,8 @@ export function defaultDeps(file: string): UnitDeps {
   };
 }
 
-/** Close codes that end the link for good: the account, the device or the entitlement is gone. */
-const FATAL_CLOSE: Record<number, true> = { 4401: true, 4403: true, 4404: true };
-const CLOSE_NOT_ENABLED = 4409;
+/** A disabled or revoked device must not turn remote access back on by reconnecting. */
+const FATAL_CLOSE: Record<number, true> = { 4401: true, 4403: true, 4404: true, 4409: true };
 /** Desktop channel of this machine (local-channel.md section 3): `local:<uuid>`. */
 export const LOCAL_PREFIX = "local:";
 /** A desktop stream on a live terminal closes with this reason: it must open the session by its file (ADR 0047). */
@@ -805,7 +804,11 @@ export class RemoteUnit {
         open: (sid, desktop) => this.#sessions.open(sid, desktop),
         data: (sid, bytes) => this.#sessions.data(sid, bytes),
         close: (sid) => this.#sessions.close(sid),
-        disconnected: (code) => void this.#disconnected(link, code),
+        disconnected: (code) => {
+          if (this.#link !== link || !FATAL_CLOSE[code]) return;
+          this.#refused = code;
+          this.#stopLink();
+        },
         ...(this.#deps.warn ? { log: this.#deps.warn } : {}),
       },
     );
@@ -818,25 +821,6 @@ export class RemoteUnit {
     this.#link = null;
     this.#sessions.closeAll();
     link?.stop();
-  }
-
-  async #disconnected(link: Link, code: number): Promise<void> {
-    if (this.#link !== link) return;
-    if (FATAL_CLOSE[code]) {
-      this.#refused = code;
-      this.#stopLink();
-      return;
-    }
-    if (code === CLOSE_NOT_ENABLED) {
-      // The server forgot the switch (it was reset or turned off remotely): put it back, or give up if it refuses.
-      try {
-        await this.#deps.api(this.#account(), true);
-      } catch {
-        if (this.#link !== link) return;
-        this.#refused = CLOSE_NOT_ENABLED;
-        this.#stopLink();
-      }
-    }
   }
 
   async #countFailure(): Promise<void> {

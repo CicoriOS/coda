@@ -254,6 +254,17 @@ test("Cloudflare recovery ranks only the pinned node's IPs and retains the origi
   expect(errors).toEqual([]);
 });
 
+test("a revoked device stops in-flight work with an authentication error, without a second dial", async () => {
+  const { peer, submit, errors, mux, dials } = harness();
+  submit("main");
+  const socket = await peer();
+  await socket.attach();
+  socket.close(4409, "device revoked");
+  expect(errors[0]).toMatchObject({ code: "token_revoked" });
+  expect(mux.status().state).toBe("stopped");
+  expect(dials).toHaveLength(1);
+});
+
 test("a policy denial in the close frame alone is not credential expiry and cannot rotate", async () => {
   const { peer, submit, errors, mux } = harness();
   submit("main");

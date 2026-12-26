@@ -61,15 +61,17 @@ export interface SocketInit { headers: Record<string, string>; proxy?: string; t
 export interface GatewayRoute { origin: URL; edgeId?: string; ip?: string }
 
 /** Upgrade denials must not feed transport failover counters. */
-export function upgradeDenial(error: unknown): number | undefined {
+export function upgradeDenial(error: unknown, service: "gateway" | "relay"): number | undefined {
   const event = error as { message?: unknown; status?: unknown; statusCode?: unknown; code?: unknown };
   const status = event?.status ?? event?.statusCode ?? event?.code;
   if (status === 401 || status === 4401) return 4401;
   if (status === 403 || status === 4403 || status === 1008) return 4403;
+  if (service === "relay" && (status === 409 || status === 4409)) return 4409;
   const message = event?.message;
   if (typeof message !== "string") return;
   if (/\b401\b|unauthorized/i.test(message)) return 4401;
   if (/\b403\b|forbidden|legacy_protocol_disabled/i.test(message)) return 4403;
+  if (service === "relay" && /\b(?:HTTP(?:\/[\d.]+)?|status(?: code)?)[: ]+409\b/i.test(message)) return 4409;
 }
 
 type RouteMode = "direct" | "pinned" | "relay";
@@ -850,7 +852,7 @@ export function createRouter(o: RouterOptions): RouterImpl {
       settled();
       if (opened || counted) return;
       counted = true;
-      if (upgradeDenial(event) || [4401, 4403, 4404, 4409].includes((event as CloseEvent)?.code)) return;
+      if (upgradeDenial(event, "relay") || [4401, 4403, 4404, 4409].includes((event as CloseEvent)?.code)) return;
       void socketFailed(node).catch(() => log("socket health check failed"));
     };
 
