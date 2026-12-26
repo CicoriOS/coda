@@ -965,7 +965,7 @@ async function uploadReport(
 	}
 	const headers = new Headers();
 	for (const [key, value] of Object.entries(presign.required_headers)) {
-		if (typeof value !== "string" || !/^(?:content-type|content-length|content-md5|x-amz-checksum-sha256)$/i.test(key) ||
+		if (typeof value !== "string" || !/^(?:content-type|content-length|content-md5)$/i.test(key) ||
 			headers.has(key)) {
 			throw new Error("report_invalid_response");
 		}
@@ -974,10 +974,7 @@ async function uploadReport(
 	if (
 		headers.get("content-type") !== "application/gzip" ||
 		headers.get("content-length") !== String(archive.length) ||
-		(headers.has("content-md5") === headers.has("x-amz-checksum-sha256")) ||
-		(headers.has("content-md5")
-			? headers.get("content-md5") !== md5
-			: headers.get("x-amz-checksum-sha256") !== Buffer.from(sha, "hex").toString("base64"))
+		headers.get("content-md5") !== md5
 	) {
 		throw new Error("report_invalid_response");
 	}
