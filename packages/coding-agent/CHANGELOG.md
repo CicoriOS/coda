@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Retrying a report renews the original upload or resumes ticket confirmation without uploading the attachment again.
 - Chorus inference and Relay now select Edge endpoints independently. Inference reuses confirmed request snapshots per agent and resumes responses without resubmitting uncertain work.
 - Coda supports nine interface languages, defaults to Simplified Chinese when no system language is available, and locks mainland accounts to Simplified Chinese.
 

@@ -752,8 +752,21 @@ export interface ReportReceipt {
 	ticket_no: string;
 }
 
+// Scoped to one confirmed dialog. No credentials or signed URLs are retained.
+interface ReportProgress {
+	pending?: {
+		baseUrl: string;
+		userId: number | undefined;
+		orgId: number | undefined;
+		entries: readonly ReportEntry[];
+		reportId: string;
+		archive?: Buffer<ArrayBuffer>;
+	};
+}
+
 interface UploadOptions {
 	entries: readonly ReportEntry[];
+	progress?: ReportProgress;
 	title: string;
 	body: string;
 	orgId?: number;
@@ -762,7 +775,7 @@ interface UploadOptions {
 	fetchUpload?: (request: Request) => Promise<Response>;
 	logFailure?: (message: string) => void;
 	logRoute?: (message: string) => void;
-	getAccount: () => Promise<{ baseUrl: string; accessToken: string } | null>;
+	getAccount: () => Promise<{ baseUrl: string; accessToken: string; userId?: number } | null>;
 }
 
 function cleanReportText(title: string, body: string) {
@@ -780,12 +793,13 @@ function cleanReportText(title: string, body: string) {
 	return { subject, body: message };
 }
 
-async function responseJson(response: Response, diagnostic: { code?: string }): Promise<Record<string, unknown>> {
+async function responseJson(response: Response, diagnostic: { stage: string; code?: string }): Promise<Record<string, unknown>> {
 	if (response.status === 401) throw new Error("report_not_signed_in");
 	const data = await response.json().catch(() => undefined);
 	if (!response.ok) {
 		const code = data?.error?.code ?? data?.code;
 		if (typeof code === "string" && /^[a-z][a-z_]{0,63}$/.test(code)) diagnostic.code = code;
+		if (code === "report_upload_unverified" || code === "report_verification_unavailable") diagnostic.stage = "verification";
 		if (code === "daily_ticket_limit_reached" || response.status === 429) throw new Error("report_rate_limited");
 		throw new Error("report_request_failed");
 	}
@@ -799,6 +813,9 @@ export async function packAndUploadReport(options: UploadOptions): Promise<Repor
 	try {
 		return await uploadReport(options, diagnostic);
 	} catch (error) {
+		if (diagnostic.status === 404 && diagnostic.code === "report_upload_not_found" && options.progress) {
+			delete options.progress.pending;
+		}
 		options.logFailure?.(
 			`report failed stage=${diagnostic.stage} status=${diagnostic.status ?? "-"} code=${diagnostic.code ?? errorCode(error)}`,
 		);
@@ -811,14 +828,24 @@ async function uploadReport(
 	diagnostic: { stage: string; status?: number; code?: string },
 ): Promise<ReportReceipt> {
 	const description = cleanReportText(options.title, options.body);
-	const archive = await packReport(options.entries);
 	diagnostic.stage = "account";
 	const account = await options.getAccount().catch((error: unknown) => {
 		if (error instanceof TokenRevokedError) throw new Error("report_not_signed_in");
 		throw error;
 	});
 	if (!account?.accessToken.startsWith("cgc_")) throw new Error("report_not_signed_in");
-	const sha = createHash("sha256").update(archive).digest("hex");
+	const progress = options.progress ?? {};
+	const previous = progress.pending;
+	if (previous && (previous.baseUrl !== account.baseUrl || previous.userId !== account.userId)) {
+		throw new Error("report_not_signed_in");
+	}
+	if (previous && (previous.orgId !== options.orgId ||
+		previous.entries.length !== options.entries.length ||
+		previous.entries.some((entry, i) => entry.name !== options.entries[i]!.name ||
+			!entry.bytes.equals(options.entries[i]!.bytes)))) {
+		// Editing the screenshots changes the bytes and requires a new reservation.
+		delete progress.pending;
+	}
 	const api = async (
 		stage: string,
 		pathname: string,
@@ -861,6 +888,20 @@ async function uploadReport(
 		return responseJson(response, diagnostic);
 	};
 	const org = options.orgId === undefined ? {} : { org_id: options.orgId };
+	const submit = async (id: string): Promise<ReportReceipt> => {
+		const receipt = await api("complete", `/cgi/client/reports/${id}/complete`, { ...description, ...org }, true);
+		if (typeof receipt.ticket_no !== "string" || !receipt.ticket_no || !Number.isSafeInteger(receipt.ticket_id)) {
+			throw new Error("report_invalid_response");
+		}
+		delete progress.pending;
+		return { ticket_id: receipt.ticket_id as number, ticket_no: receipt.ticket_no };
+	};
+	if (progress.pending && !progress.pending.archive) return submit(progress.pending.reportId);
+
+	diagnostic.stage = "pack";
+	const archive = progress.pending?.archive ?? await packReport(options.entries);
+	const sha = createHash("sha256").update(archive).digest("hex");
+	const md5 = createHash("md5").update(archive).digest("base64");
 	let connection: RoutedConnection | undefined;
 	let presign: Record<string, unknown>;
 	try {
@@ -883,11 +924,13 @@ async function uploadReport(
 		Object.assign(diagnostic, { stage: "proof_of_work", status: undefined });
 		const nonce = await solvePow(challenge.challenge, fpHash, challenge.difficulty, expires);
 		presign = await api(
-			"presign",
+			progress.pending ? "renew" : "presign",
 			"/cgi/client/reports/presign",
 			{
+				report_id: progress.pending?.reportId,
 				report_type: "improvement",
 				sha256: sha,
+				content_md5: md5,
 				size_bytes: archive.length,
 				...org,
 				risk: { challenge: challenge.challenge, nonce, fp_hash: fpHash },
@@ -901,6 +944,7 @@ async function uploadReport(
 	if (
 		typeof presign.report_id !== "string" ||
 		!/^[\w-]{1,128}$/.test(presign.report_id) ||
+		(progress.pending && progress.pending.reportId !== presign.report_id) ||
 		typeof presign.upload_url !== "string" ||
 		!presign.required_headers ||
 		typeof presign.required_headers !== "object"
@@ -921,7 +965,8 @@ async function uploadReport(
 	}
 	const headers = new Headers();
 	for (const [key, value] of Object.entries(presign.required_headers)) {
-		if (typeof value !== "string" || !/^(?:content-type|content-length|x-amz-checksum-sha256)$/i.test(key)) {
+		if (typeof value !== "string" || !/^(?:content-type|content-length|content-md5|x-amz-checksum-sha256)$/i.test(key) ||
+			headers.has(key)) {
 			throw new Error("report_invalid_response");
 		}
 		headers.set(key, value);
@@ -929,10 +974,17 @@ async function uploadReport(
 	if (
 		headers.get("content-type") !== "application/gzip" ||
 		headers.get("content-length") !== String(archive.length) ||
-		headers.get("x-amz-checksum-sha256") !== Buffer.from(sha, "hex").toString("base64")
+		(headers.has("content-md5") === headers.has("x-amz-checksum-sha256")) ||
+		(headers.has("content-md5")
+			? headers.get("content-md5") !== md5
+			: headers.get("x-amz-checksum-sha256") !== Buffer.from(sha, "hex").toString("base64"))
 	) {
 		throw new Error("report_invalid_response");
 	}
+	progress.pending = {
+		baseUrl: account.baseUrl, userId: account.userId, orgId: options.orgId,
+		entries: options.entries, archive, reportId: presign.report_id,
+	};
 	Object.assign(diagnostic, { stage: "upload", status: undefined });
 	const uploaded = await (options.fetchUpload ?? fetch)(
 		new Request(uploadUrl, {
@@ -946,16 +998,8 @@ async function uploadReport(
 	diagnostic.status = uploaded.status;
 	await uploaded.body?.cancel().catch(() => {});
 	if (!uploaded.ok) throw new Error("report_upload_failed");
-	const receipt = await api(
-		"complete",
-		`/cgi/client/reports/${presign.report_id}/complete`,
-		{ ...description, ...org },
-		true,
-	);
-	if (typeof receipt.ticket_no !== "string" || !receipt.ticket_no || !Number.isSafeInteger(receipt.ticket_id)) {
-		throw new Error("report_invalid_response");
-	}
-	return { ticket_id: receipt.ticket_id as number, ticket_no: receipt.ticket_no };
+	delete progress.pending.archive;
+	return submit(presign.report_id);
 }
 
 export interface ReportCommandContext {
@@ -1057,14 +1101,21 @@ export function createReportCommand(options: {
 				)
 					return;
 				submitting = true;
-				const receipt = await packAndUploadReport({
-					...options,
-					entries,
-					title,
-					body,
-					getAccount: () => options.tokenManager.getAccount(),
-				});
-				ui.notify(t("coda.report.sent", { ticket: receipt.ticket_no }), "info");
+				const progress: ReportProgress = {};
+				while (!signal?.aborted) {
+					try {
+						const receipt = await packAndUploadReport({
+							...options,
+							progress, entries, title, body,
+							getAccount: () => options.tokenManager.getAccount(),
+						});
+						ui.notify(t("coda.report.sent", { ticket: receipt.ticket_no }), "info");
+						return;
+					} catch (error) {
+						if (!progress.pending || signal?.aborted) throw error;
+						if (!(await ui.confirm(t("coda.report.confirm", { brand: CHORUS }), reportError(errorCode(error)), dialogOptions))) return;
+					}
+				}
 			} catch (error) {
 				if (signal?.aborted) return;
 				if (!submitting) options.logFailure?.(`report failed stage=prepare status=- code=${errorCode(error)}`);
@@ -1139,6 +1190,7 @@ export async function runReportWorker(): Promise<void> {
 			ok: true,
 			value: { items: entries.map(entry => ({ name: entry.name, sizeBytes: entry.bytes.length })), sizeBytes: size },
 		});
+		const progress: ReportProgress = {};
 		for (let next = await input.next(); !next.done; next = await input.next()) {
 			try {
 				const submission = JSON.parse(next.value);
@@ -1146,12 +1198,15 @@ export async function runReportWorker(): Promise<void> {
 				const traffic = trafficFor();
 				const manager = createTokenManager({ agentDir, via: traffic.fetch });
 				const value = await packAndUploadReport({
+					progress,
 					entries: [...entries, ...screenshots],
 					title: submission.title,
 					body: submission.body,
 					fetchApi: traffic.fetch,
 					startConnection: (request, onRoute) => traffic.router().startConnection(request, onRoute),
 					getAccount: () => manager.getAccount(),
+					logFailure: message => logger.warn(message),
+					logRoute: message => logger.warn(message),
 				});
 				await reply({ ok: true, value });
 				return;
@@ -1162,6 +1217,7 @@ export async function runReportWorker(): Promise<void> {
 	} catch (error) {
 		await reply({ ok: false, error: errorCode(error) });
 	} finally {
+		logger.flush();
 		lines.close();
 	}
 }
