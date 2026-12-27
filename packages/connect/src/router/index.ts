@@ -66,7 +66,7 @@ export function upgradeDenial(error: unknown, service: "gateway" | "relay"): num
   const status = event?.status ?? event?.statusCode ?? event?.code;
   if (status === 401 || status === 4401) return 4401;
   if (status === 403 || status === 4403 || status === 1008) return 4403;
-  if (service === "relay" && (status === 409 || status === 4409)) return 4409;
+  if (status === 4409 || (service === "relay" && status === 409)) return 4409;
   const message = event?.message;
   if (typeof message !== "string") return;
   if (/\b401\b|unauthorized/i.test(message)) return 4401;

@@ -1167,7 +1167,7 @@ export async function refreshAccount(o: RefreshAccountOptions): Promise<Account 
         accessToken,
         refreshToken,
         expiresAt: now() + expiresIn * 1000,
-        ...(typeof body?.scope === "string" && body.scope ? { scope: body.scope } : {}),
+        ...(typeof body?.scope === "string" ? { scope: body.scope || undefined } : {}),
         ...(typeof body?.user_id === "number" && Number.isSafeInteger(body.user_id) ? { userId: body.user_id } : {}),
         ...(typeof body?.device_id === "number" && Number.isSafeInteger(body.device_id) ? { deviceId: body.device_id } : {}),
         ...(typeof body?.device_name === "string" && body.device_name ? { deviceName: body.device_name } : {}),
@@ -1193,6 +1193,8 @@ export async function getFreshAccount(o: RefreshAccountOptions): Promise<Account
 export interface TokenManager {
   getAccount(): Promise<Account | null>;
   refreshAfter401(failedAccessToken: string): Promise<Account | null>;
+  /** Observe grant replacement/removal by other processes without triggering a refresh. */
+  watchAccount?(changed: (account: Account | null) => void): () => void;
 }
 
 /**
@@ -1203,5 +1205,12 @@ export function createTokenManager(o: Omit<RefreshAccountOptions, "failedAccessT
   return {
     getAccount: () => getFreshAccount(o),
     refreshAfter401: (failedAccessToken) => refreshAccount({ ...o, failedAccessToken }),
+    watchAccount(changed) {
+      const file = credentialsPath(o.agentDir);
+      const notify = () => changed(readAccount(o.agentDir));
+      // credentials.json is atomically replaced, so watch the path rather than the original inode.
+      fs.watchFile(file, { persistent: false, interval: 1000 }, notify);
+      return () => fs.unwatchFile(file, notify);
+    },
   };
 }

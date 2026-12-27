@@ -11,6 +11,8 @@ Cicori Coda. Upstream's changelog is `CHANGELOG.md`; this file is what the start
 
 ### Fixed
 
+- Coda detects stalled uploads even while other responses are streaming. Timeout diagnostics distinguish requests the daemon confirms it never sent.
+- Routine credential refreshes no longer interrupt running inference streams. Repeated disconnects back off until the connection stays healthy.
 - Network failures and unconfirmed sign-in denials no longer tell you to sign in again or erase saved device credentials.
 
 ## [1.1.0]

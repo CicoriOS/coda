@@ -32,6 +32,7 @@ import {
   takeAccount,
   CGSCONNECT_ORIGIN,
   CHANNELS,
+  GatewayError,
   GatewayMuxClient,
   applyDefaultLayout,
   initializeApprovalMode,
@@ -617,7 +618,7 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
       return {
         fetch(req: Request) {
           const stopped = mux.stopError();
-          if (stopped && !("code" in stopped && stopped.code === "edge_unavailable")) mux = start();
+          if (stopped && !GatewayError.isUnavailable(stopped)) mux = start();
           return mux.fetch(req);
         },
         close: () => mux.stop(),
@@ -629,6 +630,7 @@ export default async function cgsExtension(pi: ExtensionApi & ConnectExtensionAp
       upstream: connect.router.gatewayOrigins(),
       cloudflare,
       env: process.env,
+      log: msg => pi.logger.warn(msg),
       openTunnel: async () => {
         const tunnel = probe ?? await openDaemonInferTunnel(remoteStateFile(agentDir), `infer:${randomUUID()}`);
         probe = null;

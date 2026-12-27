@@ -1,12 +1,16 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createHash } from "node:crypto";
-import type { Account } from "../../src/account.ts";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { createTokenManager, TokenRevokedError, writeAccount, type Account, type TokenManager } from "../../src/account.ts";
 import { CGSCONNECT_ORIGIN } from "../../src/contracts.ts";
 import {
   createDaemonGatewayTransport, DaemonInferChannel, decodeEnvelope, encodeDelta, encodeEnvelope,
-  GatewayMuxClient, type DaemonTunnelLike, type GatewayMuxOptions, type GatewayOutboundCtrl,
+  GatewayMuxClient, type DaemonTunnelLike, type GatewayMuxOptions, type GatewayOutboundCtrl, type IpcGatewayCtrl,
 } from "../../src/gateway/index.ts";
 import { inference, newInference, type Inference } from "../../src/providers/inference.ts";
+import { defaultDeps, RemoteUnit } from "../../src/remote/daemon/unit.ts";
 import { createConnect } from "../../src/service.ts";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -69,10 +73,16 @@ type Frame = { ctrl: GatewayOutboundCtrl; payload: Uint8Array };
 type Head = Extract<GatewayOutboundCtrl, { type: "req_head" }>;
 class Peer extends EventTarget {
   readyState = WebSocket.CONNECTING as number;
+  bufferedAmount?: number;
+  onSend?: (ctrl: GatewayOutboundCtrl) => void;
   readonly frames: Frame[] = [];
+  readonly firstHead = Promise.withResolvers<void>();
   constructor(readonly url: string, readonly generation: number) { super(); }
   send(data: Uint8Array) {
-    this.frames.push(decodeEnvelope<GatewayOutboundCtrl>(data));
+    const frame = decodeEnvelope<GatewayOutboundCtrl>(data);
+    this.frames.push(frame);
+    if (frame.ctrl.type === "req_head") this.firstHead.resolve();
+    this.onSend?.(frame.ctrl);
   }
   close(code = 1006, reason = "") {
     this.readyState = WebSocket.CLOSED;
@@ -88,12 +98,16 @@ class Peer extends EventTarget {
   emit(ctrl: object, payload?: Uint8Array) {
     this.dispatchEvent(new MessageEvent("message", { data: encodeEnvelope(ctrl, payload) }));
   }
-  async attach(edge: string | null = "hk", options: object = {}) {
+  accept(edge: string | null = "hk", options: object = {}) {
     const ctrl = this.open();
     this.emit({
       type: "attach_ok", generation: this.generation, connection_id: ctrl.connection_id, server_boot_id: "boot",
       ...(edge ? { delta_version: 1, edge_id: edge } : {}), ...options,
     });
+    return ctrl;
+  }
+  async attach(edge: string | null = "hk", options: object = {}) {
+    const ctrl = this.accept(edge, options);
     await Bun.sleep(0);
     return ctrl;
   }
@@ -116,12 +130,14 @@ const routes = [
 ];
 function harness(options: Partial<GatewayMuxOptions> = {}) {
   const peers: Peer[] = [];
+  const auth: (string | undefined)[] = [];
   const dials: { host?: string; sni?: string }[] = [];
   let dial = Promise.withResolvers<Peer>();
   const mux = new GatewayMuxClient({
     env: {}, upstream: "https://panel.test", gatewayRoutes: async () => routes,
     accessToken: "cgc_test", reconnectBaseMs: 1, reconnectMaxMs: 2, ...options,
     webSocket(url, init) {
+      auth.push(init.headers.Authorization);
       dials.push({ host: init.headers.Host, sni: init.tls?.serverName });
       const peer = new Peer(url, peers.length + 1);
       peers.push(peer);
@@ -141,7 +157,42 @@ function harness(options: Partial<GatewayMuxOptions> = {}) {
   }, {
     onHead() {}, onBody() {}, onError(error) { errors.push(error); },
   });
-  return { mux, peer, peers, submit, errors, dials };
+  return { mux, peer, peers, submit, errors, dials, auth };
+}
+
+function clock() {
+  vi.useFakeTimers();
+  let now = 0;
+  const mock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  cleanups.push(() => { mock.mockRestore(); vi.useRealTimers(); });
+  return (ms: number) => {
+    now += ms;
+    vi.advanceTimersByTime(ms);
+  };
+}
+
+function login() {
+  const account: Account = {
+    baseUrl: "https://panel.test", userId: 1, deviceId: 2, scope: "inference", accessToken: "cgc_first",
+    expiresAt: Date.now() + 3600_000, refreshToken: "cgr_first", models: [], pricing: {}, capabilities: {},
+  };
+  let changed: ((a: Account | null) => void) | undefined;
+  const tokenManager: TokenManager = {
+    getAccount: async () => ({ ...account }),
+    refreshAfter401: async () => ({ ...account }),
+    watchAccount(listener) {
+      changed = listener;
+      return () => { changed = undefined; };
+    },
+  };
+  return { account, tokenManager, notify: (value: Account | null) => changed!(value) };
+}
+
+function loginDirectory(account: Account) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-grant-"));
+  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeAccount(dir, account);
+  return dir;
 }
 
 test("only the confirmed writer advances a slot; parallel agents and no-retention requests never replace it", async () => {
@@ -197,6 +248,73 @@ test("only base_miss forwarded:false at EOF permits one identical full replaceme
   expect(errors[0]).toMatchObject({ code: "gateway_base_conflict" });
   expect(ws.heads()).toHaveLength(3);
 });
+
+test.each(["accepted", "body_changed", "deadline", "boot_changed"])(
+  "a queued delta repair cannot ignore %s or claim the first attempt never left", async event => {
+    const { peer, submit, errors, mux } = harness();
+    submit("slot");
+    const ws = await peer();
+    await ws.attach();
+    ws.publish(ws.heads()[0]!);
+    ws.finish(ws.heads()[0]!);
+    const body = next.slice();
+    const op = submit("slot", body);
+    await Promise.resolve();
+    expect(ws.heads()[1]?.encoding).toBe("delta");
+    const request_id = op.requestId;
+    ws.emit({ type: "base_miss", request_id, forwarded: false });
+    if (event === "accepted") ws.emit({ type: "accepted", request_id, state: "running" });
+    if (event === "body_changed") body[0] = 33;
+    if (event === "deadline") op.cancel("signal_timeout");
+    if (event === "boot_changed") {
+      ws.close();
+      const replacement = await peer();
+      await replacement.attach("hk", { server_boot_id: "different" });
+      expect(replacement.heads()).toEqual([]);
+    }
+    await Promise.resolve();
+    expect(ws.heads()).toHaveLength(2);
+    expect(mux.activeRequestCount()).toBe(0);
+    expect(mux.status().timeline.some(e => e.event === "gateway_not_sent")).toBe(false);
+    if (event === "deadline") expect(errors).toEqual([]);
+    else expect(errors).toMatchObject([{ code: event === "boot_changed" ? "gateway_boot_changed" : "gateway_base_conflict" }]);
+  },
+);
+
+test.each(["edge_full", "changed_body", "regressed_ack", "accepted_running", "future_ack"])(
+  "an uploading cursor cannot resume %s, or disturb the neighboring stream", async failure => {
+    const { peer, submit, errors, mux } = harness({ chunkBytes: 3, gatewayRoutes: undefined });
+    const body = bytes("abcdefghijkl");
+    const { requestId: request_id } = submit("upload", body);
+    submit("neighbor", bytes("ok"));
+    const first = await peer();
+    const edge = failure === "edge_full" ? "hk" : null;
+    await first.attach(edge);
+    const neighbor = first.heads()[1]!;
+    if (failure === "accepted_running") first.emit({ type: "accepted", request_id, state: "running" });
+    first.close();
+    if (failure === "changed_body") body[4] = 0;
+    let resume = await peer();
+    await resume.attach(edge);
+    if (failure === "regressed_ack") {
+      resume.emit({ type: "stream_state", request_id, state: "uploading", req_ack_seq: 1 });
+      await Promise.resolve();
+      expect(resume.frames.slice(1).map(f => f.ctrl)).toMatchObject([
+        { type: "req_body", seq: 2, eof: false }, { type: "req_body", seq: 3, eof: true },
+      ]);
+      expect(Buffer.concat(resume.frames.slice(1).map(f => f.payload)).toString()).toBe("ghijkl");
+      resume.close();
+      resume = await peer();
+      await resume.attach(edge);
+    }
+    resume.emit({ type: "stream_state", request_id, state: "uploading", req_ack_seq: failure === "future_ack" ? 4 : 0 });
+    resume.finish(neighbor);
+    await Promise.resolve();
+    expect(errors).toMatchObject([{ code: "gateway_upload_unknown" }]);
+    expect(resume.frames.map(f => f.ctrl.type)).toEqual(["attach", "ack"]);
+    expect(mux.activeRequestCount()).toBe(0);
+  },
+);
 
 test("same Edge recovery retains only ready revisions; exhausting it stops even with another node online", async () => {
   const { peer, submit, mux, peers, errors } = harness();
@@ -263,6 +381,62 @@ test("a revoked device stops in-flight work with an authentication error, withou
   expect(errors[0]).toMatchObject({ code: "token_revoked" });
   expect(mux.status().state).toBe("stopped");
   expect(dials).toHaveLength(1);
+});
+
+test("a pre-attach refresh challenge preserves the SSE cursor; only the fresh owner can finish it", async () => {
+  const { tokenManager, account } = login();
+  const refreshed: string[] = [];
+  tokenManager.refreshAfter401 = async token => {
+    refreshed.push(token);
+    account.accessToken = "cgc_rotated";
+    return account;
+  };
+  const { mux, peer, auth } = harness({ tokenManager });
+  const pending = mux.fetch(new Request("https://local/v1/messages"));
+  const first = await peer();
+  await first.attach();
+  const request_id = first.heads()[0]!.request_id;
+  first.emit({ type: "resp_head", request_id, seq: 1, status: 200, headers: [] });
+  const output = (await pending).text();
+  first.emit({ type: "resp_body", request_id, seq: 2, eof: false }, bytes("prefix "));
+  first.close();
+  const challenge = await peer();
+  const cursor = challenge.open();
+  expect(cursor.streams).toEqual([{ request_id, resp_seq: 2 }]);
+  challenge.close(4401, "credential_refresh_required");
+  const fresh = await peer();
+  expect(fresh.url).toBe(challenge.url);
+  expect(await fresh.attach()).toEqual(cursor);
+  expect(auth).toEqual(["Bearer cgc_first", "Bearer cgc_first", "Bearer cgc_rotated"]);
+  expect(refreshed).toEqual(["cgc_first"]);
+  challenge.emit({ type: "resp_body", request_id, seq: 3, eof: true }, bytes("stale"));
+  fresh.emit({ type: "resp_body", request_id, seq: 3, eof: true }, bytes("tool"));
+  expect(await output).toBe("prefix tool");
+  expect(fresh.heads()).toEqual([]);
+  expect(mux.status().timeline.filter(e => e.event === "req_complete")).toHaveLength(1);
+});
+
+test.each([
+  [4403, "authorization_scope_changed", "gateway_auth_forbidden"],
+  [4403, "edge:5006:scope_revoked", "edge_error"],
+  [4409, "device_revoked", "token_revoked"],
+] as const)("close %i/%s is terminal without refreshing or disclosing its text", async (code, reason, expected) => {
+  const { tokenManager } = login();
+  let refreshes = 0;
+  tokenManager.refreshAfter401 = async () => { refreshes++; return null; };
+  const logs: string[] = [];
+  const { mux, submit, peer, peers, errors } = harness({ tokenManager, log: line => logs.push(line) });
+  const op = submit("private-slot");
+  const ws = await peer();
+  ws.open();
+  ws.close(code, reason);
+  await Promise.resolve();
+  expect(errors).toMatchObject([{ code: expected }]);
+  expect(mux.status().state).toBe("stopped");
+  expect(refreshes).toBe(0);
+  expect(peers).toHaveLength(1);
+  const diagnostic = JSON.stringify({ logs, status: mux.status() });
+  for (const value of [op.requestId, reason, "cgc_first", mux.connectionId()]) expect(diagnostic).not.toContain(value);
 });
 
 test("a policy denial in the close frame alone is not credential expiry and cannot rotate", async () => {
@@ -621,6 +795,619 @@ test("rotated credentials reattach on the same connection, but a scope change fa
   expect(errors[0]).toMatchObject({ code: "gateway_owner_changed" });
 });
 
+test("a token rotated during Upgrade cannot admit queued heads until a fresh handshake on the same node", async () => {
+  const { account, tokenManager } = login();
+  const { peer, submit, auth } = harness({ tokenManager });
+  submit("first");
+  submit("second");
+  const stale = await peer();
+  account.accessToken = "cgc_during_upgrade";
+  await stale.attach();
+  const current = await peer();
+  await current.attach();
+  expect(stale.heads()).toHaveLength(0);
+  expect(current.heads().map(h => h.context_id)).toEqual(["first", "second"]);
+  expect(current.url).toBe(stale.url);
+  expect(auth).toEqual(["Bearer cgc_first", "Bearer cgc_during_upgrade"]);
+});
+
+test("an explicit empty refresh scope cannot silently inherit the previous grant on takeover", async () => {
+  const { account } = login();
+  const agentDir = loginDirectory(account);
+  const tokenManager = createTokenManager({
+    agentDir, env: {}, via: async () => Response.json({
+      access_token: "cgc_new", refresh_token: "cgr_new", expires_in: 3600, scope: "",
+    }),
+  });
+  const { peer, submit, peers, mux } = harness({ tokenManager });
+  submit("old");
+  const first = await peer();
+  await first.attach();
+  const affected = mux.fetch(new Request("https://local/v1/messages"));
+  first.close(4401);
+  await expect(affected).rejects.toMatchObject({ code: "gateway_owner_changed" });
+  expect(peers).toHaveLength(1);
+});
+
+test("concurrent refreshes drain six real response bodies and their final ACKs once, without sending expired queued work", async () => {
+  const { account, tokenManager, notify } = login();
+  const { mux, peer, peers, auth } = harness({ tokenManager });
+  const call = (signal?: AbortSignal) => mux.fetch(new Request("https://local/v1/messages", { signal }));
+  const initial = Array.from({ length: 6 }, () => call());
+  const first = await peer();
+  const attach = await first.attach();
+  const old = first.heads();
+  for (const { request_id } of old) first.emit({ type: "resp_head", request_id, seq: 1, status: 200, headers: [] });
+  const output = (await Promise.all(initial)).map(response => response.text());
+  account.accessToken = "cgc_second";
+  const deadline = new AbortController(), cancel = new AbortController();
+  const waiting = call();
+  const aborted = Promise.allSettled([call(deadline.signal), call(cancel.signal)]);
+  await Promise.resolve();
+  await Promise.resolve();
+  account.accessToken = "cgc_latest";
+  notify(account);
+  deadline.abort(new DOMException("caller deadline", "TimeoutError"));
+  cancel.abort();
+  expect(await aborted).toMatchObject([
+    { status: "rejected", reason: { code: "gateway_not_sent" } },
+    { status: "rejected", reason: { name: "AbortError" } },
+  ]);
+  const expected = old.map(() => "");
+  for (let seq = 2; seq <= 835; seq++) {
+    for (const [index, { request_id }] of old.entries()) {
+      const chunk = `${index}:${seq};`;
+      expected[index] += chunk;
+      first.emit({ type: "resp_body", request_id, seq, eof: seq === 835 }, bytes(chunk));
+    }
+    if (seq % 64 === 0) await Promise.resolve();
+  }
+  expect(await Promise.all(output)).toEqual(expected);
+  const second = await peer();
+  expect(first.heads()).toHaveLength(6);
+  expect(first.frames.slice(-6).map(f => f.ctrl)).toEqual(old.map(({ request_id }) => ({ type: "ack", request_id, seq: 835 })));
+  expect(first.readyState).toBe(WebSocket.CLOSED);
+  expect(second.url).toBe(first.url);
+  const nextAttach = await second.attach();
+  expect(nextAttach.connection_id).toBe(attach.connection_id);
+  expect(nextAttach.streams).toBeUndefined();
+  expect(second.heads()).toHaveLength(1);
+  second.finish(second.heads()[0]!);
+  expect(await (await waiting).text()).toBe("OK");
+  expect(peers).toHaveLength(2);
+  expect(auth).toEqual(["Bearer cgc_first", "Bearer cgc_latest"]);
+  expect(mux.status().timeline.filter(e => e.event === "rotation_wait").map(e => e.reason).sort())
+    .toEqual(["cancelled", "not_sent", "sent"]);
+});
+
+test("rotation continues only the authorised upload, then stays idle until new work needs a dial", async () => {
+  const advance = clock();
+  const { tokenManager, account, notify } = login();
+  const { mux, peer, submit, peers } = harness({ tokenManager, chunkBytes: 3 });
+  submit("upload", bytes("abcdefghi"));
+  const first = await peer();
+  first.onSend = ctrl => {
+    if (ctrl.type === "req_head") first.bufferedAmount = 3 * 1024 * 1024;
+  };
+  first.accept();
+  await first.firstHead.promise;
+  account.accessToken = "cgc_next";
+  notify(account);
+  first.bufferedAmount = 0;
+  advance(10);
+  await Promise.resolve();
+  expect(Buffer.concat(first.frames.slice(1).map(f => f.payload)).toString()).toBe("abcdefghi");
+  first.finish(first.heads()[0]!);
+  await Promise.resolve();
+  expect(first.frames.at(-1)?.ctrl).toMatchObject({ type: "ack", seq: 2 });
+  expect(mux.status().state).toBe("idle");
+  advance(60_000);
+  expect(peers).toHaveLength(1);
+  submit("next", bytes("ok"));
+  const second = await peer();
+  expect(second.url).toBe(first.url);
+});
+
+test.each(["logout", "site", "account", "device", "scope"])(
+  "%s invalidates a draining generation immediately, even without another request", async change => {
+    const { tokenManager, account, notify } = login();
+    const { peer, submit, errors, peers } = harness({ tokenManager });
+    submit("old");
+    const first = await peer();
+    await first.attach();
+    account.accessToken = "cgc_next";
+    notify(account);
+    submit("queued");
+    if (change === "site") account.baseUrl = "https://another.test";
+    if (change === "account") account.userId = 7;
+    if (change === "device") account.deviceId = 7;
+    if (change === "scope") account.scope = "console";
+    notify(change === "logout" ? null : account);
+    expect(first.readyState).toBe(WebSocket.CLOSED);
+    first.finish(first.heads()[0]!);
+    await Promise.resolve();
+    expect(errors.map(e => (e as { code?: string }).code)).toEqual(["gateway_owner_changed", "gateway_owner_changed"]);
+    expect(peers).toHaveLength(1);
+  },
+);
+
+test("cancelling a grant check cannot hide revocation from older streams", async () => {
+  const { tokenManager } = login();
+  const { peer, submit, errors } = harness({ tokenManager });
+  submit("old");
+  const first = await peer();
+  await first.attach();
+  const check = Promise.withResolvers<Account>();
+  tokenManager.getAccount = () => check.promise;
+  const queued = submit("queued");
+  await Promise.resolve();
+  queued.cancel();
+  check.reject(new TokenRevokedError("invalid_refresh_token", "revoked"));
+  await Promise.resolve();
+  expect(first.readyState).toBe(WebSocket.CLOSED);
+  expect(errors[0]).toMatchObject({ code: "token_revoked" });
+});
+
+test("a real disconnect during drain takes over old cursors with the latest grant and sends cancellation before new work", async () => {
+  const { tokenManager, account, notify } = login();
+  const { peer, submit, auth, mux } = harness({ tokenManager });
+  const running = mux.fetch(new Request("https://local/v1/messages"));
+  const cancelled = submit("cancel");
+  const first = await peer();
+  await first.attach();
+  const request_id = first.heads()[0]!.request_id;
+  first.emit({ type: "resp_head", request_id, seq: 1, status: 200, headers: [] });
+  first.emit({ type: "resp_body", request_id, seq: 2, eof: false }, bytes("earlier "));
+  const text = (await running).text();
+  account.accessToken = "cgc_current";
+  notify(account);
+  const waiting = submit("queued");
+  first.close();
+  cancelled.cancel();
+  const second = await peer();
+  expect((await second.attach()).streams).toEqual([
+    { request_id, resp_seq: 2 }, { request_id: cancelled.requestId, resp_seq: 0 },
+  ]);
+  expect(auth.at(-1)).toBe("Bearer cgc_current");
+  expect(second.frames[1]?.ctrl).toMatchObject({ type: "cancel", request_id: cancelled.requestId });
+  expect(second.heads().map(h => h.request_id)).toEqual([waiting.requestId]);
+  second.emit({ type: "cancel_ack", request_id: cancelled.requestId, state: "cancelled" });
+  first.emit({ type: "resp_body", request_id, seq: 3, eof: true }, bytes("late"));
+  second.emit({ type: "resp_body", request_id, seq: 3, eof: true }, bytes("result"));
+  second.finish(second.heads()[0]!);
+  expect(await text).toBe("earlier result");
+  expect(mux.activeRequestCount()).toBe(0);
+});
+
+test("a stale grant refusal is terminal for that upload; only new work gets the refreshed socket", async () => {
+  const { tokenManager, account } = login();
+  let refreshes = 0;
+  tokenManager.refreshAfter401 = async () => {
+    refreshes++;
+    account.accessToken = "cgc_fresh";
+    return account;
+  };
+  const { peer, submit, auth, errors } = harness({ tokenManager });
+  submit("running");
+  const refused = submit("expired");
+  const first = await peer();
+  await first.attach();
+  first.emit({ type: "stream_error", request_id: refused.requestId, code: "credential_expired" });
+  expect(errors[0]).toMatchObject({ code: "credential_expired" });
+  const next = submit("new");
+  await Promise.resolve();
+  expect(first.readyState).toBe(WebSocket.OPEN);
+  first.finish(first.heads()[0]!);
+  const second = await peer();
+  await second.attach();
+  expect(second.heads().map(h => h.request_id)).toEqual([next.requestId]);
+  expect(auth.at(-1)).toBe("Bearer cgc_fresh");
+  expect(refreshes).toBe(1);
+});
+
+function probe(ws: Peer): number {
+  const ctrl = ws.frames.findLast(frame => frame.ctrl.type === "ping")?.ctrl;
+  if (ctrl?.type !== "ping" || !ctrl.ts) throw new Error("Missing ping timestamp");
+  return ctrl.ts;
+}
+
+test("post-Ping chunks and a head-only receipt cannot hide an earlier stalled body behind another response", async () => {
+  const advance = clock();
+  const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100, chunkBytes: 2 });
+  const replay = submit("replay", bytes("ok"));
+  const { requestId: request_id } = submit("bulk", bytes("abcdefgh"));
+  const ws = await peer();
+  ws.onSend = ctrl => {
+    if (ctrl.type === "req_body" && ctrl.seq === 1) advance(150);
+  };
+  ws.accept();
+  await Promise.resolve();
+  expect(ws.frames.map(f => f.ctrl.type)).toEqual(["attach", "req_head", "req_head", "req_body", "ping", "req_body", "req_body"]);
+  ws.emit({ type: "accepted", request_id, state: "uploading" });
+  ws.emit({ type: "resp_head", request_id: replay.requestId, seq: 1, status: 200, headers: [] });
+  advance(99);
+  ws.emit({ type: "resp_body", request_id: replay.requestId, seq: 2, eof: false }, bytes("still streaming"));
+  expect(ws.readyState).toBe(WebSocket.OPEN);
+  advance(1);
+  expect(ws.readyState).toBe(WebSocket.CLOSED);
+  expect(mux.status().timeline.find(e => e.event === "ws_closed")).toMatchObject({
+    reason: "upload_timeout", metrics: { write_seq: 5, probe_cutoff: 3, pong_through: 0, unconfirmed_streams: 1 },
+  });
+});
+
+test.each(["pong", "accepted_head"])("%s only releases the pre-Ping head; a later EOF still needs its own evidence", async evidence => {
+  const advance = clock();
+  const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100, chunkBytes: 2 });
+  const { requestId: request_id } = submit("bulk", bytes("abcd"));
+  const ws = await peer();
+  ws.onSend = ctrl => { if (ctrl.type === "req_head") advance(150); };
+  ws.accept();
+  await Promise.resolve();
+  const ts = probe(ws);
+  if (evidence === "pong") ws.emit({ type: "pong", ts });
+  else ws.emit({ type: "accepted", request_id, state: "uploading" });
+  advance(100);
+  expect(ws.readyState).toBe(WebSocket.OPEN);
+  advance(50);
+  expect(probe(ws)).not.toBe(ts);
+  ws.emit({ type: "pong", ts });
+  ws.emit({ type: "accepted", request_id, state: "uploading" });
+  advance(100);
+  expect(mux.status().timeline.find(e => e.event === "ws_closed")).toMatchObject({
+    reason: "upload_timeout", metrics: { probe_cutoff: 2, pong_through: evidence === "pong" ? 1 : 0 },
+  });
+});
+
+test("cancel writes have their own evidence, even with a base publication, running receipt and pending replay", async () => {
+  const advance = clock();
+  const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100 });
+  const op = submit("cancel");
+  const ws = await peer();
+  ws.accept();
+  await Promise.resolve();
+  op.cancel();
+  op.cancel();
+  await Promise.resolve();
+  advance(150);
+  ws.publish(ws.heads()[0]!);
+  ws.emit({ type: "accepted", request_id: op.requestId, state: "running" });
+  ws.emit({ type: "stream_state", request_id: op.requestId, state: "pending" });
+  advance(100);
+  expect(ws.frames.filter(f => f.ctrl.type === "cancel")).toHaveLength(1);
+  expect(mux.status().timeline.find(e => e.event === "ws_closed")).toMatchObject({
+    reason: "upload_timeout", metrics: { probe_cutoff: 2, write_seq: 2 },
+  });
+  advance(1);
+  const next = await peer();
+  next.accept();
+  expect(next.frames.map(f => f.ctrl.type)).toEqual(["attach", "cancel"]);
+  ws.emit({ type: "pong", ts: probe(ws) });
+  next.emit({ type: "stream_state", request_id: op.requestId, state: "unknown" });
+  expect(mux.activeRequestCount()).toBe(1);
+  next.emit({ type: "cancel_ack", request_id: op.requestId, state: "cancelled" });
+  next.emit({ type: "cancel_ack", request_id: op.requestId, state: "unknown" });
+  expect(mux.activeRequestCount()).toBe(0);
+  expect(mux.status().timeline.filter(e => e.event === "cancel_ack")).toMatchObject([{ reason: "cancelled" }]);
+  next.close();
+  expect(mux.status().timeline.findLast(e => e.event === "ws_closed")?.metrics).toMatchObject({
+    write_seq: 1, pong_through: 0, unconfirmed_streams: 0,
+  });
+});
+
+test("a terminal, an acknowledged cancel, a base and running each clear only their own probe wait", async () => {
+  const advance = clock();
+  const { peer, submit, mux, errors } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100 });
+  const cancel = submit("cancel");
+  submit("complete");
+  submit("published");
+  const running = submit("running");
+  const ws = await peer();
+  ws.accept();
+  await Promise.resolve();
+  cancel.cancel();
+  await Promise.resolve();
+  advance(150);
+  ws.emit({ type: "cancel_ack", request_id: cancel.requestId, state: "cancelled" });
+  ws.finish(ws.heads()[1]!);
+  ws.publish(ws.heads()[2]!);
+  ws.emit({ type: "accepted", request_id: running.requestId, state: "running" });
+  advance(100);
+  expect(ws.readyState).toBe(WebSocket.OPEN);
+  advance(50);
+  ws.emit({ type: "pong", ts: probe(ws) });
+  expect(mux.activeRequestCount()).toBe(2);
+  ws.close(4403, "untrusted private reason");
+  expect(errors).toHaveLength(2);
+  expect(mux.status().timeline.filter(e => e.event === "req_failed").map(e => e.reason))
+    .toEqual(["unknown", "accepted_undelivered"]);
+  expect(JSON.stringify(mux.status())).not.toContain("untrusted private reason");
+});
+
+test("losing bufferedAmount is not a drain and an unmatched Pong cannot renew the silence deadline", async () => {
+  const advance = clock();
+  const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100 });
+  submit("payload");
+  const ws = await peer();
+  ws.accept();
+  await Promise.resolve();
+  ws.bufferedAmount = 7;
+  advance(150);
+  ws.bufferedAmount = undefined;
+  advance(50);
+  ws.emit({ type: "pong", ts: probe(ws) - 1 });
+  advance(50);
+  expect(mux.status().timeline.find(e => e.event === "ws_closed")).toMatchObject({
+    reason: "ping_timeout", metrics: { needs_pong: 1, buffered_after: 7 },
+  });
+});
+
+test("one local backlog probe pauses payloads but not cancel or final ACK, and only its matching Pong releases it", async () => {
+  const advance = clock();
+  const { peer, submit } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100, chunkBytes: 3 });
+  submit("complete", bytes("a"));
+  const cancelled = submit("cancel", bytes("b"));
+  submit("bulk", bytes("123456789"));
+  const ws = await peer();
+  ws.onSend = ctrl => {
+    if (ctrl.type === "req_head" && !ctrl.eof) ws.bufferedAmount = 3 * 1024 * 1024;
+  };
+  ws.accept();
+  await Promise.resolve();
+  advance(150);
+  const ts = probe(ws);
+  ws.bufferedAmount = 10;
+  ws.emit({ type: "pong", ts: ts - 1 });
+  cancelled.cancel();
+  ws.finish(ws.heads()[0]!);
+  await Promise.resolve();
+  // Exercise the backlog poll before a second probe is due.
+  advance(50);
+  await Promise.resolve();
+  expect(ws.frames.slice(4).map(f => f.ctrl.type)).toEqual(["ping", "cancel", "ack"]);
+  ws.emit({ type: "pong", ts });
+  await Promise.resolve();
+  expect(ws.frames.slice(-2).map(f => f.ctrl.type)).toEqual(["req_body", "req_body"]);
+  expect(Buffer.concat(ws.frames.slice(-2).map(f => f.payload)).toString()).toBe("456789");
+});
+
+test("drain buys at most one extra inbound window; a healthy-looking local queue does not prove receipt", async () => {
+  const advance = clock();
+  const logs: string[] = [];
+  const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100, log: line => logs.push(line) });
+  const { requestId } = submit("secret-context");
+  const ws = await peer();
+  const { connection_id } = ws.accept("hk", { server_boot_id: "private-boot" });
+  await Promise.resolve();
+  ws.bufferedAmount = 8;
+  ws.onSend = ctrl => { if (ctrl.type === "ping") ws.bufferedAmount = 42; };
+  advance(150);
+  const ts = probe(ws);
+  submit("waiting");
+  await Promise.resolve();
+  expect(ws.heads()).toHaveLength(1);
+  advance(50);
+  ws.bufferedAmount = 0;
+  advance(50);
+  await Promise.resolve();
+  expect(ws.heads()).toHaveLength(2);
+  advance(99);
+  expect(ws.readyState).toBe(WebSocket.OPEN);
+  advance(1);
+  expect(ws.readyState).toBe(WebSocket.CLOSED);
+  const id = (raw: string) => createHash("sha256").update(raw).digest().readBigUInt64BE().toString();
+  const status = mux.status();
+  expect(status.timeline.find(e => e.event === "ws_closed")).toMatchObject({
+    reason: "ping_timeout", connectionId: id(connection_id), serverBootId: id("private-boot"),
+    metrics: { probe: ts, buffered_before: 8, buffered_after: 42, local_wait_ms: 100, needs_pong: 1 },
+  });
+  expect(logs.join("\n")).toContain(`req=${id(requestId)}`);
+  const diagnostics = JSON.stringify({ status, logs });
+  for (const raw of [connection_id, requestId, "secret-context", "private-boot", "cgc_test"]) {
+    expect(diagnostics).not.toContain(raw);
+  }
+});
+
+test.each(["local_send_blocked", "upload_timeout", "ping_timeout"])(
+  "one-way stall is bounded and attributed as %s even with no buffer visibility", async failure => {
+    const advance = clock();
+    const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100 });
+    const { requestId: request_id } = submit("old");
+    submit("unacknowledged");
+    const ws = await peer();
+    ws.accept();
+    await Promise.resolve();
+    ws.emit({ type: "resp_head", request_id, seq: 1, status: 200, headers: [] });
+    if (failure === "local_send_blocked") ws.bufferedAmount = 10;
+    advance(150);
+    if (failure !== "ping_timeout") {
+      ws.emit({ type: "resp_body", request_id, seq: 2, eof: false }, bytes("replay"));
+    }
+    advance(100);
+    expect(ws.readyState).toBe(WebSocket.CLOSED);
+    expect(mux.status().timeline.find(e => e.event === "ws_closed")).toMatchObject({ reason: failure });
+  },
+);
+
+test("a thrown ping write disconnects immediately and a stale timer cannot close its successor", async () => {
+  const advance = clock();
+  const { peer, submit, mux } = harness({ pingIntervalMs: 150, pongTimeoutMs: 100 });
+  submit("running");
+  const first = await peer();
+  first.accept();
+  await Promise.resolve();
+  first.onSend = ctrl => { if (ctrl.type === "ping") throw new Error("private exception"); };
+  advance(150);
+  expect(first.readyState).toBe(WebSocket.CLOSED);
+  expect(mux.status().timeline.find(e => e.event === "ws_closed")?.reason).toBe("ws_send_error");
+  advance(1);
+  const second = await peer();
+  second.accept();
+  advance(100);
+  expect(second.readyState).toBe(WebSocket.OPEN);
+});
+
+test("backoff grows across short takeovers; time and a Pong alone cannot reset a stalled replay", async () => {
+  const advance = clock();
+  const { mux, peer, peers } = harness({ reconnectBaseMs: 500, reconnectMaxMs: 15_000 });
+  const response = mux.fetch(new Request("https://local/v1/responses"));
+  let ws = await peer();
+  ws.accept();
+  await Promise.resolve();
+  const request_id = ws.heads()[0]!.request_id;
+  ws.emit({ type: "resp_head", request_id, seq: 1, status: 200, headers: [] });
+  const output = (await response).text();
+  const reconnect = async (cursor: number, attempt: number) => {
+    const count = peers.length;
+    ws.close();
+    ws.close();
+    const retry = mux.status().timeline.findLast(e => e.event === "reconnect_scheduled")!;
+    const base = 500 * 2 ** (attempt - 1);
+    expect(retry.attempt).toBe(attempt);
+    expect(retry.delayMs!).toBeGreaterThanOrEqual(base);
+    expect(retry.delayMs!).toBeLessThanOrEqual(base * 1.2);
+    advance(retry.delayMs! - 1);
+    await Promise.resolve();
+    expect(peers).toHaveLength(count);
+    advance(1);
+    ws = await peer();
+    expect(ws.accept().streams).toEqual([{ request_id, resp_seq: cursor }]);
+    expect(ws.heads()).toHaveLength(0);
+  };
+  for (let i = 1; i <= 4; i++) {
+    await reconnect(i, i);
+    ws.emit({ type: "accepted", request_id, state: "running" });
+    ws.emit({ type: "resp_body", request_id, seq: i + 1, eof: false }, bytes(String(i)));
+  }
+  advance(15_000);
+  ws.emit({ type: "pong", ts: probe(ws) });
+  advance(15_000);
+  expect(mux.status().timeline.some(e => e.event === "recovery_stable")).toBe(false);
+  ws.emit({ type: "resp_body", request_id, seq: 6, eof: false }, bytes("5"));
+  await reconnect(6, 1);
+  ws.emit({ type: "resp_body", request_id, seq: 7, eof: true }, bytes("6"));
+  expect(await output).toBe("123456");
+  expect(peers.every(p => p.url.startsWith("wss://a.test/") || p.url.startsWith("wss://b.test/"))).toBe(true);
+});
+
+test("a normal credential change preserves a failed attempt, but a stable round trip while pending resets it", async () => {
+  const advance = clock();
+  const { tokenManager, account, notify } = login();
+  const { mux, submit, peer } = harness({ tokenManager, reconnectBaseMs: 10, reconnectMaxMs: 100 });
+  submit("a");
+  const first = await peer();
+  first.accept();
+  await first.firstHead.promise;
+  first.close();
+  advance(12);
+  const second = await peer();
+  second.accept();
+  second.finish(first.heads()[0]!);
+  account.accessToken = "cgc_new";
+  notify(account);
+  const { requestId: request_id } = submit("new");
+  const third = await peer();
+  third.accept();
+  await third.firstHead.promise;
+  third.close();
+  advance(24);
+  const fourth = await peer();
+  fourth.accept();
+  fourth.emit({ type: "stream_state", request_id, state: "pending" });
+  advance(15_000);
+  fourth.emit({ type: "pong", ts: probe(fourth) });
+  advance(15_000);
+  fourth.close();
+  expect(mux.status().timeline.filter(e => e.event === "reconnect_scheduled").map(e => e.attempt)).toEqual([1, 2, 1]);
+});
+
+test("handshake failures consume exactly eight capped reconnects and a later submission cannot restart the client", async () => {
+  const advance = clock();
+  const { peer, submit, mux, peers, errors } = harness({
+    gatewayRoutes: undefined, upstream: ["https://a.test", "https://b.test"], reconnectBaseMs: 500, reconnectMaxMs: 15_000,
+  });
+  submit("first");
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    (await peer()).close();
+    const retry = mux.status().timeline.at(-1)!;
+    expect(retry).toMatchObject({ event: "reconnect_scheduled", attempt });
+    const base = 500 * 2 ** (attempt - 1);
+    expect(retry.delayMs!).toBeGreaterThanOrEqual(Math.min(15_000, base));
+    expect(retry.delayMs!).toBeLessThanOrEqual(Math.min(15_000, base * 1.2));
+    advance(retry.delayMs!);
+  }
+  (await peer()).close();
+  submit("child");
+  advance(60_000);
+  await Promise.resolve();
+  expect(errors.map(e => (e as { code?: string }).code)).toEqual(["gateway_unavailable", "gateway_unavailable"]);
+  expect(peers).toHaveLength(9);
+});
+
+test("same-boot unknown without accepted ends even a direct invocation and cannot reset its provider budget", async () => {
+  const { peer, mux } = harness({ gatewayRoutes: undefined });
+  const connect = createConnect({ upstream: "https://a.test", transport: req => mux.fetch(req), muxTransport: true });
+  cleanups.push(() => connect.stop());
+  const state = newInference();
+  const call = () => inference.run(state, () => connect.fetch(new Request(
+    `${CGSCONNECT_ORIGIN}/_cgsconnect/c/cgs-openai/v1/chat/completions`,
+    { method: "POST", body: JSON.stringify({ model: "direct-unknown" }) },
+  )));
+  const request = call();
+  const first = await peer();
+  await first.attach(null);
+  const request_id = first.heads()[0]!.request_id;
+  first.close();
+  const next = await peer();
+  expect((await next.attach(null)).streams).toEqual([{ request_id, resp_seq: 0 }]);
+  next.emit({ type: "stream_state", request_id, state: "unknown" });
+  await expect(request).rejects.toMatchObject({ code: "gateway_stream_unknown" });
+  expect(state.sent).toBe(1);
+  expect((await call()).headers.get("x-cgs-retry")).toBe("never");
+  expect(next.heads()).toHaveLength(0);
+});
+
+test("a second IPC channel cannot rediscover around an exhausted daemon using a different bootstrap hint", async () => {
+  const { account, tokenManager } = login();
+  const agentDir = loginDirectory(account);
+  const dials: string[] = [];
+  let retry = Promise.withResolvers<void>();
+  const unit = new RemoteUnit({
+    ...defaultDeps(path.join(agentDir, "remote.json")),
+    tokenManager,
+    gatewayWebSocket(url) {
+      dials.push(url);
+      throw new Error("offline");
+    },
+    warn(message) {
+      if (message.startsWith("gateway reconnect_scheduled ")) retry.resolve();
+    },
+  });
+  await unit.init();
+  try {
+    const advance = clock();
+    const open = (name: string) => createDaemonGatewayTransport({
+      agentDir, upstream: [`https://${name}.test`],
+      openTunnel: async () => {
+        const { server, client } = pair();
+        unit.attach(server, `infer:${name}`);
+        return client;
+      },
+    });
+    const run = (name: string) => open(name).fetch(new Request("https://local/v1/messages"));
+    const parent = run("parent");
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await retry.promise;
+      retry = Promise.withResolvers<void>();
+      advance(15_000);
+    }
+    await expect(parent).rejects.toMatchObject({ code: "gateway_unavailable" });
+    await expect(run("child")).rejects.toMatchObject({ code: "gateway_unavailable" });
+    expect(dials).toEqual(Array(9).fill("wss://panel.test/cgi/gateway/ws"));
+  } finally {
+    await unit.stop();
+  }
+});
+
 // Two real length-prefixed endpoints; no direct access to either request map.
 function pair() {
   class End implements DaemonTunnelLike {
@@ -634,7 +1421,7 @@ function pair() {
       this.other.receive!(data);
       return !this.blocked;
     }
-    drained() { return Promise.reject(new Error("delivery unknown")); }
+    drained(): Promise<void> { return Promise.reject(new Error("delivery unknown")); }
     start(receive: (data: Uint8Array) => void, finish: () => void) {
       this.receive = receive;
       this.finish = finish;
@@ -651,6 +1438,140 @@ function pair() {
   server.other = client;
   return { client, server };
 }
+
+function ipcHarness(mux: GatewayMuxClient) {
+  const { client, server } = pair();
+  const channel = new DaemonInferChannel(server, () => mux, () => {});
+  channel.start();
+  const logs: string[] = [];
+  const bridge = createDaemonGatewayTransport({
+    agentDir: "/unit", upstream: ["https://a.test"], openTunnel: async () => client,
+    log: line => logs.push(line),
+  });
+  cleanups.push(() => { bridge.close(); channel.shutdown(); });
+  return { client, bridge, logs };
+}
+
+test.each(["synchronous", "late"])("daemon proof of an unsent queued request is %s and cannot finish the caller twice", async delivery => {
+  const { mux, peer } = harness();
+  const { bridge, client, logs } = ipcHarness(mux);
+  const abort = new AbortController();
+  const pending = bridge.fetch(new Request("https://local/v1/messages", { signal: abort.signal }));
+  const ws = await peer();
+  const receive = client.receive!;
+  const replies: Uint8Array[] = [];
+  client.receive = packet => {
+    replies.push(packet);
+    if (delivery === "synchronous") receive(packet);
+  };
+  const deadline = new DOMException("private timeout reason", "TimeoutError");
+  abort.abort(deadline);
+  expect(replies).toHaveLength(1);
+  const { ctrl } = decodeEnvelope<IpcGatewayCtrl>(replies[0]!.subarray(4));
+  if (ctrl.type !== "stream_error") throw new Error("Missing IPC rejection");
+  expect(ctrl.code).toBe("gateway_not_sent");
+  const id = createHash("sha256").update(ctrl.request_id).digest().readBigUInt64BE().toString();
+  expect(mux.status().timeline.filter(e => e.event === "gateway_not_sent")).toMatchObject([{ requestId: id }]);
+  expect(mux.activeRequestCount()).toBe(0);
+  client.receive = receive;
+  if (delivery === "late") {
+    await expect(pending).rejects.toBe(deadline);
+    const next = bridge.fetch(new Request("https://local/v1/next"));
+    receive(replies[0]!);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(`req=${id}`);
+    expect(logs[0]).toContain("gateway_not_sent");
+    await ws.attach();
+    expect(ws.heads().map(h => h.path)).toEqual(["/v1/next"]);
+    ws.finish(ws.heads()[0]!);
+    expect(await (await next).text()).toBe("OK");
+  } else {
+    await expect(pending).rejects.toMatchObject({ code: "gateway_not_sent" });
+    expect(logs).toEqual([]);
+    await ws.attach();
+    expect(ws.heads()).toEqual([]);
+  }
+  expect(ws.frames.some(f => f.ctrl.type === "cancel")).toBe(false);
+  const diagnostics = JSON.stringify({ logs, status: mux.status() });
+  for (const value of [ctrl.request_id, "private timeout reason", mux.connectionId()]) expect(diagnostics).not.toContain(value);
+});
+
+test("the IPC deadline beats a blocked partial upload and never submits the stale head queued behind it", async () => {
+  const { mux, peers } = harness();
+  const { bridge, client, logs } = ipcHarness(mux);
+  const drain = Promise.withResolvers<void>();
+  const staged = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  const send = client.send.bind(client);
+  client.drained = () => drain.promise;
+  client.send = packet => {
+    if (typeof packet === "string") throw new Error("unexpected text");
+    const { ctrl } = decodeEnvelope<IpcGatewayCtrl>(packet.subarray(4));
+    sent.push(ctrl.type);
+    if (ctrl.type === "req_head") {
+      client.blocked = true;
+      staged.resolve();
+    }
+    return send(packet);
+  };
+  const first = new AbortController(), queued = new AbortController();
+  const partial = bridge.fetch(new Request("https://local/large", {
+    method: "POST", body: new Uint8Array(70_000), signal: first.signal,
+  }));
+  await staged.promise;
+  const waiting = bridge.fetch(new Request("https://local/queued", { signal: queued.signal }));
+  const results = Promise.allSettled([partial, waiting]);
+  const deadline = new DOMException("private timeout", "TimeoutError");
+  first.abort(deadline);
+  queued.abort(deadline);
+  expect(await results).toMatchObject([
+    { status: "rejected", reason: deadline }, { status: "rejected", reason: deadline },
+  ]);
+  expect(logs).toEqual([]);
+  client.blocked = false;
+  drain.resolve();
+  await Bun.sleep(0);
+  expect(sent).toEqual(["ipc_hello", "req_head", "ipc_abort", "ipc_abort"]);
+  expect(peers).toHaveLength(0);
+  expect(logs).toHaveLength(1);
+  expect(mux.status().timeline.filter(e => e.event === "gateway_not_sent")).toHaveLength(1);
+});
+
+test("a timeout racing the first WS send and disconnect stays ambiguous; recovery sends only the explicit cancel", async () => {
+  const { mux, peer } = harness();
+  const { bridge, logs } = ipcHarness(mux);
+  const abort = new AbortController();
+  const pending = bridge.fetch(new Request("https://local/v1/messages", { signal: abort.signal }));
+  const first = await peer();
+  const deadline = new DOMException("private timeout", "TimeoutError");
+  first.onSend = ctrl => {
+    if (ctrl.type !== "req_head") return;
+    first.close();
+    abort.abort(deadline);
+  };
+  first.accept();
+  await expect(pending).rejects.toBe(deadline);
+  const request_id = first.heads()[0]!.request_id;
+  const second = await peer();
+  expect((await second.attach()).streams).toEqual([{ request_id, resp_seq: 0 }]);
+  expect(second.frames.map(f => f.ctrl.type)).toEqual(["attach", "cancel"]);
+  second.emit({ type: "cancel_ack", request_id, state: "unknown" });
+  expect(mux.activeRequestCount()).toBe(0);
+  expect(mux.status().timeline.some(e => e.event === "gateway_not_sent")).toBe(false);
+  expect(logs).toEqual([]);
+});
+
+test("a WS stream error cannot forge the daemon's local not-sent receipt", async () => {
+  const { mux, peer } = harness();
+  const { bridge, logs } = ipcHarness(mux);
+  const pending = bridge.fetch(new Request("https://local/v1/messages"));
+  const ws = await peer();
+  await ws.attach();
+  ws.emit({ type: "stream_error", request_id: ws.heads()[0]!.request_id, code: "gateway_not_sent", message: "private error" });
+  await expect(pending).rejects.toMatchObject({ code: "gateway_error" });
+  expect(logs).toEqual([]);
+  expect(JSON.stringify(mux.status())).not.toContain("private error");
+});
 
 test("provider → daemon preserves multi-frame slots; interrupted stream and uncertain IPC write stop outer retries", async () => {
   const { mux, peer } = harness();

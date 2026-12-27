@@ -7,6 +7,7 @@ import { gatewayMetadata, permits, type GatewayMetadata, type Permit } from "../
 import type { CloudflarePreset } from "../router/cloudflare.ts";
 import { createGatewayResponse, gatewayAbortError } from "./response.ts";
 import {
+  diagnosticId,
   GatewayError,
   type GatewayMuxClient,
   type GatewayRequestSpec,
@@ -37,6 +38,7 @@ export interface DaemonGatewayBridgeOptions {
   cloudflare?: CloudflarePreset;
 
   env?: NodeJS.ProcessEnv;
+  log?: (msg: string) => void;
   openTunnel: () => Promise<DaemonTunnelLike>;
 }
 
@@ -74,7 +76,7 @@ class TunnelWriter {
     private readonly isClosed: () => boolean,
   ) {}
 
-  send(ctrl: IpcGatewayCtrl, payload?: Uint8Array): Promise<void> | null {
+  send(ctrl: IpcGatewayCtrl, payload?: Uint8Array, signal?: AbortSignal): Promise<void> | null {
     const packet = encodeIpcPacket(encodeEnvelope(ctrl, payload));
     if (!this.#queue) {
       if (this.tunnel.closed || this.isClosed()) throw closedIpcError();
@@ -88,6 +90,9 @@ class TunnelWriter {
     }
     const pending = this.#queue.then(async () => {
       if (this.tunnel.closed || this.isClosed()) throw closedIpcError();
+      // A deadline can expire behind another request's drain. Do not submit
+      // a stale head (or complete a staged body) just to cancel it afterwards.
+      if (signal?.aborted) return;
       if (this.tunnel.send(packet)) return;
       if (this.tunnel.closed || this.isClosed() || typeof this.tunnel.drained !== "function") {
         throw closedIpcError();
@@ -184,9 +189,18 @@ export function createDaemonGatewayTransport(o: DaemonGatewayBridgeOptions): Dae
                   target.pending.get(ctrl.request_id)?.onBody(payload, ctrl.eof);
                   break;
                 case "stream_error": {
+                  const response = target.pending.get(ctrl.request_id);
+                  if (!response && ctrl.code === "gateway_not_sent") {
+                    // A real IPC round trip normally loses the race to the
+                    // local deadline. Never reopen the completed invocation.
+                    try {
+                      o.log?.(`gateway ipc_abort_late req=${diagnosticId(ctrl.request_id)} (gateway_not_sent)`);
+                    } catch { /* diagnostics must not close another caller's tunnel */ }
+                    break;
+                  }
                   const error = new GatewayError(ctrl.code, ctrl.message, edgeEvidence(ctrl));
-                  if (ctrl.code === "edge_unavailable" && !error.edge_code) unavailable = error;
-                  target.pending.get(ctrl.request_id)?.onError(error);
+                  if (GatewayError.isUnavailable(error)) unavailable = error;
+                  response?.onError(error);
                   break;
                 }
               }
@@ -255,7 +269,8 @@ export function createDaemonGatewayTransport(o: DaemonGatewayBridgeOptions): Dae
       const response = createGatewayResponse(req, () => {
         // Only an explicit signal abort sends ipc_abort; close and reader.cancel only detach locally.
         try {
-          const wait = writer.send({ type: "ipc_abort", request_id: requestId, reason: "signal_aborted" });
+          const reason = req.signal.reason?.name === "TimeoutError" ? "signal_timeout" : "signal_aborted";
+          const wait = writer.send({ type: "ipc_abort", request_id: requestId, reason });
           if (wait) void wait.catch(() => dropTunnel(target, closedIpcError()));
         } catch {
           dropTunnel(target, closedIpcError());
@@ -266,8 +281,7 @@ export function createDaemonGatewayTransport(o: DaemonGatewayBridgeOptions): Dae
       const firstEnd = Math.min(DEFAULT_CHUNK_BYTES, body.byteLength);
       // A rejected drain may happen after the daemon submitted the entire
       // request. Never reopen/retry this operation, even on a reused tunnel.
-      void response.promise.catch(() => {});
-      try {
+      const upload = async () => {
         const headWait = writer.send({
           type: "req_head",
           permit: permits.get(req),
@@ -277,17 +291,21 @@ export function createDaemonGatewayTransport(o: DaemonGatewayBridgeOptions): Dae
           path: `${u.pathname}${u.search}`,
           headers,
           eof: firstEnd >= body.byteLength,
-        }, body.subarray(0, firstEnd));
+        }, body.subarray(0, firstEnd), req.signal);
         if (headWait) await headWait;
         let seq = 1;
         for (let off = firstEnd; off < body.byteLength && pending.has(requestId); off += DEFAULT_CHUNK_BYTES) {
           const end = Math.min(off + DEFAULT_CHUNK_BYTES, body.byteLength);
-          const bodyWait = writer.send({ type: "req_body", request_id: requestId, seq: seq++, eof: end >= body.byteLength }, body.subarray(off, end));
+          const bodyWait = writer.send({ type: "req_body", request_id: requestId, seq: seq++, eof: end >= body.byteLength },
+            body.subarray(off, end), req.signal);
           if (bodyWait) await bodyWait;
         }
-      } catch (error) {
+      };
+      // Neither a blocked write nor the eventual ipc_abort receipt owns
+      // the caller's deadline. The writer still serializes the shared tunnel.
+      void upload().catch(error => {
         dropTunnel(target, error instanceof GatewayError ? error : new GatewayError("daemon_ipc_closed", "Daemon gateway IPC write threw"));
-      }
+      });
       return response.promise;
     },
     close() {
@@ -343,6 +361,10 @@ export class DaemonInferChannel {
     if (this.#ended) return;
     this.#detach();
     closeTunnel(this.#tunnel);
+  }
+
+  uses(client: GatewayMuxClient): boolean {
+    return this.#client === client;
   }
 
   #detach(): void {
@@ -439,16 +461,27 @@ export class DaemonInferChannel {
     }
 
     if (ctrl.type === "ipc_abort") {
-      this.#uploads.delete(ctrl.request_id);
-      const cancel = this.#attachedRequests.get(ctrl.request_id)?.cancel;
-      this.#attachedRequests.delete(ctrl.request_id);
-      cancel?.(ctrl.reason ?? "ipc_abort");
+      const id = ctrl.request_id;
+      if (this.#uploads.delete(id)) {
+        // A partial IPC body cannot have reached submit().
+        if (ctrl.reason === "signal_timeout") {
+          const { code, message } = this.#client.notSentError(id);
+          this.#send({ type: "stream_error", request_id: id, code, message });
+        }
+        return;
+      }
+      // Keep the binding through cancel's synchronous first-send check so
+      // the normal error sink can forward a proven gateway_not_sent.
+      const attached = this.#attachedRequests.get(id);
+      if (!attached) return;
+      attached.cancel(ctrl.reason ?? "ipc_abort");
+      if (this.#attachedRequests.get(id) === attached) this.#attachedRequests.delete(id);
     }
   }
 
   #submitToGateway(spec: GatewayRequestSpec): void {
     const stopped = this.#client?.stopError();
-    if (stopped && this.#hello && !(stopped instanceof GatewayError && stopped.code === "edge_unavailable")) {
+    if (stopped && this.#hello && !GatewayError.isUnavailable(stopped)) {
       this.#client = this.#resolveClient(this.#hello);
     }
     const client = this.#client;

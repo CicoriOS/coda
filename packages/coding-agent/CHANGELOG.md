@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Chorus now detects stalled uploads even while other responses are streaming. Timed-out requests report when the daemon confirms they were never sent.
 - Network failures no longer replay a sign-in refresh across routes, and disabled remote access stops reconnecting.
 - Fixed recurring skill optimization failures at startup when using Codex for routing hints.
 

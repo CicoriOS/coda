@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { edgeEvidence, type EdgeEvidence } from "@cgscli/wire";
 import { gatewayMetadata, gatewayOwner, inferenceStore, permits, type Permit } from "../providers/inference.ts";
-import { TokenRevokedError, type TokenManager } from "../account.ts";
+import { TokenRevokedError, type Account, type TokenManager } from "../account.ts";
 import { loadRanges, preferIps, probeIp, type CloudflarePreset, type PreferOptions } from "../router/cloudflare.ts";
 import { upgradeDenial, type GatewayRoute, type SocketInit } from "../router/index.ts";
 import { proxyFor } from "../router/proxy.ts";
@@ -40,11 +40,23 @@ const HOP_HEADERS: Record<string, true> = {
 };
 const EMPTY_BODY = new Uint8Array(0);
 
-const UNCONFIRMED_REPLAY_WINDOW_MS = 60_000;
+const STABLE_AFTER_MS = 30_000;
+const RECONNECT_LIMIT = 8;
+
+// ADR 0100: unsigned decimal, not a JS number (which would lose the low bits).
+export function diagnosticId(id: string): string {
+  return createHash("sha256").update(id).digest().readBigUInt64BE().toString();
+}
 
 export class GatewayError extends Error {
   readonly edge_code?: number;
   readonly origin?: EdgeEvidence["origin"];
+
+  static isUnavailable(error?: Error): boolean {
+    return error instanceof GatewayError && !error.edge_code &&
+      (error.code === "edge_unavailable" || error.code === "gateway_unavailable");
+  }
+
   constructor(
     readonly code: string,
     message: string,
@@ -67,10 +79,31 @@ export interface GatewayTimelineEvent extends Partial<EdgeEvidence> {
   seq?: number;
   reason?: string;
   streamCount?: number;
-  serverBootIdPrefix?: string;
+  serverBootId?: string;
   code?: number;
   attachedDurationMs?: number;
   delayMs?: number;
+  attempt?: number;
+  metrics?: {
+    probe?: number;
+    probe_cutoff?: number;
+    write_seq: number;
+    pong_through: number;
+    unconfirmed_streams: number;
+    buffered_before?: number;
+    buffered_after?: number;
+    buffered_peak?: number;
+    timer_late_ms?: number;
+    local_wait_ms?: number;
+    first_blocked_ms?: number;
+    last_recv_age_ms?: number;
+    last_pong_age_ms?: number;
+    last_enqueue_age_ms?: number;
+    enqueued_bytes: number;
+    waiting_streams: number;
+    needs_time: number;
+    needs_pong: number;
+  };
 }
 
 export interface GatewayStatus {
@@ -120,7 +153,6 @@ export interface GatewayMuxOptions {
   pongTimeoutMs?: number;
   openTimeoutMs?: number;
   attachTimeoutMs?: number;
-  unconfirmedReplayWindowMs?: number;
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
   chunkBytes?: number;
@@ -136,8 +168,10 @@ interface TrackedRequest {
   sentSocket?: GatewaySocket;
   metadata?: UploadMetadata;
   patch?: Uint8Array;
-  uploaded: boolean;
+  eofSubmitted: boolean;
   chunkSize: number;
+  originalDigest?: string;
+  resumeAck: number;
   repaired: boolean;
   permit?: Permit;
   requestId: string;
@@ -146,12 +180,17 @@ interface TrackedRequest {
   headers: HeaderPair[];
   body: Uint8Array;
   sink: GatewayStreamSink;
-  state: "queued" | "accepted_uploading" | "running" | "streaming" | "cancelling" | "done";
+  state: "queued" | "submitted" | "accepted_uploading" | "running" | "streaming" | "cancelling" | "done";
   sentOverWs: boolean;
-  viaEdge: boolean;
   serverAccepted: boolean;
-  firstSentAt?: number;
   sentServerBootId?: string;
+  rotationWaitAt?: number;
+  recoveryCursor?: number;
+  // Socket-local write numbers, independent of the request and response chunk numbers.
+  headWrite: number;
+  uploadWrite: number;
+  cancelWrite: number;
+  probeWrite: number;
   awaitingResume: boolean;
   nextUploadSeq: number;
   lastRecvSeq: number;
@@ -162,7 +201,16 @@ interface TrackedRequest {
   headDelivered: boolean;
 }
 
-const targetLabel = (t: GatewayRoute) => t.edgeId ?? (t.ip ? "pinned" : "direct");
+const targetLabel = (t: GatewayRoute) => t.edgeId ? diagnosticId(t.edgeId) : t.ip ? "pinned" : "direct";
+
+const bodyDigest = (body: Uint8Array) => createHash("sha256").update(body).digest("hex");
+
+// Evidence for a head need not cover the last body, and no upload evidence
+// covers a cancellation. The probe's frozen write may differ from both.
+function confirmUpload(req: TrackedRequest, headOnly = false): void {
+  if (!headOnly || req.uploadWrite === req.headWrite) req.uploadWrite = 0;
+  if (req.probeWrite !== req.cancelWrite && (!headOnly || req.probeWrite === req.headWrite)) req.probeWrite = 0;
+}
 
 const isDiagnosticId = (id: string) => /^[a-z0-9_-]{1,128}$/i.test(id) && !/^(?:cg[cr]_|sk-)/i.test(id);
 
@@ -172,14 +220,46 @@ function toBytes(data: unknown): Uint8Array | null {
   return null;
 }
 
+interface Probe {
+  ts: number;
+  cutoff: number;
+  startedAt: number;
+  deadline: number;
+  timerLateMs: number;
+  before?: number;
+  after?: number;
+  local: boolean;
+  localWaitMs?: number;
+  inbound: boolean;
+}
+
+function buffered(ws: WebSocket): number | undefined {
+  const amount = ws.bufferedAmount;
+  return Number.isFinite(amount) && amount >= 0 ? amount : undefined;
+}
+
 interface GatewaySocket {
   ws: WebSocket;
+  writeSeq: number;
+  pongThrough: number;
   attachedAt?: number;
-  disconnect(reason: string, code?: number, immediate?: boolean): void;
+  rotating?: boolean;
+  verification?: Promise<Account | null>;
+  nextPingAt: number;
+  probe?: Probe;
+  lastProbe?: Probe;
+  lastReceiveAt?: number;
+  lastPongAt?: number;
+  lastEnqueueAt?: number;
+  firstBlockedAt?: number;
+  bufferedPeak?: number;
+  enqueuedBytes: number;
+  disconnect(reason: string, code?: number): void;
 }
 
 export class GatewayMuxClient {
   readonly #connectionId = randomUUID();
+  readonly #diagnosticId = diagnosticId(this.#connectionId);
   #candidates: URL[];
   readonly #gatewayRoutes?: GatewayMuxOptions["gatewayRoutes"];
   readonly #site?: string;
@@ -198,14 +278,16 @@ export class GatewayMuxClient {
   readonly #dataDir?: string;
   readonly #env: NodeJS.ProcessEnv;
   readonly #tokenManager?: TokenManager;
+  #unwatchAccount?: () => void;
   #lastAccessToken?: string;
+  #expiresAt?: number;
+  #refreshRequired = false;
   readonly #webSocket: (url: string, init: SocketInit) => WebSocket;
   readonly #cfHooks: NonNullable<GatewayMuxOptions["cloudflareHooks"]>;
   readonly #pingIntervalMs: number;
   readonly #pongTimeoutMs: number;
   readonly #openTimeoutMs: number;
   readonly #attachTimeoutMs: number;
-  readonly #unconfirmedReplayWindowMs: number;
   readonly #reconnectBaseMs: number;
   readonly #reconnectMaxMs: number;
   #chunkBytes: number;
@@ -222,12 +304,13 @@ export class GatewayMuxClient {
   #socket: GatewaySocket | null = null;
   #attached = false;
   #attempt = 0;
-  #roundFailures = 0;
   #authRefreshCount = 0;
-  #attachTimer: ReturnType<typeof setTimeout> | null = null;
-  #pingTimer: ReturnType<typeof setInterval> | null = null;
-  #pongTimer: ReturnType<typeof setTimeout> | null = null;
-  #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  #lastProbeTs = 0;
+  #attachTimer?: NodeJS.Timeout;
+  #pingTimer?: NodeJS.Timeout;
+  #stabilityTimer?: NodeJS.Timeout;
+  #flushTimer?: NodeJS.Timeout;
+  #reconnectTimer?: NodeJS.Timeout;
   #dialing = false;
   #stopped = false;
   #stopError?: Error;
@@ -262,7 +345,6 @@ export class GatewayMuxClient {
     this.#pongTimeoutMs = o.pongTimeoutMs ?? 10_000;
     this.#openTimeoutMs = o.openTimeoutMs ?? o.pongTimeoutMs ?? 15_000;
     this.#attachTimeoutMs = o.attachTimeoutMs ?? o.pongTimeoutMs ?? 15_000;
-    this.#unconfirmedReplayWindowMs = o.unconfirmedReplayWindowMs ?? UNCONFIRMED_REPLAY_WINDOW_MS;
     this.#reconnectBaseMs = o.reconnectBaseMs ?? 500;
     this.#reconnectMaxMs = o.reconnectMaxMs ?? 15_000;
     this.#chunkBytes = o.chunkBytes ?? DEFAULT_CHUNK_BYTES;
@@ -280,7 +362,7 @@ export class GatewayMuxClient {
   status(): GatewayStatus {
     const current = this.#entries[this.#entryIdx];
     return {
-      connectionId: this.#connectionId,
+      connectionId: this.#diagnosticId,
       generation: this.#generation,
       state: this.#state,
       ...(current ? { endpoint: targetLabel(current) } : {}),
@@ -328,7 +410,8 @@ export class GatewayMuxClient {
       retain: spec.retain !== false && !spec.headers.some(([k, v]) =>
         k.toLowerCase() === "cache-control" && /\bno-store\b/i.test(v)),
       owner: spec.owner,
-      uploaded: false,
+      eofSubmitted: false,
+      resumeAck: 0,
       repaired: false,
       chunkSize: this.#chunkBytes,
       permit: spec.permit,
@@ -341,8 +424,12 @@ export class GatewayMuxClient {
       sink,
       state: "queued",
       sentOverWs: false,
-      viaEdge: false,
       serverAccepted: false,
+      headWrite: 0,
+      uploadWrite: 0,
+      cancelWrite: 0,
+      probeWrite: 0,
+      rotationWaitAt: this.#socket?.rotating ? performance.now() : undefined,
       awaitingResume: false,
       nextUploadSeq: 0,
       lastRecvSeq: 0,
@@ -367,6 +454,11 @@ export class GatewayMuxClient {
     };
   }
 
+  notSentError(requestId: string): GatewayError {
+    this.#record("gateway_not_sent", { requestId });
+    return new GatewayError("gateway_not_sent", "Gateway request expired before sending");
+  }
+
   cancel(requestId: string, reason = "user_cancel"): void {
     if (this.#stopped) return;
     const req = this.#requests.get(requestId);
@@ -378,9 +470,14 @@ export class GatewayMuxClient {
     this.#record("req_cancel", { requestId });
 
     if (!req.sentOverWs) {
-      // Nothing sent or the same server just confirmed it has no record of the request.
+      // A rejected delta has crossed the first-send boundary, even if its
+      // replacement has not. There is no active upload to cancel in either case.
       this.#finish(req);
-      this.#notifyCancelAck(req, "cancelled");
+      if (reason === "signal_timeout" && !req.repaired) {
+        this.#notifyError(requestId, req.sink, this.notSentError(requestId));
+      } else {
+        this.#notifyCancelAck(req, "cancelled");
+      }
       return;
     }
     if (this.#attached) {
@@ -407,10 +504,13 @@ export class GatewayMuxClient {
 
     let cancel: ((reason?: string) => void) | undefined;
     let requestId: string | undefined;
-    const response = createGatewayResponse(req, () => cancel?.("signal_aborted"), (reason) => {
-      if ((reason === "complete" || reason === "error") && requestId) {
+    const response = createGatewayResponse(req, () => {
+      cancel?.(req.signal.reason?.name === "TimeoutError" ? "signal_timeout" : "signal_aborted");
+    }, (reason) => {
+      // HEAD/204 may settle fetch at the head; retain the wire cursor through terminal ACK.
+      if (reason === "error" && requestId) {
         const active = this.#requests.get(requestId);
-        if (active && (reason === "complete" || !active.cancelRequested)) this.#finish(active);
+        if (active && !active.cancelRequested) this.#finish(active);
       }
     });
     try {
@@ -444,6 +544,8 @@ export class GatewayMuxClient {
     this.#stopped = true;
     this.#stopError = error;
     this.#clearTimers();
+    this.#unwatchAccount?.();
+    this.#unwatchAccount = undefined;
     this.#bases.restore();
     this.#state = "stopped";
     const socket = this.#socket;
@@ -451,6 +553,7 @@ export class GatewayMuxClient {
     this.#attached = false;
     this.#uploadRing = [];
     this.#ctrlQueue.length = 0;
+    if (socket) this.#recordClose(socket, error instanceof GatewayError ? error.code : "gateway_stopped");
     for (const req of this.#requests.values()) {
       this.#finishWithError(req, error);
     }
@@ -462,13 +565,14 @@ export class GatewayMuxClient {
   #record(event: string, extra: Partial<Omit<GatewayTimelineEvent, "ts" | "connectionId" | "generation" | "event">> = {}): void {
     const entry: GatewayTimelineEvent = {
       ts: Date.now(),
-      connectionId: this.#connectionId,
+      connectionId: this.#diagnosticId,
       generation: this.#generation,
       event,
       ...extra,
     };
-    if (entry.requestId !== undefined && (typeof entry.requestId !== "string" || !isDiagnosticId(entry.requestId))) {
-      delete entry.requestId;
+    if (entry.requestId !== undefined) {
+      if (typeof entry.requestId === "string") entry.requestId = diagnosticId(entry.requestId);
+      else delete entry.requestId;
     }
     if (entry.seq !== undefined && !Number.isSafeInteger(entry.seq)) delete entry.seq;
     this.#timeline.push(entry);
@@ -477,19 +581,52 @@ export class GatewayMuxClient {
     }
     try {
       this.#log(
-        `gateway ${event} conn=${this.#connectionId.slice(0, 8)} gen=${entry.generation}` +
+        `gateway ${event} conn=${entry.connectionId} gen=${entry.generation}` +
         (entry.endpoint ? ` ep=${entry.endpoint}` : "") +
-        (entry.requestId ? ` req=${entry.requestId.slice(0, 8)}` : "") +
+        (entry.requestId ? ` req=${entry.requestId}` : "") +
+        (entry.seq !== undefined ? ` seq=${entry.seq}` : "") +
         (entry.streamCount !== undefined ? ` streams=${entry.streamCount}` : "") +
-        (entry.serverBootIdPrefix ? ` boot=${entry.serverBootIdPrefix}` : "") +
+        (entry.serverBootId ? ` boot=${entry.serverBootId}` : "") +
         (entry.code !== undefined ? ` code=${entry.code}` : "") +
         (entry.edge_code !== undefined ? ` edge_code=${entry.edge_code}` : "") +
         (entry.origin ? ` origin=${entry.origin}` : "") +
         (entry.attachedDurationMs !== undefined ? ` attached_ms=${entry.attachedDurationMs}` : "") +
         (entry.delayMs !== undefined ? ` delay_ms=${entry.delayMs}` : "") +
+        (entry.attempt !== undefined ? ` attempt=${entry.attempt}` : "") +
+        (entry.metrics ? Object.entries(entry.metrics).map(([k, v]) => ` ${k}=${v ?? "unknown"}`).join("") : "") +
         (entry.reason ? ` (${entry.reason})` : ""),
       );
     } catch { /* an observer must not interrupt gateway state transitions */ }
+  }
+
+  #recordClose(socket: GatewaySocket, reason: string, code?: number): void {
+    const now = performance.now();
+    const age = (time?: number) => time === undefined ? undefined : Math.round(now - time);
+    const probe = socket.lastProbe;
+    let unconfirmed = 0;
+    for (const req of this.#requests.values()) {
+      if (req.probeWrite > socket.pongThrough) unconfirmed++;
+    }
+    this.#record("ws_closed", {
+      endpoint: targetLabel(this.#entries[this.#entryIdx]!),
+      reason, code, attempt: this.#attempt,
+      attachedDurationMs: age(socket.attachedAt) ?? 0,
+      serverBootId: socket.attachedAt !== undefined && this.#serverBootId ? diagnosticId(this.#serverBootId) : undefined,
+      metrics: {
+        probe: probe?.ts, probe_cutoff: probe?.cutoff, write_seq: socket.writeSeq,
+        pong_through: socket.pongThrough, unconfirmed_streams: unconfirmed,
+        buffered_before: probe?.before, buffered_after: probe?.after,
+        buffered_peak: socket.bufferedPeak, timer_late_ms: probe?.timerLateMs,
+        local_wait_ms: probe?.local ? age(probe.startedAt) : probe?.localWaitMs,
+        first_blocked_ms: socket.firstBlockedAt !== undefined && socket.attachedAt !== undefined
+          ? Math.round(socket.firstBlockedAt - socket.attachedAt) : undefined,
+        last_recv_age_ms: age(socket.lastReceiveAt), last_pong_age_ms: age(socket.lastPongAt),
+        last_enqueue_age_ms: age(socket.lastEnqueueAt), enqueued_bytes: socket.enqueuedBytes,
+        waiting_streams: this.#waitingStreams(),
+        needs_time: Number(socket.attachedAt === undefined || now - socket.attachedAt < STABLE_AFTER_MS),
+        needs_pong: Number(socket.lastPongAt === undefined),
+      },
+    });
   }
 
   #ensureConnected(): void {
@@ -505,22 +642,48 @@ export class GatewayMuxClient {
 
   #clearTimers(): void {
     this.#clearSocketTimers();
-    if (this.#reconnectTimer) { clearTimeout(this.#reconnectTimer); this.#reconnectTimer = null; }
+    if (this.#reconnectTimer) { clearTimeout(this.#reconnectTimer); this.#reconnectTimer = undefined; }
   }
 
-  async #resolveToken(refreshAfter401 = false): Promise<string | null> {
+  #sameGrant(account: Account | null): account is Account {
+    if (!account || (this.#site && URL.parse(account.baseUrl)?.origin !== this.#site) ||
+        (this.#owner && gatewayOwner(account) !== this.#owner)) {
+      this.#stop(new GatewayError("gateway_owner_changed", "Gateway account, device or scope changed"));
+      return false;
+    }
+    return true;
+  }
+
+  #rotateCredential(socket: GatewaySocket): void {
+    if (socket !== this.#socket || socket.rotating) return;
+    socket.rotating = true;
+    const now = performance.now();
+    for (const req of this.#requests.values()) {
+      if (!req.sentOverWs && !req.repaired) req.rotationWaitAt ??= now;
+    }
+    this.#record("credential_draining", { streamCount: this.#requests.size });
+    if (this.#attached) this.#scheduleFlush();
+    else socket.disconnect("credential_rotated");
+  }
+
+  async #resolveToken(): Promise<string | null> {
     if (this.#tokenManager) {
-      const acct = refreshAfter401 && this.#lastAccessToken
+      const acct = this.#refreshRequired && this.#lastAccessToken
         ? await this.#tokenManager.refreshAfter401(this.#lastAccessToken)
         : await this.#tokenManager.getAccount();
-      if (!acct) return null;
-      const owner = gatewayOwner(acct);
-      if ((this.#site && URL.parse(acct.baseUrl)?.origin !== this.#site) || (this.#owner && this.#owner !== owner)) {
-        this.#stop(new GatewayError("gateway_owner_changed", "Gateway account, device or scope changed"));
+      if (this.#stopped || !acct || !this.#sameGrant(acct)) return null;
+      if (acct.expiresAt <= Date.now() || (this.#refreshRequired && acct.accessToken === this.#lastAccessToken)) {
+        this.#stop(new GatewayError("account_unavailable", "account_unavailable"));
         return null;
       }
-      this.#owner = owner;
+      this.#refreshRequired = false;
+      this.#owner ??= gatewayOwner(acct);
       this.#lastAccessToken = acct.accessToken;
+      this.#expiresAt = acct.expiresAt;
+      this.#unwatchAccount ??= this.#tokenManager.watchAccount?.((account) => {
+        if (this.#stopped || !this.#sameGrant(account)) return;
+        if (this.#socket && account.accessToken !== this.#lastAccessToken) this.#rotateCredential(this.#socket);
+      });
       return acct.accessToken;
     }
     return this.#lastAccessToken ?? null;
@@ -529,29 +692,27 @@ export class GatewayMuxClient {
   async #verifyUpload(req: TrackedRequest, socket: GatewaySocket): Promise<void> {
     req.checking = socket;
     try {
-      const account = await this.#tokenManager!.getAccount();
-      if (this.#socket !== socket || this.#requests.get(req.requestId) !== req || req.cancelRequested) return;
-      if (!account || gatewayOwner(account) !== this.#owner) {
-        this.#stop(new GatewayError("gateway_owner_changed", "Gateway account, device or scope changed"));
-        return;
-      }
+      // A slow Upgrade can outlive the grant used to dial. Share one fresh lookup
+      // across the writers about to send heads, not across the handshake.
+      const account = await (socket.verification ??= this.#tokenManager!.getAccount());
+      if (this.#socket !== socket || !this.#sameGrant(account)) return;
+      if (account.accessToken !== this.#lastAccessToken) this.#rotateCredential(socket);
+      if (this.#requests.get(req.requestId) !== req || req.cancelRequested) return;
       if (req.owner && req.owner !== this.#owner) {
         this.#finishWithError(req, new GatewayError("gateway_owner_changed", "Stale gateway request owner"));
         return;
       }
+      if (socket.rotating) return;
       this.#uploadRing.push(req.requestId);
-      if (account.accessToken !== this.#lastAccessToken) {
-        socket.disconnect("credential_rotated", undefined, true);
-        return;
-      }
       req.verified = socket;
       this.#scheduleFlush();
     } catch (error) {
-      if (this.#socket === socket && !req.cancelRequested) {
+      if (this.#socket === socket) {
         if (error instanceof TokenRevokedError) this.#stop(new GatewayError("token_revoked", "token_revoked"));
         else this.#finishWithError(req, new GatewayError("account_unavailable", "account_unavailable"));
       }
     } finally {
+      socket.verification = undefined;
       if (req.checking === socket) req.checking = undefined;
     }
   }
@@ -623,7 +784,7 @@ export class GatewayMuxClient {
     }
     let token: string | null = null;
     try {
-      token = await this.#resolveToken(false);
+      token = await this.#resolveToken();
     } catch (e) {
       this.#dialing = false;
       if (this.#stopped) return;
@@ -664,7 +825,9 @@ export class GatewayMuxClient {
       this.#dialing = false;
       const denial = upgradeDenial(error, "gateway");
       if (denial) {
-        this.#stop(new GatewayError("gateway_auth_forbidden", "Gateway upgrade denied"));
+        if (denial === 4401) this.#reauthenticate(ep);
+        else if (denial === 4409) this.#stop(new GatewayError("token_revoked", "Device token revoked"));
+        else this.#stop(new GatewayError("gateway_auth_forbidden", "Gateway upgrade denied"));
         return;
       }
       this.#record("ws_error", { endpoint: ep, reason: "ws_construct_error" });
@@ -675,47 +838,42 @@ export class GatewayMuxClient {
     let opened = false;
     const socket: GatewaySocket = {
       ws,
-      disconnect: (reason, code, immediate) => {
+      writeSeq: 0,
+      pongThrough: 0,
+      nextPingAt: Infinity,
+      enqueuedBytes: 0,
+      disconnect: (reason, code) => {
         if (this.#socket !== socket) return;
+        this.#maybeStable(socket);
+        this.#recordClose(socket, reason, code);
         this.#socket = null;
         this.#dialing = false;
         const wasAttached = this.#attached;
         this.#attached = false;
         this.#clearSocketTimers();
         this.#ctrlQueue.length = 0;
+        this.#uploadRing.length = 0;
         for (const req of this.#requests.values()) {
-          if (req.checking === socket && !req.cancelRequested && !this.#uploadRing.includes(req.requestId)) {
-            this.#uploadRing.push(req.requestId);
-          }
-          if (req.sentOverWs && !req.cancelRequested) {
+          req.verified = req.checking = req.sentSocket = undefined;
+          req.headWrite = req.uploadWrite = req.cancelWrite = req.probeWrite = 0;
+          if (req.sentOverWs) {
             req.awaitingResume = true;
+            req.recoveryCursor = req.lastRecvSeq;
             req.patch = undefined;
-            this.#removeUpload(req.requestId);
+          } else if (this.#writers.get(req.contextId) === req) {
+            this.#uploadRing.push(req.requestId);
           }
         }
         if (ws.readyState < WebSocket.CLOSING) {
           try { ws.close(4000, "gateway disconnected"); } catch { /* already disconnected */ }
         }
-        this.#record("ws_closed", {
-          endpoint: ep,
-          reason,
-          ...(code !== undefined ? { code } : {}),
-          attachedDurationMs: socket.attachedAt === undefined ? 0 : Math.round(performance.now() - socket.attachedAt),
-        });
-
         if (this.#stopped) return;
         if (this.#draining) {
           this.#stop(this.#draining);
           return;
         }
         if (code === 4401) {
-          if (this.#tokenManager && this.#authRefreshCount < 2) {
-            this.#authRefreshCount++;
-            this.#dialing = true;
-            void this.#refreshAndReconnect(ep);
-            return;
-          }
-          this.#stop(new GatewayError("gateway_auth_forbidden", "Gateway closed with 4401"));
+          this.#reauthenticate(ep);
           return;
         }
         if (code === 4409) {
@@ -730,25 +888,16 @@ export class GatewayMuxClient {
           this.#stop(new GatewayError("gateway_auth_forbidden", `Gateway closed with ${code}`));
           return;
         }
-        if (!wasAttached) this.#roundFailures++;
-        else this.#roundFailures = 0;
-        if (reason !== "credential_rotated" && !(wasAttached && this.#pinnedEdge && this.#entries.length === 1)) {
-          this.#rotateEntry(reason);
+        if (reason === "credential_rotated" || reason === "reauth_required") {
+          if (this.#requests.size) this.#ensureConnected();
+          else this.#state = "idle";
+          return;
         }
-        const fastPreAttachRotate = !wasAttached && this.#entries.length > 1 && this.#roundFailures < this.#entries.length;
-        this.#scheduleReconnect(reason, Boolean(immediate || fastPreAttachRotate));
+        if (!(wasAttached && this.#pinnedEdge && this.#entries.length === 1)) this.#rotateEntry(reason);
+        this.#scheduleReconnect(reason);
       },
     };
     this.#socket = socket;
-    // The just-completed credential lookup also covers requests already
-    // waiting for this dial. Requests added later or queued behind a writer
-    // must revalidate before they can use an established connection.
-    if (this.#tokenManager) {
-      for (const id of this.#uploadRing) {
-        const req = this.#requests.get(id);
-        if (req && !req.sentOverWs && (!req.owner || req.owner === this.#owner)) req.verified = socket;
-      }
-    }
     this.#attachTimer = setTimeout(() => socket.disconnect("ws_open_timeout"), this.#openTimeoutMs);
     this.#attachTimer.unref?.();
 
@@ -763,7 +912,7 @@ export class GatewayMuxClient {
         }
       }
       // Heartbeats start after attach_ok, so an open socket must not wait for it indefinitely.
-      if (this.#attachTimer) { clearTimeout(this.#attachTimer); this.#attachTimer = null; }
+      if (this.#attachTimer) { clearTimeout(this.#attachTimer); this.#attachTimer = undefined; }
       this.#attachTimer = setTimeout(() => socket.disconnect("attach_timeout"), this.#attachTimeoutMs);
       this.#attachTimer.unref?.();
       this.#record("attach", {
@@ -844,28 +993,15 @@ export class GatewayMuxClient {
     });
   }
 
-  async #refreshAndReconnect(ep: string): Promise<void> {
-    this.#record("auth_refresh", { endpoint: ep });
-    try {
-      const next = await this.#resolveToken(true);
-      if (this.#stopped) return;
-      if (!next) {
-        this.#stop(new GatewayError("not_logged_in", "Session expired"));
-        return;
-      }
-      this.#dialing = false;
-      this.#scheduleReconnect("auth_refreshed", true);
-    } catch (e) {
-      if (this.#stopped) return;
-      if (e instanceof TokenRevokedError) {
-        this.#stop(new GatewayError("token_revoked", "Device token revoked"));
-        return;
-      }
-      this.#dialing = false;
-      this.#stop(new GatewayError("account_unavailable", "account_unavailable"));
-    } finally {
-      this.#dialing = false;
+  #reauthenticate(ep: string): void {
+    if (!this.#tokenManager || this.#authRefreshCount >= 2) {
+      this.#stop(new GatewayError("gateway_auth_forbidden", "Gateway closed with 4401"));
+      return;
     }
+    this.#authRefreshCount++;
+    this.#record("auth_refresh", { endpoint: ep });
+    this.#refreshRequired = true;
+    this.#ensureConnected();
   }
 
   #rotateEntry(reason: string): void {
@@ -895,9 +1031,10 @@ export class GatewayMuxClient {
     }
   }
 
-  #scheduleReconnect(reason: string, immediate = false): void {
+  #scheduleReconnect(reason: string): void {
     if (this.#stopped || this.#reconnectTimer) return;
-    if (this.#attempt >= 8) {
+    if (this.#attempt >= RECONNECT_LIMIT) {
+      this.#record("reconnect_exhausted", { reason, attempt: this.#attempt });
       this.#stop(new GatewayError(this.#pinnedEdge ? "edge_unavailable" : "gateway_unavailable", "Gateway reconnect limit exceeded"));
       return;
     }
@@ -905,47 +1042,146 @@ export class GatewayMuxClient {
       this.#state = "idle";
       return;
     }
-    if (!immediate) this.#roundFailures = 0;
-    const delay = immediate
-      ? 0
-      : Math.min(this.#reconnectMaxMs, this.#reconnectBaseMs * 2 ** Math.min(this.#attempt++, 8));
+    const base = this.#reconnectBaseMs * 2 ** this.#attempt++;
+    const delay = Math.min(this.#reconnectMaxMs, base + Math.floor(Math.random() * base * 0.2));
     this.#state = "reconnecting";
     this.#reconnectTimer = setTimeout(() => {
-      this.#reconnectTimer = null;
-      void this.#dial().catch(() => {
-        this.#dialing = false;
-        if (this.#stopped) return;
-        const socket = this.#socket;
-        if (socket) socket.disconnect("dial_error");
-        else this.#scheduleReconnect("dial_error");
-      });
+      this.#reconnectTimer = undefined;
+      this.#ensureConnected();
     }, delay);
     this.#reconnectTimer.unref?.();
-    this.#record("reconnect_scheduled", { reason, delayMs: delay });
+    this.#record("reconnect_scheduled", { reason, delayMs: delay, attempt: this.#attempt });
   }
 
   #clearSocketTimers(): void {
-    if (this.#attachTimer) { clearTimeout(this.#attachTimer); this.#attachTimer = null; }
-    if (this.#pingTimer) { clearInterval(this.#pingTimer); this.#pingTimer = null; }
-    if (this.#pongTimer) { clearTimeout(this.#pongTimer); this.#pongTimer = null; }
+    if (this.#attachTimer) clearTimeout(this.#attachTimer);
+    if (this.#pingTimer) clearTimeout(this.#pingTimer);
+    if (this.#stabilityTimer) clearTimeout(this.#stabilityTimer);
+    if (this.#flushTimer) clearTimeout(this.#flushTimer);
+    this.#attachTimer = this.#pingTimer = this.#stabilityTimer = this.#flushTimer = undefined;
+  }
+
+  #waitingStreams(): number {
+    let waiting = 0;
+    for (const req of this.#requests.values()) {
+      if (req.recoveryCursor !== undefined) waiting++;
+    }
+    return waiting;
+  }
+
+  #maybeStable(socket: GatewaySocket): void {
+    if ((!this.#attempt && !this.#authRefreshCount) || this.#socket !== socket ||
+        socket.attachedAt === undefined || socket.lastPongAt === undefined ||
+        performance.now() - socket.attachedAt < STABLE_AFTER_MS || this.#waitingStreams()) return;
+    this.#record("recovery_stable", { attempt: this.#attempt });
+    this.#attempt = 0;
+    this.#authRefreshCount = 0;
+  }
+
+  #responseAdvanced(req: TrackedRequest, socket: GatewaySocket): void {
+    // This address can serve traffic. That is not a reset of the connection's retry budget.
+    if (this.#tried.size) this.#tried.clear();
+    confirmUpload(req);
+    req.awaitingResume = false;
+    if (req.recoveryCursor !== undefined && req.lastRecvSeq >= req.recoveryCursor + 2) {
+      req.recoveryCursor = undefined;
+      this.#maybeStable(socket);
+    }
   }
 
   #startPingLoop(socket: GatewaySocket): void {
     this.#clearSocketTimers();
-    this.#pingTimer = setInterval(() => {
-      if (this.#socket !== socket || !this.#attached) return;
-      if (!this.#sendRaw(socket, encodeEnvelope({ type: "ping", ts: Date.now() }))) return;
-      if (!this.#pongTimer) {
-        this.#pongTimer = setTimeout(() => {
-          this.#pongTimer = null;
-          if (this.#socket !== socket) return;
-          this.#record("ping_timeout", { endpoint: targetLabel(this.#entries[this.#entryIdx]!) });
-          socket.disconnect("ping_timeout");
-        }, this.#pongTimeoutMs);
-        this.#pongTimer.unref?.();
-      }
-    }, this.#pingIntervalMs);
+    socket.nextPingAt = socket.attachedAt! + this.#pingIntervalMs;
+    this.#armHeartbeat(socket);
+    if (this.#attempt || this.#authRefreshCount) {
+      this.#stabilityTimer = setTimeout(() => this.#maybeStable(socket), STABLE_AFTER_MS);
+      this.#stabilityTimer.unref?.();
+    }
+  }
+
+  #armHeartbeat(socket: GatewaySocket): void {
+    if (this.#pingTimer) clearTimeout(this.#pingTimer);
+    const probe = socket.probe;
+    const remaining = (probe?.deadline ?? socket.nextPingAt) - performance.now();
+    const delay = probe?.local ? Math.min(50, remaining) : remaining;
+    this.#pingTimer = setTimeout(() => this.#heartbeat(socket), Math.max(1, Math.ceil(delay)));
     this.#pingTimer.unref?.();
+  }
+
+  #heartbeat(socket: GatewaySocket): void {
+    if (socket !== this.#socket || !this.#attached) return;
+    const now = performance.now();
+    const pending = socket.probe;
+    if (pending?.local) {
+      const amount = buffered(socket.ws);
+      if (amount === 0 || amount === undefined) {
+        pending.local = false;
+        // Losing visibility is not a drain and cannot buy another window.
+        if (amount === 0) {
+          pending.localWaitMs = Math.round(now - pending.startedAt);
+          pending.deadline = Math.min(now + this.#pongTimeoutMs, pending.startedAt + 2 * this.#pongTimeoutMs);
+        }
+        this.#scheduleFlush();
+      }
+    }
+    if (pending && now >= pending.deadline) {
+      let failure = pending.local ? "local_send_blocked" : !pending.inbound ? "ping_timeout" : undefined;
+      let waiting: TrackedRequest | undefined;
+      if (!failure) {
+        // Downstream replay cannot prove an unrelated upload or cancel made progress.
+        for (const req of this.#requests.values()) {
+          if (req.probeWrite > socket.pongThrough) {
+            failure = "upload_timeout";
+            waiting = req;
+            break;
+          }
+        }
+      }
+      if (failure) {
+        this.#record(failure, {
+          endpoint: targetLabel(this.#entries[this.#entryIdx]!), requestId: waiting?.requestId, seq: waiting?.probeWrite,
+        });
+        socket.disconnect(failure);
+        return;
+      }
+      socket.probe = undefined;
+    }
+    if (!socket.probe && now >= socket.nextPingAt) {
+      const ts = this.#lastProbeTs = Math.max(Date.now(), this.#lastProbeTs + 1);
+      const probe: Probe = {
+        ts, cutoff: socket.writeSeq, startedAt: now, deadline: now + this.#pongTimeoutMs, before: buffered(socket.ws),
+        timerLateMs: Math.round(now - socket.nextPingAt), local: false, inbound: false,
+      };
+      for (const req of this.#requests.values()) {
+        req.probeWrite = req.cancelWrite || req.uploadWrite;
+      }
+      socket.probe = socket.lastProbe = probe;
+      socket.nextPingAt = now + this.#pingIntervalMs;
+      if (!this.#sendRaw(socket, encodeEnvelope({ type: "ping", ts }))) return;
+      probe.after = buffered(socket.ws);
+      if (socket.probe === probe && probe.after !== undefined && probe.after > 0) {
+        socket.firstBlockedAt ??= now;
+        probe.local = true;
+      }
+    }
+    this.#armHeartbeat(socket);
+  }
+
+  #onPong(socket: GatewaySocket, ts?: number): void {
+    const probe = socket.probe;
+    if (!probe || ts !== probe.ts) return;
+    socket.lastPongAt = performance.now();
+    this.#tried.clear();
+    // This round trip says nothing about later writes, acceptance, or cancellation.
+    socket.pongThrough = probe.cutoff;
+    if (probe.local) {
+      probe.localWaitMs = Math.round(socket.lastPongAt - probe.startedAt);
+      probe.local = false;
+      this.#scheduleFlush();
+    }
+    socket.probe = undefined;
+    this.#armHeartbeat(socket);
+    this.#maybeStable(socket);
   }
 
   #onMessage(socket: GatewaySocket, bytes: Uint8Array): void {
@@ -958,8 +1194,14 @@ export class GatewayMuxClient {
       socket.disconnect("decode_error");
       return;
     }
-    // Any valid inbound frame proves the peer -> client link is alive under high-jitter/burst traffic.
-    if (this.#pongTimer) { clearTimeout(this.#pongTimer); this.#pongTimer = null; }
+    const receivedAt = performance.now();
+    if (socket.probe && receivedAt >= socket.probe.deadline) {
+      this.#heartbeat(socket);
+      if (socket !== this.#socket) return;
+    }
+    if (ctrl.type === "pong" && (!socket.probe || ctrl.ts !== socket.probe.ts)) return;
+    socket.lastReceiveAt = receivedAt;
+    if (socket.probe) socket.probe.inbound = true;
     const evidence = ctrl.type === "error" || ctrl.type === "stream_error" ? edgeEvidence(ctrl) : undefined;
     if (evidence) this.#record("edge_error", {
       ...evidence, requestId: ctrl.type === "stream_error" ? ctrl.request_id : undefined,
@@ -973,23 +1215,18 @@ export class GatewayMuxClient {
       this.#stop(new GatewayError("gateway_attach_rejected", "Gateway connection rejected", evidence));
       return;
     }
-    if ("request_id" in ctrl && !(ctrl.type === "stream_state" && ctrl.state === "unknown")) {
+    if (ctrl.type === "accepted" || ctrl.type === "stream_state" || ctrl.type === "resp_head" || ctrl.type === "resp_body") {
       const req = this.#requests.get(ctrl.request_id);
-      if (req?.sentOverWs && req.sentServerBootId !== this.#serverBootId) {
-        this.#finishWithError(req, new GatewayError("gateway_boot_changed", "Gateway restarted; execution status unknown"));
+      if (req?.repaired && !req.sentOverWs) {
+        // A contradictory receipt raced the queued full replacement. Stop
+        // before another head consumes the inference's remaining budget.
+        this.#finishWithError(req, new GatewayError("gateway_base_conflict", "Conflicting gateway repair evidence"));
         return;
       }
     }
-    // An Upgrade followed by immediate disconnects (or ping timeouts) is
-    // not evidence of a healthy route. Don't oscillate forever between CDNs.
-    if (ctrl.type === "pong" || ctrl.type === "resp_head" || ctrl.type === "resp_body" || ctrl.type === "accepted") {
-      this.#attempt = 0;
-      this.#authRefreshCount = 0;
-      this.#tried.clear();
-    }
-
     switch (ctrl.type) {
       case "pong": {
+        this.#onPong(socket, ctrl.ts);
         return;
       }
       case "attach_ok": {
@@ -1017,46 +1254,47 @@ export class GatewayMuxClient {
         this.#generation = ctrl.generation;
         this.#serverBootId = typeof ctrl.server_boot_id === "string" ? ctrl.server_boot_id : undefined;
         for (const req of this.#requests.values()) {
-          if (req.sentOverWs && (req.metadata || this.#edgeId) &&
-              (!req.sentServerBootId || req.sentServerBootId !== this.#serverBootId)) {
+          if ((req.sentOverWs || req.repaired) && (req.sentServerBootId !== this.#serverBootId ||
+              (!req.sentServerBootId && (req.metadata || this.#edgeId)))) {
+            this.#record("req_boot_changed", { requestId: req.requestId, seq: req.lastRecvSeq });
             this.#finishWithError(req, new GatewayError("gateway_boot_changed", "Gateway restarted; execution status unknown"));
           }
         }
+        if (socket !== this.#socket) return;
         this.#attached = true;
         socket.attachedAt = performance.now();
         this.#state = "attached";
-        this.#roundFailures = 0;
         this.#maxFrame = ctrl.limits?.max_frame_bytes ?? DEFAULT_MAX_FRAME_BYTES;
         this.#maxBody = ctrl.limits?.max_body_bytes ?? Infinity;
         this.#chunkBytes = Math.min(this.#chunkBytes, Math.max(1, this.#maxFrame - 1024));
         const bootId = this.#serverBootId;
         this.#record("attach_ok", {
           endpoint: targetLabel(this.#entries[this.#entryIdx]!),
-          ...(bootId && isDiagnosticId(bootId) ? { serverBootIdPrefix: bootId.slice(0, 8) } : {}),
+          ...(bootId ? { serverBootId: diagnosticId(bootId) } : {}),
         });
         this.#startPingLoop(socket);
 
-        // The active requests own cancellation intent; discard any unsent copies from the previous socket.
-        for (let i = this.#ctrlQueue.length - 1; i >= 0; i--) {
-          if (this.#ctrlQueue[i]!.type === "cancel") this.#ctrlQueue.splice(i, 1);
-        }
+        // Rebuild intent from live requests. Never transfer the old socket's queued ACKs.
         for (const req of this.#requests.values()) {
           if (req.cancelRequested && req.sentOverWs && req.state !== "done") {
             this.#ctrlQueue.push({ type: "cancel", request_id: req.requestId, reason: req.cancelReason });
           }
         }
-        this.#scheduleFlush();
+        if (this.#flushControls(socket)) this.#scheduleFlush();
         return;
       }
       case "base_ok": {
         const req = this.#requests.get(ctrl.request_id);
-        if (!req || req.cancelRequested || req.sentSocket !== socket || !req.metadata?.retain ||
+        if (!req || req.sentSocket !== socket || !req.metadata?.retain ||
             this.#writers.get(req.contextId) !== req) return;
-        if (!req.uploaded || ctrl.context_id !== req.contextId || ctrl.revision !== req.requestId) {
+        if (!req.eofSubmitted || ctrl.context_id !== req.contextId || ctrl.revision !== req.requestId) {
           this.#finishWithError(req, new GatewayError("gateway_invalid_base", "Invalid gateway base acknowledgement"));
           return;
         }
+        confirmUpload(req);
+        if (req.cancelRequested) return;
         this.#bases.publish(req.contextId, req.requestId, req.body);
+        this.#record("base_ok", { requestId: req.requestId });
         req.body = EMPTY_BODY;
         this.#releaseWriter(req);
         return;
@@ -1064,14 +1302,15 @@ export class GatewayMuxClient {
       case "base_miss": {
         const req = this.#requests.get(ctrl.request_id);
         if (!req || req.cancelRequested) return;
-        if (req.sentSocket !== socket || req.metadata?.encoding !== "delta" || req.repaired || !req.uploaded ||
+        if (req.sentSocket !== socket || req.metadata?.encoding !== "delta" || req.repaired || !req.eofSubmitted ||
             ctrl.forwarded !== false || req.serverAccepted || req.awaitingResume || this.#writers.get(req.contextId) !== req) {
           this.#finishWithError(req, new GatewayError("gateway_base_conflict", "Gateway upload outcome unknown"));
           return;
         }
         req.repaired = true;
+        confirmUpload(req);
         req.sentOverWs = false;
-        req.uploaded = false;
+        req.eofSubmitted = false;
         req.verified = undefined;
         req.nextUploadSeq = 0;
         req.state = "queued";
@@ -1082,14 +1321,21 @@ export class GatewayMuxClient {
       case "accepted": {
         const req = this.#requests.get(ctrl.request_id);
         if (!req?.sentOverWs || req.state === "done") return;
-        const state = ctrl.state === "uploading" ? "uploading" : "running";
+        const state = ctrl.state;
+        if ((state !== "running" && state !== "uploading") ||
+            (state === "running" && !req.eofSubmitted) ||
+            (state === "uploading" && (req.state === "running" || req.headDelivered))) {
+          this.#finishWithError(req, new GatewayError("gateway_upload_unknown", "Inconsistent gateway acceptance"));
+          return;
+        }
         req.serverAccepted = true;
-        if (req.uploaded) {
+        confirmUpload(req, state === "uploading");
+        if (req.eofSubmitted) {
           this.#releaseWriter(req);
           if (state === "running" || req.metadata) req.body = EMPTY_BODY;
         }
         this.#record("accepted", { requestId: req.requestId, reason: state });
-        if (!req.cancelRequested) {
+        if (!req.cancelRequested && !req.headDelivered) {
           req.state = state === "uploading" ? "accepted_uploading" : "running";
         }
         return;
@@ -1102,30 +1348,45 @@ export class GatewayMuxClient {
         req.serverAccepted ||= state !== "unknown";
         this.#record("stream_state", { requestId: req.requestId, reason: state });
         if (state === "uploading") {
+          if (req.cancelRequested) return;
           // Edge derives its own full-body chunks after validating EOF.
           // That cursor never describes the client-to-Edge upload.
           const ack = ctrl.req_ack_seq;
-          if (!req.awaitingResume || req.metadata || this.#edgeId || req.headDelivered ||
-              ack === undefined || !Number.isSafeInteger(ack) || ack < 0 || ack >= req.nextUploadSeq ||
-              (ack + 1) * req.chunkSize >= req.body.byteLength || req.chunkSize > this.#chunkBytes) {
+          if (!req.awaitingResume || req.metadata || this.#edgeId || req.headDelivered || req.state === "running" ||
+              ctrl.latest_seq !== undefined ||
+              ack === undefined || !Number.isSafeInteger(ack) || ack < req.resumeAck || ack >= req.nextUploadSeq ||
+              (ack + 1) * req.chunkSize >= req.body.byteLength || req.chunkSize > this.#chunkBytes ||
+              req.originalDigest !== bodyDigest(req.body)) {
             this.#finishWithError(req, new GatewayError("gateway_upload_unknown", "Gateway upload cursor cannot be resumed"));
             return;
           }
           req.awaitingResume = false;
           req.state = "accepted_uploading";
+          req.resumeAck = ack;
+          req.eofSubmitted = false;
           req.nextUploadSeq = ack + 1;
-          if (!req.cancelRequested && !this.#uploadRing.includes(req.requestId)) {
-            this.#uploadRing.push(req.requestId);
-          }
+          if (!this.#uploadRing.includes(req.requestId)) this.#uploadRing.unshift(req.requestId);
           this.#record("req_resume_upload", { requestId: req.requestId, seq: req.nextUploadSeq });
           this.#scheduleFlush();
           return;
         }
         if (state === "pending") {
+          if (ctrl.latest_seq !== undefined && (!Number.isSafeInteger(ctrl.latest_seq) || ctrl.latest_seq < req.lastRecvSeq)) {
+            this.#finishWithError(req, new GatewayError("gateway_seq_mismatch", "Inconsistent gateway response cursor"));
+            return;
+          }
+          confirmUpload(req);
+          this.#removeUpload(req.requestId);
           this.#releaseWriter(req);
           req.body = EMPTY_BODY;
+          req.patch = undefined;
           req.awaitingResume = false;
-          if (!req.cancelRequested) req.state = "running";
+          if (!req.cancelRequested) {
+            if (!req.headDelivered) req.state = "running";
+            req.recoveryCursor = undefined;
+            this.#tried.clear();
+            this.#maybeStable(socket);
+          }
           this.#record("req_resume_pending", { requestId: req.requestId, ...(ctrl.latest_seq !== undefined ? { seq: ctrl.latest_seq } : {}) });
           return;
         }
@@ -1134,38 +1395,9 @@ export class GatewayMuxClient {
           this.#finishWithError(req, new GatewayError("gateway_replay_gap", "Server replay buffer overflowed while disconnected"));
           return;
         }
-        if (req.cancelRequested) {
-          this.#record("req_unknown", { requestId: req.requestId, reason: "cancelled" });
-          this.#finish(req);
-          this.#notifyCancelAck(req, "unknown");
-        } else if (
-          // ADR 0089 applies only to a direct, original-protocol upload.
-          // An Edge can lose the client link before its origin write.
-          req.awaitingResume && !req.viaEdge && !this.#edgeId && !this.#entries[this.#entryIdx]?.edgeId && !req.repaired &&
-          !req.serverAccepted &&
-          req.sentOverWs &&
-          req.sentServerBootId &&
-          req.sentServerBootId === this.#serverBootId &&
-          req.firstSentAt !== undefined &&
-          Date.now() - req.firstSentAt < this.#unconfirmedReplayWindowMs
-        ) {
-          req.sentOverWs = false;
-          req.uploaded = false;
-          req.verified = undefined;
-          req.awaitingResume = false;
-          req.nextUploadSeq = 0;
-          req.lastRecvSeq = 0;
-          req.unackedFrames = 0;
-          req.unackedBytes = 0;
-          req.state = "queued";
-          this.#removeUpload(req.requestId);
-          this.#uploadRing.unshift(req.requestId);
-          this.#record("req_unknown", { requestId: req.requestId, reason: "requeued_unconfirmed" });
-          this.#scheduleFlush();
-        } else {
-          this.#record("req_unknown", { requestId: req.requestId, reason: "rejected" });
-          this.#finishWithError(req, new GatewayError("gateway_stream_unknown", "Request is unknown to gateway on reconnect"));
-        }
+        this.#record("req_unknown", { requestId: req.requestId, reason: req.cancelRequested ? "cancelling" : "rejected" });
+        // The attach result can precede the answer to the new generation's cancel.
+        if (!req.cancelRequested) this.#finishWithError(req, new GatewayError("gateway_stream_unknown", "Request is unknown to gateway on reconnect"));
         return;
       }
       case "resp_head": {
@@ -1180,10 +1412,14 @@ export class GatewayMuxClient {
         }
         this.#releaseWriter(req);
         req.body = EMPTY_BODY;
+        this.#removeUpload(req.requestId);
         req.lastRecvSeq = ctrl.seq;
+        this.#responseAdvanced(req, socket);
         req.headDelivered = true;
         req.state = "streaming";
-        if (ctrl.status >= 400 && ctrl.status < 600) this.#record("chorus_response", { requestId: req.requestId, code: ctrl.status });
+        if (Number.isInteger(ctrl.status) && ctrl.status >= 400 && ctrl.status < 600) {
+          this.#record("chorus_response", { requestId: req.requestId, code: ctrl.status });
+        }
         req.unackedFrames++;
         this.#maybeAck(req, false);
         try { req.sink.onHead(ctrl.status, ctrl.headers); } catch { this.#sinkError(req.requestId); }
@@ -1204,10 +1440,14 @@ export class GatewayMuxClient {
           return;
         }
         req.lastRecvSeq = ctrl.seq;
+        this.#responseAdvanced(req, socket);
         req.unackedFrames++;
         req.unackedBytes += payload.byteLength;
         this.#maybeAck(req, ctrl.eof);
-        if (ctrl.eof) this.#finish(req);
+        if (ctrl.eof) {
+          this.#record("req_complete", { requestId: req.requestId, seq: req.lastRecvSeq });
+          this.#finish(req);
+        }
         try { req.sink.onBody(payload, ctrl.eof); } catch { this.#sinkError(req.requestId); }
         return;
       }
@@ -1223,6 +1463,18 @@ export class GatewayMuxClient {
           if (!ctrl.request_id) this.#stop(new GatewayError("gateway_protocol_error", "Gateway protocol error", evidence));
           return;
         }
+        if (ctrl.code === "credential_expired" && req.sentSocket === socket && ctrl.seq === undefined) {
+          // The failed request is terminal. Only future work can use a refreshed grant.
+          if (this.#tokenManager) {
+            this.#refreshRequired = true;
+            this.#rotateCredential(socket);
+          } else {
+            this.#draining = new GatewayError("gateway_auth_forbidden", "Gateway credential expired");
+            for (const queued of this.#requests.values()) {
+              if (!queued.sentOverWs) this.#finishWithError(queued, this.#draining);
+            }
+          }
+        }
         if (ctrl.seq !== undefined && ctrl.seq <= req.lastRecvSeq) return;
         if (ctrl.seq !== undefined && ctrl.seq !== req.lastRecvSeq + 1) {
           this.#finishWithError(req, new GatewayError("gateway_seq_mismatch", "Invalid gateway terminal sequence"));
@@ -1233,13 +1485,15 @@ export class GatewayMuxClient {
           this.#ctrlQueue.push({ type: "ack", request_id: req.requestId, seq: ctrl.seq });
           this.#scheduleFlush();
         }
-        const code = typeof ctrl.code === "string" && isDiagnosticId(ctrl.code) ? ctrl.code : "gateway_error";
+        // Only the local first-send boundary can establish gateway_not_sent.
+        const code = typeof ctrl.code === "string" && ctrl.code !== "gateway_not_sent" && isDiagnosticId(ctrl.code)
+          ? ctrl.code : "gateway_error";
         this.#finishWithError(req, new GatewayError(code, `Gateway stream failed (${code})`, evidence));
         return;
       }
       case "cancel_ack": {
         const req = this.#requests.get(ctrl.request_id);
-        if (!req?.cancelRequested) return;
+        if (!req?.cancelRequested || !req.cancelWrite) return;
         if (ctrl.state !== "cancelled" && ctrl.state !== "already_finished" && ctrl.state !== "unknown") return;
         this.#record("cancel_ack", { requestId: req.requestId, reason: ctrl.state });
         this.#finish(req);
@@ -1281,11 +1535,23 @@ export class GatewayMuxClient {
     }
   }
 
+  #endRotationWait(req: TrackedRequest, reason: "sent" | "cancelled" | "not_sent"): void {
+    if (req.rotationWaitAt === undefined) return;
+    this.#record("rotation_wait", {
+      requestId: req.requestId, reason, delayMs: Math.round(performance.now() - req.rotationWaitAt),
+    });
+    req.rotationWaitAt = undefined;
+  }
+
   #finish(req: TrackedRequest): void {
+    this.#endRotationWait(req, req.cancelRequested && req.cancelReason !== "signal_timeout" ? "cancelled" : "not_sent");
     req.state = "done";
     this.#requests.delete(req.requestId);
     this.#removeUpload(req.requestId);
     this.#releaseWriter(req);
+    const socket = this.#socket;
+    if (socket && req.recoveryCursor !== undefined) this.#maybeStable(socket);
+    if (socket?.rotating) this.#scheduleFlush();
     if (this.#draining && !this.#requests.size) this.#stop(this.#draining);
   }
 
@@ -1303,6 +1569,11 @@ export class GatewayMuxClient {
 
   #finishWithError(req: TrackedRequest, err: Error): void {
     if (this.#requests.get(req.requestId) !== req) return;
+    this.#record("req_failed", {
+      requestId: req.requestId, seq: req.lastRecvSeq,
+      reason: req.cancelRequested ? "cancel_requested" : !req.sentOverWs && !req.repaired ? "not_sent" :
+        req.serverAccepted ? "accepted_undelivered" : !req.eofSubmitted ? "upload_interrupted" : "unknown",
+    });
     this.#finish(req);
     if (!req.cancelRequested) {
       this.#notifyError(req.requestId, req.sink, err);
@@ -1318,16 +1589,40 @@ export class GatewayMuxClient {
     });
   }
 
+  #flushControls(socket: GatewaySocket): boolean {
+    while (this.#ctrlQueue.length > 0) {
+      const ctrl = this.#ctrlQueue.shift()!;
+      if (ctrl.type === "cancel") {
+        const req = this.#requests.get(ctrl.request_id);
+        if (!req?.cancelRequested) continue;
+        req.cancelWrite = ++socket.writeSeq;
+      }
+      if (!this.#sendRaw(socket, encodeEnvelope(ctrl))) return false;
+    }
+    return true;
+  }
+
+  #resumeFlush(socket: GatewaySocket, delay: number): void {
+    if (this.#flushTimer) return;
+    this.#flushTimer = setTimeout(() => {
+      if (socket !== this.#socket) return;
+      this.#flushTimer = undefined;
+      this.#scheduleFlush();
+    }, delay);
+  }
+
   #flushOutbound(): void {
     const socket = this.#socket;
     if (!socket || !this.#attached || socket.ws.readyState !== WebSocket.OPEN) return;
-
-    // Priority 1: control frames (attach, cancel, ack, ping).
-    while (this.#ctrlQueue.length > 0) {
-      const ctrl = this.#ctrlQueue.shift()!;
-      if (ctrl.type === "cancel" && !this.#requests.get(ctrl.request_id)?.cancelRequested) continue;
-      if (!this.#sendRaw(socket, encodeEnvelope(ctrl))) {
-        this.#ctrlQueue.unshift(ctrl);
+    if (!this.#flushControls(socket)) return;
+    if (socket.rotating) {
+      // All terminal ACKs were handed to this socket before checking the drain barrier.
+      let active = false;
+      for (const req of this.#requests.values()) {
+        if (req.sentOverWs) { active = true; break; }
+      }
+      if (!active) {
+        socket.disconnect("credential_rotated");
         return;
       }
     }
@@ -1336,26 +1631,49 @@ export class GatewayMuxClient {
     const maxBatch = 8;
     let sent = 0;
     while (this.#uploadRing.length > 0 && sent < maxBatch) {
-      if (socket.ws.bufferedAmount > 2 * DEFAULT_MAX_FRAME_BYTES) {
-        setTimeout(() => this.#scheduleFlush(), 10);
+      // A pending timer may be late because a previous packet was expensive to prepare.
+      const now = performance.now();
+      if (now >= (socket.probe?.deadline ?? socket.nextPingAt)) this.#heartbeat(socket);
+      if (this.#socket !== socket || socket.probe?.local) return;
+      if ((buffered(socket.ws) ?? 0) > 2 * DEFAULT_MAX_FRAME_BYTES) {
+        socket.firstBlockedAt ??= now;
+        this.#resumeFlush(socket, 10);
         return;
       }
       const id = this.#uploadRing.shift()!;
       const req = this.#requests.get(id);
       if (!req || req.state === "done" || req.cancelRequested || req.awaitingResume) continue;
 
+      if (this.#expiresAt !== undefined && Date.now() >= this.#expiresAt) {
+        // An unfinished upload needs an authenticated takeover, not a grace period.
+        if (req.sentOverWs) {
+          socket.disconnect("reauth_required");
+          return;
+        }
+        this.#rotateCredential(socket);
+      }
       if (!req.sentOverWs && req.nextUploadSeq === 0) {
         if (this.#tokenManager && req.verified !== socket) {
           if (req.checking !== socket) void this.#verifyUpload(req, socket);
           continue;
         }
+        // Park in #writers until the next dial; no second queue or repeated polling.
+        if (socket.rotating) continue;
         if (req.body.byteLength > this.#maxBody) {
           this.#finishWithError(req, new GatewayError("gateway_body_limit", "Gateway body exceeds upload limit"));
           continue;
         }
         req.chunkSize = this.#chunkBytes;
-        req.metadata = undefined;
         req.patch = undefined;
+        // Only a legacy, unencoded upload can reuse our chunk boundaries.
+        // Keep its original fingerprint across takeovers; a full repair must
+        // likewise match the exact body whose delta was rejected.
+        const digest = this.#edgeId || req.body.byteLength > req.chunkSize ? bodyDigest(req.body) : undefined;
+        if (req.repaired && (!this.#edgeId || digest !== req.metadata?.body_digest)) {
+          this.#finishWithError(req, new GatewayError("gateway_base_conflict", "Gateway repair body cannot be verified"));
+          continue;
+        }
+        req.originalDigest = digest;
         if (this.#edgeId) {
           const base = req.retain && !req.repaired ? this.#bases.get(req.contextId) : undefined;
           req.patch = base ? encodeDelta(base.body, req.body) : undefined;
@@ -1364,7 +1682,7 @@ export class GatewayMuxClient {
             encoding: req.patch ? "delta" : "full",
             ...(req.patch && base ? { base_revision: base.revision } : {}),
             body_length: req.body.byteLength,
-            body_digest: createHash("sha256").update(req.body).digest("hex"),
+            body_digest: digest!,
             retain: req.retain,
           };
         }
@@ -1392,13 +1710,13 @@ export class GatewayMuxClient {
           // A throw or close from send() is not proof of non-delivery.
           // Register the original cursor *before* handing the frame to WS.
           req.sentOverWs = true;
-          req.viaEdge = Boolean(this.#edgeId || this.#entries[this.#entryIdx]?.edgeId);
           req.sentSocket = socket;
-          req.firstSentAt ??= Date.now();
+          req.headWrite = req.uploadWrite = ++socket.writeSeq;
+          this.#endRotationWait(req, "sent");
           req.sentServerBootId = this.#serverBootId;
           req.nextUploadSeq = 1;
-          req.uploaded = eof;
-          req.state = eof ? "running" : "accepted_uploading";
+          req.eofSubmitted = eof;
+          req.state = "submitted";
           if (req.metadata?.retain) this.#bases.forget(req.contextId);
           if (eof) req.patch = undefined;
           return this.#sendRaw(socket, packet);
@@ -1420,8 +1738,8 @@ export class GatewayMuxClient {
         } else ok = write();
         if (!ok || this.#socket !== socket) return;
         sent++;
-        if (!eof) this.#uploadRing.push(id);
-        this.#record("req_sent", { requestId: req.requestId });
+        if (!eof && !req.cancelRequested && !req.headDelivered && this.#requests.get(id) === req) this.#uploadRing.push(id);
+        this.#record("req_sent", { requestId: req.requestId, seq: req.headWrite });
       } else {
         const chunkSize = req.chunkSize;
         const upload = req.patch ?? req.body;
@@ -1431,9 +1749,9 @@ export class GatewayMuxClient {
         const slice = upload.subarray(start, end);
         const eof = end >= upload.byteLength;
         req.nextUploadSeq = seq + 1;
+        req.uploadWrite = ++socket.writeSeq;
         if (eof) {
-          req.state = "running";
-          req.uploaded = true;
+          req.eofSubmitted = true;
           req.patch = undefined;
         }
         const ok = this.#sendRaw(
@@ -1441,23 +1759,15 @@ export class GatewayMuxClient {
           encodeEnvelope({ type: "req_body", request_id: req.requestId, seq, eof }, slice),
         );
         if (!ok || this.#socket !== socket) return;
-        if (!eof) this.#uploadRing.push(id);
+        if (!eof && !req.cancelRequested && !req.headDelivered && this.#requests.get(id) === req) this.#uploadRing.push(id);
         sent++;
       }
 
-      // Interleave any high-priority control frames queued in the meantime.
-      while (this.#ctrlQueue.length > 0) {
-        const ctrl = this.#ctrlQueue.shift()!;
-        if (ctrl.type === "cancel" && !this.#requests.get(ctrl.request_id)?.cancelRequested) continue;
-        if (!this.#sendRaw(socket, encodeEnvelope(ctrl))) {
-          this.#ctrlQueue.unshift(ctrl);
-          return;
-        }
-      }
+      if (!this.#flushControls(socket)) return;
     }
     // Yield to inbound cancels/close frames between batches and bound the
     // writer backlog on slow links rather than spinning the microtask queue.
-    if (this.#uploadRing.length > 0) setTimeout(() => this.#scheduleFlush(), 0);
+    if (this.#uploadRing.length > 0) this.#resumeFlush(socket, 0);
   }
 
   #sendRaw(socket: GatewaySocket, bytes: Uint8Array<ArrayBuffer>): boolean {
@@ -1465,6 +1775,11 @@ export class GatewayMuxClient {
     try {
       if (socket.ws.readyState === WebSocket.OPEN) {
         socket.ws.send(bytes);
+        if (this.#socket !== socket) return false;
+        socket.lastEnqueueAt = performance.now();
+        socket.enqueuedBytes += bytes.byteLength;
+        const amount = buffered(socket.ws);
+        if (amount !== undefined) socket.bufferedPeak = Math.max(amount, socket.bufferedPeak ?? 0);
         return true;
       }
       socket.disconnect("ws_send_closed");

@@ -12,7 +12,7 @@ import { LIVE_PREFIX, LiveRegistry, type LiveTunnel } from "./live.ts";
 import { trafficFor } from "../../desktop/traffic.ts";
 import { candidatesFrom, hasCustomBaseUrl, logicalOrigin } from "../../defaults.ts";
 import { createRouter, type RouterImpl, type SocketInit } from "../../router/index.ts";
-import { DaemonInferChannel, GatewayMuxClient, INFER_CHANNEL_PREFIX, type GatewayStatus, type IpcGatewayCtrl } from "../../gateway/index.ts";
+import { DaemonInferChannel, GatewayError, GatewayMuxClient, INFER_CHANNEL_PREFIX, type GatewayStatus, type IpcGatewayCtrl } from "../../gateway/index.ts";
 import { AccountPoller, type AccountFetch, type AccountSnapshot, type AccountTimers } from "./account.ts";
 import type { DiagnosticSink } from "../../diagnostics.ts";
 import { BenchHostController, type BenchExtensionModule } from "../../bench/host.ts";
@@ -346,7 +346,8 @@ export class RemoteUnit {
   gatewayStatus(): { connections: Array<{ key: string } & GatewayStatus> } {
     const connections: Array<{ key: string } & GatewayStatus> = [];
     for (const gw of this.#gateways.values()) {
-      connections.push({ key: gw.client.connectionId(), ...gw.client.status() });
+      const status = gw.client.status();
+      connections.push({ key: status.connectionId, ...status });
     }
     return { connections };
   }
@@ -705,14 +706,18 @@ export class RemoteUnit {
     const discoverDomains = !transportSite && !hasCustomBaseUrl();
     const key = JSON.stringify({ agentDir: hello.agentDir, upstream });
     const existing = this.#gateways.get(key);
-    if (existing && existing.client.status().state !== "stopped") return existing.client;
-    // Replacing a MUX for a credential rotation must not select a different node.
-    // After node exhaustion only a new IPC hello may start fresh discovery.
     const stopped = existing?.client.stopError();
-    const rediscover = stopped && "code" in stopped && stopped.code === "edge_unavailable";
+    if (existing && !stopped) return existing.client;
+    const rediscover = GatewayError.isUnavailable(stopped);
     if (existing) {
-      const reason = existing.client.stopError()?.message ?? "gateway_stopped";
-      this.#deps.warn?.(`gateway replacement_started conn=${existing.client.connectionId().slice(0, 8)} (${reason})`);
+      // A child opening another IPC tunnel still belongs to the exhausted shared client.
+      if (rediscover) {
+        for (const channel of this.#infers) {
+          if (channel.uses(existing.client)) return existing.client;
+        }
+      }
+      const reason = stopped instanceof GatewayError ? stopped.code : "gateway_stopped";
+      this.#deps.warn?.(`gateway replacement_started conn=${existing.client.status().connectionId} (${reason})`);
       if (rediscover) existing.router.stop();
       this.#gateways.delete(key);
     }
@@ -742,7 +747,7 @@ export class RemoteUnit {
     });
     this.#gateways.set(key, { client, router });
     if (existing) {
-      this.#deps.warn?.(`gateway replacement_ready conn=${client.connectionId().slice(0, 8)}`);
+      this.#deps.warn?.(`gateway replacement_ready conn=${client.status().connectionId}`);
     }
     return client;
   }
