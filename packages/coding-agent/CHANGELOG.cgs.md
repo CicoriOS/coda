@@ -4,6 +4,18 @@ Cicori Coda. Upstream's changelog is `CHANGELOG.md`; this file is what the start
 
 ## [Unreleased]
 
+## [1.2.2]
+
+### Fixed
+
+- Coda resumes the same request when Chorus is congested instead of switching Edge nodes or reporting an Edge failure.
+- Coda stops retries when the outcome is unknown and never runs tools from a rejected response.
+- A submission blocked by moderation returns to the editor without overwriting a newer draft.
+- Coda detects stalled uploads even while other responses are streaming. Timeout diagnostics distinguish requests the daemon confirms it never sent.
+- Routine credential refreshes no longer interrupt running inference streams. Repeated disconnects back off until the connection stays healthy.
+
+## [1.2.0]
+
 ### Changed
 
 - Coda keeps inference on one Edge node, recovers over that node’s other addresses and asks you to restart if none work. Remote control still switches independently.
@@ -11,8 +23,6 @@ Cicori Coda. Upstream's changelog is `CHANGELOG.md`; this file is what the start
 
 ### Fixed
 
-- Coda detects stalled uploads even while other responses are streaming. Timeout diagnostics distinguish requests the daemon confirms it never sent.
-- Routine credential refreshes no longer interrupt running inference streams. Repeated disconnects back off until the connection stays healthy.
 - Network failures and unconfirmed sign-in denials no longer tell you to sign in again or erase saved device credentials.
 
 ## [1.1.0]
