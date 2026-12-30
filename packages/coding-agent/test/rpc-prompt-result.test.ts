@@ -61,6 +61,19 @@ function agentPause(messages: AgentMessage[], yielded: boolean): AgentSessionEve
 const agentStart: AgentSessionEvent = { type: "agent_start" };
 
 describe("RpcPromptResults", () => {
+	test("terminal Chorus errors retain the submission id and cannot become retryable from HTTP status", async () => {
+		const { frames, results } = createHarness();
+		const ticket = results.begin("local-42");
+		results.observe(agentStart);
+		results.observe(agentEnd([assistant({
+			stopReason: "error", errorStatus: 503, errorMessage: "overloaded",
+			errorCode: "chorus_backpressure", retryStopped: true,
+		})]));
+		results.settle(ticket);
+		await flushFrames();
+		expect(frames).toMatchObject([{ id: "local-42", status: "error", error: { code: "chorus_backpressure", retryable: false } }]);
+	});
+
 	test("reports a joined prompt only at the run's yield, not an unyielded pause", async () => {
 		const { frames, session, results } = createHarness();
 		session.isStreaming = true;

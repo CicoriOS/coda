@@ -988,6 +988,8 @@ pub struct AssistantMessage {
 	pub upstream_provider: Option<String>,
 	pub upstream_model: Option<String>,
 	pub error_message: Option<String>,
+	pub error_code: Option<String>,
+	pub retry_stopped: Option<bool>,
 	pub error_status: Option<i64>,
 	pub error_id: Option<f64>,
 	pub provider_payload: Option<Map<String, Value>>,
@@ -1037,6 +1039,12 @@ impl Serialize for AssistantMessage {
 		if let Some(value) = &self.error_message {
 			map.serialize_entry("errorMessage", value)?;
 		}
+		if let Some(value) = &self.error_code {
+			map.serialize_entry("errorCode", value)?;
+		}
+		if let Some(value) = &self.retry_stopped {
+			map.serialize_entry("retryStopped", value)?;
+		}
 		if let Some(value) = &self.error_status {
 			map.serialize_entry("errorStatus", value)?;
 		}
@@ -1069,6 +1077,8 @@ impl Serialize for AssistantMessage {
 				"upstreamProvider" if self.upstream_provider.is_some() => continue,
 				"upstreamModel" if self.upstream_model.is_some() => continue,
 				"errorMessage" if self.error_message.is_some() => continue,
+				"errorCode" if self.error_code.is_some() => continue,
+				"retryStopped" if self.retry_stopped.is_some() => continue,
 				"errorStatus" if self.error_status.is_some() => continue,
 				"errorId" if self.error_id.is_some() => continue,
 				"providerPayload" if self.provider_payload.is_some() => continue,
@@ -1099,6 +1109,8 @@ impl<'de> Deserialize<'de> for AssistantMessage {
 			upstream_provider: take(&mut extra, "upstreamProvider"),
 			upstream_model: take(&mut extra, "upstreamModel"),
 			error_message: take(&mut extra, "errorMessage"),
+			error_code: take(&mut extra, "errorCode"),
+			retry_stopped: take(&mut extra, "retryStopped"),
 			error_status: take(&mut extra, "errorStatus"),
 			error_id: take(&mut extra, "errorId"),
 			provider_payload: take(&mut extra, "providerPayload"),
@@ -3808,6 +3820,8 @@ pub struct MessageStartEvent {
 	/// Shared by the start, updates, and end of one message; unique per process.
 	#[serde(rename = "messageId", default, skip_serializing_if = "Option::is_none")]
 	pub message_id: Option<String>,
+	#[serde(rename = "submissionId", default, skip_serializing_if = "Option::is_none")]
+	pub submission_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4255,9 +4269,9 @@ pub struct PromptError {
 	pub model: Option<String>,
 	#[serde(rename = "httpStatus", default, skip_serializing_if = "Option::is_none")]
 	pub http_status: Option<i64>,
-	/// `cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request.
+	/// Stable terminal failure code, including `cost_cap` and gateway refusals.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub code: Option<LitCostCap>,
+	pub code: Option<String>,
 }
 
 /// Terminal outcome of one accepted `prompt` / `abort_and_prompt`, keyed by request `id`.
@@ -6043,27 +6057,6 @@ impl<'de> Deserialize<'de> for LitExhausted {
 			Ok(Self)
 		} else {
 			Err(D::Error::custom(format!("expected \"exhausted\", got {value}")))
-		}
-	}
-}
-
-/// The constant `"cost_cap"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct LitCostCap;
-
-impl Serialize for LitCostCap {
-	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		serializer.serialize_str("cost_cap")
-	}
-}
-
-impl<'de> Deserialize<'de> for LitCostCap {
-	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		let value = Value::deserialize(deserializer)?;
-		if value.as_str() == Some("cost_cap") {
-			Ok(Self)
-		} else {
-			Err(D::Error::custom(format!("expected \"cost_cap\", got {value}")))
 		}
 	}
 }

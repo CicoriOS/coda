@@ -21,6 +21,7 @@ import type {
 } from "@oh-my-pi/pi-agent-core/types";
 import { ASIDE_MESSAGE_COMMIT, ASIDE_MESSAGE_DISCARD, SPECULATIVE_STREAM_SESSION } from "@oh-my-pi/pi-agent-core/types";
 import type { AssistantMessage, AssistantMessageEvent, Context, Message, ToolResultMessage } from "@oh-my-pi/pi-ai";
+import { cgsInference, newCgsInference } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { kCursorExecResolved, setStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
@@ -922,6 +923,63 @@ describe("agentLoop with AgentMessage", () => {
 		expect(resultText).toContain("Expected ',' or '}' in object");
 		expect(resultText).toContain('{"value":"ok" nope}');
 	});
+
+	it.each(["sensitive_word_blocked", "sensitive_word_unavailable", "chorus_backpressure", "upstream_execution_unknown"])(
+		"terminal CGS receipt %s overrides apparent completion before any streamed tool can run",
+		async code => {
+			const calls: string[] = [];
+			const schema = type({ value: "string" });
+			const tool: AgentTool<typeof schema> = {
+				name: "echo",
+				label: "Echo",
+				description: "Echo tool",
+				parameters: schema,
+				openArgStream() {
+					calls.push("args");
+					return undefined;
+				},
+				speculation: {
+					stream: {
+						open() {
+							calls.push("speculation");
+							throw new Error("unexpected speculative I/O");
+						},
+					},
+				},
+				async execute() {
+					calls.push("execute");
+					return { content: [{ type: "text", text: "unexpected" }] };
+				},
+			};
+			let attempts = 0;
+			const model = { ...createMockModel({ responses: [] }).model, provider: "cgs-openai" };
+			const streamFn = () => {
+				if (++attempts > 1) throw new Error("unexpected replay");
+				const state = newCgsInference();
+				const response = new AssistantMessageEventStream();
+				cgsInference.run(state, () => queueMicrotask(() => {
+					const toolCall = { type: "toolCall" as const, id: "call", name: "echo", arguments: { value: "safe" } };
+					const partial = createAssistantMessage([toolCall], "toolUse");
+					response.push({ type: "start", partial });
+					response.push({ type: "toolcall_start", contentIndex: 0, partial });
+					response.push({ type: "toolcall_end", contentIndex: 0, partial, toolCall });
+					state.stop = code;
+					response.push({ type: "done", reason: "toolUse", message: { ...partial } });
+				}));
+				return response;
+			};
+			const result = await agentLoop(
+				[createUserMessage("run echo")],
+				{ systemPrompt: [""], messages: [], tools: [tool] },
+				{ model, convertToLlm: identityConverter, getToolContext: () => ({}), speculativeToolExecution: { enabled: true } },
+				undefined,
+				streamFn,
+			).result();
+			expect(attempts).toBe(1);
+			expect(calls).toEqual([]);
+			expect(result.at(-1)).toMatchObject({ role: "assistant", stopReason: "error", retryStopped: true, errorCode: code, content: [] });
+		},
+	);
 
 	it("runs completed tool calls after a transient stream_read_error", async () => {
 		const executedParams: Array<{ value: string }> = [];

@@ -2325,8 +2325,11 @@ async function streamAssistantResponse(
 				}
 				argStreams.clear();
 			};
+			// A subsequent Edge moderation receipt can reject even a fully
+			// streamed call. No speculative I/O before that stream has settled.
+			const deferTools = model.provider.startsWith("cgs-");
 			const speculationConfig =
-				config.speculativeToolExecution?.enabled === true ? config.speculativeToolExecution : undefined;
+				!deferTools && config.speculativeToolExecution?.enabled === true ? config.speculativeToolExecution : undefined;
 			const speculationCoordinator = speculationConfig
 				? new SpeculativeOperationCoordinator(speculationConfig, {
 						context,
@@ -2401,7 +2404,7 @@ async function streamAssistantResponse(
 							retainCompletedToolCalls(await response.result(), completedToolCallIds),
 							context.tools ?? [],
 						);
-						if (harmonyMitigationEnabled) {
+						if (harmonyMitigationEnabled && !finalMessage.retryStopped) {
 							const detection = detectHarmonyLeakInAssistantMessage(finalMessage);
 							if (detection) {
 								const recovered = recoverHarmonyToolCall(finalMessage, detection);
@@ -2483,7 +2486,7 @@ async function streamAssistantResponse(
 						const block = event.partial.content[event.contentIndex];
 						if (block?.type === "toolCall") {
 							const tool = resolveToolForCall(context.tools, block, config.resolveFallbackTool);
-							if (tool?.openArgStream) {
+							if (!deferTools && tool?.openArgStream) {
 								try {
 									const argStream = tool.openArgStream({
 										toolCallId: block.id,
@@ -2684,7 +2687,7 @@ async function streamAssistantResponse(
 					retainCompletedToolCalls(await response.result(), completedToolCallIds),
 					context.tools ?? [],
 				);
-				if (harmonyMitigationEnabled) {
+				if (harmonyMitigationEnabled && !trailing.retryStopped) {
 					const detection = detectHarmonyLeakInAssistantMessage(trailing);
 					if (detection) {
 						const recovered = recoverHarmonyToolCall(trailing, detection);
@@ -2797,7 +2800,7 @@ function recoverTransientErrorToolTurn(
 	message: AssistantMessage,
 	availableTools: ReadonlyArray<Pick<AgentTool, "name" | "customWireName">>,
 ): AssistantMessage {
-	if (message.stopReason !== "error") return message;
+	if (message.stopReason !== "error" || message.retryStopped) return message;
 	const toolCalls = message.content.filter(block => block.type === "toolCall");
 	if (toolCalls.length === 0) return message;
 	const stopDetailType = message.stopDetails?.type;

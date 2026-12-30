@@ -26,7 +26,7 @@ import {
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import { checkAudioSize, hasResponsesAudio, supportsAudioInput, validateNativeAudio } from "../audio-input";
 import * as AIError from "../error";
-import { edgeEvidence } from "@cgscli/wire";
+import { edgeEvidence, isInferenceTerminal } from "@cgscli/wire";
 import { cgsInference, cgsReplayForbidden } from "../cgs-inference";
 import { parseToolCallArguments, replayableToolCallArguments } from "../utils/tool-call-arguments";
 import type {
@@ -4654,6 +4654,7 @@ export function isRetryableCodexFailureEvent(rawEvent: Record<string, unknown>):
 	}
 	const error = event.error ?? event.response?.error;
 	const code = error?.code ?? error?.type ?? event.code;
+	if (isInferenceTerminal(code)) return false;
 	if (code && CODEX_RETRYABLE_EVENT_CODES.has(code.toLowerCase())) {
 		return true;
 	}
@@ -4668,6 +4669,18 @@ export function isRetryableCodexFailureEvent(rawEvent: Record<string, unknown>):
 
 export function createCodexProviderStreamError(rawEvent: Record<string, unknown>): CodexProviderStreamError {
 	const state = cgsInference.getStore();
+	const event = codexFailureEventSchema(rawEvent);
+	if (event instanceof type.errors) {
+		return new CodexProviderStreamError("Codex response failed", false);
+	}
+	const nestedError = event.error ?? event.response?.error;
+	const code = nestedError?.code ?? nestedError?.type ?? event.code ?? "";
+	if (state && isInferenceTerminal(code)) {
+		state.stop = code;
+		state.unsafe = true;
+		if (code === "chorus_backpressure" || code === "empty_upstream_response") state.failureSource = "chorus";
+		return new CodexProviderStreamError(code, false, code);
+	}
 	const edge = state && rawEvent.type === "error" ? edgeEvidence(rawEvent.error) : undefined;
 	if (state && edge) {
 		state.edge = edge;
@@ -4676,12 +4689,6 @@ export function createCodexProviderStreamError(rawEvent: Record<string, unknown>
 		state.stop = edge.edge_code === 5009 ? "legacy_protocol_disabled" : "edge_error";
 		return new CodexProviderStreamError(`edge:${edge.edge_code}`, false, state.stop);
 	}
-	const event = codexFailureEventSchema(rawEvent);
-	if (event instanceof type.errors) {
-		return new CodexProviderStreamError("Codex response failed", false);
-	}
-	const nestedError = event.error ?? event.response?.error;
-	const code = nestedError?.code ?? nestedError?.type ?? event.code ?? "";
 	const message = event.message ?? "";
 	const formattedMessage =
 		event.type === "error"

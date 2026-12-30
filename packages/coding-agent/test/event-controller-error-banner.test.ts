@@ -8,7 +8,8 @@
  * pin a banner.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { type AssistantMessage, cgsFailure, newCgsInference } from "@oh-my-pi/pi-ai";
+import { CHORUS, t } from "@oh-my-pi/pi-utils/coda-i18n";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
@@ -105,6 +106,20 @@ function createFixture(streamingMessage?: AssistantMessage) {
 }
 
 describe("EventController error banner", () => {
+	it("pins a localized Chorus failure even if the parser saw an empty response", async () => {
+		const message = makeAssistantMessage({
+			content: [],
+			stopReason: "error",
+			errorId: AIError.create(AIError.Flag.Transient, AIError.Flag.EmptyResponse),
+			errorMessage: "private device diagnostic",
+		});
+		cgsFailure(message, { ...newCgsInference(), stop: "chorus_backpressure" });
+		const { controller, showPinnedError, setErrorPinned } = createFixture(message);
+		await controller.handleEvent({ type: "message_end", message });
+		expect(setErrorPinned).toHaveBeenCalledWith(true);
+		expect(showPinnedError).toHaveBeenCalledWith(t("common.inference.backpressure", { service: CHORUS }));
+	});
+
 	it("bounds and sanitizes multiline provider errors in fallback warnings", async () => {
 		const { controller, ctx } = createFixture();
 		const showWarning = vi.spyOn(ctx, "showWarning");

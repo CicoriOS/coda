@@ -44,6 +44,19 @@ function idsOf(frames: RpcProjectedSessionEventFrame[]): Array<[string, string |
 }
 
 describe("RpcSessionEventForwarder", () => {
+	test("queued submissions follow the exact delivered message, not an identical prompt", () => {
+		const frames: RpcProjectedSessionEventFrame[] = [];
+		const forwarder = new RpcSessionEventForwarder(frame => frames.push(frame));
+		const prompt = { role: "user", content: "same", timestamp: 1 } as const;
+		forwarder.queuedSubmission("req_2", [card, prompt]);
+		forwarder.forward(messageEvent("message_start", card));
+		forwarder.forward(messageEvent("message_start", { ...prompt }));
+		forwarder.forward(messageEvent("message_start", prompt));
+		expect(frames.map(frame => "submissionId" in frame ? frame.submissionId : undefined))
+			.toEqual([undefined, undefined, "req_2"]);
+		expect(prompt).not.toHaveProperty("submissionId");
+	});
+
 	test("delta updates preserve each streaming subtype without mutating shared events", () => {
 		const message = makeAssistantMessage();
 		const toolCall = { type: "toolCall" as const, id: "call-1", name: "read", arguments: { path: "file" } };

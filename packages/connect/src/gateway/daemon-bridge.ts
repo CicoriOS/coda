@@ -198,7 +198,8 @@ export function createDaemonGatewayTransport(o: DaemonGatewayBridgeOptions): Dae
                     } catch { /* diagnostics must not close another caller's tunnel */ }
                     break;
                   }
-                  const error = new GatewayError(ctrl.code, ctrl.message, edgeEvidence(ctrl));
+                  const error = new GatewayError(ctrl.code, ctrl.message, edgeEvidence(ctrl),
+                    ctrl.origin === "chorus" ? "chorus" : undefined);
                   if (GatewayError.isUnavailable(error)) unavailable = error;
                   response?.onError(error);
                   break;
@@ -504,7 +505,7 @@ export class DaemonInferChannel {
         this.#attachedRequests.delete(id);
         const code = err instanceof GatewayError ? err.code : "gateway_error";
         this.#send({ type: "stream_error", request_id: id, code, message: err instanceof GatewayError ? err.message : code,
-          ...edgeEvidence(err) });
+          ...(err instanceof GatewayError && err.failureOrigin === "chorus" ? { origin: err.failureOrigin } : edgeEvidence(err)) });
       },
     });
     this.#attachedRequests.set(id, { cancel: handle.cancel, nextSeq: 2 });

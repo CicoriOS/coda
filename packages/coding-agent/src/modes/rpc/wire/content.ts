@@ -121,6 +121,8 @@ export const messageDefs = {
 		usage: "Usage",
 		stopReason: "StopReason",
 		"errorMessage?": "string",
+		"errorCode?": "string",
+		"retryStopped?": "boolean",
 		"errorStatus?": "number.integer",
 		"errorId?": "number",
 		"providerPayload?": JSON_OBJECT,

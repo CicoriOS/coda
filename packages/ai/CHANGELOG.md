@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- Chorus congestion, missing replies and moderation failures now stop retries and identify the reason instead of blaming the Edge node.
+
 - Coda distinguishes Edge connection failures and numbered Edge errors from an expired login.
 
 ### Removed

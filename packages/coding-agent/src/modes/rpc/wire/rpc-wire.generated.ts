@@ -135,6 +135,8 @@ export interface AssistantMessage {
 	upstreamProvider?: string;
 	upstreamModel?: string;
 	errorMessage?: string;
+	errorCode?: string;
+	retryStopped?: boolean;
 	errorStatus?: number;
 	errorId?: number;
 	providerPayload?: Record<string, unknown>;
@@ -899,6 +901,7 @@ export interface MessageStartEvent {
 	message: AgentMessage;
 	/** Shared by the start, updates, and end of one message; unique per process. */
 	messageId?: string;
+	submissionId?: string;
 }
 
 export interface MessageUpdateEvent {
@@ -1140,8 +1143,8 @@ export interface PromptError {
 	provider?: string;
 	model?: string;
 	httpStatus?: number;
-	/** `cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request. */
-	code?: "cost_cap";
+	/** Stable terminal failure code, including `cost_cap` and gateway refusals. */
+	code?: string;
 }
 
 /** Terminal outcome of one accepted `prompt` / `abort_and_prompt`, keyed by request `id`. */

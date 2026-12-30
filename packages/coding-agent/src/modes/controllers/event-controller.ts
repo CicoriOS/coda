@@ -248,6 +248,7 @@ export class EventController {
 	#previewPending = new Map<string, PromiseWithResolvers<void>>();
 	/** Timestamp of the current turn's user prompt; drives the usage row's prompt→yield delta. */
 	#turnStartedAt: number | undefined = undefined;
+	#localInput?: { message: AgentMessage; text: string; images: ImageContent[]; sessionId: string };
 	/** The running turn's token and cost totals, shown under its last answer on a TSP terminal. */
 	readonly #turnUsage = new TurnUsageTally();
 	/** When the last completed run ended; stale `#turnStartedAt` anchors are cleared against it. */
@@ -1279,6 +1280,7 @@ export class EventController {
 	}
 
 	async #handleAgentStart(_event: Extract<AgentSessionEvent, { type: "agent_start" }>): Promise<void> {
+		this.#localInput = undefined;
 		// A loop started before the interrupt landed; that abort ends this loop
 		// as a plain user interrupt.
 		this.#stoppedWaiting = false;
@@ -1408,14 +1410,24 @@ export class EventController {
 						);
 			const imageCount = imageBlocks.length;
 			const signature = `${userText}\u0000${imageCount}`;
+			const originalText = this.ctx.session.submittedText?.(event.message) ?? userText;
+			const originalSignature = originalText === userText ? signature : `${originalText}\u0000${imageCount}`;
 
 			this.#resetReadGroup();
 			this.#resolveDisplaceablePoll();
 			this.#resolveDisplaceableTodo();
 			const wasOptimistic = this.ctx.optimisticUserMessageSignature === signature;
-			const matchedLocalSubmission = this.ctx.locallySubmittedUserSignatures.delete(signature);
+			const matchedLocalSubmission = this.ctx.locallySubmittedUserSignatures.delete(originalSignature);
+			if (!event.message.synthetic && event.message.attribution !== "agent") {
+				// The signature establishes local ownership at delivery. Correlate
+				// the later result by message identity, not text or timestamps.
+				this.#localInput = matchedLocalSubmission || this.ctx.optimisticUserMessageSignature === originalSignature
+					? { message: event.message, text: originalText, images: imageBlocks, sessionId: this.ctx.sessionManager.getSessionId() }
+					: undefined;
+			}
 			const replacesOptimistic =
-				this.ctx.optimisticUserMessageSignature !== undefined && !wasOptimistic && !matchedLocalSubmission;
+				this.ctx.optimisticUserMessageSignature !== undefined && !wasOptimistic &&
+				(!matchedLocalSubmission || this.ctx.optimisticUserMessageSignature === originalSignature);
 			if (wasOptimistic) {
 				this.ctx.clearOptimisticUserMessage();
 			} else if (replacesOptimistic) {
@@ -2030,6 +2042,7 @@ export class EventController {
 			// retry-cap event can promote its final error into the one banner.
 			if (event.message.stopReason === "error" && event.message.errorMessage && !isSilentAbort(event.message)) {
 				const recoverableEmptyOutput =
+					!event.message.retryStopped &&
 					!event.message.errorMessage.startsWith("Retry budget exhausted") &&
 					AIError.is(AIError.classifyMessage(event.message), AIError.Flag.EmptyResponse);
 				lastAssistant.errorPinned.set(true);
@@ -2364,6 +2377,20 @@ export class EventController {
 	}
 
 	async #handleAgentEnd(event: Extract<AgentSessionEvent, { type: "agent_end" }>): Promise<void> {
+		const input = this.#localInput;
+		const last = event.messages.findLast((message): message is AssistantMessage => message.role === "assistant");
+		if (last?.stopReason === "error" && last.retryStopped && this.ctx.loopModeEnabled) this.ctx.pauseLoop();
+		if (input && last?.stopReason === "error" &&
+			(last.errorCode === "sensitive_word_blocked" || last.errorCode === "sensitive_word_unavailable") &&
+			event.messages.findLast(m => m.role === "user" && !m.synthetic && m.attribution !== "agent") === input.message) {
+			this.#localInput = undefined;
+			const { composer, sessionManager } = this.ctx;
+			if (this.ctx.viewSession === this.ctx.session && !this.ctx.session.isRunActive &&
+				sessionManager.getSessionId() === input.sessionId && !composer.text() && !composer.pendingImages.length &&
+				!this.ctx.locallySubmittedUserSignatures.size && !this.ctx.session.queuedMessageCount) {
+				composer.setDraft(input.text, input.images);
+			}
+		}
 		const stoppedWaiting = this.#stoppedWaiting;
 		this.#stoppedWaiting = false;
 		const view = this.ctx.viewSession;

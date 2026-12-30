@@ -1341,6 +1341,12 @@
 				"errorMessage": {
 					"type": "string"
 				},
+				"errorCode": {
+					"type": "string"
+				},
+				"retryStopped": {
+					"type": "boolean"
+				},
 				"errorStatus": {
 					"type": "integer"
 				},
@@ -3988,6 +3994,9 @@
 				"messageId": {
 					"type": "string",
 					"description": "Shared by the start, updates, and end of one message; unique per process."
+				},
+				"submissionId": {
+					"type": "string"
 				}
 			},
 			"required": [
@@ -4801,8 +4810,8 @@
 					"type": "integer"
 				},
 				"code": {
-					"const": "cost_cap",
-					"description": "`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request."
+					"type": "string",
+					"description": "Stable terminal failure code, including `cost_cap` and gateway refusals."
 				}
 			},
 			"required": [

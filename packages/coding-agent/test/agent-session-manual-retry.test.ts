@@ -12,6 +12,7 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { convertToLlm, USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { makeAssistantMessage } from "./session-manager/helpers";
 
 function lastAgentMessage(session: AgentSession): AssistantMessage {
 	const message = session.agent.state.messages.at(-1);
@@ -45,6 +46,34 @@ describe("AgentSession manual retry", () => {
 		authStorage.close();
 		tempDir.removeSync();
 	});
+
+	it.each(["sensitive_word_blocked", "sensitive_word_unavailable", "upstream_execution_unknown", "chorus_backpressure", "replay_forbidden"])(
+		"terminal receipt %s cannot be retried or resumed from the live or restored transcript",
+		async errorCode => {
+			const model = getFixtureModel("anthropic", "claude-sonnet-4-5");
+			const mock = createMockModel({ responses: [] });
+			const agent = new Agent({ initialState: { model, tools: [] }, streamFn: mock.stream });
+			const sessionManager = SessionManager.inMemory();
+			session = new AgentSession({ agent, sessionManager, settings: Settings.isolated({}), modelRegistry });
+			const user = { role: "user", content: "original input", timestamp: 1 } as const;
+			const error: AssistantMessage = {
+				...makeAssistantMessage(),
+				content: [],
+				stopReason: "error",
+				retryStopped: true,
+				errorCode,
+				errorMessage: "terminal receipt",
+			};
+			sessionManager.appendMessage(user);
+			sessionManager.appendMessage(error);
+			for (const messages of [[user, error], [user]]) {
+				agent.replaceMessages(messages);
+				await expect(session.retry()).resolves.toBe(false);
+				await expect(session.resume()).rejects.toThrow("terminal receipt");
+			}
+			expect(mock.calls).toHaveLength(0);
+		},
+	);
 
 	it("removes the failed assistant turn and continues with a fresh attempt", async () => {
 		const model = getFixtureModel("anthropic", "claude-sonnet-4-5");

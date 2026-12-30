@@ -311,6 +311,8 @@ class AssistantMessage(TypedDict):
     upstreamProvider: NotRequired[str]
     upstreamModel: NotRequired[str]
     errorMessage: NotRequired[str]
+    errorCode: NotRequired[str]
+    retryStopped: NotRequired[bool]
     errorStatus: NotRequired[int]
     errorId: NotRequired[float]
     providerPayload: NotRequired[JsonObject]
@@ -1078,6 +1080,7 @@ class MessageStartEvent:
     message: AgentMessage
     message_id: str | None = None
     """Shared by the start, updates, and end of one message; unique per process."""
+    submission_id: str | None = None
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1345,8 +1348,8 @@ class PromptError:
     provider: str | None = None
     model: str | None = None
     http_status: int | None = None
-    code: Literal["cost_cap"] | None = None
-    """`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request."""
+    code: str | None = None
+    """Stable terminal failure code, including `cost_cap` and gateway refusals."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2538,6 +2541,7 @@ def parse_message_start_event(value: object, path: str = "MessageStartEvent") ->
     return MessageStartEvent(
         message=required(payload, "message", parse_agent_message, path),
         message_id=optional(payload, "messageId", decode_str, path),
+        submission_id=optional(payload, "submissionId", decode_str, path),
     )
 
 
@@ -2842,7 +2846,7 @@ def parse_prompt_error(value: object, path: str = "PromptError") -> PromptError:
         provider=optional(payload, "provider", decode_str, path),
         model=optional(payload, "model", decode_str, path),
         http_status=optional(payload, "httpStatus", decode_int, path),
-        code=optional(payload, "code", cast('Decoder[Literal["cost_cap"]]', literal(frozenset({"cost_cap"}))), path),
+        code=optional(payload, "code", decode_str, path),
     )
 
 

@@ -6,6 +6,10 @@
 
 - Audio blocks in tool results now survive agent-loop processing and history replay.
 
+### Fixed
+
+- Tools from a rejected Chorus response no longer run speculatively or through stream-error recovery.
+
 ### Removed
 
 - Removed account-specific Codex program selection from remote compaction.

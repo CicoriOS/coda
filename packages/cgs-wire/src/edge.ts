@@ -4,6 +4,15 @@ export interface EdgeEvidence {
   origin?: "not_sent" | "unknown" | "granted" | "responded";
 }
 
+/** These outcomes end the logical invocation, not just the current route or model. */
+export function isInferenceTerminal(code: unknown) {
+  return code === "sensitive_word_blocked" || code === "sensitive_word_unavailable" ||
+    code === "chorus_backpressure" || code === "empty_upstream_response" ||
+    code === "gateway_replay_gap" || code === "gateway_stream_unknown" ||
+    code === "gateway_upload_unknown" || code === "gateway_boot_changed" ||
+    code === "gateway_seq_mismatch" || code === "upstream_execution_unknown";
+}
+
 export function edgeEvidence(value: unknown): EdgeEvidence | undefined {
   if (!value || typeof value !== "object" || !("edge_code" in value)) return;
   const { edge_code } = value;

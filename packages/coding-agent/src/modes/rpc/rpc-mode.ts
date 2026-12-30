@@ -2195,11 +2195,15 @@ function createRpcDispatcher(
 			if (!isCurrent()) return "cancelled";
 			if (!text.trim() && !images?.length) return "local";
 			if (command.type === "steer") {
-				await session.steer(text, images);
+				await session.steer(text, images, {
+					onPromptQueued: messages => sessionEvents.queuedSubmission(command.id, messages),
+				});
 				return "admitted";
 			}
 			if (command.type === "follow_up") {
-				await session.followUp(text, images);
+				await session.followUp(text, images, {
+					onPromptQueued: messages => sessionEvents.queuedSubmission(command.id, messages),
+				});
 				return "admitted";
 			}
 			if (command.type === "prompt") {

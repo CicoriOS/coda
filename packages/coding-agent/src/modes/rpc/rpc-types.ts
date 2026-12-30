@@ -255,8 +255,8 @@ export interface RpcPromptError {
 	httpStatus?: number;
 	/** The failure is classified transient: resubmitting later may succeed. OMP's own retries are already exhausted. */
 	retryable: boolean;
-	/** `cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request. */
-	code?: "cost_cap";
+	/** Stable terminal failure code, including `cost_cap` and gateway refusals. */
+	code?: string;
 }
 
 /**
@@ -672,7 +672,10 @@ export type RpcMessageEventType = "message_start" | "message_update" | "message_
  * `message_start`, every `message_update`, and the `message_end` of one message;
  * it is unique within the RPC process.
  */
-export type RpcMessageEventFrame = Extract<AgentSessionEvent, { type: RpcMessageEventType }> & { messageId: string };
+export type RpcMessageEventFrame = Extract<AgentSessionEvent, { type: RpcMessageEventType }> & {
+	messageId: string;
+	submissionId?: string;
+};
 
 type WithoutPartial<T> = T extends unknown ? Omit<T, "partial"> : never;
 type DeltaOf<Type extends AssistantMessageEvent["type"]> = WithoutPartial<

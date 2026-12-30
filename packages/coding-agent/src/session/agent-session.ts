@@ -1098,9 +1098,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Tail of the serialized {@link refreshSkillsAndCommands} chain. */
 	#skillsAndCommandsRefresh: Promise<void> = Promise.resolve();
 	/**
-	 * Raw text the caller originally submitted for a queued plain `role: "user"`
+	 * Raw text the caller originally submitted for a plain `role: "user"`
 	 * message — before slash/custom-command rewriting, prompt-template expansion,
-	 * or `^model` mention substitution. Recorded by `#queueUserMessage`, the same
+	 * or `^model` mention substitution. For queued messages this is the same
 	 * point `#queueCustomMessage` stamps `__queueChipText` for skill invocations;
 	 * a side map (not a message field) because `UserMessage` has no free-form
 	 * details slot to carry it, and it must never reach the model or persisted
@@ -1109,7 +1109,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * entry without unsafely replaying a (possibly side-effecting) slash/custom
 	 * command.
 	 */
-	readonly #queuedMessageRawText = new WeakMap<AgentMessage, string>();
+	readonly #submissionText = new WeakMap<AgentMessage, string>();
+
+	/** A live message's original input, never provider-expanded history. */
+	submittedText(message: AgentMessage): string | undefined {
+		return this.#submissionText.get(message);
+	}
 
 	// Event subscription state
 	#unsubscribeAgent?: () => void;
@@ -9325,7 +9330,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * before returning.
 	 */
 	async #resumeIdle(onAdmitted?: () => void): Promise<void> {
-		const prompt = this.#recovery.prepareResume();
+		const prompt = this.#recovery.prepareResume(this.#prunedTerminalFailure);
 		if (!prompt) {
 			// A handoff or full compaction can leave only the summary: it carries the
 			// summarized requests, so it is a conversation the directive can resume.
@@ -9619,6 +9624,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					userInitiated: options?.userInitiated === true ? true : undefined,
 				}
 			: { role: "user" as const, content: userContent, attribution: promptAttribution, timestamp: submittedAt };
+		if (message.role === "user" && this.#promptDropped) this.#submissionText.set(message, typedText);
 
 		const preludeMessages: AgentMessage[] = [];
 		if (eagerTodoPrelude) {
@@ -10762,7 +10768,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			prependMessages?: readonly CustomMessage[];
 			/** Text the caller originally submitted, before slash/custom-command
 			 *  rewriting, prompt-template expansion, or `^model` mention substitution.
-			 *  Recorded via `#queuedMessageRawText` so `removeQueuedMessage` can match
+			 *  Recorded via `#submissionText` so `removeQueuedMessage` can match
 			 *  it later. Defaults to `text` (the common case: no transformation ran,
 			 *  so raw and queued content are identical). */
 			rawText?: string;
@@ -10841,7 +10847,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (await this.#sessionGenerationChanged(sessionGeneration)) return false;
 			const records: AgentMessage[] = [...prependMessages, ...attachmentSourceNotices];
 			const userMessage: AgentMessage = { role: "user", content, attribution, timestamp: timestamp ?? Date.now() };
-			this.#queuedMessageRawText.set(userMessage, rawText);
+			this.#submissionText.set(userMessage, rawText);
 			records.push(userMessage);
 			this.#irc.queueAside(records);
 			options?.onPromptAdmitted?.();
@@ -10890,7 +10896,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			mode === "followUp"
 				? { role: "user", content, attribution, timestamp }
 				: { role: "user", content, steering: true, attribution, timestamp };
-		this.#queuedMessageRawText.set(userMessage, rawText);
+		this.#submissionText.set(userMessage, rawText);
 		const group = [...companions, userMessage];
 		if (mode === "followUp") {
 			for (const message of group) this.agent.followUp(message);
@@ -11980,7 +11986,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	#findQueuedUserMessage(queue: readonly AgentMessage[], text: string): number {
 		let index = queue.findIndex(
-			message => isUserAuthoredQueuedMessage(message) && this.#queuedMessageRawText.get(message) === text,
+			message => isUserAuthoredQueuedMessage(message) && this.#submissionText.get(message) === text,
 		);
 		if (index < 0) {
 			index = queue.findIndex(message => isUserAuthoredQueuedMessage(message) && queueChipText(message) === text);

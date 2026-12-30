@@ -221,8 +221,9 @@ function promptError(message: AssistantMessage): RpcPromptError {
 		message: message.errorMessage ? stripRawHttpRequestDiagnostics(message.errorMessage) : "Provider request failed",
 		provider: message.provider,
 		model: message.model,
-		retryable: AIError.is(errorId, AIError.Flag.Transient),
+		retryable: !message.retryStopped && AIError.is(errorId, AIError.Flag.Transient),
 	};
+	if (message.retryStopped && message.errorCode) error.code = message.errorCode;
 	if (message.errorStatus !== undefined) error.httpStatus = message.errorStatus;
 	return error;
 }

@@ -1,3 +1,4 @@
+import { isInferenceTerminal } from "@cgscli/wire";
 import * as AIError from "../error";
 import { cgsFailure, cgsInference } from "../cgs-inference";
 import type { AssistantMessage, AssistantMessageEvent } from "../types";
@@ -251,6 +252,13 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 		if (this.done) return;
 
 		const state = cgsInference.getStore();
+		// Some parsers treat a read failure after a tool block as a successful
+		// completion. A terminal gateway receipt takes precedence over that guess.
+		if (isInferenceTerminal(state?.stop) && (event.type === "done" || event.type === "error")) {
+			const error = event.type === "done" ? event.message : event.error;
+			error.stopReason = "error";
+			event = { type: "error", reason: "error", error };
+		}
 		if (state && (event.type === "image_end" || event.type === "toolcall_end" ||
 			((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta.length) ||
 			((event.type === "text_end" || event.type === "thinking_end") && event.content.length))) {
@@ -274,6 +282,7 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 	override end(result?: AssistantMessage): void {
 		this.done = true;
 		if (result !== undefined) {
+			if (isInferenceTerminal(cgsInference.getStore()?.stop)) result.stopReason = "error";
 			if (result.stopReason === "error") {
 				cgsFailure(result);
 				AIError.classifyMessage(result);

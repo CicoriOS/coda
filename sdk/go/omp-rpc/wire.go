@@ -664,6 +664,8 @@ type AssistantMessage struct {
 	UpstreamProvider *string                    `json:"upstreamProvider,omitempty"`
 	UpstreamModel    *string                    `json:"upstreamModel,omitempty"`
 	ErrorMessage     *string                    `json:"errorMessage,omitempty"`
+	ErrorCode        *string                    `json:"errorCode,omitempty"`
+	RetryStopped     *bool                      `json:"retryStopped,omitempty"`
 	ErrorStatus      *int64                     `json:"errorStatus,omitempty"`
 	ErrorID          *float64                   `json:"errorId,omitempty"`
 	ProviderPayload  map[string]json.RawMessage `json:"providerPayload,omitempty"`
@@ -694,6 +696,8 @@ func (v *AssistantMessage) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("upstreamProvider", &out.UpstreamProvider)
 	d.optional("upstreamModel", &out.UpstreamModel)
 	d.optional("errorMessage", &out.ErrorMessage)
+	d.optional("errorCode", &out.ErrorCode)
+	d.optional("retryStopped", &out.RetryStopped)
 	d.optional("errorStatus", &out.ErrorStatus)
 	d.optional("errorId", &out.ErrorID)
 	d.optional("providerPayload", &out.ProviderPayload)
@@ -3925,7 +3929,8 @@ func (v TurnEndEvent) MarshalJSON() ([]byte, error) {
 type MessageStartEvent struct {
 	Message AgentMessage `json:"message"`
 	// Shared by the start, updates, and end of one message; unique per process.
-	MessageID *string `json:"messageId,omitempty"`
+	MessageID    *string `json:"messageId,omitempty"`
+	SubmissionID *string `json:"submissionId,omitempty"`
 }
 
 func (v *MessageStartEvent) UnmarshalJSON(data []byte) error {
@@ -3938,6 +3943,7 @@ func (v *MessageStartEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.constant("type", "message_start")
 	d.required("message", &out.Message)
 	d.optional("messageId", &out.MessageID)
+	d.optional("submissionId", &out.SubmissionID)
 	if d.err != nil {
 		return d.err
 	}
@@ -4997,8 +5003,8 @@ type PromptError struct {
 	Provider   *string `json:"provider,omitempty"`
 	Model      *string `json:"model,omitempty"`
 	HTTPStatus *int64  `json:"httpStatus,omitempty"`
-	// `cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request.
-	Code *PromptErrorCode `json:"code,omitempty"`
+	// Stable terminal failure code, including `cost_cap` and gateway refusals.
+	Code *string `json:"code,omitempty"`
 }
 
 func (v *PromptError) UnmarshalJSON(data []byte) error {
@@ -5019,25 +5025,6 @@ func (v *PromptError) decodeFrom(raw map[string]json.RawMessage) error {
 	}
 	*v = out
 	return nil
-}
-
-type PromptErrorCode string
-
-const (
-	PromptErrorCodeCostCap PromptErrorCode = "cost_cap"
-)
-
-func (v *PromptErrorCode) UnmarshalJSON(data []byte) error {
-	s, err := decodeString(data, "PromptErrorCode")
-	if err != nil {
-		return err
-	}
-	switch value := PromptErrorCode(s); value {
-	case PromptErrorCodeCostCap:
-		*v = value
-		return nil
-	}
-	return unknownValue("PromptErrorCode", s)
 }
 
 // Terminal outcome of one accepted `prompt` / `abort_and_prompt`, keyed by request `id`.

@@ -41,7 +41,7 @@ export const eventDefs = {
 	},
 	TurnStartEvent: { type: "'turn_start'" },
 	TurnEndEvent: { type: "'turn_end'", message: "AgentMessage", toolResults: "ToolResultMessage[]" },
-	MessageStartEvent: { type: "'message_start'", message: "AgentMessage", "messageId?": MESSAGE_ID },
+	MessageStartEvent: { type: "'message_start'", message: "AgentMessage", "messageId?": MESSAGE_ID, "submissionId?": "string" },
 	MessageUpdateEvent: {
 		type: "'message_update'",
 		message: "AgentMessage",

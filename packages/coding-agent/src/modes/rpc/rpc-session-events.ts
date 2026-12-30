@@ -84,12 +84,20 @@ export class RpcSessionEventForwarder {
 	#filter: Set<string> | undefined;
 	#messageUpdates: RpcMessageUpdates = "full";
 	#messageCount = 0;
+	readonly #submissions = new WeakMap<object, string>();
 	/** Ids of started, unfinished messages. External records (advisor cards, IRC) nest inside a streaming reply. */
 	#openMessageIds: string[] = [];
 	readonly #output: (frame: RpcProjectedSessionEventFrame) => void;
 
 	constructor(output: (frame: RpcProjectedSessionEventFrame) => void) {
 		this.#output = output;
+	}
+
+	/** Queued commands have no prompt_result; correlate the delivered user
+	 * message without persisting command ids in history or sending them upstream. */
+	queuedSubmission(id: string | undefined, messages: readonly object[]): void {
+		const prompt = messages.at(-1);
+		if (id && prompt) this.#submissions.set(prompt, id);
 	}
 
 	/** Forward only the listed event types; `null` forwards everything. Returns the active selection. */
@@ -118,7 +126,8 @@ export class RpcSessionEventForwarder {
 			case "message_start": {
 				const messageId = this.#mintMessageId();
 				this.#openMessageIds.push(messageId);
-				return { ...event, messageId };
+				const submissionId = this.#submissions.get(event.message);
+				return submissionId ? { ...event, messageId, submissionId } : { ...event, messageId };
 			}
 			case "message_update": {
 				let messageId = this.#openMessageIds.at(-1);

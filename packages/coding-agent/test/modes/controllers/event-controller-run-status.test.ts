@@ -46,6 +46,26 @@ function agentEnd(messages: AssistantMessage[]): Extract<AgentSessionEvent, { ty
 }
 
 describe("EventController run status at turn end", () => {
+	it.each(["", "later draft", " "])("moderation only restores the rejected submission into an empty editor (%j)", async draft => {
+		const user = { role: "user", timestamp: 1, content: "expanded prompt" } as const;
+		const ctx = createInteractiveModeContext({
+			locallySubmittedUserSignatures: new Set(["original input\u00000"]),
+			session: { submittedText: message => message === user ? "original input" : undefined },
+		});
+		const controller = new EventController(ctx);
+		await controller.handleEvent(AGENT_START);
+		await controller.handleEvent({ type: "message_start", message: user });
+		ctx.composer.setText(draft);
+		const error = { ...assistant("error"), errorCode: "sensitive_word_blocked", retryStopped: true };
+		await controller.handleEvent({ type: "agent_end", messages: [{ ...user }, error] });
+		expect(ctx.composer.text()).toBe(draft);
+		await controller.handleEvent({ type: "agent_end", messages: [user, error] });
+		expect(ctx.composer.text()).toBe(draft || "original input");
+		ctx.composer.setText("");
+		await controller.handleEvent({ type: "agent_end", messages: [user, error] });
+		expect(ctx.composer.text()).toBe("");
+	});
+
 	it.each([
 		["a finished turn leaves its result as done", [assistant("stop")], { state: "done" }],
 		[

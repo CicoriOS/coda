@@ -21,7 +21,7 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { calculateRateLimitBackoffMs, isBillingCapUsageLimit, parseRateLimitReason } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import { type CgsInference, newCgsInference } from "@oh-my-pi/pi-ai";
+import { type CgsInference, isCgsTerminalFailure, newCgsInference } from "@oh-my-pi/pi-ai";
 import { shouldDropTruncatedThinkingOnlyAssistant } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
@@ -174,10 +174,15 @@ function syntheticToolResultTailStart(messages: readonly AgentMessage[]): number
 	return index;
 }
 
+function terminalFailure(messages: readonly AgentMessage[]): AssistantMessage | undefined {
+	const tail = messages[syntheticToolResultTailStart(messages) - 1];
+	return tail?.role === "assistant" && isCgsTerminalFailure(tail) ? tail : undefined;
+}
+
 function retryableAssistantTurnEnd(messages: readonly AgentMessage[]): number | undefined {
 	const turnEnd = syntheticToolResultTailStart(messages);
 	const message = messages[turnEnd - 1];
-	if (message?.role !== "assistant") return undefined;
+	if (message?.role !== "assistant" || isCgsTerminalFailure(message)) return undefined;
 	if (message.stopReason !== "error" && message.stopReason !== "aborted") return undefined;
 	return turnEnd;
 }
@@ -2655,6 +2660,7 @@ export class TurnRecovery {
 	 * its dead ends leaves the saga for the caller to close.
 	 */
 	async #applyRetryPolicy(message: AssistantMessage, options?: RetryPolicyOptions): Promise<boolean> {
+		if (isCgsTerminalFailure(message)) return false;
 		const retrySettings = cfgRetry.get(this.#host.settings);
 		if (this.#host.abortInProgress() || this.#host.isDisposed()) return false;
 		const inference = this.inference;
@@ -3359,6 +3365,7 @@ export class TurnRecovery {
 		if (this.#host.isStreaming() || this.#host.isCompacting() || this.isRetrying) return false;
 
 		const messages = this.#host.agent.state.messages;
+		if (prunedTerminalFailure ? isCgsTerminalFailure(prunedTerminalFailure) : terminalFailure(messages)) return false;
 		const activeTurnEnd = prunedTerminalFailure ? undefined : retryableAssistantTurnEnd(messages);
 		if (activeTurnEnd !== undefined) {
 			const replayStart = toolReplayStart(messages);
@@ -3402,10 +3409,17 @@ export class TurnRecovery {
 	 * @returns the prompt to resume; undefined while busy, or when an assistant
 	 * turn already answers the last prompt.
 	 */
-	prepareResume(): AgentMessage | undefined {
+	prepareResume(prunedTerminalFailure?: AssistantMessage): AgentMessage | undefined {
 		if (this.#host.isStreaming() || this.#host.isCompacting() || this.isRetrying) return undefined;
 		const messages = this.#host.agent.state.messages;
 		const end = conversationEnd(messages);
+		// A restored session omits failed assistant messages from provider context.
+		// Never treat such a refusal as a prompt awaiting its first reply.
+		const failure = prunedTerminalFailure ?? terminalFailure(messages) ??
+			(messages[end - 1]?.role !== "assistant"
+				? terminalFailure(this.#host.sessionManager.buildSessionContext({ transcript: true }).messages)
+				: undefined);
+		if (failure && isCgsTerminalFailure(failure)) throw new Error(failure.errorMessage);
 		let tail = end;
 		while (tail > 0 && isCutOffAssistant(messages[tail - 1])) tail--;
 		const prompt = unansweredPrompt(messages, tail);
